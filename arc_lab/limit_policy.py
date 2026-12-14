@@ -53,11 +53,12 @@ def active(db):
     return db.execute("SELECT id FROM limit_tasks WHERE finished=0").fetchone()
 
 
-def begin(db, task, choice, reason, limit):
+def begin(db, task, choice, reason, limit, *, repair_spec=None):
+    from .waiver_amendment import ceiling
     with db:
         db.execute("BEGIN IMMEDIATE")
         totals = token_usage.summary(db)
-        if receipt_waiver.blocks(totals) or totals["known_tokens"] >= min(limit, totals.get("measured_admission_ceiling",limit)):
+        if receipt_waiver.blocks(totals) or totals["known_tokens"] >= min(limit, ceiling(db,repair_spec,totals.get("measured_admission_ceiling",limit))):
             return False
         db.execute(
             "INSERT INTO limit_tasks(id,choice,reason,admitted_tokens) VALUES(?,?,?,?)",

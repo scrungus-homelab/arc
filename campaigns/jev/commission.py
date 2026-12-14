@@ -660,7 +660,8 @@ def main():
             usage = summary(campaign_db)
             if blocks(usage):
                 raise DispatchBlocked("Codex usage unknown")
-            if usage["known_tokens"] >= min(limit,usage.get("measured_admission_ceiling",limit)):
+            from arc_lab.waiver_amendment import ceiling
+            if usage["known_tokens"] >= min(limit,ceiling(campaign_db,catalog.get(name),usage.get("measured_admission_ceiling",limit))):
                 raise DispatchBlocked("token limit reached")
             worker_state = args.state / ("delegated-" + name)
             worker_state.mkdir(mode=0o700)

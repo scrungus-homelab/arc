@@ -1,6 +1,6 @@
 """Single serial catalog handoff. The campaign writer lock spans claim through evaluation."""
 import json
-from . import token_usage, limit_policy
+from . import token_usage, limit_policy, waiver_amendment
 from .bounded_loop import encode, digest, WorkerRejected
 
 
@@ -38,7 +38,7 @@ def resume(db, origin, campaign, catalog, catalog_pin, menu, limit, dispatch, wo
     state = token_usage.summary(db)
     remaining = token_usage.role_remaining(db, "worker")
     if (token_usage.receipt_waiver.blocks(state) or limit is None or
-        state["known_tokens"] >= min(limit,state.get("measured_admission_ceiling",limit)) or
+        state["known_tokens"] >= min(limit,waiver_amendment.ceiling(db,item["spec"],state.get("measured_admission_ceiling",limit))) or
         (remaining is not None and remaining <= 0)):
         raise RuntimeError("pending worker blocked by usage or budget")
     soft = limit_policy.mode(db) == "soft"
@@ -50,7 +50,7 @@ def resume(db, origin, campaign, catalog, catalog_pin, menu, limit, dispatch, wo
             raise RuntimeError("worker already claimed")
     # After claim, ambiguity always stops. The admitted worker repeats all ordinary
     # token, launcher, workspace and evaluator checks before returning its result.
-    if soft and not limit_policy.begin(db, task, key, None, limit):
+    if soft and not limit_policy.begin(db, task, key, None, limit, repair_spec=item["spec"]):
         raise RuntimeError("worker admission denied after claim")
     report = dict(origin)
     del report["pending_worker"]

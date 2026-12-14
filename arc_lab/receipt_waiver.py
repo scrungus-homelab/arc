@@ -14,10 +14,18 @@ def report(db, known, unknown):
     if not rows:
         return {}
     waived = [op for op, incoming, _ in rows if incoming is None]
-    return dict(waived_unknown_operations=waived, waiver_history=[r[0] for r in rows],
+    state = dict(waived_unknown_operations=waived, waiver_history=[r[0] for r in rows],
                 blocking_unknown_attempts=unknown-len(waived),
                 measured_admission_ceiling=min(r[2] for r in rows),
                 exact_total_available=unknown == 0, guaranteed_headroom=None)
+    if exists(db, "waiver_repair_amendments"):
+        state["repair_amendments"] = [dict(approval=approval, waived=waived, operation=operation,
+                                            measured_ceiling=ceiling, reserved=bool(used))
+            for approval, waived, operation, ceiling, used in db.execute("""
+                SELECT w.approval,w.waived,w.repair_operation,w.ceiling,a.operation
+                FROM waiver_repair_amendments w LEFT JOIN codex_attempts a ON a.operation=w.repair_operation
+                ORDER BY w.rowid""")]
+    return state
 
 
 def blocks(state):

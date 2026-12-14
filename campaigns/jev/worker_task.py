@@ -78,7 +78,9 @@ def run_task(state, db, limit, profile, invoke, *, task_id=None, task="rank-key"
     if (state / "loop.db").exists():
         raise ValueError("worker requires a separate state directory")
     # Persist an exclusive admission marker before any provider action.
-    operation = str(uuid4())
+    from arc_lab import waiver_amendment
+    grant = waiver_amendment.grant(db, waiver_amendment.binding(spec))
+    operation = grant[0] if grant else str(uuid4())
     path = state / "worker.jsonl"
     with path.open("x") as journal:
 

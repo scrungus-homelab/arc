@@ -299,3 +299,31 @@ dispatch. A returned answer with matching settled usage acknowledges delivery.
 Only a recorded failure to create the wrapper releases the reason for a new
 admitted turn. An ambiguous send stays pending. Claims from an older installation
 without a matching handoff record appear as legacy unverified.
+
+### One repair after a waiver allowance is exhausted
+
+The operator can preview an amendment for one previously settled worker and one
+registered repair binding. Supply a fresh approval UUID and a separate fresh
+provider-operation UUID. The binding is the SHA-256 used by the registered
+repair admission (sorted-key JSON of its repair specification). Use the
+campaign directory that contains the meter.
+
+```sh
+terms=("$base" --campaign "$campaign" --waived "$original_operation"
+       --approval "$approval_uuid" --operation "$repair_operation_uuid"
+       --parent "$settled_worker" --binding "$repair_binding_sha256"
+       --amount "$measured_delta" --reason "$reason")
+python -m campaigns.jev.amend_waiver "${terms[@]}"
+python -m campaigns.jev.amend_waiver "${terms[@]}" --apply "$preview_sha256"
+```
+
+Preview opens the database read-only. Apply takes the same campaign directory
+lock as commission and verifies the ledger snapshot again. The delta extends
+the single historical waiver ceiling for that specific repair only. Any
+previous overrun consumes the difference. The amended ceiling must fit the
+original campaign cap. Actual usage may cross an admission threshold during
+a call. Other roles and operations keep their ordinary limits. The command
+does not select, queue or dispatch work. An already authorized pending repair
+uses its existing successor and independent grading path; the normal source,
+catalog, role, unknown-receipt and idle checks still apply. This narrow
+interface supports one amendment per waiver, with exact request replay.
