@@ -249,6 +249,8 @@ def run(db, commission, menu, planner, dispatch, *, max_trials=2, max_calls=2,
                                          output_sha=exc.audit[1], journal_sha=exc.audit[2], reason=exc.audit[3]))
             failed_worker = dict(task=task_id or operation, choice=key, worker=exc.audit[0],
                                  journal_sha256=exc.audit[2],reason=exc.audit[3],archive_ref=exc.audit[0])
+            if getattr(exc, "anchor_subtype", None):
+                failed_worker["anchor_subtype"] = exc.anchor_subtype
             state = "worker artifact rejected"
             break
         except DispatchBlocked as exc:

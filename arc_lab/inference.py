@@ -44,6 +44,7 @@ class Result:
 class Failure(RuntimeError):
     def __init__(self, kind, usage=Usage(), *, output_sha=None, subtype=None):
         super().__init__(kind)
+        self.source_edit_rejection = None
         self.subtype = subtype
         self.kind, self.usage, self.output_sha = kind, usage, output_sha
 

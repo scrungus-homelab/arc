@@ -299,3 +299,15 @@ dispatch. A returned answer with matching settled usage acknowledges delivery.
 Only a recorded failure to create the wrapper releases the reason for a new
 admitted turn. An ambiguous send stays pending. Claims from an older installation
 without a matching handoff record appear as legacy unverified.
+
+For rejected structured source edits, the private operation log distinguishes
+`missing_anchor` (zero exact matches) from `duplicate_anchor` (at least two,
+including overlapping matches). `edit_index` is zero-based.
+`section_envelope_sha256` hashes the exact ARC context bytes handed to the
+launcher; `source_sha256` pins the source text inside that context. Each
+validated edit has character lengths and, where its text occurs verbatim in
+the pinned source, the first zero-based Unicode character offset. An absent
+offset means the text was withheld. These private references permit local
+inspection against the pinned source without copying arbitrary new text into
+the log. They do not authorize applying any edit. The compact planner handoff
+contains only the rejection subtype and existing operation reference.

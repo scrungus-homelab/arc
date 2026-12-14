@@ -64,6 +64,8 @@ def resume(db, origin, campaign, catalog, catalog_pin, menu, limit, dispatch, wo
             limit_policy.reject_worker(db, task, key, *exc.audit)
         report.update(state="worker artifact rejected", failed_worker=dict(task=task,choice=key,worker=exc.audit[0],
                       journal_sha256=exc.audit[2],reason=exc.audit[3],archive_ref=exc.audit[0]))
+        if getattr(exc, "anchor_subtype", None):
+            report["failed_worker"]["anchor_subtype"] = exc.anchor_subtype
     else:
         pin = digest(encode(raw))
         if soft:

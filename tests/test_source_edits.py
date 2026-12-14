@@ -30,7 +30,7 @@ class SourceEdits(unittest.TestCase):
         def apply(edits): return source_edits.apply(self.context,dict(path=self.path,edits=edits))
         with self.assertRaisesRegex(ValueError,"overlapping"):
             apply([dict(old="main",new="main2"),dict(old="main()",new="other()")])
-        with self.assertRaisesRegex(ValueError,"missing_anchor"):
+        with self.assertRaisesRegex(ValueError,"duplicate_anchor"):
             apply([dict(old="n",new="N")])
         with self.assertRaisesRegex(ValueError,"source_size"):
             apply([dict(old="start",new="x"*32768)])

@@ -81,38 +81,49 @@ class Codex:
             raise Failure("deadline", observed) from exc
         except OSError as exc:
             raise Failure("transport_failure") from exc
-        if archive := getattr(record_launch, "archive", None):
-            archive(dict(worker_result.project(proc.stdout), exit_code=proc.returncode))
+        archive = getattr(record_launch, "archive", None)
+        transcript = dict(worker_result.project(proc.stdout), exit_code=proc.returncode) if archive else None
         try:
-            events = planner_events(proc.stdout)
-            observed = usage(events, successful_exit=proc.returncode == 0)
-        except (ValueError, UnicodeDecodeError):
-            raise Failure("invalid_provider_output") from None
-        if proc.returncode:
-            raise Failure("backend_exit", observed)
-        try:
-            message = [
-                e["item"]["text"]
-                for e in events
-                if e.get("type") == "item.completed"
-                and e["item"]["type"] == "agent_message"
-            ][-1]
-            if not any(e.get("type") == "turn.completed" for e in events):
-                raise ValueError
-            if edits and len(message.encode()) > source_edits.MAX_ENVELOPE:
-                raise source_edits.Rejected("envelope_size")
-            value = json.loads(message)
-            if edits:
-                if isinstance(value, dict) and set(value) == {"result"}:
-                    value = value["result"]
-                if worker_result.reason(value) is None:
-                    value = source_edits.apply(context, value)
-        except source_edits.Rejected as exc:
-            raise Failure("invalid_output", observed, output_sha=digest(proc.stdout), subtype=str(exc)) from None
-        except json.JSONDecodeError:
-            raise Failure("invalid_output", observed, output_sha=digest(proc.stdout), subtype="malformed_json") from None
-        except (AttributeError, KeyError, IndexError, TypeError, ValueError):
-            raise Failure("invalid_output", observed, output_sha=digest(proc.stdout)) from None
+            try:
+                events = planner_events(proc.stdout)
+                observed = usage(events, successful_exit=proc.returncode == 0)
+            except (ValueError, UnicodeDecodeError):
+                raise Failure("invalid_provider_output") from None
+            if proc.returncode:
+                raise Failure("backend_exit", observed)
+            try:
+                message = [
+                    e["item"]["text"]
+                    for e in events
+                    if e.get("type") == "item.completed"
+                    and e["item"]["type"] == "agent_message"
+                ][-1]
+                if not any(e.get("type") == "turn.completed" for e in events):
+                    raise ValueError
+                if edits and len(message.encode()) > source_edits.MAX_ENVELOPE:
+                    raise source_edits.Rejected("envelope_size")
+                value = json.loads(message)
+                if edits:
+                    if isinstance(value, dict) and set(value) == {"result"}:
+                        value = value["result"]
+                    if worker_result.reason(value) is None:
+                        value = source_edits.apply(context, value)
+            except source_edits.AnchorRejected as exc:
+                diagnostic = dict(exc.diagnostic, section_envelope_sha256=digest(encode(context)))
+                if transcript is not None:
+                    transcript["source_edit_rejection"] = diagnostic
+                failure = Failure("invalid_output", observed, output_sha=digest(proc.stdout), subtype=str(exc))
+                failure.source_edit_rejection = diagnostic
+                raise failure from None
+            except source_edits.Rejected as exc:
+                raise Failure("invalid_output", observed, output_sha=digest(proc.stdout), subtype=str(exc)) from None
+            except json.JSONDecodeError:
+                raise Failure("invalid_output", observed, output_sha=digest(proc.stdout), subtype="malformed_json") from None
+            except (AttributeError, KeyError, IndexError, TypeError, ValueError):
+                raise Failure("invalid_output", observed, output_sha=digest(proc.stdout)) from None
+        finally:
+            if archive:
+                archive(transcript)
         return Result(value, observed, digest(proc.stdout))
 
 

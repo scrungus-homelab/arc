@@ -208,6 +208,8 @@ def perform(path, op, packet, role, invoke, seeds=None):
             ).fetchone()[0]
             phase = "unknown" if known is None else "failed"
             value = dict(reason=type(exc).__name__)
+            if getattr(exc, "source_edit_rejection", None):
+                value["anchor_subtype"] = exc.subtype
         with db:
             if role["role"] == "worker" and phase != "answered":
                 db.execute(
