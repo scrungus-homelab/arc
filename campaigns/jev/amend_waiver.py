@@ -15,6 +15,7 @@ def main():
     for name in ("campaign","waived","approval","operation","parent","binding","reason"):
         parser.add_argument("--"+name,required=True)
     parser.add_argument("--amount",required=True,type=int)
+    parser.add_argument("--reference-tokens",type=int,help="planned measured reference; required when positive room remains")
     parser.add_argument("--apply",metavar="PREVIEW_SHA256")
     a=parser.parse_args()
     base=a.base.resolve(strict=True)
@@ -24,7 +25,7 @@ def main():
         uri=(base/"codex-campaign.sqlite3").as_uri()+"?mode="+("rw" if a.apply is not None else "ro")
         with closing(sqlite3.connect(uri,uri=True)) as db:
             print(json.dumps(prepare(db,a.campaign,a.waived,a.approval,a.operation,a.parent,
-                                     a.binding,a.amount,a.reason,a.apply)))
+                                     a.binding,a.amount,a.reason,a.apply,a.reference_tokens)))
     finally:
         os.close(lock)
 

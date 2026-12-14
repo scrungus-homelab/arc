@@ -26,14 +26,32 @@ def ceiling(db, spec, ordinary):
     return row[1] if row else ordinary
 
 
-def prepare(db, campaign, waived, approval, operation, parent, pin, amount, reason, expect=None):
+def registered(db, campaign, pair):
+    """Accept only a queued spec from a hash-verified, committed ARC campaign report."""
+    if exists(db,"catalog_handoffs"):
+        for task, sha, raw in db.execute("""SELECT task,origin_sha,origin FROM catalog_handoffs
+                JOIN campaign_reports ON sha=origin_sha WHERE phase='queued'"""):
+            if hashlib.sha256(raw).hexdigest()!=sha:
+                raise ValueError("changed registered checkpoint")
+            report=json.loads(raw)
+            item=report["pending_worker"]
+            if (report["campaign_id"]==campaign and item["task"]==task
+                    and item["choice"]=="worker:"+item["spec"]["id"] and binding(item["spec"])==pair):
+                return
+    raise ValueError("no verified queued repair binding")
+
+
+def prepare(db, campaign, waived, approval, operation, parent, pin, amount, reason, expect=None, reference=None):
     from .token_usage import summary
     for identity in (campaign, waived, approval, operation, parent):
         if str(UUID(identity)) != identity:
             raise ValueError("canonical UUID required")
     if not re.fullmatch("[a-f0-9]{64}", pin) or not reason.strip() or len(reason)>500 or not 0 < amount < 2**63:
         raise ValueError("invalid amendment terms")
-    terms = json.dumps([campaign,waived,approval,operation,parent,pin,amount,reason])
+    if reference is not None and (type(reference) is not int or not 0 < reference < 2**63):
+        raise ValueError("positive measured reference required")
+    fields = [campaign,waived,approval,operation,parent,pin,amount,reason]
+    terms = json.dumps(fields if reference is None else fields+[reference])
     with db:
         db.execute("BEGIN IMMEDIATE" if expect is not None else "BEGIN")
         if exists(db, TABLE):
@@ -53,7 +71,11 @@ def prepare(db, campaign, waived, approval, operation, parent, pin, amount, reas
         previous=rows[0][1]
         limit=previous+amount
         state=summary(db)
-        if blocks(state) or not previous <= state["known_tokens"] < limit or limit>int(scope[1]):
+        known=state["known_tokens"]
+        if known < previous and (reference is None or previous-known >= reference or limit-known != reference):
+            raise ValueError("reference must exceed residual and delta must equal its shortfall")
+        registered(db,campaign,(parent,pin))
+        if blocks(state) or known >= limit or limit>int(scope[1]):
             raise ValueError("unresolved, exhausted or over-cap amendment")
         if (not exists(db,"codex_roles") or not db.execute("""SELECT 1 FROM codex_attempts JOIN codex_roles USING(operation)
                  WHERE operation=? AND role='worker' AND input_total IS NOT NULL""",(parent,)).fetchone()

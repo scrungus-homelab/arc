@@ -300,7 +300,7 @@ Only a recorded failure to create the wrapper releases the reason for a new
 admitted turn. An ambiguous send stays pending. Claims from an older installation
 without a matching handoff record appear as legacy unverified.
 
-### One repair after a waiver allowance is exhausted
+### One repair when the waiver allowance is insufficient
 
 The operator can preview an amendment for one previously settled worker and one
 registered repair binding. Supply a fresh approval UUID and a separate fresh
@@ -316,6 +316,14 @@ terms=("$base" --campaign "$campaign" --waived "$original_operation"
 python -m campaigns.jev.amend_waiver "${terms[@]}"
 python -m campaigns.jev.amend_waiver "${terms[@]}" --apply "$preview_sha256"
 ```
+
+The binding must match the repair spec in a queued worker handoff whose
+checkpoint digest is registered in this campaign. A syntactically valid hash
+alone is insufficient. When measured headroom remains, include
+`--reference-tokens N` in both invocations. N must exceed the remaining
+headroom, and the requested delta must equal the shortfall. For example,
+4,300 remaining against a reference of 11,052 permits a delta of 6,752.
+The reference is an admission estimate, not a mid-call spending limit.
 
 Preview opens the database read-only. Apply takes the same campaign directory
 lock as commission and verifies the ledger snapshot again. The delta extends

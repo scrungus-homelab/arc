@@ -28,8 +28,13 @@ class Amendment(unittest.TestCase):
         self.original=list(self.db.execute("SELECT * FROM receipt_waivers"))
         self.assertTrue(meter.reserve(self.db,"last",100))
         self.settle("last",13)
-        self.spec={"repair":{"original_worker":self.parent,"scope":"fixture"}}
+        self.spec={"id":"job-fixture-repair","repair":{"original_worker":self.parent,"scope":"fixture"}}
         self.pair=amend.binding(self.spec)
+        from arc_lab import pending_worker,bounded_loop
+        registered=dict(campaign_id=self.scope,pending_worker=dict(task=str(uuid4()),choice="worker:job-fixture-repair",spec=self.spec))
+        pending_worker.save(self.db,registered)
+        self.db.execute("INSERT INTO campaign_reports VALUES(?)",(bounded_loop.digest(bounded_loop.encode(registered)),))
+        self.db.commit()
 
     def settle(self,op,total):
         self.assertTrue(meter.observe(self.db,op,"thread-"+op,dict(input_tokens=total-1,output_tokens=1)))
@@ -122,3 +127,26 @@ class Amendment(unittest.TestCase):
         self.assertEqual(calls,[choice])
         self.assertFalse(self.admit())
         self.assertEqual(meter.summary(self.db)["known_tokens"],26)
+
+    def test_insufficient_reference_and_scoped_replay(self):
+        # Replace setup with a synthetic history matching the requested pre-admission arithmetic.
+        with self.db:
+            self.db.execute("UPDATE campaign_scope SET token_limit='9000000'")
+            self.db.execute("UPDATE codex_attempts SET input_total=8652622,output_total=1 WHERE operation=?", (self.parent,))
+            self.db.execute("UPDATE codex_attempts SET input_total=36,output_total=1 WHERE operation='last'")
+            self.db.execute("UPDATE receipt_waivers SET known_at_waiver=8652623,allowance=4337,measured_ceiling=8656960")
+        self.assertEqual(meter.summary(self.db)["known_tokens"],8652660)
+        terms=["--reference-tokens","11052"]
+        self.cli(amount=6752,ok=False)
+        self.cli(*terms,amount=6751,ok=False)
+        self.cli(*terms,"--binding","0"*64,amount=6752,ok=False)
+        preview=self.cli(*terms,amount=6752)
+        self.assertEqual(preview["ceiling"],8663712)
+        self.cli(*terms,"--apply",preview["preview"],amount=6752)
+        def scoped(op):
+            return meter.reserve(self.db,op,9000000,profile=self.profile,repair=self.pair)
+        self.assertTrue(scoped(self.op))
+        self.settle(self.op,2)
+        self.assertFalse(scoped(self.op))
+        self.assertFalse(scoped(str(uuid4())))
+        self.assertTrue(meter.reserve(self.db,"separate-authorized-fixture",9000000))
