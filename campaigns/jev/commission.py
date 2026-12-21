@@ -296,6 +296,10 @@ def dispatch(key, base):
 
 
 def main():
+    import sys
+    if sys.argv[1:2]==["scoped-k3s-preflight"]:
+        from .scoped_preflight import main as scoped_main
+        return scoped_main(sys.argv[2:])
     parser = argparse.ArgumentParser()
     parser.add_argument("base", type=Path)
     parser.add_argument("state", type=Path)
@@ -306,6 +310,8 @@ def main():
     parser.add_argument("--continuation-trials", type=int, choices=range(1,13), help="maximum registered trials in a scoped serial continuation (default 1)")
     parser.add_argument("--emergency-max-calls", type=int, help="optional per-tranche planner safety stop")
     parser.add_argument("--role-config", type=Path, help="JSON with independent mastermind and worker model/effort pairs")
+    parser.add_argument("--bootstrap-release", help="Offer the pinned disposable environment rehearsal to the planner")
+    parser.add_argument("--bootstrap-require",action="append",default=[],choices=("project_instructions","private_input","live_provider","gpu"))
     parser.add_argument("--offer-environment-review", action="store_true", help="offer the registered environment proposal to the serial planner")
     parser.add_argument("--accepted-source", type=Path, help="campaign-local accepted Git store for the serial CLI arity worker")
     parser.add_argument("--worker-task", choices=["rank-key", "shortlist-patch", "jev-cli-arity"], help="separately admit one offline-evaluated coding artifact")
@@ -323,6 +329,7 @@ def main():
     parser.add_argument("--recall-evidence", action="append", default=[])
     for role in ("mastermind", "worker"):
         parser.add_argument("--" + role + "-backend", choices=tuple(BACKENDS), default="codex")
+    parser.add_argument("--include-scoped-k3s-evidence",action="store_true",help="Include same-campaign synthetic k3s observations in environment review")
     args = parser.parse_args()
     if args.continuation_trials is not None and (not args.continuation or args.resume_dec3 or args.async_policy
             or args.set_token_limit_mode or args.worker_task or args.dry_scan):
@@ -357,6 +364,8 @@ def main():
         async_config = async_workers.policy(args.async_policy, args.async_policy_sha256, catalog)
         if args.emergency_max_calls is not None:
             async_config["planner_calls"] = min(async_config["planner_calls"], args.emergency_max_calls)
+    if (args.bootstrap_release and not args.offer_environment_review) or (args.bootstrap_require and not args.bootstrap_release):
+        raise ValueError("bootstrap needs an explicitly offered review and release")
     if args.offer_environment_review and (not args.accepted_source or args.async_policy or args.worker_only):
         parser.error("environment proposals require a serial mixed accepted-source commission")
     if args.accepted_source and not accepted_async and not (catalog or args.enable_worker_task == "jev-cli-arity"):
@@ -645,8 +654,32 @@ def main():
             environment_offer = environment_review.offer(review_db)
             if environment_offer:
                 menu[environment_review.ACTION] = environment_offer["objective"]
-                commission["environment_review"] = environment_offer
+                commission["environment_review"] = dict(environment_offer)
+                if args.bootstrap_release:
+                    spec=environment_review.contract(environment_offer["proposed"],args.bootstrap_release,args.bootstrap_require)
+                    previous=environment_review.bootstrap.latest(review_db,environment_offer["proposed"])
+                    if previous and not set(previous["contract"]["required"]).issubset(spec["required"]):
+                        raise ValueError("cannot weaken registered bootstrap requirements")
+                    commission["environment_review"]["contract"]=spec
+                    if not review_db.execute("SELECT 1 FROM environment_bootstrap WHERE attempt=?",
+                                             (environment_review.bootstrap.attempt_id(spec),)).fetchone():
+                        menu["preflight-cargo-feedback"]="Run the registered disposable offline worker bootstrap checks; return evidence for review."
+        def prepare_review_packet(packet):
+            if args.compact_handoff:
+                packet=compact(packet,args.recall_evidence)
+            if environment_offer and "task_id" not in packet:
+                record=environment_review.bootstrap.latest(review_db,environment_offer["proposed"])
+                if record:
+                    packet=dict(packet,environment_bootstrap=record)
+                from arc_lab.k3s_bootstrap import planner_evidence
+                observed=planner_evidence(review_db) if args.include_scoped_k3s_evidence else None
+                if observed:
+                    packet=dict(packet,k3s_bootstrap=observed)
+            return packet
         def dispatch_selected(key, task_id=None, prediction=None):
+            if environment_offer and key=="preflight-cargo-feedback" and key in menu:
+                result=environment_review.preflight(review_db,spec)
+                return result,result
             if environment_offer and key == environment_review.ACTION:
                 result = environment_review.propose(review_db,environment_offer,prediction)
                 return result,result
@@ -743,7 +776,7 @@ def main():
                         lookup=recall_delta if args.compact_handoff else None,
                         attach_lookup=attach_recall if args.compact_handoff else None,
                         checkpoint_packet=checkpoint if args.compact_handoff else None,
-                        prepare_packet=(lambda packet: compact(packet,args.recall_evidence)) if args.compact_handoff else None,
+                        prepare_packet=prepare_review_packet if args.compact_handoff or environment_offer else None,
                         launch_check=readiness("mastermind"),
                         observe_planner=(lambda packet, account: plan(packet, account, roles["mastermind"])) if args.role_config or custom_backend else plan,
                         max_trials=trial_limit, note_choices=("specify_build",),
