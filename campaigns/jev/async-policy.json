@@ -6,7 +6,6 @@
   "worker_exposure": 16000,
   "dependencies": {
     "job-field-id": [],
-    "job-cli-arity": [],
     "job-field-scope": ["job-field-id"]
   }
 }
