@@ -3,6 +3,7 @@
 import json
 import os
 import signal
+import re
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -48,6 +49,14 @@ class Handler(BaseHTTPRequestHandler):
         if self.path in STATIC:
             p = Path(__file__).with_name(STATIC[self.path])
             return self.send(200, p.read_bytes(), TYPES[p.suffix[1:]])
+        match = re.fullmatch("/receipts/([a-f0-9]{64})", self.path)
+        if match:
+            with connect() as db:
+                row = db.execute("""SELECT u.receipt FROM arc_usage u
+                    JOIN arc_work w ON w.operation::text=u.operation AND w.campaign=u.campaign
+                    WHERE w.state='finished' AND w.evidence=%s AND u.role='fixture'""",
+                    (match[1],)).fetchone()
+            return self.send(200, row["receipt"]) if row else self.send(404, {})
         if self.path != "/api":
             return self.send(404, {})
         try:

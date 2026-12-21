@@ -51,6 +51,12 @@ function draw(data) {
     const meter=add(card,"progress"); meter.max=limit||1; meter.value=c.spent;
     add(card,"p",fmt(c.spent)+" / "+fmt(c.budget)+(c.mode==="fixture"?" test units":" tokens"));
     if (c.ceiling!==null || c.unknowns) add(card,"small","Effective limit "+fmt(limit)+" · "+c.unknowns+" unknown receipts");
+    if(c.history_counts) {
+      const history=add(card,"details");
+      add(history,"summary","Imported history");
+      for(const [kind,count] of Object.entries(c.history_counts)) add(history,"div",kind+" · "+fmt(count));
+      add(history,"small","Snapshot "+c.source_digest);
+    }
     const nav=add(card,"nav");
     const actions=c.desired==="running"?["pause","stop"]:c.desired==="stopped"?[]:["configure","budget","stop"];
     if(c.desired==="paused" && !c.blockers.length && c.mode==="fixture" && data.fixtures)
@@ -59,7 +65,10 @@ function draw(data) {
   }
   for(const w of data.work) {
     const row=add(trials,"tr");
-    for(const v of [w.campaign,w.operation,w.state,w.release,w.evidence||"Pending"]) add(row,"td",v);
+    for(const v of [w.campaign,w.operation,w.state,w.release]) add(row,"td",v);
+    const td=add(row,"td");
+    if(w.evidence) add(td,"a",w.evidence.slice(0,16)).href="/receipts/"+w.evidence;
+    else td.textContent="No receipt";
   }
   if(!data.work.length) add(add(trials,"tr"),"td","No trials yet").colSpan=5;
   for(const a of data.audit) add(audit,"div",[a.campaign,a.action,a.reason,new Date(a.created).toLocaleString()].join(" · "));

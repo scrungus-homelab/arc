@@ -9,7 +9,7 @@ from .storage import audit, digest, encode, store
 
 LEADER = 12401655
 VISIBLE = """name,repository,package,mode,desired,activity,config,blockers,revision,
-             approved,budget,ceiling,spent,unknowns,source_digest,updated,last_turn"""
+             approved,budget,ceiling,spent,unknowns,source_digest,updated,last_turn,report->'counts' AS history_counts"""
 MAX = 2**53 - 1
 
 
@@ -109,7 +109,7 @@ def change(db, data, source, fixtures=False):
                     or not fixtures
                 ):
                     raise ValueError("campaign is not eligible")
-                if row["spent"] >= row["budget"]:
+                if row["spent"] >= min(row["budget"], row["ceiling"] if row["ceiling"] is not None else MAX):
                     raise ValueError("allowance exhausted")
                 if action == "approve":
                     row["approved"] = row["revision"]
@@ -243,6 +243,17 @@ class Coordinator:
             spec = work["spec"]
             name = work["campaign"]
             if work["state"] == "reserved":
+                owner = self.db.execute(
+                    "SELECT desired FROM arc_campaign WHERE name=%s FOR UPDATE", (name,)
+                ).fetchone()
+                if owner["desired"] != "running":
+                    self.db.execute(
+                        "UPDATE arc_work SET state='failed',updated=now() WHERE operation=%s", (op,)
+                    )
+                    self.db.execute(
+                        "UPDATE arc_campaign SET activity=desired,updated=now() WHERE name=%s", (name,)
+                    )
+                    return
                 self.db.execute(
                     "UPDATE arc_work SET state='dispatching',updated=now() WHERE operation=%s",
                     (op,),

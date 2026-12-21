@@ -152,3 +152,21 @@ class Controller(unittest.TestCase):
             path.write_bytes(b"different")
             with self.assertRaises(ValueError):
                 save()
+
+    def test_pause_before_dispatch(self):
+        self.enable()
+        op = self.leader.reserve()
+        self.change("pause", revision=2)
+        self.leader.reconcile(op)
+        self.assertEqual(self.jobs.sent, [])
+        row = self.control.campaigns(self.db)[0]
+        self.assertEqual((row["activity"], row["spent"]), ("paused", 0))
+
+    def test_crash_at_intent_never_resubmits(self):
+        self.enable()
+        op = self.leader.reserve()
+        self.db.execute("UPDATE arc_work SET state='dispatching' WHERE operation=%s", (op,))
+        self.jobs.outcome = "unknown"
+        self.leader.reconcile(op)
+        self.assertEqual(self.jobs.sent, [])
+        self.assertEqual(self.control.campaigns(self.db)[0]["activity"], "blocked")

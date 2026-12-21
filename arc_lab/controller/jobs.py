@@ -94,6 +94,18 @@ class Kubernetes:
             encode(spec)
         ):
             return "unknown", {}
+        # Verify the workload itself. An annotation alone is insufficient evidence.
+        pod = job["spec"]["template"]["spec"]
+        containers = pod.get("containers", [])
+        if len(containers) != 1 or pod.get("initContainers") or pod.get("automountServiceAccountToken") is not False:
+            return "unknown", {}
+        container = containers[0]
+        command = container.get("command", [])
+        if (container.get("image") != spec["executor"]["image"]
+                or len(command) != 6 or command[:4] != ["python3","-I","-B","-c"]
+                or digest(command[4].encode()) != spec["executor"]["program"]
+                or command[5] != "512" or container.get("args")):
+            return "unknown", {}
         conditions = {
             c["type"]
             for c in job.get("status", {}).get("conditions", [])
