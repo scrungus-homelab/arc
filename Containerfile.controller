@@ -2,6 +2,7 @@ FROM docker.io/library/python@sha256:59ce5371bb6eb927616f5882ac7a38a9230df547ef1
 WORKDIR /app
 COPY requirements-controller.txt .
 RUN python -m pip install --no-cache-dir -r requirements-controller.txt
+RUN useradd --uid 65532 --no-create-home --home-dir /tmp --shell /usr/sbin/nologin arc
 COPY arc_lab ./arc_lab
 USER 65532:65532
 ENTRYPOINT ["python3","-B","-m","arc_lab.controller","serve"]
