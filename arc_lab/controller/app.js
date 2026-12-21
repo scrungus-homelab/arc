@@ -21,8 +21,10 @@ function edit(action, c = {}) {
     [c.name,c.repository,c.mode,c.package,c.config.objective,c.config.model,
      (c.config.turns||0)+" trials",fmt(c.budget)+" current budget"].filter(Boolean).join(" · ") :
     "New campaigns start paused.";
+  if(action==="create" && !overview.fixtures)
+    byId("context").textContent="First enroll a dedicated product deploy key. New campaigns start paused and require a reviewed policy.";
   byId("error").textContent = "";
-  const values = {mode:overview.fixtures?"fixture":"subscription",turns:1,budget:c.budget??0,...c.config};
+  const values = {model:overview.fixtures?"fixture":"subscription-default",mode:overview.fixtures?"fixture":"subscription",turns:1,budget:c.budget??0,...c.config};
   for (const el of form.querySelectorAll("[name]")) {
     el.disabled = ![...(fields[action]||[]),"reason"].includes(el.name);
     el.parentElement.hidden = el.disabled;
@@ -33,6 +35,7 @@ function edit(action, c = {}) {
 }
 function draw(data) {
   overview=data;
+  for(const item of byId("models").options) item.disabled=(item.value!=="subscription-default" && !data.fixtures);
   byId("release").textContent="Release "+data.framework;
   byId("status").textContent=(data.fixtures?"Staging · Synthetic trials use one test unit each. ":"")+
     (data.subscription==="configured"?"Subscription runtime configured. Each campaign requires approval.":"Subscription inference blocked. No provider calls.");
@@ -68,7 +71,7 @@ function draw(data) {
     }
     if(c.mode==="subscription") {
       add(card,"small",c.key_registered?"Repository key mounted":"Repository key required");
-      if(!c.eligible) add(card,"p","Live start unavailable. Check policy, unresolved work and allowance.","warning");
+      if(c.desired==="paused" && !c.eligible) add(card,"p","Live start unavailable. Check policy, unresolved work and allowance.","warning");
     }
     const nav=add(card,"nav");
     const actions=c.desired==="running"?["pause","stop"]:c.desired==="stopped"?[]:["configure","budget","stop"];

@@ -20,11 +20,11 @@
 <p id="context"></p>
 <label>Campaign name<input name="name" required maxlength="63"></label>
 <label>Repository<input name="repository" placeholder="owner/project" required></label>
-<label>Backend<select name="mode"><option value="subscription">Subscription · locked</option><option value="fixture">Synthetic rehearsal</option></select></label>
+<label>Backend<select name="mode"><option value="subscription">Codex subscription</option><option value="fixture">Synthetic rehearsal</option></select></label>
 <label>Reviewed package commit<input name="package" minlength="40" maxlength="40"></label>
 <label>Objective<textarea name="objective" required maxlength="2000"></textarea></label>
 <label>Model<input name="model" list="models" required></label>
-<datalist id="models"><option value="fixture">CPU only</option><option value="native-sandbox">Offline mastermind and worker</option></datalist>
+<datalist id="models"><option value="subscription-default">Subscription default</option><option value="fixture">CPU only</option><option value="native-sandbox">Offline mastermind and worker</option></datalist>
 <label>Trials per approval<input name="turns" type="number" min="1" max="100" required></label>
 <label>Token budget<input name="budget" type="number" min="0" required></label>
 <label>Reason<input name="reason" required maxlength="500"></label>
