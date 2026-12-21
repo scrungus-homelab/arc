@@ -25,3 +25,5 @@ Setup approves one submission. The job prints its campaign report, including whi
 ARC includes synthetic lookup, counting, and signal experiments. You can inspect rejected trials alongside accepted ones and export a campaign with its evaluator and replay instructions. To use this early-stage release for a new research domain, supply a baseline, data, and evaluator before a prompt can produce meaningful measurements.
 
 For campaign commands, evidence export, and optional execution environments, see the [operator guide](docs/operator-guide.md). For implementation decisions and known limitations, see the [development notes](DEVELOPMENT.md).
+
+See [Research branches and production changes](docs/research-integration.md) for campaign registration, upstream polling and draft production PRs.

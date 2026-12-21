@@ -135,6 +135,12 @@ class AcceptedTip:
 
     def candidate_commit(self,parent,objects):
         tree = self.git("rev-parse", parent+"^{tree}").decode().strip()
+        tree = self.replace_tree(tree, objects)
+        candidate = self.git("-c","user.name=ARC","-c","user.email=arc@localhost",
+                             "commit-tree",tree,"-p",parent,"-m","ARC campaign candidate").decode().strip()
+        return candidate
+
+    def replace_tree(self, tree, objects):
         def replace(tree, prefix, changes):
             entries = self.git("ls-tree", "-z", tree).split(b"\0")[:-1]
             result = []
@@ -148,10 +154,7 @@ class AcceptedTip:
                     oid = replace(oid, path+"/", changes)
                 result.append(f"{mode} {kind} {oid}\t".encode()+name+b"\0")
             return self.git("mktree", "-z", data=b"".join(result)).decode().strip()
-        tree = replace(tree, "", objects)
-        candidate = self.git("-c","user.name=ARC","-c","user.email=arc@localhost",
-                             "commit-tree",tree,"-p",parent,"-m","ARC campaign candidate").decode().strip()
-        return candidate
+        return replace(tree, "", objects)
 
     def finish(self, job, edits, grade):
         """Trusted collector supplies changed regular-file bytes. grade runs outside worker."""

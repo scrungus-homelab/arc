@@ -64,6 +64,11 @@ def prepare(directory, repository, campaign, job, packet, resolves=None, forbid_
         buf = io.BytesIO()
         with tarfile.open(fileobj=buf, mode="w") as archive:
             archive.add(tree, arcname=".")
+        if path == "src/lib.rs" and "field" in packet:
+            packet["instructions"] = (
+                f'Append .filter(|s| k != "{packet["field"]}" || !s.trim().is_empty()) '
+                'immediately after filter(|s| !s.is_empty()). Preserve other filters and formatting.')
+            packet.pop("response", None)
         packet.update(environment_revision=environment_pin, pre_submission_check="offline locked cargo check", source=source.decode(), base_sha256=product.sha(source), revision=row["base"],
                       instructions=f"Return JSON with path,base_sha256,source (complete replacement for {path}). "+packet.get("instructions", packet["task"]))
         dependencies = io.BytesIO()

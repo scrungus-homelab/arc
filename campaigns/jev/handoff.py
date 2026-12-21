@@ -9,7 +9,7 @@ from arc_lab.bounded_loop import digest, encode
 PACKET_BYTES = 65536
 DECISION_ROOM = 8192
 PIN = re.compile(r"[a-f0-9]{64}")
-PROTECTED = set("""bounds budget_reconciliation planner_budget remaining_trial_slots status
+PROTECTED = set("""accepted_catalog_sha256 research_repository bounds budget_reconciliation planner_budget remaining_trial_slots status
 product_objective product_priority_review architecture_clarification completed_choices
 worker_catalog_sha256 pending_tasks role_profiles enabled_worker_task current_product_state verified_product_update
 backend_observation_scope worker_checkpoint_sha256 research_checkpoint_sha256""".split())

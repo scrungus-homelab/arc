@@ -51,15 +51,28 @@ def evaluate(answer):
     }
 
 
-def run_task(state, db, limit, profile, invoke, *, task_id=None, task="rank-key", prediction=None, spec=None, catalog_pin=None, launch_check=None, repair_seed=None, original_spec=None, accepted_directory=None):
+def run_task(state, db, limit, profile, invoke, *, task_id=None, task="rank-key", prediction=None, spec=None, catalog_pin=None, launch_check=None, repair_seed=None, original_spec=None, accepted_directory=None, integration=None):
     from . import shortlist_patch, product_worker, task_catalog
+    if integration:
+        research, view, decision = integration
+        path, = view["conflicts"]
+        if path not in ("src/main.rs", "src/lib.rs"):
+            raise ValueError("unsupported conflict")
+        spec = dict(id=task, evaluator="upstream-conflict", path=path)
     if spec is None and task not in ("rank-key", "shortlist-patch", "jev-cli-arity"):
         raise ValueError("unregistered worker task")
     if task == "shortlist-patch":
         from pathlib import Path
         if shortlist_patch.checksum(Path(shortlist_patch.__file__).read_bytes()) != "c361ad83d13d4f58d512f34ae9a374367530f57674d1bb7c0eabb4b63f010e53":
             raise ValueError("registered evaluator changed")
-    if spec is not None:
+    if integration:
+        merged, conflicts = research.merge_tree(view["tip"], view["main"])
+        if conflicts != [path]:
+            raise ValueError("conflict changed")
+        packet = dict(path=path, task="Resolve this conflict, retaining both intended behaviors.",
+                      prediction=decision["prediction"], upstream=view["main"],
+                      untrusted_merge=research.git("show", merged+":"+path).decode())
+    elif spec is not None:
         packet = task_catalog.packet(original_spec or spec, prediction)
         if "repair" in spec:
             from . import candidate_repair
@@ -112,11 +125,11 @@ def run_task(state, db, limit, profile, invoke, *, task_id=None, task="rank-key"
             scorer = spec is not None and spec["evaluator"] == accepted_scorer.ID
             arity = task == "jev-cli-arity" or spec and spec["evaluator"] == task_catalog.ARITY
             field = spec is not None and spec["evaluator"] == task_catalog.FIELD
-            if not (arity or scorer or field) or spec and "repair" in spec or profile.get("backend") != "codex-snapshot" or not launch_check:
+            if not (arity or scorer or field or integration) or spec and "repair" in spec or profile.get("backend") != "codex-snapshot" or not launch_check:
                 raise ValueError("accepted-source profile requires scoped CLI arity admission")
             campaign = db.execute("SELECT campaign_id FROM campaign_scope WHERE singleton=1").fetchone()[0]
             accepted, seed, dependencies = accepted_arity.prepare(accepted_directory, os.environ["ARC_JEV_PRODUCT_REPO"],
-                                                    campaign, task_id or operation, packet, grader_pin=accepted_scorer.verify(spec) if scorer else
+                                                    campaign, task_id or operation, packet, grader_pin=provenance["task_sha256"] if integration else accepted_scorer.verify(spec) if scorer else
                                                     product_worker.sha(Path(accepted_field.__file__).read_bytes()+spec["evaluator_sha256"].encode()+spec["field"].encode()) if field else None, path=packet["path"])
         if not token_usage.reserve(db, operation, limit, profile=profile,task_id=task_id,
                 **({"repair": (spec["repair"]["original_worker"], product_worker.sha(json.dumps(spec["repair"],sort_keys=True).encode()))}
@@ -164,7 +177,21 @@ def run_task(state, db, limit, profile, invoke, *, task_id=None, task="rank-key"
                 try:
                     if spec and "repair" in spec:
                         answer = candidate_repair.grade_answer(answer, spec["repair"])
-                    if accepted is not None:
+                    if integration:
+                        target = spec["path"]
+                        if (packet["revision"] != view["tip"] or answer["path"] != target or
+                                answer["base_sha256"] != packet["base_sha256"]):
+                            raise ValueError("outside registered product source")
+                        result = research.act(view, "upstream:adapt", decision["rationale"],
+                                              json.dumps({target: "research"}),
+                                              (target, answer["source"].encode()))
+                        passed = result["outcome"] == "accepted"
+                        with accepted.db:
+                            accepted.db.execute("UPDATE jobs SET state=?,candidate=?,receipt=? WHERE id=?",
+                                ("integrated" if passed else "rejected", result.get("candidate"),
+                                 product_worker.sha(json.dumps(result,sort_keys=True).encode()), task_id or operation))
+                        artifact = dict(result, verdict="passed" if passed else "failed")
+                    elif accepted is not None:
                         artifact = (accepted_scorer.evaluate(accepted, task_id or operation, answer, spec) if scorer
                                     else accepted_field.evaluate(accepted, task_id or operation, answer, spec) if field
                                     else accepted_arity.evaluate(accepted, task_id or operation, answer))

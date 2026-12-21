@@ -8,7 +8,7 @@ def evaluate(store, job, answer, spec):
     path = field.PATH
     old = store.git("show", entry["base"] + ":" + path)
     name = spec["field"]
-    choices = [f'filter(|s| !s.is_empty() && (k != "{name}" || !s.{method}().is_empty()))'
+    choices = [field.ANCHOR + f'.filter(|s| k != "{name}" || !s.{method}().is_empty())'
                for method in ("trim", "trim_start", "trim_end")]
     if (answer["path"] != path or answer["base_sha256"] != product.sha(old)
             or old.count(field.ANCHOR.encode()) != 1 or answer["source"] not in

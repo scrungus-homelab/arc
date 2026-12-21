@@ -17,7 +17,8 @@ CATALOG = {k:dict(id=k, objective=v, evaluator="accepted-rust@1") for k,v in OBJ
 
 
 class Progression:
-    def __init__(self, directory, campaign):
+    def __init__(self, directory, campaign, catalog=None):
+        self.catalog = catalog
         self.directory = Path(directory).resolve()
         self.repository = Path(os.environ["ARC_JEV_PRODUCT_REPO"]).resolve(strict=True)
         self.campaign = campaign
@@ -47,6 +48,15 @@ class Progression:
             store.db.close()
 
     def prepare(self, name, decision, prediction, conflict):
+        if self.catalog:
+            from . import task_catalog, research
+            spec = self.catalog[name]
+            packet = task_catalog.packet(spec, prediction)
+            store, seed, vendor = accepted_arity.prepare(
+                self.directory, self.repository, self.campaign, decision, packet,
+                path=packet["path"], grader_pin=research.field_pin(spec["field"]))
+            store.db.close()
+            return packet, (seed, vendor)
         packet = product_worker.packet(prediction)
         packet.update(task=OBJECTIVES[name], decision_id=decision, action=name)
         store, seed, vendor = accepted_arity.prepare(self.directory,self.repository,self.campaign,
@@ -57,6 +67,9 @@ class Progression:
     def grade(self, name, packet, answer):
         store=self.store()
         try:
+            if self.catalog:
+                from . import accepted_field
+                return accepted_field.evaluate(store, packet["decision_id"], answer, self.catalog[name])
             return accepted_arity.evaluate(store,packet["decision_id"],answer,forbid_unsafe=name=="crate-lint")
         finally:
             store.db.close()

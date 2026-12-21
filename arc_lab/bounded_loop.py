@@ -30,11 +30,13 @@ def digest(data):
 
 def run(db, commission, menu, planner, dispatch, *, max_trials=2, max_calls=2,
         token_limit=None, observe_planner=None, campaign_db=None, campaign_id=None,
-        emergency_max_calls=None, task_dispatch=None, predicted_dispatch=None, launch_check=None, prepare_packet=None, checkpoint_packet=None, lookup=None, attach_lookup=None, worker_catalog=None, catalog_pin=None, note_choices=()):
+        emergency_max_calls=None, task_dispatch=None, predicted_dispatch=None, launch_check=None, prepare_packet=None, checkpoint_packet=None, lookup=None, attach_lookup=None, worker_catalog=None, catalog_pin=None, note_choices=(), research=None, delegate=None):
     if not 1 <= max_calls <= 4 or not 0 <= max_trials <= 12:
         raise ValueError("invalid tranche limits")
     if emergency_max_calls is not None and emergency_max_calls < 1:
         raise ValueError("invalid emergency call limit")
+    if research:
+        research.poll()  # Also cover a resumed checkpoint that returns before planning.
     usage_db = campaign_db if campaign_db is not None else db
     db.execute(
         "CREATE TABLE IF NOT EXISTS loop_events(id INTEGER PRIMARY KEY,kind TEXT,payload BLOB,sha TEXT)"
@@ -112,6 +114,11 @@ def run(db, commission, menu, planner, dispatch, *, max_trials=2, max_calls=2,
         }
         if trials_used >= max_trials:
             available = {}
+        view = research.offer(delegate is not None) if research and not closing_task else None
+        if view and trials_used < max_trials:
+            if view["reviewed"] != view["main"]:
+                available.clear()
+            available.update(view["actions"])
         packet = dict(
             commission=commission,
             available=available,
@@ -138,6 +145,8 @@ def run(db, commission, menu, planner, dispatch, *, max_trials=2, max_calls=2,
                 lookup_delta = None
             if not closing_task:
                 decision_packet = packet
+        if view:
+            packet = research.attach(packet, view)
         if time.time() - start > 800:
             raise TimeoutError("insufficient remaining wall time")
         operation = str(uuid4())
@@ -238,7 +247,15 @@ def run(db, commission, menu, planner, dispatch, *, max_trials=2, max_calls=2,
         trials_used += 1
         record("experiment_reserved", dict(choice=key, turn=turn + 1,task_id=task_id))
         try:
-            if predicted_dispatch:
+            if view and key in view["actions"]:
+                if not accounted:
+                    raise DispatchBlocked("unaccounted research decision")
+                if key == "upstream:delegate":
+                    raw = delegate(view, decision, task_id)
+                else:
+                    raw = research.act(view, key, decision["rationale"], decision["prediction"])
+                summary = raw
+            elif predicted_dispatch:
                 raw, summary = predicted_dispatch(key, task_id, decision["prediction"])
             else:
                 raw, summary = task_dispatch(key,task_id) if soft and task_dispatch else dispatch(key)

@@ -72,16 +72,16 @@ class Responses(BaseHTTPRequestHandler):
                 turn = self.server.mixed_turn
                 self.server.mixed_turn += 1
                 if turn == 0:
-                    assert "composition" in body and "worker:job-field-text" in body
+                    assert "composition" in body and "worker:job-custom-scope" in body
                     answer["choice"] = "composition"
                 elif turn == 1:
                     assert "pair_calls" in body
-                    answer["choice"] = "worker:job-field-text"
+                    answer["choice"] = "worker:job-custom-scope"
                 elif turn == 2:
                     from campaigns.jev import product_worker
                     path = "src/lib.rs"
                     answer = dict(path=path, base_sha256=product_worker.sha(product_worker.sources()[path]),
-                                  replacement='filter(|s| !s.is_empty() && (k != "text" || !s.trim().is_empty()))')
+                                  replacement='filter(|s| !s.is_empty() && (k != "scope" || !s.trim().is_empty()))')
                 else:
                     assert "patch_sha256" in body and "catalog_sha256" in body
                     answer["choice"] = "stop"
@@ -316,27 +316,31 @@ class RoleProfiles(unittest.TestCase):
                     server.shortlist = False
                     server.product = True
                     flags[flags.index("shortlist-patch")] = "jev-cli-arity"
-                    report = invoke("trial", "--token-limit", "144", *flags)
-                    self.assertTrue(server.product_passed)
-                    work = base / "trial/delegated-jev-cli-arity"
-                    evidence = json.loads((work / "worker.jsonl").read_text().splitlines()[-1])["artifact"]
-                    self.assertEqual(evidence["baseline"], "surplus_accepted")
-                    self.assertEqual(evidence["candidate"], "surplus_rejected_before_open")
-                    self.assertEqual(evidence["patch_sha256"], commission.digest((work / "candidate.patch").read_bytes()))
-                    with contextlib.closing(sqlite3.connect(base / "codex-campaign.sqlite3")) as ledger:
-                        self.assertEqual(ledger.execute("select count(*) from codex_attempts").fetchone()[0], 3)
-                    self.assertEqual(report["codex_usage"]["known_tokens"], 144)
-                    self.assertEqual(server.routes[-3:], [(strong, "high"), (light, "low"), (strong, "high")])
-                    count = len(server.routes)
-                    self.assertEqual(invoke("trial", *flags), report)
-                    self.assertEqual(len(server.routes), count)
+                    # The arity defect only exists before card ingest was introduced.
+                    # Replay that historical evaluator against its original Git object.
+                    from campaigns.jev import product_worker
+                    with patch.object(product_worker, "REV", "6f940196f8ac5a14dbe9046d19c414fcd7ba6d51"):
+                        report = invoke("trial", "--token-limit", "144", *flags)
+                        self.assertTrue(server.product_passed)
+                        work = base / "trial/delegated-jev-cli-arity"
+                        evidence = json.loads((work / "worker.jsonl").read_text().splitlines()[-1])["artifact"]
+                        self.assertEqual(evidence["baseline"], "surplus_accepted")
+                        self.assertEqual(evidence["candidate"], "surplus_rejected_before_open")
+                        self.assertEqual(evidence["patch_sha256"], commission.digest((work / "candidate.patch").read_bytes()))
+                        with contextlib.closing(sqlite3.connect(base / "codex-campaign.sqlite3")) as ledger:
+                            self.assertEqual(ledger.execute("select count(*) from codex_attempts").fetchone()[0], 3)
+                        self.assertEqual(report["codex_usage"]["known_tokens"], 144)
+                        self.assertEqual(server.routes[-3:], [(strong, "high"), (light, "low"), (strong, "high")])
+                        count = len(server.routes)
+                        self.assertEqual(invoke("trial", *flags), report)
+                        self.assertEqual(len(server.routes), count)
                     # Add a previously unregistered task using data alone.
                     from campaigns.jev import task_catalog
                     base = base / "mixed"
                     base.mkdir()
                     catalog = json.loads(Path(task_catalog.__file__).with_name("worker-catalog.json").read_bytes())
-                    task = catalog["tasks"][0].copy()
-                    task.update(id="job-field-text", field="text", objective="Reject whitespace-only text values on upsert while preserving nonblank inputs.")
+                    task = catalog["tasks"].pop(0)
+                    task.update(id="job-custom-scope")
                     catalog["tasks"].append(task)
                     manifest = base / "catalog.json"
                     manifest.write_text(json.dumps(catalog))
@@ -347,7 +351,7 @@ class RoleProfiles(unittest.TestCase):
                     server.mixed_stage = "mixed"
                     server.mixed_turn = 0
                     report = invoke("research", "--token-limit", "500", *flags)
-                    self.assertEqual([r["choice"] for r in report["results"]], ["composition", "worker:job-field-text"])
+                    self.assertEqual([r["choice"] for r in report["results"]], ["composition", "worker:job-custom-scope"])
                     self.assertEqual(report["results"][0]["summary"], commission.dispatch("composition", base)[1])
                     self.assertEqual(report["results"][1]["summary"]["verdict"], "passed")
                     self.assertEqual(report["codex_usage"]["known_tokens"], 192)

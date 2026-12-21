@@ -487,6 +487,9 @@ class AsyncAdmission(unittest.TestCase):
     "requires pinned offline CLI and product build inputs",
 )
 class ParallelCommission(unittest.TestCase):
+    # The three-way fixture needs a version that admits whitespace-only text.
+    # Card ingest already rejects that input. Production tests use the live catalog.
+    @patch("campaigns.jev.product_worker.REV", "6f940196f8ac5a14dbe9046d19c414fcd7ba6d51")
     def test_real_transport_and_independent_evaluators(self):
         native = subprocess.run
         with (
@@ -514,6 +517,9 @@ class ParallelCommission(unittest.TestCase):
             text = dict(manifest["tasks"][0], id="job-field-text", field="text",
                         objective="Reject whitespace-only text values on upsert while preserving nonblank inputs.")
             manifest["tasks"].append(text)
+            from campaigns.jev import product_worker
+            for task in manifest["tasks"]:
+                task["revision"] = product_worker.REV
             catalog = base / "catalog.json"
             catalog.write_text(json.dumps(manifest))
             cfg = json.loads(policy.read_bytes())
@@ -704,7 +710,7 @@ class ParallelCommission(unittest.TestCase):
 import sys
 from unittest.mock import patch
 from campaigns.jev import commission
-with patch.object(commission.launcher,'check_slot'),patch.object(commission,'brief',return_value='fixture'),patch.object(commission,'plan',side_effect=AssertionError('unexpected provider invocation')):
+with patch("campaigns.jev.product_worker.REV", "6f940196f8ac5a14dbe9046d19c414fcd7ba6d51"), patch.object(commission.launcher,'check_slot'),patch.object(commission,'brief',return_value='fixture'),patch.object(commission,'plan',side_effect=AssertionError('unexpected provider invocation')):
     commission.main()
 """
                 replay = native(

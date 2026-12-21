@@ -330,7 +330,10 @@ def run(
     compact_recall=None,
     launch_check=None,
     progression=None,
+    research=None,
 ):
+    if research:
+        research.poll()
     initialize(db)
     run_id = str(state.resolve())
     contract = digest(
@@ -480,6 +483,13 @@ def run(
                     or len(proposal["prediction"]) > 1024
                 ):
                     stop = "invalid planner decision"
+                elif research and choice in offer and choice.startswith(("upstream:", "research:")):
+                    selected = json.loads(db.execute("SELECT packet FROM async_ops WHERE id=?", (op,)).fetchone()[0])
+                    if active or stop or not proposal["prediction"].strip():
+                        stop = "research decision requires idle workers and rationale"
+                    else:
+                        outcome = research.act(selected["research"], choice, proposal["prediction"], proposal["prediction"])
+                        proposal["prediction"] = json.dumps(outcome)
                 elif choice == "wait":
                     if not any(
                         j["state"] in ("invoking", "answered", "evaluating")
@@ -593,6 +603,13 @@ def run(
                 )
                 if progression:
                     packet["conflicts"]=conflicts
+                if research:
+                    view = research.offer()
+                    if view["main"] != view["reviewed"]:
+                        packet["available"].clear()
+                    if not active:
+                        packet["available"].update(view["actions"])
+                    packet["research"] = view
                 wire = (
                     compact_offer(
                         db,
@@ -605,6 +622,8 @@ def run(
                     if compact_recall is not None
                     else packet
                 )
+                if research:
+                    wire = research.attach(wire, view)
                 op = reserve(
                     db,
                     run_id,
@@ -635,6 +654,8 @@ def run(
             if active:
                 continue  # a future committed its answer between the row snapshot and completion
             break
+    if research:
+        research.publish()
     charges = {}
     for job, task, exposure, inp, out in db.execute(
         """SELECT id,name,exposure,input_total,output_total

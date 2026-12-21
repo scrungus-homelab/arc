@@ -324,6 +324,20 @@ def main():
     for role in ("mastermind", "worker"):
         parser.add_argument("--" + role + "-backend", choices=tuple(BACKENDS), default="codex")
     args = parser.parse_args()
+    # Campaign registration is operator state, never read from an experimental checkout.
+    project = args.base / "research.json"
+    registered = project.is_file() and not (args.dry_scan or args.set_token_limit_mode)
+    if registered:
+        from . import research as jev_research
+        if json.loads(project.read_bytes()) != {"repository": jev_research.REPO}:
+            parser.error("unexpected research project")
+        if args.worker_task or args.enable_worker_task:
+            parser.error("registered research uses the approved field catalog")
+        args.accepted_source = args.accepted_source or args.base / "accepted"
+        args.worker_backend = "codex-snapshot"
+        if not args.worker_catalog and not args.worker_catalog_sha256:
+            args.worker_catalog = Path(__file__).with_name("worker-catalog.json")
+            args.worker_catalog_sha256 = "992403868dc4ff5007c38476223fdfa7e1ff17f77cdfc894304ecc649ed2e96f"
     if args.continuation_trials is not None and (not args.continuation or args.resume_dec3 or args.async_policy
             or args.set_token_limit_mode or args.worker_task or args.dry_scan):
         parser.error("--continuation-trials requires a serial campaign continuation")
@@ -343,7 +357,11 @@ def main():
         parser.error("async policy and digest required together")
     async_config = None
     accepted_async = bool(args.accepted_source and args.async_policy)
+    if registered and any(spec["evaluator"] != "jev-nonblank-field@1" for spec in catalog.values()):
+        parser.error("unapproved research evaluator")
     if accepted_async:
+        from .accepted_async import Progression
+    if accepted_async and not registered:
         if args.worker_catalog or args.enable_worker_task:
             parser.error("accepted async uses the fixed accepted Rust catalog only")
         from .accepted_async import CATALOG, Progression
@@ -433,6 +451,8 @@ def main():
             campaign_db = stack.enter_context(closing(sqlite3.connect(scope_path)))
             from arc_lab.worker_result import recover_prelaunch
             recover_prelaunch(campaign_db)
+            if not registered and campaign_db.execute("SELECT 1 FROM sqlite_master WHERE name='research_binding'").fetchone():
+                raise ValueError("registered research configuration missing")
             campaign_id, limit = campaign_scope(campaign_db, args.token_limit)
         args.state.mkdir(mode=0o700,exist_ok=True)
         lock = stack.enter_context((args.state / "lock").open("a"))
@@ -646,6 +666,22 @@ def main():
             if environment_offer:
                 menu[environment_review.ACTION] = environment_offer["objective"]
                 commission["environment_review"] = environment_offer
+        research = None
+        if registered:
+            research = jev_research.connect(args.accepted_source, campaign_id, campaign_db)
+            stack.callback(research.db.close)
+            commission["research_repository"] = jev_research.REPO
+
+        def delegate(view, decision, task_id):
+            from .worker_task import rank_key
+            from uuid import uuid4
+            state = args.state / ("integration-" + str(uuid4()))
+            state.mkdir(mode=0o700)
+            result = rank_key(state, campaign_db, limit, roles["worker"], plan, task_id=task_id,
+                              task="upstream-conflict", accepted_directory=args.accepted_source,
+                              launch_check=readiness("worker"), integration=(research,view,decision))
+            return result.get("artifact", dict(outcome=result["state"]))
+
         def dispatch_selected(key, task_id=None, prediction=None):
             if environment_offer and key == environment_review.ACTION:
                 result = environment_review.propose(review_db,environment_offer,prediction)
@@ -672,6 +708,8 @@ def main():
             if result["state"] == "worker returned reason":
                 return result, dict(verdict="worker returned reason", archive_ref=result["operation"],
                                     output_sha=result["output_sha"])
+            if research:
+                research.publish()
             artifact = result["artifact"]
             # Only evaluator-controlled metadata enters the mastermind packet.
             return result, dict(verdict=artifact.get("verdict", "passed"), **{k: artifact[k] for k in ("patch_sha256", "evaluator_sha256", "snapshot_sha256", "catalog_sha256", "task_sha256", "base", "parent", "candidate", "receipt", "progression") if k in artifact}, evaluator=artifact["evaluator"],
@@ -703,7 +741,8 @@ def main():
             print(json.dumps(async_workers.run(
                 campaign_db, scope_path, args.state, commission, catalog, async_config, roles, limit, plan,
                 launch_check=check_async_launch,
-                progression=Progression(args.accepted_source,campaign_id) if accepted_async else None,
+                progression=Progression(args.accepted_source,campaign_id, catalog if registered else None) if accepted_async else None,
+                research=research,
                 compact_recall=args.recall_evidence if args.compact_handoff else None)))
             return
         if args.continuation and scoped_prior and not report.get("pending_worker"):
@@ -749,6 +788,7 @@ def main():
                         prepare_packet=(lambda packet: compact(packet,args.recall_evidence)) if args.compact_handoff else None,
                         launch_check=readiness("mastermind"),
                         observe_planner=(lambda packet, account: plan(packet, account, roles["mastermind"])) if args.role_config or custom_backend else plan,
+                        research=research, delegate=delegate if research else None,
                         max_trials=trial_limit, note_choices=("specify_build",),
                         max_calls=4 if args.resume_dec3 else 2,
                     ),
