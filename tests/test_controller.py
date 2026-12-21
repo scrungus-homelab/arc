@@ -114,6 +114,70 @@ class Controller(unittest.TestCase):
         self.assertIsNone(self.leader.reserve())
         self.assertEqual(self.control.campaigns(self.db)[0]["desired"], "paused")
 
+    def native(self, name="demo"):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        if not hasattr(self.jobs, "agent"):
+            self.jobs.agent = SimpleNamespace(
+                identity={"image": "registry.lab/arc/sandbox@sha256:" + "a"*64,
+                          "namespace": "arc-staging-agents"},
+                request=Mock(return_value={"metadata": {"uid": "original"}}))
+        self.change("create", name, model="native-sandbox")
+        self.change("approve", name, revision=1)
+        return self.leader.reserve()
+
+    def test_agent_recovery_and_slot(self):
+        from unittest.mock import patch
+        first, second = self.native(), self.native("other")
+        with patch("arc_lab.controller.native.observe", return_value=("submitted", "original", None)):
+            self.leader.reconcile(first)
+            self.leader.reconcile(second)
+        self.assertEqual(self.jobs.agent.request.call_count, 1)
+        self.db.close()
+        self.db = self.connection()
+        self.leader = self.control.Coordinator(self.db, "B", self.jobs)
+        def complete(agent, body, uid):
+            self.assertEqual(uid, "original")
+            role, key = body["spec"]["template"]["spec"]["containers"][0]["args"]
+            return "finished", uid, dict(role=role, key=key, value="index" if role=="mastermind" else "set")
+        with patch("arc_lab.controller.native.observe", side_effect=complete):
+            self.leader.reconcile(first)
+            self.leader.reconcile(first)
+        self.jobs.outcome = "finished"
+        self.leader.reconcile(first)
+        self.leader.reconcile(first)
+        self.assertEqual(self.jobs.agent.request.call_count, 2)
+        receipt = self.db.execute("SELECT receipt FROM arc_usage").fetchone()["receipt"]
+        self.assertEqual(set(receipt["turns"]), {"mastermind","worker"})
+        self.assertEqual(len(self.jobs.sent), 1)
+        self.assertEqual(self.jobs.sent[0]["framework"], "A")
+
+    def test_agent_lost_job_holds_slot(self):
+        from unittest.mock import patch
+        first, second = self.native(), self.native("other")
+        self.jobs.agent.request.side_effect = OSError
+        with self.assertRaises(OSError):
+            self.leader.reconcile(first)
+        with patch("arc_lab.controller.native.observe", return_value=("unknown", None, None)):
+            self.leader.reconcile(first)
+            self.leader.reconcile(second)
+        self.assertEqual(self.jobs.agent.request.call_count, 1)
+        self.assertEqual(self.db.execute("SELECT state FROM arc_turn").fetchone()["state"],"unknown")
+        self.assertFalse(self.jobs.sent)
+
+    def test_agent_pause_drains_without_new_work(self):
+        from unittest.mock import patch
+        op = self.native()
+        with patch("arc_lab.controller.native.observe", return_value=("submitted","original",None)):
+            self.leader.reconcile(op)
+        self.change("pause", revision=2)
+        with patch("arc_lab.controller.native.observe", return_value=("finished","original",{"value":"index"})):
+            self.leader.reconcile(op)
+        self.leader.reconcile(op)
+        self.assertEqual(self.jobs.agent.request.call_count, 1)
+        self.assertFalse(self.jobs.sent)
+        self.assertFalse(self.control.active(self.db, "demo"))
+
     def test_subscription_fail_closed(self):
         self.change("create", mode="subscription", package="a" * 40)
         with self.assertRaises(ValueError):

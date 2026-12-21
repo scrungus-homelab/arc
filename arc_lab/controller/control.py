@@ -221,6 +221,14 @@ class Coordinator:
                 cost=1,
                 executor=self.backend.identity,
             )
+            if row["config"]["model"] == "native-sandbox":
+                agent = getattr(self.backend, "agent", None)
+                if agent is None:
+                    self.db.execute("""UPDATE arc_campaign SET desired='paused',activity='blocked',
+                          blockers=blockers||%s,revision=revision+1 WHERE name=%s""",
+                          (Jsonb(["sandbox backend unavailable"]), row["name"]))
+                    return
+                spec["agent"] = agent.identity
             self.db.execute(
                 """INSERT INTO arc_work(operation,campaign,generation,spec,state)
                              VALUES (%s,%s,%s,%s,'reserved')""",
@@ -233,6 +241,11 @@ class Coordinator:
             return operation
 
     def reconcile(self, op):
+        row = self.db.execute("SELECT state,spec FROM arc_work WHERE operation=%s", (op,)).fetchone()
+        if row and row["state"] == "reserved" and "agent" in row["spec"]:
+            from .native import advance
+            if not getattr(self.backend, "agent", None) or not advance(self, op):
+                return
         with self.db.transaction():
             self.fence()
             work = self.db.execute(
@@ -276,6 +289,12 @@ class Coordinator:
                     encode(spec)
                 ):
                     raise ValueError("receipt binding mismatch")
+                if "agent" in spec:
+                    turns = self.db.execute("""SELECT role,receipt FROM arc_turn
+                        WHERE operation=%s AND state='finished'""", (op,)).fetchall()
+                    result["turns"] = {r["role"]: r["receipt"] for r in turns}
+                    if set(result["turns"]) != {"mastermind", "worker"}:
+                        raise ValueError("missing agent receipt")
                 evidence = store(self.db, encode(result))
                 self.db.execute(
                     "INSERT INTO arc_usage VALUES (%s,%s,'fixture',%s,%s)",

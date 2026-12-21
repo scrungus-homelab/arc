@@ -1,0 +1,9 @@
+#!/bin/bash
+set -euo pipefail
+package=${1:?Linux Codex package root}
+tag=${2:?local image tag}
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+cp "$package/bin/"{codex,codex-code-mode-host} "$package/codex-resources/bwrap" "$tmp/"
+cp "$(dirname "$0")/"{Containerfile,hashes,sandbox.py} "$tmp/"
+podman build --network=none -t "$tag" "$tmp"

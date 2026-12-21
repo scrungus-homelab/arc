@@ -78,3 +78,19 @@ CREATE TABLE IF NOT EXISTS arc_work (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS arc_active ON arc_work(campaign)
     WHERE state IN ('reserved','dispatching','submitted','unknown');
+
+-- The reservation survives session loss. Uncertain delivery holds the slot.
+CREATE TABLE IF NOT EXISTS arc_turn (
+    operation uuid REFERENCES arc_work NOT NULL,
+    role text NOT NULL CHECK (role IN ('mastermind','worker')),
+    slot text NOT NULL,
+    spec jsonb NOT NULL,
+    job_uid text,
+    state text NOT NULL CHECK (state IN ('dispatching','submitted','unknown','finished','failed')),
+    receipt jsonb,
+    updated timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY(operation,role),
+    CHECK (state <> 'finished' OR (receipt IS NOT NULL AND job_uid IS NOT NULL))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS arc_profile_writer ON arc_turn(slot)
+    WHERE state IN ('dispatching','submitted','unknown');

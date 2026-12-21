@@ -29,8 +29,12 @@ class Kubernetes:
         )
         self.tls = ssl.create_default_context(cafile=str(SERVICE / "ca.crt"))
 
-    def request(self, path="", body=None):
+        self.agent = AgentJobs(self.tls) if os.getenv("ARC_SANDBOX_IMAGE") else None
+
+    def request(self, path="", body=None, pods=False):
         url = f"https://kubernetes.default.svc/apis/batch/v1/namespaces/{self.namespace}/jobs{path}"
+        if pods:
+            url = f"https://kubernetes.default.svc/api/v1/namespaces/{self.namespace}/pods{path}"
         req = urllib.request.Request(
             url,
             data=encode(body) if body else None,
@@ -121,3 +125,14 @@ class Kubernetes:
             job_uid=job["metadata"]["uid"],
             verdict="synthetic lookup passed",
         )
+
+class AgentJobs(Kubernetes):
+    def __init__(self, tls):
+        self.tls = tls
+        self.namespace = "arc-staging-agents"
+        self.identity = dict(namespace=self.namespace, image=os.environ["ARC_SANDBOX_IMAGE"])
+
+    def pods(self, uid):
+        from uuid import UUID
+        path = "?labelSelector=batch.kubernetes.io%2Fcontroller-uid%3D" + str(UUID(uid))
+        return self.request(path, pods=True)["items"]
