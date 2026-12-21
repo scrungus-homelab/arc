@@ -44,3 +44,11 @@ The subscription probe runs only in a trusted isolated runtime with a pinned CLI
 ## Limitations
 
 This is a staging implementation of the [delivery plan](controller-plan.md). The controller does not yet launch autonomous project trials, publish Git changes or provide production authentication. The offline bundle is a rehearsal mechanism for a cluster without an approved image publishing path. Production requires verified images, project adapters, independent backup, a tested private network boundary, approved subscription integration, GPU reconciliation and the [remaining release gates](controller-validation.md).
+
+## Rehearsal results
+
+A disposable Kubernetes staging run exercised a controller replacement with two synthetic campaigns in progress. The successor collected both existing Jobs, advanced each campaign once under the new revision and recorded one receipt per operation. A browser test created a synthetic campaign, changed its budget, approved one trial, verified completion across a page reload and observed HTTP 403 for a cross-origin mutation.
+
+The offline history import was repeated against PostgreSQL and a logical backup restored into an independent database on the same machine. The re-import checked source digests, indexed history and usage. This exercise does not demonstrate recovery from loss of the node.
+
+A dedicated subscription profile survived replacement of the enrollment pod. The fixed synthetic text request completed with a nonzero usage receipt and unchanged campaign ledgers. The isolated workspace contained no project and project instruction discovery was disabled for that request. The runtime denied nested namespace creation for Bubblewrap. The code-mode helper was absent. Tool-enabled inference, credential renewal and execution of project workloads remain unverified.
