@@ -35,3 +35,9 @@ tr+tr,thead,#audit div+div{border-top:1px solid #d2dfdc}
 #audit div{padding:7px 0}
 code{font-size:13px}
 [hidden]{display:none}
+
+#filters{font-size:14px;color:#536a6d}
+#filters input{display:inline;width:auto;accent-color:#10644f}
+details{margin-top:12px}
+summary{cursor:pointer}
+article small{display:block;margin:6px 0}

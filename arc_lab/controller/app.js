@@ -37,9 +37,16 @@ function draw(data) {
   byId("status").textContent=(data.fixtures?"Staging · Synthetic trials use one test unit each. ":"")+
     "Subscription inference blocked. No provider calls.";
   const cards=byId("cards"), trials=byId("trials"), audit=byId("audit");
+  const opened=new Set([...cards.querySelectorAll("details[open]")].map(el=>el.dataset.name));
   for (const area of [cards,trials,audit]) area.replaceChildren();
   if (!data.campaigns.length) add(cards,"article","No campaigns registered.");
-  for (const c of data.campaigns) {
+  const complete=c=>c.mode==="fixture" && (c.activity==="completed" || c.desired==="stopped");
+  byId("filters").hidden=!data.campaigns.some(complete);
+  const visible=new Set();
+  const ordered=[...data.campaigns].sort((a,b)=>b.mode.localeCompare(a.mode));
+  for (const c of ordered) {
+    if(complete(c) && !byId("include").checked) continue;
+    visible.add(c.name);
     const card=add(cards,"article"), bar=add(card,"div",undefined,"bar");
     add(bar,"h2",c.name);
     const state=c.blockers.length?"blocked":c.activity;
@@ -53,6 +60,8 @@ function draw(data) {
     if (c.ceiling!==null || c.unknowns) add(card,"small","Effective limit "+fmt(limit)+" · "+c.unknowns+" unknown receipts");
     if(c.history_counts) {
       const history=add(card,"details");
+      history.dataset.name=c.name;
+      history.open=opened.has(c.name);
       add(history,"summary","Imported history");
       for(const [kind,count] of Object.entries(c.history_counts)) add(history,"div",kind+" · "+fmt(count));
       add(history,"small","Snapshot "+c.source_digest);
@@ -64,6 +73,7 @@ function draw(data) {
     for(const action of actions) add(nav,"button",titles[action]).onclick=()=>edit(action,c);
   }
   for(const w of data.work) {
+    if(!visible.has(w.campaign)) continue;
     const row=add(trials,"tr");
     add(row,"td",w.campaign);
     const op=add(row,"td",w.operation);
@@ -77,7 +87,7 @@ function draw(data) {
     if(w.evidence) add(td,"a",w.evidence.slice(0,16)).href="/receipts/"+w.evidence;
     else td.textContent="No receipt";
   }
-  if(!data.work.length) add(add(trials,"tr"),"td","No trials yet").colSpan=5;
+  if(!trials.children.length) add(add(trials,"tr"),"td","No trials yet").colSpan=5;
   for(const a of data.audit) add(audit,"div",[a.campaign,a.action,a.reason,new Date(a.created).toLocaleString()].join(" · "));
   if(!data.audit.length) add(audit,"p","No actions yet.");
 }
@@ -91,6 +101,11 @@ async function refresh() {
     if(index===refreshIndex) draw(data);
   } catch {byId("status").textContent="Controller unavailable. Displayed data may be stale.";}
 }
+byId("include").checked=localStorage.getItem("arc.rehearsals")==="show";
+byId("include").onchange=()=>{
+  localStorage.setItem("arc.rehearsals",byId("include").checked?"show":"hide");
+  if(overview) draw(overview);
+};
 byId("cancel").onclick=()=>dialog.close();
 byId("add").onclick=()=>{if(overview) edit("create");};
 form.onsubmit=async event=>{

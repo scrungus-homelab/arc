@@ -25,6 +25,16 @@ class PrivateHTTPS(ThreadingHTTPServer):
 
     network = ipaddress.ip_network("100.64.0.0/10")
 
+    def reload_certificate(self):
+        cert = Path("/tls/tls.crt")
+        version = cert.stat().st_ino
+        if getattr(self, "cert_version", None) != version:
+            context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            context.minimum_version = ssl.TLSVersion.TLSv1_2
+            context.load_cert_chain(cert, "/tls/tls.key")
+            self.context = context
+            self.cert_version = version
+
     def verify_request(self, request, address):
         return ipaddress.ip_address(address[0]) in self.network
 
@@ -60,7 +70,9 @@ class Handler(BaseHTTPRequestHandler):
     def allowed(self):
         if getattr(self.server, "health_only", False):
             return False
-        return self.headers.get_all("Host") == [self.server.origin.split("://", 1)[1]]
+        host = self.headers.get_all("Host") or []
+        return len(host) == 1 and host[0] in (self.server.origin.split("://", 1)[1],
+                                             *getattr(self.server, "aliases", ()))
 
     def do_GET(self):
         if self.path in ("/ready", "/health"):
@@ -110,7 +122,7 @@ class Handler(BaseHTTPRequestHandler):
         if (
             not self.allowed()
             or self.path != "/api"
-            or self.headers.get_all("Origin") != [self.server.origin]
+            or self.headers.get_all("Origin") != [self.server.origin.split("://")[0] + "://" + self.headers["Host"]]
             or self.headers.get("Content-Type") != "application/json"
             or self.headers.get("X-ARC-Control") != "1"
         ):
@@ -161,12 +173,10 @@ def serve():
             private = None
             if os.environ.get("ARC_TAILNET_TLS") == "1":
                 server.health_only = True
-                context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-                context.minimum_version = ssl.TLSVersion.TLSv1_2
-                context.load_cert_chain("/tls/tls.crt", "/tls/tls.key")
                 private = PrivateHTTPS(("0.0.0.0", 8444), Handler)
-                private.context = context
+                private.reload_certificate()
                 private.origin = "https://arc.lab:4443"
+                private.aliases = ("arc-staging.lab:4443",) if fixtures else ()
                 private.release, private.fixtures = release, fixtures
                 private.tick = 0
                 threading.Thread(target=private.serve_forever, daemon=True).start()
@@ -179,6 +189,11 @@ def serve():
                         db.execute("SELECT 1")
                     server.tick = time.monotonic()
                     if private:
+                        try:
+                            private.reload_certificate()
+                        except OSError:
+                            # Secret projection may be mid-rotation. Keep the last valid pair.
+                            pass
                         private.tick = server.tick
                     done.wait(2)
             finally:
