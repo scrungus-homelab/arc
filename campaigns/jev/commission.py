@@ -319,11 +319,17 @@ def main():
     parser.add_argument("--token-limit-mode", choices=["hard","soft"], help="initial mode for a new metered campaign; assert saved mode thereafter")
     parser.add_argument("--set-token-limit-mode", choices=["hard","soft"],
                         help="set policy at an idle boundary and exit without launching a tranche")
-    parser.add_argument("--compact-handoff", action="store_true")
+    handoff = parser.add_mutually_exclusive_group()
+    handoff.add_argument("--compact-handoff", dest="compact_handoff", action="store_true")
+    handoff.add_argument("--expanded-handoff", dest="compact_handoff", action="store_false",
+                         help="explicit legacy packet format for review or rollback")
+    parser.set_defaults(compact_handoff=None)
     parser.add_argument("--recall-evidence", action="append", default=[])
     for role in ("mastermind", "worker"):
         parser.add_argument("--" + role + "-backend", choices=tuple(BACKENDS), default="codex")
     args = parser.parse_args()
+    if args.compact_handoff is None:
+        args.compact_handoff = bool(args.continuation and args.worker_catalog)
     if args.continuation_trials is not None and (not args.continuation or args.resume_dec3 or args.async_policy
             or args.set_token_limit_mode or args.worker_task or args.dry_scan):
         parser.error("--continuation-trials requires a serial campaign continuation")
