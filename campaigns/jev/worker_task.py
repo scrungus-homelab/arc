@@ -68,7 +68,7 @@ def run_task(state, db, limit, profile, invoke, *, task_id=None, task="rank-key"
             packet = candidate_repair.seed_packet(packet, spec["repair"], repair_seed)
     elif task == "jev-cli-arity":
         from pathlib import Path
-        if product_worker.sha(Path(product_worker.__file__).read_bytes()) != "7c2d603c6249931779b99ffa3803cfccac26b0f680e142863c52b1207c1ae748":
+        if product_worker.sha(Path(product_worker.__file__).read_bytes()) != "fffdaf610b1ee804472c2c66c8a3093733bcd6adc3ec6aae4be72ec14ee451f9":
             raise ValueError("registered product evaluator changed")
         packet = product_worker.packet(prediction)
     else:

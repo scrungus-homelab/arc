@@ -8,7 +8,7 @@ from . import field_worker, product_worker
 FIELD = "jev-nonblank-field@1"
 ARITY = "jev-cli-arity@1"
 ARITY_OBJECTIVE = "Reject surplus database arguments before opening the database and preserve valid CLI invocations."
-PINS = {"field_worker.py": "0532f7dda65bb8e03fd8cb1998c1b996236ba18ff5eafe3fe3303e805f215482", "product_worker.py": "7c2d603c6249931779b99ffa3803cfccac26b0f680e142863c52b1207c1ae748"}
+PINS = {"field_worker.py": "0532f7dda65bb8e03fd8cb1998c1b996236ba18ff5eafe3fe3303e805f215482", "product_worker.py": "fffdaf610b1ee804472c2c66c8a3093733bcd6adc3ec6aae4be72ec14ee451f9"}
 
 
 def sha(data):

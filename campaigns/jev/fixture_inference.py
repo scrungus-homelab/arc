@@ -14,7 +14,13 @@ class Fixture:
     def infer(self, request, record_launch):
         packet = request.context
         if request.role == "worker":
-            if "guard_fullmatch" in packet:
+            if packet.get("field") == "id":
+                value = dict(
+                    path=packet["path"],
+                    base_sha256=packet["base_sha256"],
+                    replacement='filter(|s| !s.is_empty() && (k != "id" || !s.trim().is_empty()))',
+                )
+            elif "guard_fullmatch" in packet:
                 value = dict(
                     path=packet["path"],
                     base_sha256=packet["base_sha256"],
@@ -25,7 +31,7 @@ class Fixture:
         else:
             available = packet.get("available", {})
             choice = next(
-                (k for k in available if k in ("worker:rank-key", "worker:job-cli-arity", "job-cli-arity", "worker:jev-cli-arity")),
+                (k for k in available if k in ("worker:rank-key", "job-field-id", "worker:job-cli-arity", "job-cli-arity", "worker:jev-cli-arity")),
                 "stop",
             )
             value = dict(choice=choice, prediction="fixed fixture decision")
