@@ -1,0 +1,154 @@
+"""Set ARC_TEST_POSTGRES=1 with libpq pointing at a disposable database."""
+
+import os
+import sqlite3
+import tempfile
+import unittest
+import uuid
+from pathlib import Path
+
+
+class Jobs:
+    identity = {"image": "synthetic"}
+
+    def __init__(self):
+        self.sent = []
+        self.outcome = "submitted"
+
+    def submit(self, spec):
+        self.sent.append(spec)
+
+    def observe(self, spec):
+        from arc_lab.controller.storage import digest, encode
+
+        return self.outcome, dict(
+            spec=digest(encode(spec)), operation=spec["operation"]
+        )
+
+
+@unittest.skipUnless(
+    os.environ.get("ARC_TEST_POSTGRES") == "1", "disposable PostgreSQL required"
+)
+class Controller(unittest.TestCase):
+    def setUp(self):
+        from arc_lab.controller import control, storage
+
+        self.control = control
+        self.schema = "test_" + uuid.uuid4().hex
+        admin = storage.connect()
+        self.addCleanup(admin.close)
+        admin.execute("CREATE SCHEMA " + self.schema)
+        self.addCleanup(admin.execute, "DROP SCHEMA " + self.schema + " CASCADE")
+        self.db = self.connection()
+        storage.migrate(self.db)
+        storage.migrate(self.db)
+        self.jobs = Jobs()
+        self.leader = control.Coordinator(self.db, "A", self.jobs)
+
+    def connection(self):
+        from arc_lab.controller.storage import connect
+
+        db = connect()
+        self.addCleanup(db.close)
+        db.execute("SET search_path TO " + self.schema)
+        return db
+
+    def change(self, action, name="demo", **params):
+        data = dict(
+            action=action,
+            name=name,
+            reason="test",
+            request=str(uuid.uuid4()),
+            repository="owner/" + name,
+            mode="fixture",
+            model="fixture",
+            objective="test",
+            budget=10,
+        )
+        return self.control.change(self.db, {**data, **params}, "test", True)
+
+    def enable(self, name="demo"):
+        self.change("create", name, turns=2)
+        self.change("approve", name, revision=1)
+
+    def test_upgrade_and_idempotent_completion(self):
+        self.enable()
+        op = self.leader.reserve()
+        self.leader.reconcile(op)
+        with self.assertRaises(RuntimeError):
+            self.control.Coordinator(self.connection(), "B", self.jobs)
+        self.db.close()
+        self.db = self.connection()
+        new = self.control.Coordinator(self.db, "B", self.jobs)
+        self.jobs.outcome = "finished"
+        new.reconcile(op)
+        new.reconcile(op)
+        self.assertEqual(len(self.jobs.sent), 1)
+        self.assertEqual(self.control.campaigns(self.db)[0]["spent"], 1)
+        new.reconcile(new.reserve())
+        self.assertEqual([s["framework"] for s in self.jobs.sent], ["A", "B"])
+        self.assertIsNone(new.reserve())
+
+    def test_unknown_blocks_only_one_campaign(self):
+        self.enable()
+        self.enable("other")
+        op = self.leader.reserve()
+        self.jobs.outcome = "unknown"
+        self.leader.reconcile(op)
+        self.leader.reconcile(op)
+        self.assertTrue(self.control.campaigns(self.db)[0]["blockers"])
+        self.assertIsNotNone(self.leader.reserve())
+        self.assertEqual(len(self.jobs.sent), 1)
+
+    def test_budget_and_pause(self):
+        self.enable()
+        with self.assertRaises(ValueError):
+            self.change("pause", revision=1)
+        self.change("pause", revision=2)
+        self.change("budget", revision=3, budget=1)
+        with self.assertRaises(ValueError):
+            self.change("resume", revision=4)
+        self.change("approve", revision=4)
+        self.jobs.outcome = "finished"
+        self.leader.reconcile(self.leader.reserve())
+        self.assertIsNone(self.leader.reserve())
+        self.assertEqual(self.control.campaigns(self.db)[0]["desired"], "paused")
+
+    def test_subscription_fail_closed(self):
+        self.change("create", mode="subscription", package="a" * 40)
+        with self.assertRaises(ValueError):
+            self.change("approve", revision=1)
+        self.assertIsNone(self.leader.reserve())
+
+    def test_history_roundtrip(self):
+        from arc_lab.controller.legacy import Inventory
+
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "fixture.db"
+            db = sqlite3.connect(path)
+            db.execute("CREATE TABLE trial (id INTEGER, payload BLOB)")
+            db.execute("INSERT INTO trial VALUES (1,?)", (b"evidence",))
+            db.commit()
+            db.close()
+            inv = Inventory(root)
+            inv.database("fixture.db")
+            inv.usage.append(("example", "worker", None, {}))
+
+            def save():
+                return inv.save(
+                    self.db,
+                    "demo",
+                    "owner/demo",
+                    "a" * 40,
+                    identity="sample",
+                    budget=50,
+                    ceiling=20,
+                    details={},
+                )
+
+            self.assertEqual(save()["action"], "imported")
+            self.assertEqual(save()["action"], "verified")
+            self.assertEqual(self.control.campaigns(self.db)[0]["unknowns"], 1)
+            path.write_bytes(b"different")
+            with self.assertRaises(ValueError):
+                save()

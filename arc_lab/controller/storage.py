@@ -1,0 +1,47 @@
+import hashlib
+import json
+from pathlib import Path
+
+import psycopg
+from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
+
+
+def connect():
+    return psycopg.connect(autocommit=True, row_factory=dict_row, connect_timeout=5)
+
+
+def migrate(db):
+    with db.transaction():
+        db.execute("SELECT pg_advisory_xact_lock(12401653)")
+        db.execute(Path(__file__).with_name("schema.sql").read_text())
+        if db.execute("SELECT version FROM arc_version").fetchone()["version"] != 1:
+            raise ValueError("unsupported controller schema")
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def encode(value):
+    return json.dumps(
+        value, sort_keys=True, separators=(",", ":"), allow_nan=False
+    ).encode()
+
+
+def store(db, data, expected=None):
+    key = digest(data)
+    if expected is not None and key != expected:
+        raise ValueError("artifact digest mismatch")
+    db.execute(
+        "INSERT INTO arc_artifact VALUES (%s,%s) ON CONFLICT DO NOTHING", (key, data)
+    )
+    return key
+
+
+def audit(db, request, name, action, source, reason, changes):
+    db.execute(
+        """INSERT INTO arc_audit(request,campaign,action,source,reason,changes)
+                  VALUES (%s,%s,%s,%s,%s,%s)""",
+        (request, name, action, source, reason, Jsonb(changes)),
+    )

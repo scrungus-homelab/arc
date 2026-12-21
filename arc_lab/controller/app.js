@@ -1,0 +1,94 @@
+"use strict";
+const byId = id => document.getElementById(id);
+const form = byId("controls"), dialog = byId("editor");
+const titles = {create:"New campaign", configure:"Configure", budget:"Change budget", approve:"Approve and start",
+                pause:"Pause", resume:"Resume", stop:"Stop permanently"};
+const fmt = n => n.toLocaleString();
+let request, overview;
+function add(parent, tag, text, cls) {
+  const el = document.createElement(tag);
+  if (text !== undefined) el.textContent = text;
+  if (cls) el.className = cls;
+  parent.appendChild(el);
+  return el;
+}
+function edit(action, c = {}) {
+  const fields = {create:["name","repository","mode","package","objective","model","turns","budget"],
+                  configure:["objective","model","turns"],budget:["budget"]};
+  request = {action, name:c.name, revision:c.revision, request:crypto.randomUUID()};
+  byId("heading").textContent = titles[action];
+  byId("context").textContent = c.name ?
+    [c.name,c.repository,c.mode,c.package,c.config.objective,c.config.model,
+     (c.config.turns||0)+" trials",fmt(c.budget)+" current budget"].filter(Boolean).join(" · ") :
+    "New campaigns start paused.";
+  byId("error").textContent = "";
+  const values = {mode:overview.fixtures?"fixture":"subscription",turns:1,budget:c.budget??0,...c.config};
+  for (const el of form.querySelectorAll("[name]")) {
+    el.disabled = ![...(fields[action]||[]),"reason"].includes(el.name);
+    el.parentElement.hidden = el.disabled;
+    el.value = values[el.name]??"";
+  }
+  form.elements.mode.querySelector('[value=fixture]').disabled = !overview.fixtures;
+  dialog.showModal();
+}
+function draw(data) {
+  overview=data;
+  byId("release").textContent="Release "+data.framework;
+  byId("status").textContent=(data.fixtures?"Staging · Synthetic trials use one test unit each. ":"")+
+    "Subscription inference blocked. No provider calls.";
+  const cards=byId("cards"), trials=byId("trials"), audit=byId("audit");
+  for (const area of [cards,trials,audit]) area.replaceChildren();
+  if (!data.campaigns.length) add(cards,"article","No campaigns registered.");
+  for (const c of data.campaigns) {
+    const card=add(cards,"article"), bar=add(card,"div",undefined,"bar");
+    add(bar,"h2",c.name);
+    const state=c.blockers.length?"blocked":c.activity;
+    add(bar,"strong",state).dataset.state=state;
+    add(card,"small",[c.repository,c.mode,c.desired,c.package.slice(0,10)].join(" · "));
+    add(card,"p",c.config.objective||"Objective pending review");
+    for (const msg of c.blockers) add(card,"p",msg,"warning");
+    const limit=Math.min(c.ceiling??c.budget,c.budget);
+    const meter=add(card,"progress"); meter.max=limit||1; meter.value=c.spent;
+    add(card,"p",fmt(c.spent)+" / "+fmt(c.budget)+(c.mode==="fixture"?" test units":" tokens"));
+    if (c.ceiling!==null || c.unknowns) add(card,"small","Effective limit "+fmt(limit)+" · "+c.unknowns+" unknown receipts");
+    const nav=add(card,"nav");
+    const actions=c.desired==="running"?["pause","stop"]:c.desired==="stopped"?[]:["configure","budget","stop"];
+    if(c.desired==="paused" && !c.blockers.length && c.mode==="fixture" && data.fixtures)
+      actions.unshift(c.approved?"resume":"approve");
+    for(const action of actions) add(nav,"button",titles[action]).onclick=()=>edit(action,c);
+  }
+  for(const w of data.work) {
+    const row=add(trials,"tr");
+    for(const v of [w.campaign,w.operation,w.state,w.release,w.evidence||"Pending"]) add(row,"td",v);
+  }
+  if(!data.work.length) add(add(trials,"tr"),"td","No trials yet").colSpan=5;
+  for(const a of data.audit) add(audit,"div",[a.campaign,a.action,a.reason,new Date(a.created).toLocaleString()].join(" · "));
+  if(!data.audit.length) add(audit,"p","No actions yet.");
+}
+let refreshIndex=0;
+async function refresh() {
+  const index=++refreshIndex;
+  try {
+    const r=await fetch("/api");
+    if(!r.ok) throw Error();
+    const data=await r.json();
+    if(index===refreshIndex) draw(data);
+  } catch {byId("status").textContent="Controller unavailable. Displayed data may be stale.";}
+}
+byId("cancel").onclick=()=>dialog.close();
+byId("add").onclick=()=>{if(overview) edit("create");};
+form.onsubmit=async event=>{
+  event.preventDefault();
+  const body={...request,...Object.fromEntries(new FormData(form))};
+  for(const k of ["budget","turns"]) if(k in body) body[k]=Number(body[k]);
+  byId("confirm").disabled=true;
+  try {
+    const r=await fetch("/api",{method:"POST", headers:{"Content-Type":"application/json","X-ARC-Control":"1"},body:JSON.stringify(body)});
+    if(!r.ok) throw Error((await r.json()).error||"Request denied");
+    await refresh();
+    dialog.close();
+  } catch(e) {byId("error").textContent=e.message;}
+  finally {byId("confirm").disabled=false;}
+};
+refresh();
+setInterval(()=>{if(!dialog.open) refresh();},5000);

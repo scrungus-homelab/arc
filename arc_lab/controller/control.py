@@ -1,0 +1,326 @@
+"""Optimistic operator controls and durable scheduling. All calls use a dedicated connection."""
+
+import re
+import uuid
+
+from psycopg.types.json import Jsonb
+
+from .storage import audit, digest, encode, store
+
+LEADER = 12401655
+VISIBLE = """name,repository,package,mode,desired,activity,config,blockers,revision,
+             approved,budget,ceiling,spent,unknowns,source_digest,updated,last_turn"""
+MAX = 2**53 - 1
+
+
+def campaigns(db):
+    return db.execute(f"SELECT {VISIBLE} FROM arc_campaign ORDER BY name").fetchall()
+
+
+def config(data):
+    objective, model = data.get("objective"), data.get("model")
+    if not isinstance(objective, str) or not objective.strip() or len(objective) > 2000:
+        raise ValueError("provide a bounded objective")
+    if not isinstance(model, str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,80}", model):
+        raise ValueError("invalid model")
+    limit = data.get("turns", 1)
+    if type(limit) is not int or not 1 <= limit <= 100:
+        raise ValueError("choose 1 to 100 trials")
+    return dict(objective=objective, model=model, turns=limit)
+
+
+def amount(data):
+    n = data.get("budget")
+    if type(n) is not int or not 0 <= n <= MAX:
+        raise ValueError("invalid token budget")
+    return n
+
+
+def change(db, data, source, fixtures=False):
+    name, action, reason = data["name"], data["action"], data["reason"]
+    request = str(uuid.UUID(data["request"]))
+    if (
+        not re.fullmatch("[a-z][a-z0-9-]{0,62}", name)
+        or not reason.strip()
+        or len(reason) > 500
+    ):
+        raise ValueError("invalid campaign name or reason")
+    with db.transaction():
+        row = db.execute(
+            f"SELECT {VISIBLE} FROM arc_campaign WHERE name=%s FOR UPDATE", (name,)
+        ).fetchone()
+        if action == "create":
+            if row:
+                raise ValueError("campaign exists")
+            mode = data["mode"]
+            if mode not in ("subscription", "fixture") or (
+                mode == "fixture" and not fixtures
+            ):
+                raise ValueError("backend unavailable")
+            repo = data["repository"]
+            if not re.fullmatch(r"[a-zA-Z0-9_-]+/[a-zA-Z0-9_-][a-zA-Z0-9._-]*", repo):
+                raise ValueError("expected owner/repository")
+            pin = data.get("package", "")
+            if mode == "subscription" and not re.fullmatch("[a-f0-9]{40}", pin):
+                raise ValueError("full project revision required")
+            blockers = (
+                ["project registration and subscription checks pending"]
+                if mode == "subscription"
+                else []
+            )
+            db.execute(
+                """INSERT INTO arc_campaign(name,repository,package,mode,config,budget,spent,blockers)
+                          VALUES (%s,%s,%s,%s,%s,%s,0,%s)""",
+                (
+                    name,
+                    repo.lower(),
+                    pin if blockers else "synthetic",
+                    mode,
+                    Jsonb(config(data)),
+                    amount(data),
+                    Jsonb(blockers),
+                ),
+            )
+            before = {}
+        else:
+            if row is None or row["revision"] != data["revision"]:
+                raise ValueError("stale campaign, refresh before retry")
+            before = {k: row[k] for k in ("desired", "config", "budget", "approved")}
+            desired = row["desired"]
+            if desired == "stopped":
+                raise ValueError("campaign stopped")
+            if action in ("configure", "budget"):
+                if desired != "paused" or active(db, name):
+                    raise ValueError("pause and drain before editing")
+                if action == "budget":
+                    if amount(data) < row["spent"]:
+                        raise ValueError("budget below known usage")
+                    row["budget"] = amount(data)
+                else:
+                    row["config"] = config(data)
+                row["approved"] = None
+            elif action in ("approve", "resume"):
+                if (
+                    desired != "paused"
+                    or row["blockers"]
+                    or row["unknowns"]
+                    or active(db, name)
+                    or row["mode"] != "fixture"
+                    or not fixtures
+                ):
+                    raise ValueError("campaign is not eligible")
+                if row["spent"] >= row["budget"]:
+                    raise ValueError("allowance exhausted")
+                if action == "approve":
+                    row["approved"] = row["revision"]
+                elif row["approved"] is None:
+                    raise ValueError("explicit approval required")
+                desired = "running"
+            elif action in ("pause", "stop"):
+                desired = "paused" if action == "pause" else "stopped"
+            else:
+                raise ValueError("unknown action")
+            activity = "draining" if active(db, name) else desired
+            db.execute(
+                """UPDATE arc_campaign SET config=%s,budget=%s,desired=%s,activity=%s,
+                       approved=%s,revision=revision+1,updated=now() WHERE name=%s""",
+                (
+                    Jsonb(row["config"]),
+                    row["budget"],
+                    desired,
+                    activity,
+                    row["approved"],
+                    name,
+                ),
+            )
+        new = db.execute(
+            f"SELECT {VISIBLE} FROM arc_campaign WHERE name=%s", (name,)
+        ).fetchone()
+        after = {
+            k: new[k]
+            for k in (
+                "desired",
+                "config",
+                "budget",
+                "approved",
+                "package",
+                "repository",
+                "mode",
+            )
+        }
+        audit(
+            db,
+            request,
+            name,
+            action,
+            source,
+            reason,
+            {"before": before, "after": after, "revision": new["revision"]},
+        )
+        return new
+
+
+def active(db, name):
+    return db.execute(
+        """SELECT operation FROM arc_work WHERE campaign=%s
+                      AND state NOT IN ('finished','failed')""",
+        (name,),
+    ).fetchone()
+
+
+class Coordinator:
+    """The session lock dies with this connection. Never reconnect under an old generation."""
+
+    def __init__(self, db, release, backend, capacity=2):
+        if not db.execute(
+            "SELECT pg_try_advisory_lock(%s) AS held", (LEADER,)
+        ).fetchone()["held"]:
+            raise RuntimeError("another controller owns dispatch")
+        self.db, self.release, self.backend, self.capacity = (
+            db,
+            release,
+            backend,
+            capacity,
+        )
+        self.generation = db.execute("""UPDATE arc_version SET generation=generation+1
+                                      RETURNING generation""").fetchone()["generation"]
+
+    def fence(self):
+        row = self.db.execute(
+            "SELECT generation FROM arc_version FOR UPDATE"
+        ).fetchone()
+        if row["generation"] != self.generation:
+            raise RuntimeError("controller ownership lost")
+
+    def reserve(self):
+        with self.db.transaction():
+            self.fence()
+            if (
+                self.db.execute("""SELECT count(*) AS n FROM arc_work WHERE state IN
+                                ('reserved','dispatching','submitted')""").fetchone()[
+                    "n"
+                ]
+                >= self.capacity
+            ):
+                return
+            row = self.db.execute("""SELECT * FROM arc_campaign c WHERE desired='running'
+                AND mode='fixture' AND blockers='[]' AND unknowns=0 AND approved IS NOT NULL
+                AND spent<least(budget,ceiling)
+                AND NOT EXISTS (SELECT 1 FROM arc_work w WHERE w.campaign=c.name
+                    AND w.state NOT IN ('finished','failed'))
+                ORDER BY last_turn NULLS FIRST,name LIMIT 1 FOR UPDATE""").fetchone()
+            if row is None:
+                return
+            operation = uuid.uuid4()
+            spec = dict(
+                framework=self.release,
+                package=row["package"],
+                revision=row["approved"],
+                config=row["config"],
+                operation=str(operation),
+                cost=1,
+                executor=self.backend.identity,
+            )
+            self.db.execute(
+                """INSERT INTO arc_work(operation,campaign,generation,spec,state)
+                             VALUES (%s,%s,%s,%s,'reserved')""",
+                (operation, row["name"], self.generation, Jsonb(spec)),
+            )
+            self.db.execute(
+                "UPDATE arc_campaign SET last_turn=now(),activity='reserved' WHERE name=%s",
+                (row["name"],),
+            )
+            return operation
+
+    def reconcile(self, op):
+        with self.db.transaction():
+            self.fence()
+            work = self.db.execute(
+                "SELECT * FROM arc_work WHERE operation=%s FOR UPDATE", (op,)
+            ).fetchone()
+            if not work or work["state"] in ("unknown", "failed", "finished"):
+                return
+            spec = work["spec"]
+            name = work["campaign"]
+            if work["state"] == "reserved":
+                self.db.execute(
+                    "UPDATE arc_work SET state='dispatching',updated=now() WHERE operation=%s",
+                    (op,),
+                )
+        # Only the process that committed the initial dispatch intent may submit.
+        # Recovery looks up that exact operation and never creates a replacement.
+        if work["state"] == "reserved":
+            self.backend.submit(spec)
+        outcome, result = self.backend.observe(spec)
+        if outcome not in ("submitted", "unknown", "finished", "failed"):
+            raise ValueError("invalid outcome")
+        with self.db.transaction():
+            self.fence()
+            row = self.db.execute(
+                "SELECT * FROM arc_campaign WHERE name=%s FOR UPDATE", (name,)
+            ).fetchone()
+            evidence = None
+            if outcome == "finished":
+                if result.get("operation") != str(op) or result.get("spec") != digest(
+                    encode(spec)
+                ):
+                    raise ValueError("receipt binding mismatch")
+                evidence = store(self.db, encode(result))
+                self.db.execute(
+                    "INSERT INTO arc_usage VALUES (%s,%s,'fixture',%s,%s)",
+                    (name, str(op), spec["cost"], Jsonb(result)),
+                )
+                used = row["spent"] + spec["cost"]
+                count = (
+                    self.db.execute(
+                        """SELECT count(*) AS n FROM arc_work WHERE campaign=%s
+                    AND state='finished' AND spec->>'revision'=%s""",
+                        (name, str(spec["revision"])),
+                    ).fetchone()["n"]
+                    + 1
+                )
+                done = count >= spec["config"]["turns"] or used >= row["budget"]
+                state = row["desired"]
+                if done and state != "stopped":
+                    state = "paused"
+                self.db.execute(
+                    """UPDATE arc_campaign SET spent=%s,desired=%s,activity=%s,
+                    approved=CASE WHEN %s THEN NULL ELSE approved END,revision=revision+1,updated=now()
+                    WHERE name=%s""",
+                    (
+                        used,
+                        state,
+                        "completed" if done and state != "stopped" else state,
+                        done,
+                        name,
+                    ),
+                )
+            elif outcome in ("unknown", "failed"):
+                self.db.execute(
+                    """UPDATE arc_campaign SET desired=CASE WHEN desired='stopped' THEN desired
+                    ELSE 'paused' END,activity='blocked',blockers=blockers||%s,
+                    revision=revision+1,updated=now() WHERE name=%s""",
+                    (Jsonb([f"{op} {outcome}, reconcile before retry"]), name),
+                )
+            else:
+                self.db.execute(
+                    """UPDATE arc_campaign SET activity=CASE WHEN desired='running'
+                    THEN 'evaluating' ELSE 'draining' END WHERE name=%s""",
+                    (name,),
+                )
+            self.db.execute(
+                """UPDATE arc_work SET state=%s,evidence=%s,updated=now()
+                            WHERE operation=%s""",
+                (outcome, evidence, op),
+            )
+
+    def tick(self):
+        outstanding = self.db.execute("""SELECT operation FROM arc_work WHERE state IN
+                                     ('reserved','dispatching','submitted') ORDER BY created""").fetchall()
+        for row in outstanding:
+            try:
+                self.reconcile(row["operation"])
+            except OSError:
+                # Transport unavailable. A later observation must resolve delivery.
+                continue
+        self.reserve()
