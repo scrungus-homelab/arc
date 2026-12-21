@@ -31,3 +31,5 @@ See [Research branches and production changes](docs/research-integration.md) for
 ## External projects
 
 [Register a reviewed project and run its evaluator](docs/projects.md) from a product repository. A single ARC installation can serve multiple independently pinned projects.
+
+See the [documentation index](docs/README.md) for current guides and the proposed [Kubernetes controller migration](docs/controller-plan.md).

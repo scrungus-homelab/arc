@@ -1,0 +1,66 @@
+# Kubernetes controller validation plan
+
+**Status — planned tests.** This is the acceptance checklist for the [delivery plan](controller-plan.md). It records no successful deployment. A skipped test leaves its gate open.
+
+## Test environments
+
+| Stage | Allowed effects | Evidence required |
+| --- | --- | --- |
+| Local and CI | Disposable databases, synthetic source, mock inference and local Git remotes | Test logs, migration comparisons and failure traces |
+| Staging cluster | Isolated namespace, separate storage, restricted test identities, test registry and throwaway repositories | Rendered manifests, observed Job identities, controller and database records, screenshots and restore report |
+| Subscription smoke | Explicitly authorized, bounded synthetic provider call using the in-cluster subscription | Redacted receipt, usage delta, session restart and renewal results |
+| Migration rehearsal | Consistent copies of each campaign with live dispatch and remote writes disabled | Per-campaign reconciliation report and unresolved items |
+| Live canary | One approved bounded trial for the selected campaign | Approval, operation ledger, evidence hashes, verified ref and measured spend |
+
+Run the existing Linux suite and [quick start](../README.md) before and after framework changes. Add deterministic tests for the new paths. Validate the Helm render, server-side admission and Argo CD diff against staging before syncing. Use a disposable node or a scheduled maintenance window for reboot tests. Do not reboot a shared host as part of ordinary CI.
+
+## Release rehearsal
+
+The decisive test upgrades **one controller while two different campaigns have work outstanding**. Run this with synthetic inference and disposable repositories first. Repeat with both project packages in staging. No live campaign start is implied.
+
+1. Deploy release A. Register two independently pinned packages and enable both test campaigns. Set known budgets and one GPU slot. Save the framework digest, package pins, accepted refs, budget totals and operation IDs.
+2. Hold one experiment in a running Job. Hold the other campaign after the inference service records a response but before the controller records its receipt. Push an upstream product change to a test remote.
+3. Deploy release B through Argo CD. Observe the outgoing writer drain or lose ownership. Verify that only one controller can reserve work or publish Git changes, including during forced pod deletion.
+4. Release the held results. Verify that B collects the original Job and inference receipt, preserves A's execution specification, and records a single charge and a single outcome for each operation.
+5. Verify that each eligible campaign completes its next planning cycle under B without manual launch. Check that the upstream change appears in the planning input, approved evaluator pins are unchanged and no campaign history is reset.
+6. Repeat with one campaign paused and the other exhausted. Neither may dispatch. Repeat with an incompatible project package. Only the affected campaign should block.
+7. Roll back to the previous compatible release and repeat reconciliation. Compare operation IDs, Git refs, evidence and budget totals with the pre-rollback snapshot.
+
+**Pass** when both eligible campaigns progress on B, outstanding work reconciles under its original identity, and repeated reconciliation creates zero duplicate charges, accepted commits, proposals or experiment submissions. Any uncertain external effect must remain explicitly blocked until reconciled.
+
+## Failure and isolation matrix
+
+| Inject or exercise | Required observation |
+| --- | --- |
+| Two controllers contend for ownership, then the first loses database connectivity | Only one active writer. The stale instance cannot admit or publish new work. |
+| Crash before dispatch, after submission and during result collection | Reconcile by operation ID and immutable input digest. A proven unstarted operation may proceed. Ambiguous delivery blocks replay. |
+| Inference response disappears after a possible charge | Preserve the reservation and unknown usage. Stop affected admissions and display a reconciliation action. |
+| Subscription expires, renewal fails or provider is unavailable | Expose the failure. No alternate billing path, host fallback, leaked credential or repeated charge. Recover after authorized renewal. |
+| Kubernetes Job disappears while the ledger says submitted | Search for the original result and receipt. If unresolved, show a blocker. Never infer success or automatically rerun. |
+| Git push succeeds before a crash, or a remote branch diverges | Recover a matching published commit. Stop on an unexpected ref. Never overwrite independent changes. |
+| Upstream changes before planning, during grading or while paused | Poll on every planning cycle and resume, reject stale decisions, keep deferred changes visible and prevent unapproved evaluator activation. |
+| Worker submits a failing patch or modifies protected inputs | Reject the candidate, preserve evidence and leave the accepted tip unchanged. Verify worker access to controller state and credentials is denied. |
+| Concurrent reservations, exact limit, soft-limit overshoot or a scoped waiver | Match legacy admission decisions and role totals. Enforce the effective ceiling and preserve unknowns. Replaying a receipt changes no totals. |
+| GPU queue saturates or one project repeatedly fails | Respect configured concurrency and quotas. An eligible CPU campaign continues. Report queue age and failure reasons. |
+| Restart database, evict controller, then reboot a disposable node | Restore state and resume eligible work from Kubernetes alone. Verify retained artifacts and no host launcher dependency. |
+| Restore onto empty storage using the independent backup | Compare evidence digests, Git object reachability, decisions, budgets and outstanding operations. Reconcile newer external effects before enabling dispatch. |
+
+## Dashboard and network checks
+
+- From an allowed Tailscale device, resolve `arc.lab`, validate the certificate and hostname without bypassing TLS checks, verify HTTPS redirection, and load the dashboard and API.
+- From a device outside the allowed network, try DNS and direct ingress access with the correct TLS server name and Host header. Repeat from an unrelated pod and with forged forwarding headers. Require denial of reads and writes. If this cannot be demonstrated, keep the route closed.
+- In a browser, create a paused fixture, configure its objective, model and limits, confirm a budget adjustment, approve a bounded start, pause during active work, resume and stop. Verify persisted state after reload and controller restart.
+- Try cross-origin requests, repeated clicks, simultaneous stale edits and invalid budget values. Verify no unintended mutation. Confirm that a budget increase alone never starts a paused campaign.
+- Compare the UI to the operation ledger. Inspect audit events and check logs, dashboard responses and evidence downloads for exposed credentials. With network-only admission, record network provenance without claiming individual attribution.
+
+## Per-project acceptance
+
+**JEV.** Compare the imported campaign identity, operation and role counts, known and unknown usage, waivers, amendments, pending repairs, accepted tip and remote research ref against a frozen source report. Run the locked offline evaluator on a known passing case and a deliberately failing case. Verify the negative case cannot advance Git. Validate the existing budget block before considering any separate allowance change.
+
+**Dendrite.** Verify the accepted baseline and every historic GPU attempt against available evidence. Reproduce the missing-Job case. Run a CPU smoke and a real staging GPU evaluation. Check paired seeds, protected experiment and environment inputs, and independent confirmation. Demonstrate a synthetic autonomous plan, worker patch, grade, acceptance or rejection and a subsequent plan consuming that decision. Missing objective, budget, acceptance policy or unresolved prior work must block live admission.
+
+## Sign-off record
+
+Attach a redacted report for each release. Include the framework and image digests, project pins, schema version, environment, test IDs, expected and observed results, evidence links, operation IDs, Git refs, before/after usage, outstanding risks and rollback result. Keep private campaign records outside this repository.
+
+Record each campaign's first-run approval independently. Approval for one never unlocks the other. A release can pass staging while production remains paused. Do not retire legacy recovery assets until rollback and restoration are demonstrated.
