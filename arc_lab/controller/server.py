@@ -1,5 +1,7 @@
 """Internal operator interface. Expose only behind a verified private network boundary."""
 
+import ipaddress
+import ssl
 import json
 import os
 import signal
@@ -16,6 +18,24 @@ from .storage import connect, migrate
 
 STATIC = {"/": "index.html", "/app.js": "app.js", "/style.css": "style.css"}
 TYPES = {"html": "text/html", "css": "text/css", "js": "text/javascript"}
+
+
+class PrivateHTTPS(ThreadingHTTPServer):
+    """Direct tailnet listener. Authorize the TCP peer before parsing any request."""
+
+    network = ipaddress.ip_network("100.64.0.0/10")
+
+    def verify_request(self, request, address):
+        return ipaddress.ip_address(address[0]) in self.network
+
+    def process_request_thread(self, request, client_address):
+        request.settimeout(10)
+        try:
+            tls = self.context.wrap_socket(request, server_side=True)
+        except (OSError, ssl.SSLError):
+            request.close()
+            return
+        super().process_request_thread(tls, client_address)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -38,7 +58,9 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(payload)
 
     def allowed(self):
-        return self.headers.get("Host") == self.server.origin.split("://", 1)[1]
+        if getattr(self.server, "health_only", False):
+            return False
+        return self.headers.get_all("Host") == [self.server.origin.split("://", 1)[1]]
 
     def do_GET(self):
         if self.path in ("/ready", "/health"):
@@ -88,7 +110,7 @@ class Handler(BaseHTTPRequestHandler):
         if (
             not self.allowed()
             or self.path != "/api"
-            or self.headers.get("Origin") != self.server.origin
+            or self.headers.get_all("Origin") != [self.server.origin]
             or self.headers.get("Content-Type") != "application/json"
             or self.headers.get("X-ARC-Control") != "1"
         ):
@@ -136,6 +158,18 @@ def serve():
             server.release = release
             server.fixtures = fixtures
             server.tick = 0
+            private = None
+            if os.environ.get("ARC_TAILNET_TLS") == "1":
+                server.health_only = True
+                context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+                context.minimum_version = ssl.TLSVersion.TLSv1_2
+                context.load_cert_chain("/tls/tls.crt", "/tls/tls.key")
+                private = PrivateHTTPS(("0.0.0.0", 8444), Handler)
+                private.context = context
+                private.origin = "https://arc.lab:4443"
+                private.release, private.fixtures = release, fixtures
+                private.tick = 0
+                threading.Thread(target=private.serve_forever, daemon=True).start()
             threading.Thread(target=server.serve_forever, daemon=True).start()
             try:
                 while not done.is_set():
@@ -144,6 +178,11 @@ def serve():
                     else:
                         db.execute("SELECT 1")
                     server.tick = time.monotonic()
+                    if private:
+                        private.tick = server.tick
                     done.wait(2)
             finally:
                 server.shutdown()
+                if private:
+                    private.shutdown()
+                    private.server_close()
