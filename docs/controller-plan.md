@@ -1,6 +1,6 @@
 # One Kubernetes controller for ARC
 
-**Status — proposed implementation.** This document authorizes no deployment, migration, provider call or budget change. Use the [validation plan](controller-validation.md) to decide when each stage is ready.
+**Status — staging in progress.** This document authorizes no deployment, migration, provider call or budget change. Use the [validation plan](controller-validation.md) to decide when each stage is ready.
 
 ## Outcome
 
@@ -15,7 +15,7 @@ The initial migration covers JEV and Dendrite only. Planning, its observer and i
 | ARC controller | One replica owns scheduling, Git publication, approvals, reconciliation, the API and dashboard. One framework image serves every campaign. |
 | PostgreSQL | A dedicated CloudNativePG database holds campaign state, decisions, operations, budgets, receipts, approvals, audit history and artifact references. |
 | Artifact store | Start with persistent storage for verified Git objects, evidence and immutable inputs. Keep working directories disposable. Maintain a separate backup outside the node and prove restore before cutover. |
-| Inference service | A private in-cluster service owns the approved Codex subscription session, enforces operation scope and records usage. It has no campaign scheduling authority. |
+| Native Codex Jobs | Each mastermind or worker turn runs in one pod. The trusted CLI uses the subscription profile and runs shell commands through Bubblewrap inside that pod. It has no campaign scheduling authority. |
 | Execution Jobs | Short-lived isolated CPU and GPU Jobs consume bounded snapshots and return artifacts. A trusted evaluator independently grades candidate outputs. |
 | Product repositories | Reviewed project packages own objectives, task definitions, constraints, evaluators and project-specific import logic. ARC owns the continuous loop. |
 | Infrastructure repository | Helm and Argo CD own images by digest, database resources, storage, scoped identities, policies, quotas, DNS, TLS and ingress. |
@@ -46,13 +46,21 @@ Extend the [project API](projects.md) with a versioned contract for bounded plan
 
 Implement the reconcile loop, fair queue, health checks, graceful draining and restart recovery. Use a fixture inference backend for automated tests. In parallel, prototype subscription enrollment, persistent session storage, renewal, revocation, usage receipts and recovery inside Kubernetes.
 
-**Subscription only.** If the subscription cannot operate reliably in cluster, block live inference with a visible reason. No paid API fallback, host-side launcher or credentials in worker pods. Any live provider smoke needs a separately approved allowance and synthetic inputs.
+**Subscription only.** If the subscription cannot operate reliably in cluster, block live inference with a visible reason. No paid API fallback, host-side launcher or credentials in generated commands. Any live provider smoke needs a separately approved allowance and synthetic inputs.
+
+#### Native Codex execution
+
+1. The controller reserves one operation and an exclusive lease on the dedicated subscription profile. Serialize turns until concurrency and refresh safety are demonstrated. Keep planning and worker inputs separate. Pass reviewed snapshots and a fixed permissions profile to a pinned CLI. Disable project instructions, external plugins and alternate providers. Keep the profile outside the workspace.
+2. Use a dedicated agent namespace. Keep the [tested exceptions](controller-staging.md#offline-kubernetes-sandbox-probe) local to the CLI container. Pin the CLI, Bubblewrap and helper binaries in a read-only image. Verify the node's Bubblewrap policy and run the offline checks before permitting provider access. Reject incompatible nodes. Limit egress to provider access and necessary DNS. Apply fixed resource bounds, a deadline, no service account token and no automatic retries.
+3. A single turn may use several sandboxed shell commands without creating Kubernetes Jobs for each one. Expose only the operation workspace for writes. Deny the profile to all model-accessible tools. Review additional tools independently. Return proposals or patches for controller validation. Keep experiments and independent grading in separate credential-free Jobs.
+4. Persist the operation-bound usage receipt outside the disposable pod before releasing the lease. Capture usage on failed turns too. Reconcile the original Job UID, receipt and reservation after a restart. Block ambiguous usage and never replay the turn automatically. Keep raw provider events private.
+5. Require admission controls for the exact agent template before granting Job creation rights in the agent namespace. Keep campaign starts disabled until renewal, recovery, tool isolation and project acceptance pass. No standalone inference service is planned.
 
 **Exit** — pass the scheduler and recovery tests and demonstrate the approved subscription path before enabling live research.
 
 ### 3. Deploy a disposable environment through GitOps
 
-Build versioned images from ARC, publish immutable digests and update the infrastructure repository. Deploy one controller, the inference service, PostgreSQL and storage into isolated staging. Reuse suitable quota and isolation policies. Add narrowly scoped CPU and GPU templates, result collection, backup and restore, readiness probes and metrics. Validate on actual hardware before migrating either project.
+Build versioned images from ARC, publish immutable digests and update the infrastructure repository. Deploy one controller, native Codex Job templates, PostgreSQL and storage into isolated staging. Reuse suitable quota and isolation policies. Add narrowly scoped CPU and GPU templates, result collection, backup and restore, readiness probes and metrics. Validate on actual hardware before migrating either project.
 
 **Exit** — both synthetic campaigns make progress together across a controller upgrade. A complete restore succeeds with external dispatch disabled.
 

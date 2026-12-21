@@ -1,6 +1,6 @@
 # Controller staging guide
 
-This release supports PostgreSQL history imports, operator controls and synthetic CPU Jobs. Real inference is blocked. A trial in fixture mode checks a fixed CPU lookup and uses one synthetic unit. It does not run a model, modify source or advance a Git branch.
+This release supports PostgreSQL history imports, operator controls and synthetic CPU Jobs. The controller blocks live dispatch. A trial in fixture mode checks a fixed CPU lookup and uses one synthetic unit. It does not run a model, modify source or advance a Git branch.
 
 ## Prepare a disposable database
 
@@ -51,13 +51,13 @@ A disposable Kubernetes staging run exercised a controller replacement with two 
 
 The offline history import was repeated against PostgreSQL and a logical backup restored into an independent database on the same machine. The re-import checked source digests, indexed history and usage. This exercise does not demonstrate recovery from loss of the node.
 
-A dedicated subscription profile survived replacement of the enrollment pod. The fixed synthetic text request completed with a nonzero usage receipt and unchanged campaign ledgers. The isolated workspace contained no project and project instruction discovery was disabled for that request. The runtime denied nested namespace creation for Bubblewrap. The code-mode helper was absent. Tool-enabled inference, credential renewal and execution of project workloads remain unverified.
+A dedicated subscription profile survived replacement of the enrollment pod. The fixed synthetic text request completed with a nonzero usage receipt and unchanged campaign ledgers. The isolated workspace contained no project and project instruction discovery was disabled for that request. The initial restricted pod denied nested namespace creation and lacked the code-mode helper. The follow-up tests below used a different pod specification.
 
 ### Offline Kubernetes sandbox probe
 
-Run `runner/probe-codex-kubernetes /path/to/linux-codex-package` from a Linux operator host. Check the active kubectl context first. The package needs `bin/codex` and `codex-resources/bwrap` for the target architecture. Use trusted binaries. This creates a disposable namespace with a deny-all NetworkPolicy and requests namespace deletion on exit. It requires a cluster that enforces NetworkPolicy, supports pod user namespaces and permits the container exceptions below. Keep the normal job namespace restricted.
+Run `runner/probe-codex-kubernetes /path/to/linux-codex-package` from a Linux operator host. Check the active kubectl context first. The package needs `bin/codex`, `bin/codex-code-mode-host` and `codex-resources/bwrap` for the target architecture. Use trusted binaries. This creates a disposable namespace with a deny-all NetworkPolicy and requests namespace deletion on exit. It requires a cluster that enforces NetworkPolicy, supports pod user namespaces and permits the container exceptions below. Keep the normal job namespace restricted.
 
-The init container receives only the two executables. The sandbox container mounts them read-only, creates a synthetic profile and runs a fixed command with `codex sandbox`. The probe checks nested procfs, workspace writes, denial of profile reads and writes, UID, effective capabilities, no-new-privileges and an active seccomp filter inside the command. It uses no subscription, campaign state, host mounts or Kubernetes service account token.
+The Job has zero retries and a three-minute deadline. The init container checks all three executable digests before allowing startup. A negative test with a substituted code-mode helper failed at that check. The sandbox container mounts them read-only, creates a synthetic profile and runs a fixed command with `codex sandbox`. The probe checks nested procfs, workspace writes, denial of profile reads and writes, UID, effective capabilities, no-new-privileges and an active seccomp filter inside the command. It uses no subscription, campaign state, host mounts or Kubernetes service account token.
 
 The following combination passed on the staging node with Codex CLI 0.173.0.
 
@@ -67,3 +67,11 @@ The following combination passed on the staging node with Codex CLI 0.173.0.
 - Keep UID 65532, a read-only root filesystem, all capabilities dropped and privilege escalation disabled.
 
 These exceptions relax protection for the outer CLI process. The inner command's filter and AppArmor label describe only that command. This probe does not establish full credential isolation or exercise model-driven tool calls. Keep live inference disabled pending review of the runtime and a separately approved end-to-end test.
+
+### Subscription tool smoke evidence
+
+One separately approved synthetic turn ran in a disposable pod with the dedicated subscription volume. The operator temporarily relaxed Pod Security admission for the dedicated enrollment namespace during pod creation and restored restricted admission immediately afterward. This changed the entire namespace's admission setting for that interval. The pod ran without privileged mode. Do not automate this exception. Production needs a dedicated agent namespace with admission checks for the exact workload.
+
+The CLI ran one shell command to read a fresh 128-bit challenge from the workspace. The command exited successfully and its output and final answer matched. The receipt reported 22,354 input tokens including 11,132 cached tokens, plus 64 output tokens. The before and after campaign snapshots matched on spend, budgets, desired states and unknown usage counts. The subscription status check passed again and the test pod was removed. This was an operator-run test. Automated controller dispatch, profile renewal, operation-bound settlement after restart and project execution remain open.
+
+To check a saved smoke result offline, run `python3 -m arc_lab.controller.tool_smoke PRIVATE_DIRECTORY` from the ARC root. Supply private files named `events` (Codex JSONL), `exit` (the CLI exit code) and `challenge` (32 lowercase hex digits). The verifier expects the observed Bash invocation of `cat /work/challenge.txt` and emits only pass status and token totals. A failed tool check can still have billable usage. Missing usage requires reconciliation. Never commit the input files.

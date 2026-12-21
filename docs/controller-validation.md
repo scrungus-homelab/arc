@@ -19,7 +19,7 @@ Run the existing Linux suite and [quick start](../README.md) before and after fr
 The decisive test upgrades **one controller while two different campaigns have work outstanding**. Run this with synthetic inference and disposable repositories first. Repeat with both project packages in staging. No live campaign start is implied.
 
 1. Deploy release A. Register two independently pinned packages and enable both test campaigns. Set known budgets and one GPU slot. Save the framework digest, package pins, accepted refs, budget totals and operation IDs.
-2. Hold one experiment in a running Job. Hold the other campaign after the inference service records a response but before the controller records its receipt. Push an upstream product change to a test remote.
+2. Hold one experiment in a running Job. Hold the other campaign after the native Codex Job persists its response but before the controller records its receipt. Push an upstream product change to a test remote.
 3. Deploy release B through Argo CD. Observe the outgoing writer drain or lose ownership. Verify that only one controller can reserve work or publish Git changes, including during forced pod deletion.
 4. Release the held results. Verify that B collects the original Job and inference receipt, preserves A's execution specification, and records a single charge and a single outcome for each operation.
 5. Verify that each eligible campaign completes its next planning cycle under B without manual launch. Check that the upstream change appears in the planning input, approved evaluator pins are unchanged and no campaign history is reset.
@@ -64,3 +64,10 @@ The decisive test upgrades **one controller while two different campaigns have w
 Attach a redacted report for each release. Include the framework and image digests, project pins, schema version, environment, test IDs, expected and observed results, evidence links, operation IDs, Git refs, before/after usage, outstanding risks and rollback result. Keep private campaign records outside this repository.
 
 Record each campaign's first-run approval independently. Approval for one never unlocks the other. A release can pass staging while production remains paused. Do not retire legacy recovery assets until rollback and restoration are demonstrated.
+
+## Native Codex release checks
+
+- Repeat the offline sandbox probe with the pinned image on every eligible node. Verify a missing helper, disabled sandbox, wrong profile, unexpected environment or altered executable blocks admission.
+- Use a separately approved synthetic turn to read a fresh workspace challenge through a shell command. Confirm the observed command completed, the answer matched and a single nonzero usage receipt was captured. Never put real login contents in test inputs or evidence.
+- Test concurrent planner and worker arrivals, lease loss, profile renewal, interrupted receipt delivery and controller replacement. Demonstrate one active writer per profile and no automatic second charge.
+- Verify the agent cannot access unrelated storage, controller APIs, Git write credentials or experiment credentials. Verify the evaluator receives only the bounded candidate and approved inputs. Reject changes to the agent template, security context, network policy or profile mount outside the reviewed configuration.
