@@ -54,8 +54,9 @@ grep -Eq '^Seccomp:[[:space:]]+2$' /proc/self/status"""
 
 
 def invoke(spec):
+    model = [] if spec["model"] == "subscription-default" else ["--model", spec["model"]]
     args = BASE + ["-c", "model_reasoning_effort=" + json.dumps(spec["effort"]),
-                   "exec", "--model", spec["model"], "--ephemeral", "--json", "--ignore-rules",
+                   "exec", *model, "--ephemeral", "--json", "--ignore-rules",
                    "--ignore-user-config", "--skip-git-repo-check", "-"]
     prompt = encode(dict(role=spec["role"], packet=spec["packet"],
                          format="Return exactly one JSON object matching the requested contract."))
@@ -71,7 +72,12 @@ def result(events, code):
     if (not usage or not receipt.get("thread")
             or sum(e.get("type") == "turn.started" for e in events) != 1
             or sum(e.get("type") == "thread.started" for e in events) != 1):
-        return {"state": "unknown"}
+        messages = json.dumps([e for e in events if e.get("type") in ("error","turn.failed")]).lower()
+        hints = ("unauthorized","forbidden","unsupported","not supported","model","quota","limit",
+                 "connection","proxy","timeout","configuration","certificate","rate","network",
+                 "400","401","403","404","429","500","502","503","websocket","stream","blocked")
+        return {"state":"unknown", "exit":code, "diagnostic":[h for h in hints if h in messages],
+                "started":any(e.get("type")=="turn.started" for e in events)}
     record = dict(state="failed", input_tokens=usage[0], output_tokens=usage[1],
                   receipt=hashlib.sha256(receipt["thread"].encode()).hexdigest())
     if code:
