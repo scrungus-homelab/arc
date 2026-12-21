@@ -9,11 +9,9 @@
 - [Inference backends](inference-backends.md) and [worker executors](worker-executors.md) describe the execution boundaries.
 - [Development notes](../DEVELOPMENT.md) record implementation decisions and limitations.
 
-## Proposed Kubernetes migration
+## Kubernetes staging
 
 - [Controller delivery plan](controller-plan.md) describes the target architecture, rollout sequence and campaign cutover.
 - [Validation plan](controller-validation.md) defines the release gates, evidence and rollback tests.
 
-These plans describe future work. The current CLI and operator guide remain authoritative until each feature ships.
-
-- [Controller staging guide](controller-staging.md) covers the offline importer and synthetic controller tests.
+- [Controller staging guide](controller-staging.md) covers the operator interface, import, native sandbox and remaining release gates.

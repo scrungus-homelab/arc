@@ -1,6 +1,6 @@
 # One Kubernetes controller for ARC
 
-**Status — staging in progress.** This document authorizes no deployment, migration, provider call or budget change. Use the [validation plan](controller-validation.md) to decide when each stage is ready.
+**Status — GitOps staging is active. Production cutover remains blocked.** This document authorizes no deployment, migration, provider call or budget change. Use the [validation plan](controller-validation.md) to decide when each stage is ready.
 
 ## Outcome
 
@@ -66,7 +66,7 @@ Build versioned images from ARC, publish immutable digests and update the infras
 
 ### 4. Deliver the first dashboard at https://arc.lab
 
-Add private CoreDNS resolution in the homelab CoreDNS chart, a certificate from the existing homelab issuer in the controller namespace, and a Traefik HTTPS route to the controller Service. Keep the API on the same origin. Do not publish a public route.
+Private CoreDNS resolves the dashboard to the node's Tailscale address. Cert-manager issues the TLS certificate. The shared Traefik endpoint redirects to the direct TLS listener on port 4443 because source translation obscured the client address in the initial ingress test. Only the direct listener serves the dashboard and API. Check [staging results](controller-staging.md) before changing the route.
 
 Use Tailscale access in place of a separate ARC login for this release. Every admitted client can change campaigns and budgets. Verify the actual incoming identity or network path before enabling controls. Private DNS alone is insufficient. Deny direct LAN access, untrusted cluster clients and spoofed forwarded headers. If the shared ingress cannot enforce this, use a tailnet-only entry point or leave access disabled pending review.
 

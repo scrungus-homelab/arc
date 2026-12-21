@@ -1,6 +1,6 @@
 # Kubernetes controller validation plan
 
-**Status — planned tests.** This is the acceptance checklist for the [delivery plan](controller-plan.md). It records no successful deployment. A skipped test leaves its gate open.
+**Status — release checklist.** This is the acceptance checklist for the [delivery plan](controller-plan.md). See [staging evidence](controller-staging.md) for completed checks. A skipped test leaves its gate open.
 
 ## Test environments
 

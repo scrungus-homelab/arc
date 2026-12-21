@@ -1,6 +1,6 @@
 # Controller staging guide
 
-This release supports PostgreSQL history imports, operator controls and synthetic CPU Jobs. The controller blocks live dispatch. A trial in fixture mode checks a fixed CPU lookup and uses one synthetic unit. It does not run a model, modify source or advance a Git branch.
+This release supports PostgreSQL history imports, browser controls, native sandbox rehearsals and synthetic CPU Jobs. The controller blocks live dispatch. A trial in fixture mode checks a fixed CPU lookup and uses one synthetic unit. It does not run a model, modify source or advance a Git branch.
 
 ## Prepare a disposable database
 
@@ -31,23 +31,31 @@ Test a logical database backup by restoring into a separate empty database with 
 
 ## Staging operator interface
 
-Use the infrastructure repository's staging chart and a loopback-only port forward. Keep ingress disabled. Run this command on the workstation with cluster access.
+Open [arc.lab](https://arc.lab/) on the private tailnet or use [the direct staging endpoint](https://arc-staging.lab:4443/). The main hostname redirects to port 4443. Kubernetes preserves the source address through local traffic policy. Both the network policy and HTTPS listener restrict clients. Plain HTTP only serves health probes. Every admitted tailnet client can operate staging. Forwarded headers confer no access. Do not expose this installation publicly.
 
-```sh
-kubectl -n arc-staging port-forward svc/arc-controller 18080:8080
-```
+The dashboard hides completed rehearsals by default. Select **Show completed rehearsals** to inspect their receipts. Choose the fixture model `native-sandbox` to run one offline mastermind Job followed by a worker Job and the CPU evaluation. The commands are fixed and consume no subscription. An ordinary fixture runs just the CPU lookup. The native image contains the pinned Linux Codex binaries, has no login volume or egress and checks all executable digests. The controller records agent Job and pod UIDs, prevents simultaneous use of the execution slot and preserves unknown delivery for reconciliation. Pausing or stopping drains any submitted step and cancels unstarted steps.
 
-Open `http://127.0.0.1:18080`. A fixture needs a unique synthetic repository, objective, model label, trial limit, budget and approval. The dashboard records reasons and stale revisions. A paused reservation cannot launch new work. A submitted Job drains and settles its original receipt. Inspect the recent trial link for the operation ID, Job UID and specification digest.
+A fixture needs a unique synthetic repository, objective, model label, trial limit, budget and approval. The dashboard records reasons and stale revisions. A paused reservation cannot launch new work. A submitted Job drains and settles its original receipt. Inspect the recent trial link for the operation ID, Job UID and specification digest.
 
 The subscription probe runs only in a trusted isolated runtime with a pinned CLI, dedicated profile and no API key. A detected session still needs a separately approved test of renewal and usage settlement. The controller rejects live starts regardless of probe status in this version.
 
 ## Limitations
 
-This is a staging implementation of the [delivery plan](controller-plan.md). The controller does not yet launch autonomous project trials, publish Git changes or provide production authentication. The offline bundle is a rehearsal mechanism for a cluster without an approved image publishing path. Production requires verified images, project adapters, independent backup, a tested private network boundary, approved subscription integration, GPU reconciliation and the [remaining release gates](controller-validation.md).
+The deployed controller schedules synthetic work only. Subscription execution and product trials have separate tests. The staging controller has no permission to create Jobs in the enrollment namespace. The subscription journal in `arc_lab/controller/session.py` requires a trusted caller with a committed reservation, a pinned runtime and a private persistent volume. It excludes concurrent access, verifies login and sandbox status, records intent before invoking the CLI and recovers matching completed results without another request. The journal tests use a mocked provider. The live smoke used an operator-launched pod.
+
+Do not enable production dispatch until renewal, restricted provider egress, admission for the credential-bearing template, controller settlement of subscription receipts, continuous project orchestration, Git reconciliation and the [remaining release gates](controller-validation.md) are verified. Imported package pins remain frozen until explicitly reviewed. No production writer or recovery data was retired.
 
 ## Rehearsal results
 
-A disposable Kubernetes staging run exercised a controller replacement with two synthetic campaigns in progress. The successor collected both existing Jobs, advanced each campaign once under the new revision and recorded one receipt per operation. A browser test created a synthetic campaign, changed its budget, approved one trial, verified completion across a page reload and observed HTTP 403 for a cross-origin mutation.
+Argo CD synchronized the staging controller and private dashboard. Release `0cfd5ec` replaced `9dcc952` with a synthetic CPU evaluation and a native sandbox trial outstanding. The original operation IDs were preserved across four settled trials with eight distinct Jobs. Both imported campaign records stayed unchanged. A separate server admission test rejected changes to the image, command, role, token mount, secret volume, environment, capabilities and retries.
+
+The browser test verified campaign creation, a confirmed budget change, pause, resume, stop, reload and rejection of requests from two other origins. An unrelated pod could not connect. The LAN address had no direct listener on port 4443. The source check rejected local node traffic with forged forwarding headers. A stale negative DNS cache on one workstation required the direct staging hostname.
+
+An off-node copy of the logical backup was restored into isolated PostgreSQL. Both frozen-source imports verified again and all 572 stored artifacts matched their digests. The restored operation and campaign snapshot matched the original. The prior controller read the restored state with no eligible work. Independent Git bundles contained the framework, product package and research commits. Git LFS payloads are outside the bundles. This rehearsal did not reboot the shared host or perform a production rollback.
+
+The registered projects ran against one ARC checkout. JEV passed the offline build, ingest, lookup and field checks and rejected an intentional compile failure. Dendrite compared its accepted baseline against itself on CPU and CUDA in Kubernetes, including a fresh comparison with Job UID and pod validation. Both controls had zero deltas. An isolated synthetic Dendrite trial exercised the planner, a constrained patch, rejection of smoke evidence and subsequent replanning. These diagnostic runs do not resolve historic missing receipts or approve either project for live work.
+
+An earlier disposable Kubernetes staging run exercised a controller replacement with two synthetic campaigns in progress. The successor collected both existing Jobs, advanced each campaign once under the new revision and recorded one receipt per operation. A browser test created a synthetic campaign, changed its budget, approved one trial, verified completion across a page reload and observed HTTP 403 for a cross-origin mutation.
 
 The offline history import was repeated against PostgreSQL and a logical backup restored into an independent database on the same machine. The re-import checked source digests, indexed history and usage. This exercise does not demonstrate recovery from loss of the node.
 
