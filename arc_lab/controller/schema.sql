@@ -94,3 +94,5 @@ CREATE TABLE IF NOT EXISTS arc_turn (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS arc_profile_writer ON arc_turn(slot)
     WHERE state IN ('dispatching','submitted','unknown');
+
+ALTER TABLE arc_work ADD COLUMN IF NOT EXISTS job_uid text;

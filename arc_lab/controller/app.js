@@ -65,7 +65,14 @@ function draw(data) {
   }
   for(const w of data.work) {
     const row=add(trials,"tr");
-    for(const v of [w.campaign,w.operation,w.state,w.release]) add(row,"td",v);
+    add(row,"td",w.campaign);
+    const op=add(row,"td",w.operation);
+    add(op,"small"," · "+new Date(w.created).toLocaleString());
+    const stage=add(row,"td",w.state);
+    for(const role of ["mastermind","worker"]) {
+      if(w.agents?.[role]) add(stage,"div",role+" · "+w.agents[role]);
+    }
+    add(row,"td",w.release.slice(0,12)).title=w.release;
     const td=add(row,"td");
     if(w.evidence) add(td,"a",w.evidence.slice(0,16)).href="/receipts/"+w.evidence;
     else td.textContent="No receipt";
@@ -90,6 +97,10 @@ form.onsubmit=async event=>{
   event.preventDefault();
   const body={...request,...Object.fromEntries(new FormData(form))};
   for(const k of ["budget","turns"]) if(k in body) body[k]=Number(body[k]);
+  if (body.action==="budget") {
+    const old=overview.campaigns.find(c=>c.name===body.name);
+    if(!old || !window.confirm("Change "+body.name+" budget from "+fmt(old.budget)+" to "+fmt(body.budget)+"?")) return;
+  }
   byId("confirm").disabled=true;
   try {
     const r=await fetch("/api",{method:"POST", headers:{"Content-Type":"application/json","X-ARC-Control":"1"},body:JSON.stringify(body)});

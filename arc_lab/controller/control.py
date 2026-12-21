@@ -273,9 +273,12 @@ class Coordinator:
                 )
         # Only the process that committed the initial dispatch intent may submit.
         # Recovery looks up that exact operation and never creates a replacement.
+        original = work["job_uid"]
         if work["state"] == "reserved":
-            self.backend.submit(spec)
+            original = self.backend.submit(spec)
         outcome, result = self.backend.observe(spec)
+        if original and result.get("job_uid") != original:
+            outcome, result = "unknown", {}
         if outcome not in ("submitted", "unknown", "finished", "failed"):
             raise ValueError("invalid outcome")
         with self.db.transaction():
@@ -339,9 +342,9 @@ class Coordinator:
                     (name,),
                 )
             self.db.execute(
-                """UPDATE arc_work SET state=%s,evidence=%s,updated=now()
+                """UPDATE arc_work SET state=%s,evidence=%s,job_uid=%s,updated=now()
                             WHERE operation=%s""",
-                (outcome, evidence, op),
+                (outcome, evidence, original or result.get("job_uid"), op),
             )
 
     def tick(self):

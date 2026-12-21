@@ -86,9 +86,11 @@ class Kubernetes:
             ttlSecondsAfterFinished=86400,
             template={"metadata": {"labels": {"app": "arc-fixture"}}, "spec": pod},
         )
-        self.request(
+        created = self.request(
             body=dict(apiVersion="batch/v1", kind="Job", metadata=meta, spec=job)
         )
+
+        return created["metadata"]["uid"] if created else None
 
     def observe(self, spec):
         if spec["executor"]["namespace"] != self.namespace:
@@ -115,10 +117,11 @@ class Kubernetes:
             for c in job.get("status", {}).get("conditions", [])
             if c["status"] == "True"
         }
+        uid = job["metadata"]["uid"]
         if "Failed" in conditions:
-            return "failed", {}
+            return "failed", {"job_uid": uid}
         if "Complete" not in conditions:
-            return "submitted", {}
+            return "submitted", {"job_uid": uid}
         return "finished", dict(
             operation=spec["operation"],
             spec=digest(encode(spec)),

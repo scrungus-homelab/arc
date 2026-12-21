@@ -89,6 +89,18 @@ class Controller(unittest.TestCase):
         self.assertEqual([s["framework"] for s in self.jobs.sent], ["A", "B"])
         self.assertIsNone(new.reserve())
 
+    def test_replacement_job_cannot_settle_a_reservation(self):
+        self.enable()
+        op = self.leader.reserve()
+        self.jobs.submit = lambda spec: "first"
+        self.jobs.observe = lambda spec: ("submitted", {"job_uid": "first"})
+        self.leader.reconcile(op)
+        self.jobs.observe = lambda spec: ("finished", {"job_uid": "replacement"})
+        self.leader.reconcile(op)
+        row = self.db.execute("SELECT state,job_uid FROM arc_work").fetchone()
+        self.assertEqual(row, {"state":"unknown", "job_uid":"first"})
+        self.assertEqual(self.control.campaigns(self.db)[0]["spent"], 0)
+
     def test_unknown_blocks_only_one_campaign(self):
         self.enable()
         self.enable("other")

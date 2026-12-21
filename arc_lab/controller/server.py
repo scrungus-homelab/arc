@@ -63,7 +63,10 @@ class Handler(BaseHTTPRequestHandler):
             with connect() as db:
                 rows = campaigns(db)
                 work = db.execute("""SELECT operation,campaign,state,spec->>'framework' AS release,
-                                 evidence,updated FROM arc_work ORDER BY updated DESC LIMIT 50""").fetchall()
+                                 evidence,updated,created,job_uid,
+                                 (SELECT jsonb_object_agg(t.role,t.state)
+                                  FROM arc_turn t WHERE t.operation=w.operation) AS agents
+                                 FROM arc_work w ORDER BY updated DESC LIMIT 50""").fetchall()
                 audit = db.execute("""SELECT campaign,action,reason,created FROM arc_audit
                                  ORDER BY id DESC LIMIT 20""").fetchall()
             self.send(
@@ -75,6 +78,7 @@ class Handler(BaseHTTPRequestHandler):
                     framework=self.server.release,
                     fixtures=self.server.fixtures,
                     subscription="blocked",
+                    sandbox=bool(os.getenv("ARC_SANDBOX_IMAGE")),
                 ),
             )
         except psycopg.Error:
