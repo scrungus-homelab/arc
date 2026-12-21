@@ -41,7 +41,7 @@ Extract the ZIP to a new local directory and run `python3 -I replay.py` there. R
 
 SQLite WAL owns campaign versions, approvals, reservations, decisions and a monotonic event journal. Briefs, evaluator source and measurements are checksum-indexed blobs. Each campaign also has a private bare Git repository under `ARC_HOME/workspaces` with reproducible candidate-plan commits, including rejected candidates. The incumbent points to an accepted job and its source snapshot.
 
-A candidate is a registered method name, never a command or executable patch. The harness measures the scan control and treatment on three predeclared seeds, counts preprocessing, checks all answers and requires a work reduction on each repetition. A passing development result must also pass three supervisor-selected confirmation seeds. The operator export includes those results for replay. Agent-facing mock results omit confirmation data. Current built-ins have one optimization objective; wall time is diagnostic. Rejected and failed trials are retained. These are synthetic tests of the harness, not Jev performance measurements.
+A candidate is a registered method name, never a command or executable patch. The harness measures the scan control and treatment on three predeclared seeds, counts preprocessing, checks all answers and requires a work reduction on each repetition. A passing development result must also pass three supervisor-selected confirmation seeds. The operator export includes those results for replay. Agent-facing mock results omit confirmation data. Current built-ins have one optimization objective; wall time is diagnostic. Rejected and failed trials are retained. These are synthetic tests of the harness, not Project performance measurements.
 
 The trusted evaluator launches with an empty environment, a private working directory, a two-second CPU limit and a 128 MiB address-space limit. Before computing answers, Linux seccomp restricts it to memory management, timing and existing file descriptors. Socket creation, file open, fork and exec are denied. Failure to install the filter fails the trial. This boundary applies to the pure computation phase. The controller, Python startup and fixture implementation are trusted. The same-account dashboard, checkout and database are operator-only. This is **not a sandbox for arbitrary submitted Python**, a multi-tenant isolation guarantee or a tamper-proof grader against an operator.
 
@@ -57,20 +57,6 @@ python3 -m arc_lab.gateway "$c"
 ```
 
 The token is scoped to the one campaign bound at startup. Keep it outside files, manifests and command-line arguments. The loopback HTTP API accepts authenticated JSON POSTs at `/v1/check`, `submit`, `status`, `cancel`, `result` and `usage`. Inputs are respectively a method, a method, a job ID, a job ID, a job ID and an empty object. For example, the method object is `{"method":"index"}`. The gateway dispatches accepted jobs asynchronously. Request bodies and Authorization headers are not logged. Authenticated submission after a lost reply returns the original job. For the optional stdio MCP facade, install `requirements-mcp.txt` in a local venv and run `python -m arc_lab.mcp_server` with the same token. Tool schemas and validation share the operation definitions and the checked-in capability declaration.
-
-## Codex, Jev and the homelab
-
-Run `./arc planner-preflight` to probe the installed standalone CLI with bubblewrap.
-The offline namespace exposes the CLI binary and a dedicated private ARC profile.
-The planner transport and response parser have subprocess tests with a CLI double.
-Subscription inference and device login are disabled pending a verified isolated
-transport with provider-only connectivity and no model tools.
-
-To stage a supplied Jev brief, run `./arc import /path/to/02-jev-semantic-database-research-prompt.md`. Review the draft. The bundled fixtures can exercise the framework but do not implement Jev. Before commissioning Jev, register its actual baseline, implement its evaluator and define synthetic or licensed data, gates and approved resource limits. No Jev brief was included in this checkout.
-
-Run the controller outside Kubernetes. The mock remote gateway remains available.
-The separate GPU adapter below is limited to one fixed synthetic CUDA diagnostic.
-JupyterHub can be used independently for manual analysis.
 
 ## Verification
 
@@ -132,6 +118,11 @@ The GPU request reserves one schedulable slot. On time-sliced hardware it does
 not guarantee exclusive VRAM or uncontended timing. Research network acquisition
 and arbitrary workloads are unavailable on this adapter.
 
+The launcher prefers its checksum-pinned Codex 0.173.0 standalone release over
+the auto-updated `~/.local/bin/codex` symlink. If that symlink points to the
+exact approved binary, it can also supply the release. Run
+`./runner/preflight launcher-path` to see which binary passed verification.
+
 For the pinned Linux amd64 CLI, run `./arc planner-preflight --provider` from
 the release checkout on the rootless Podman host. It builds disposable images,
 checks the unsigned-in CLI, verifies provider TLS and proxy denials, and tests
@@ -164,7 +155,7 @@ capabilities, a 20-second runtime limit, 192 MiB of RAM, 0.25 CPU, and a 4 KiB
 result limit. The fixed Podman slot and account-wide lock serialize ARC access
 to device 0. Other services may still use the GPU. An interrupted attempt
 stays blocked for operator inspection. This version measures CUDA memory
-correctness. Jev evaluation and the k3s dispatcher are separate environments.
+correctness. Project evaluation and the k3s dispatcher are separate environments.
 
 ### Developer identity acceptance check
 
@@ -199,103 +190,3 @@ consume the slot; the controller and child have deadlines and TTL cleanup.
 The local helper and its files belong to the trusted operator account. Keep
 agent-authored code outside that account. Separate setup is required for
 another slot. This workflow exercises a fixed evaluator for synthetic data.
-
-### Continuing after one interrupted planner receipt
-
-An interrupted planner normally blocks the next inference admission. If its process has terminated and the receipt cannot be recovered, the campaign operator can acknowledge that one unknown. First inspect the interrupted journal and its completed predecessor from the installed controller checkout.
-
-```sh
-python3 -m campaigns.jev.waive_receipt "$base" "$interrupted/loop.db" "$previous/loop.db"
-```
-
-Confirm the old launcher and provider process have exited. Supply the exact campaign and operation IDs from inspection, a reason, and a positive additional measured-token allowance.
-
-```sh
-python3 -m campaigns.jev.waive_receipt "$base" "$interrupted/loop.db" "$previous/loop.db" \
-  --campaign "$campaign" --operation "$operation" --confirm-terminated \
-  --reason "$reason" --additional-measured-tokens "$allowance"
-```
-
-This takes the commission writer lock, verifies the journal hashes and predecessor registration, and records the exception once. Continue in a fresh tranche from the completed predecessor. The interrupted journal stays incomplete. A different unknown receipt blocks again. The original campaign and role limits still apply. The additional limit caps admissions against measured usage at acknowledgment plus the allowance. A call can cross that threshold before usage arrives. While any receipt remains unknown, exact total usage and guaranteed remaining headroom are unknown. A late verified receipt counts once, including against the measured ceiling. Historical waivers stay visible.
-
-### Resuming a catalog worker after the planner ceiling
-
-When a serial metered planner selects an enabled catalog worker on its last allowed call, ARC checkpoints the selection before starting the worker. The report includes the task ID, exact task manifest, catalog digest, prediction and decision digest. Resume the same commission or launch a fresh compact continuation from its completed checkpoint with the same worker approval. ARC dispatches the worker first, runs its registered evaluator and produces a checkpoint without another planner call. Use that checkpoint for subsequent planning.
-
-If approval, budget or receipt checks fail, the worker stays queued. A crash after the exclusive dispatch claim requires reconciliation. ARC never retries an ambiguous worker. A recorded outcome is reusable from either continuation without another charge or evaluation. A product build request recorded through `specify_build` is research evidence. The compact handoff surfaces the requested behavior and missing executable binding for the next planner.
-
-### Recovering a stopped serial worker with no candidate
-
-When the provider reports final usage but its final answer fails the structured-output contract, ARC retains the receipt and output digest, records a terminal failure and passes the failure to the next planner. There is no candidate to promote.
-
-For a legacy interrupted serial catalog task, inspect the exact task, operation and journal checksum under the campaign and tranche locks. Run the same command with `--apply` only after the inspection succeeds.
-
-```sh
-python3 -m campaigns.jev.recover_unusable "$base" "$tranche" \
-  --task "$task" --worker "$worker" --journal-sha256 "$journal_sha"
-```
-
-Recovery requires a terminated runner, a verified planner selection, linked settled role receipts, an unsuccessful worker journal that ended before candidate evaluation, and a workspace containing only that journal. A generic legacy failure establishes that the invocation returned no candidate. Its exact parser error and output digest may be unavailable. Recovery preserves all charges and creates a failed checkpoint that can be used as a compact predecessor.
-
-For a registered single-file source replacement, the Codex worker receives the pinned source and returns up to eight disjoint edits. Each edit identifies a unique literal anchor in the original file. The CLI receives a fixed JSON Schema, and ARC checks the path, anchors, 16 KiB response limit and 32 KiB final source limit before reconstructing the original evaluator input. The evaluator still decides acceptance. Rejected envelopes retain final usage when available and record a short diagnostic in the private worker journal. These byte limits constrain the accepted artifact; provider reasoning and token consumption are metered separately.
-
-For a metered serial continuation, `--continuation-trials N` selects 1–12 registered trials (default 1). A build request consumes one trial and its rationale remains evidence for the next selection. The planner-call ceiling is independent. A worker can run only after a fresh selection of an approved catalog task and normal budget admission. The report records `trial_limit`, `trials_used` (including a rejected worker), and `experiments` with recorded results. Continue from the latest completed report; a fresh directory cannot spend the same serial predecessor again.
-
-Both installed compact launchers accept `CAMPAIGN PREDECESSOR_LOOP_DB FRESH_TRANCHE [TRIALS PLANNER_CALLS]`. Omit both numbers for one trial and two planner calls, or append `3 5` for up to three trials and five planner calls. Both positional limits must be integers from 1 through 12.
-
-For a serial commission, select `--worker-backend codex-snapshot` to let a
-registered single-file replacement task edit its pinned `src/main.rs` with
-the CLI patch tool. Other registered task formats retain their existing text
-contract. The mastermind configuration is independent.
-
-The controller compares the collected source with the pinned base, then runs
-the task's independent evaluator. The snapshot is limited to 1 MiB and 128
-inodes. The collector accepts one regular UTF-8 source file up to 32 KiB.
-A provider receipt checkpoint precedes collection. An interrupted collection
-with a complete receipt can fail the task with attributable usage. An
-interruption before that checkpoint leaves the reservation unresolved.
-An operation directory under `~/.local/state/arc-snapshot-v1/` records the
-private base, receipt and any collected artifact. Preserve it for diagnosis.
-
-A serial metered continuation using the snapshot backend and the same approved
-catalog can offer a one-time repair of its immediately preceding independently
-rejected single-file candidate. The mastermind sees the repair alongside the
-existing choices. Selecting it starts a fresh worker from the retained,
-receipt-verified source. The controller reconstructs the prior patch, records
-both base digests, and grades the full resulting source with the original
-evaluator. Compiler codes, when available, are hints extracted from the
-independent gate's output. Console text is excluded. A repair rejection does
-not create another repair option.
-
-Each admitted model call can include multiple provider requests. Token
-accounting settles on the attributable CLI receipt. A campaign ceiling or
-role allowance can deny another admission, but a call already in flight can
-overshoot its remaining allowance, including in soft mode.
-
-### Inspecting worker results
-
-A registered source worker can submit a scoped patch or return a JSON reason string
-(up to 4,096 UTF-8 bytes, with whitespace and line breaks preserved). A reason
-goes to an admitted mastermind turn as untrusted evidence. It skips grading.
-An empty or contradictory response is a protocol error. The released rank-key
-expression task retains its legacy expression contract.
-
-Use the operation or archive reference to inspect the local worker lifecycle log:
-
-```sh
-python -m arc_lab.worker_result /path/to/campaign.sqlite3 OPERATION_UUID
-```
-
-The campaign database retains up to 256 ordered CLI lifecycle records including
-edit status, check calls and available exit codes. The registered Cargo checker retains bounded Rust error codes and source line
-numbers from its output. Unknown command output and arbitrary compiler messages
-are omitted. The released Kubernetes dev-cpu slot stores its fixed controller
-diagnostic in the private slot's `check-log.json` before cleanup.
-Arguments, provider messages and authentication data are excluded. A partial capture or
-missing stream is marked explicitly. Historical operations have no backfilled
-transcript. The archive reader includes the original worker reason and its delivery state.
-A reason is bound to a planner operation and its private wire packet before
-dispatch. A returned answer with matching settled usage acknowledges delivery.
-Only a recorded failure to create the wrapper releases the reason for a new
-admitted turn. An ambiguous send stays pending. Claims from an older installation
-without a matching handoff record appear as legacy unverified.

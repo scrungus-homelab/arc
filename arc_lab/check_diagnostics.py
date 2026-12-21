@@ -1,4 +1,5 @@
 """Filter fixed cargo check stdout/stderr before private archival. Never echo source lines."""
+from . import rust_snapshot
 import json
 import re
 import sys
@@ -19,7 +20,7 @@ def extract(lines):
                 raise ValueError
             span = next(s for s in msg["spans"] if s.get("is_primary") is True)
             path, number = span["file_name"], span["line_start"]
-            if path not in ("src/main.rs", "src/lib.rs") or type(number) is not int or not 1 <= number <= 99999999:
+            if path not in rust_snapshot.EDITABLE or type(number) is not int or not 1 <= number <= 99999999:
                 raise ValueError
             messages.append(f"error[{code}] at {path}:{number}")
         except (ValueError, KeyError, TypeError, AttributeError, StopIteration):

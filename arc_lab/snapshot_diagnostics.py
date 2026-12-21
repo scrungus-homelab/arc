@@ -1,10 +1,11 @@
 """Aggregate observations from pinned CLI events without retaining tool inputs."""
+from . import rust_snapshot
 import re
 import sys
 from collections import Counter
 from pathlib import PurePosixPath
 
-TARGET = PurePosixPath("/work/snapshot/src/main.rs")
+TARGET = PurePosixPath("/work/snapshot") / rust_snapshot.ENTRYPOINT
 
 
 def relation(path):

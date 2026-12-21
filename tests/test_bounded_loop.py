@@ -1,7 +1,7 @@
 import sqlite3
 import unittest
 from arc_lab.bounded_loop import run
-from campaigns.jev.direction.replay import trace
+
 
 
 class BoundedLoop(unittest.TestCase):
@@ -35,12 +35,3 @@ class BoundedLoop(unittest.TestCase):
             run(db, "brief", {}, crash, None)
         with self.assertRaises(RuntimeError):
             run(db, "brief", {}, None, None)
-
-    def test_trace_contract(self):
-        for k, count in [("rare3", 3), ("rare5", 5), ("rare8", 8)]:
-            seen = set()
-            misses = 0
-            for candidates in trace(k):
-                misses += int(any(i not in seen for i in candidates))
-                seen.update(candidates)
-            self.assertEqual(misses, count)

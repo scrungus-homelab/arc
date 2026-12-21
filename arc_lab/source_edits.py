@@ -11,6 +11,23 @@ class Rejected(ValueError):
     pass
 
 
+class AnchorRejected(Rejected):
+    def __init__(self, subtype, index, source, edits):
+        super().__init__(subtype)
+        self.diagnostic = {"subtype": subtype, "edit_index": index,
+                           "source_sha256": hashlib.sha256(source.encode()).hexdigest(),
+                           "edits": []}
+        # Only references into the pinned source can be reconstructed locally.
+        # Unmatched arbitrary worker text never enters the diagnostic archive.
+        for edit in edits:
+            entry = {}
+            for key in ("old", "new"):
+                text = edit[key]
+                offset = source.find(text)
+                entry[key] = {"chars": len(text), "source_char_offset": offset if offset >= 0 else None}
+            self.diagnostic["edits"].append(entry)
+
+
 def enabled(context):
     path = context.get("path")
     return (isinstance(path, str) and isinstance(context.get("source"), str)
@@ -44,12 +61,15 @@ def apply(context, answer):
     for edit in edits:
         if not isinstance(edit, dict) or set(edit) != {"old", "new"} or not all(isinstance(v,str) for v in edit.values()):
             raise Rejected("wrong_fields")
+    for index, edit in enumerate(edits):
         old,new = edit["old"],edit["new"]
         if not old or old == new:
             raise Rejected("unchanged")
         offset = source.find(old)
-        if offset < 0 or source.find(old,offset+1) >= 0:
-            raise Rejected("nonunique_or_missing_anchor")
+        if offset < 0:
+            raise AnchorRejected("missing_anchor", index, source, edits)
+        if source.find(old, offset+1) >= 0:
+            raise AnchorRejected("duplicate_anchor", index, source, edits)
         spans.append((offset,offset+len(old),new))
     end = 0
     chunks = []

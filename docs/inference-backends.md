@@ -1,13 +1,13 @@
 # Inference backends (v1)
 
-The Jev commission uses the same adapter interface for a mastermind decision and a worker
+A project uses the same adapter interface for a mastermind decision and a worker
 artifact. The default for both roles is the pinned Codex launcher. Select an adapter
 per role with `--mastermind-backend` and `--worker-backend`. The only other registered
 choice is `fixture`, a credential-free test implementation with synthetic usage.
 Use disposable campaigns with it. For example, given a prepared campaign:
 
 ```sh
-python -m campaigns.jev.commission "$CAMPAIGN" "$TRANCHE" --compact-handoff \
+python -m your_project.controller "$CAMPAIGN" "$TRANCHE" --compact-handoff \
   --enable-worker-task rank-key --token-limit 20 \
   --mastermind-backend fixture --worker-backend fixture
 ```
@@ -16,7 +16,7 @@ python -m campaigns.jev.commission "$CAMPAIGN" "$TRANCHE" --compact-handoff \
 `arc_lab/inference.py`. Advertise capabilities, provide a bounded local readiness
 check, and translate one request into one result or failure. Register a reviewed
 factory in the commission's fixed backend registry. The operator selects its name.
-The bundled `campaigns/jev/fixture_inference.py` is a working example.
+
 
 ```python
 class StaticDecision:

@@ -1,4 +1,5 @@
 """Host-only checkpoint for a single, pre-reserved snapshot inference operation."""
+from . import rust_snapshot
 import json
 import os
 from pathlib import Path
@@ -89,7 +90,7 @@ def execute(request, record, route):
         raise ValueError("expected reserved UUID operation")
     context = request.context
     source_edits.packet(context)  # validate the registered base before staging
-    if context["path"] != "src/main.rs" and not (context["path"] == "src/lib.rs" and getattr(record, "tree_seed", None) is not None):
+    if context["path"] != rust_snapshot.ENTRYPOINT and not (context["path"] == rust_snapshot.LIBRARY and getattr(record, "tree_seed", None) is not None):
         raise ValueError("unsupported snapshot path")
     root = Path.home() / ".local/state/arc-snapshot-v1" / operation
     root.parent.mkdir(mode=0o700, parents=True, exist_ok=True)

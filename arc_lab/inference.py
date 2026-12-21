@@ -1,4 +1,5 @@
 """Version 1, fresh bounded inference. Adapters receive data, never controller authority."""
+from . import rust_snapshot
 
 from dataclasses import dataclass
 from typing import Callable, Protocol
@@ -44,6 +45,7 @@ class Result:
 class Failure(RuntimeError):
     def __init__(self, kind, usage=Usage(), *, output_sha=None, subtype=None):
         super().__init__(kind)
+        self.source_edit_rejection = None
         self.subtype = subtype
         self.kind, self.usage, self.output_sha = kind, usage, output_sha
 
@@ -70,7 +72,7 @@ def validate(backend, request):
         request.version != 1
         or request.role not in ("mastermind", "worker")
         or request.workspace not in ("none", "registered-source")
-        or (request.workspace == "registered-source" and (request.role != "worker" or request.artifact_paths != ("src/main.rs",)))
+        or (request.workspace == "registered-source" and (request.role != "worker" or request.artifact_paths not in rust_snapshot.ARTIFACTS))
         or request.tools
         or type(request.timeout_seconds) != int
         or not 1 <= request.timeout_seconds <= 350
@@ -102,7 +104,7 @@ def request_for(packet, profile, operation_id=None):
         profile.get("requested_effort"),
         operation_id=operation_id,
         workspace="registered-source" if (profile.get("backend") == "codex-snapshot"
-            and packet.get("path") == "src/main.rs" and source_edits.enabled(packet)) else "none",
+            and packet.get("path") in rust_snapshot.EDITABLE and source_edits.enabled(packet)) else "none",
         artifact_paths=(packet["path"],)
         if role == "worker" and "path" in packet
         else (),

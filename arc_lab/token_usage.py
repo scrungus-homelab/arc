@@ -1,7 +1,7 @@
 """Codex exec JSON accounting for an ARC usage ledger. Never reads session logs."""
 
 import json
-from . import receipt_waiver
+from . import receipt_waiver, waiver_amendment
 
 
 def initialize(db):
@@ -37,7 +37,17 @@ def reserve(db, operation, limit=None, *, resume_thread=None, profile=None, task
         state = summary(db)
         if receipt_waiver.blocks(state):
             raise RuntimeError("pending or unknown Codex usage; reconcile before retry")
-        if state.get("measured_admission_ceiling") is not None and state["known_tokens"] >= state["measured_admission_ceiling"]:
+        ceiling = state.get("measured_admission_ceiling")
+        grant = waiver_amendment.grant(db, repair)
+        if grant:
+            if (grant[0] != operation or not profile or profile["role"] != "worker" or closing or resume_thread
+                    or db.execute("SELECT 1 FROM codex_attempts WHERE operation=?", (operation,)).fetchone()):
+                return False
+            ceiling = grant[1]
+        elif waiver_amendment.exists(db, waiver_amendment.TABLE) and db.execute(
+                "SELECT 1 FROM waiver_repair_amendments WHERE repair_operation=?", (operation,)).fetchone():
+            return False
+        if ceiling is not None and state["known_tokens"] >= ceiling:
             return False
         if profile:
             remaining = role_remaining(db,profile["role"])

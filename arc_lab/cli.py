@@ -139,15 +139,23 @@ def serve(lab, port):
     ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()
 
 
-def main():
+def main(argv=None, *, profiles=None):
     parser = argparse.ArgumentParser(prog="arc")
     parser.add_argument("--home", default=os.environ.get("ARC_HOME", ".arc"))
     cmd = parser.add_subparsers(dest="cmd", required=True)
+    if profiles is None:
+        from . import project
+        project.configure(cmd)
     setup = cmd.add_parser("setup")
     setup.add_argument("environment")
     setup.add_argument("--jobs", required=True, type=int)
     setup.add_argument("--kubeconfig", type=Path)
     setup.add_argument("--image")
+    setup.add_argument("--executor", choices=("podman", "k3s"))
+    setup.add_argument("--retry-failed", metavar="EVIDENCE_SHA256")
+    files = setup.add_mutually_exclusive_group()
+    files.add_argument("--brief", type=Path)
+    files.add_argument("--artifacts", type=Path)
     for sub in ("dev-status", "dev-cancel"):
         cmd.add_parser(sub)
     for sub in ("gpu-status", "gpu-cancel"):
@@ -156,6 +164,7 @@ def main():
     approval = cmd.add_parser("approve-evaluator")
     approval.add_argument("proposal", type=Path)
     approval.add_argument("digest")
+    cmd.add_parser("evidence").add_argument("digest")
     job = cmd.add_parser("job")
     for field in ("prompt", "environment", "evaluator"):
         job.add_argument(field)
@@ -209,6 +218,7 @@ def main():
                 help="explicit allowance for one advisory subscription session",
             )
             p.add_argument("--effort", choices=["low", "medium", "high"], default="low")
+            p.add_argument("--token-limit", type=int, help="planner token admission limit")
             p.add_argument("--session-seconds", type=int, default=30)
             p.add_argument(
                 "--image",
@@ -232,15 +242,46 @@ def main():
             p.add_argument("--markdown", action="store_true")
         if name == "dashboard":
             p.add_argument("--port", type=int, default=8765)
-    a = parser.parse_args()
+    a = parser.parse_args(argv)
     try:
+        if a.cmd == "project":
+            return project.dispatch(a)
+        if (Path(a.home) / "project.json").is_file():
+            raise ValueError("select an external --home for ARC state")
         lab = Lab(a.home)
+        if a.cmd == "evidence":
+            import sys
+            sys.stdout.buffer.write(lab.read(a.digest))
+            return
         c = getattr(a, "campaign", None)
         n = a.cmd
+        REGISTRY, SETUP_INPUT = profiles or ({}, {})
+
         if n == "setup":
             from .profiles import setup
 
-            if a.environment == "dev-cpu":
+            if a.executor and a.environment != "scoped-edit-cpu":
+                raise ValueError("executor selection requires scoped-edit-cpu")
+            plugin = REGISTRY.get(a.environment)
+            if a.retry_failed and not hasattr(plugin, "retry"):
+                raise ValueError("this profile does not support scoped retry approval")
+            if plugin:
+                if a.image or a.kubeconfig:
+                    raise ValueError("registered profile owns its execution policy")
+                source = getattr(a, SETUP_INPUT[a.environment])
+                if source is None:
+                    raise ValueError("setup requires --" + SETUP_INPUT[a.environment])
+                out = (
+                    plugin.retry(lab, a.jobs, source, a.retry_failed)
+                    if a.retry_failed
+                    else plugin.setup(lab, a.jobs, source)
+                )
+            elif a.environment == "scoped-edit-cpu":
+                from . import edit_smoke
+                if a.image or a.kubeconfig:
+                    raise ValueError("fixed image and scoped projected identity required")
+                out = edit_smoke.setup(lab, a.executor, a.jobs)
+            elif a.environment == "dev-cpu":
                 from .dev_cpu import setup as dev_setup
 
                 if a.image or a.kubeconfig:
@@ -291,7 +332,12 @@ def main():
         elif n == "job":
             from .profiles import job
 
-            if a.environment == "dev-cpu":
+            if a.environment == "scoped-edit-cpu":
+                from . import edit_smoke
+                out = edit_smoke.job(lab, a.prompt, a.evaluator)
+            elif a.environment in REGISTRY:
+                out = REGISTRY[a.environment].job(lab, a.prompt, a.evaluator)
+            elif a.environment == "dev-cpu":
                 from .dev_cpu import job as dev_job
 
                 out = dev_job(lab, a.prompt, a.evaluator)
@@ -321,6 +367,10 @@ def main():
                 if a.planner_model
                 else None
             )
+            if a.token_limit is not None:
+                if settings is None:
+                    raise ValueError("--token-limit requires --planner-model")
+                settings["token_limit"] = a.token_limit
             out = lab.configure(
                 c, a.task, a.trials, a.target, a.image, settings, a.candidate
             )

@@ -77,7 +77,7 @@ class AcceptedTip:
 
     def admit(self, job, paths, evaluator, resolves=None):
         """Called only after controller admission. The policy and base are immutable."""
-        if not paths or not re.fullmatch("[a-f0-9]{64}", evaluator):
+        if not paths or any(p.startswith(".arc/") for p in paths) or not re.fullmatch("[a-f0-9]{64}", evaluator):
             raise ValueError("pinned policy required")
         policy = json.dumps([sorted(set(paths)), evaluator])
         with self.lock():
@@ -116,7 +116,8 @@ class AcceptedTip:
 
     def checkout(self, job, destination):
         """Materialize the admitted Git tree into a new private worker staging directory."""
-        files = self.files(self.job(job)["base"])
+        files = {p: v for p, v in self.files(self.job(job)["base"]).items()
+                 if not p.startswith(".arc/")}
         if len(files) > 512:
             raise ValueError("snapshot exceeds file limit")
         total = 0
@@ -135,6 +136,12 @@ class AcceptedTip:
 
     def candidate_commit(self,parent,objects):
         tree = self.git("rev-parse", parent+"^{tree}").decode().strip()
+        tree = self.replace_tree(tree, objects)
+        candidate = self.git("-c","user.name=ARC","-c","user.email=arc@localhost",
+                             "commit-tree",tree,"-p",parent,"-m","ARC campaign candidate").decode().strip()
+        return candidate
+
+    def replace_tree(self, tree, objects):
         def replace(tree, prefix, changes):
             entries = self.git("ls-tree", "-z", tree).split(b"\0")[:-1]
             result = []
@@ -148,10 +155,7 @@ class AcceptedTip:
                     oid = replace(oid, path+"/", changes)
                 result.append(f"{mode} {kind} {oid}\t".encode()+name+b"\0")
             return self.git("mktree", "-z", data=b"".join(result)).decode().strip()
-        tree = replace(tree, "", objects)
-        candidate = self.git("-c","user.name=ARC","-c","user.email=arc@localhost",
-                             "commit-tree",tree,"-p",parent,"-m","ARC campaign candidate").decode().strip()
-        return candidate
+        return replace(tree, "", objects)
 
     def finish(self, job, edits, grade):
         """Trusted collector supplies changed regular-file bytes. grade runs outside worker."""
@@ -166,7 +170,7 @@ class AcceptedTip:
             current = self.files(parent)
             objects = {}
             for path, content in sorted(edits.items()):
-                if path not in base or type(content) != bytes or b"\0" in content:
+                if path.startswith(".arc/") or path not in base or type(content) != bytes or b"\0" in content:
                     raise ValueError("unsupported edit")
                 oid = self.git("hash-object", "-w", "--stdin", data=content).decode().strip()
                 if oid == base[path][1]:
