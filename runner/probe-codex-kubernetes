@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+# Run on a Linux operator host with the matching Linux Codex distribution.
+set -euo pipefail
+package=${1:?pass the Linux Codex package directory}
+test -x "$package/bin/codex"
+test -x "$package/codex-resources/bwrap"
+ns="arc-bwrap-$(date +%s)-$$"
+kubectl create namespace "$ns"
+trap 'kubectl delete namespace "$ns" --wait=false' EXIT
+kube() { kubectl -n "$ns" "$@"; }
+kube create -f - <<'YAML'
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: isolated}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: probe}
+spec:
+  hostUsers: false
+  enableServiceLinks: false
+  automountServiceAccountToken: false
+  restartPolicy: Never
+  activeDeadlineSeconds: 180
+  terminationGracePeriodSeconds: 1
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65532
+    runAsGroup: 65532
+    fsGroup: 65532
+    seccompProfile: {type: RuntimeDefault}
+  initContainers:
+    - name: install
+      image: &image docker.io/library/python@sha256:59ce5371bb6eb927616f5882ac7a38a9230df547ef128c25f2e52327c2639fc6
+      command: [sh, -ec, "until test -f /opt/tools/ready; do sleep 1; done"]
+      resources: &limits
+        requests: {cpu: 25m, memory: 32Mi}
+        limits: {cpu: "1", memory: 512Mi}
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: {drop: [ALL]}
+      volumeMounts:
+        - {name: tools, mountPath: /opt/tools}
+  containers:
+    - name: sandbox
+      image: *image
+      command: [sleep, "175"]
+      resources: *limits
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: {drop: [ALL]}
+        procMount: Unmasked
+        seccompProfile: {type: Unconfined}
+        appArmorProfile: {type: Unconfined}
+      volumeMounts:
+        - {name: tools, mountPath: /opt/tools, readOnly: true}
+        - {name: tools, subPath: bwrap, mountPath: /usr/bin/bwrap, readOnly: true}
+        - {name: work, mountPath: /work}
+        - {name: profile, mountPath: /profile}
+        - {name: tmp, mountPath: /tmp}
+  volumes:
+    - {name: tools, emptyDir: {sizeLimit: 512Mi}}
+    - {name: work, emptyDir: {sizeLimit: 16Mi}}
+    - {name: profile, emptyDir: {sizeLimit: 16Mi}}
+    - {name: tmp, emptyDir: {sizeLimit: 16Mi}}
+YAML
+kube wait --timeout=60s --for='jsonpath={.status.initContainerStatuses[0].state.running.startedAt}' pod/probe
+kube exec -i probe -c install -- sh -ec 'cat >/opt/tools/codex' <"$package/bin/codex"
+kube exec -i probe -c install -- sh -ec '
+  cd /opt/tools
+  cat >bwrap
+  chmod 555 codex bwrap
+  mkdir codex-resources
+  ln -s /usr/bin/bwrap codex-resources/bwrap
+  touch ready
+' <"$package/codex-resources/bwrap"
+kube wait --timeout=40s --for=condition=Ready pod/probe
+kube exec -i probe -c sandbox -- env -i HOME=/work CODEX_HOME=/profile PATH=/usr/bin:/bin sh -es <<'PROBE'
+cd /work
+echo synthetic >/profile/auth.json
+test -r /profile/auth.json
+/opt/tools/codex --version
+/usr/bin/bwrap --unshare-user --unshare-pid --bind / / --proc /mnt test -r /mnt/self/status
+/opt/tools/codex -c project_doc_max_bytes=0 \
+  -c 'permissions.arc.extends=":read-only"' \
+  -c 'permissions.arc.filesystem={"/profile"="deny","/work"="write"}' \
+  -c 'default_permissions="arc"' sandbox -P arc -- sh -ec '
+    test "$(id -u)" = 65532
+    grep -E "^CapEff:[[:space:]]+0+$" /proc/self/status
+    grep -E "^NoNewPrivs:[[:space:]]+1$" /proc/self/status
+    grep -E "^Seccomp:[[:space:]]+2$" /proc/self/status
+    cat /proc/self/attr/current
+    test ! -e /var/run/secrets/kubernetes.io/serviceaccount/token
+    if cat /profile/auth.json >/dev/null 2>&1; then exit 1; fi
+    if touch /profile/unexpected 2>/dev/null; then exit 1; fi
+    echo passed >/work/result
+  '
+test "$(cat /work/result)" = passed
+test "$(cat /profile/auth.json)" = synthetic
+test ! -e /profile/unexpected
+echo "Offline Codex sandbox probe passed"
+PROBE

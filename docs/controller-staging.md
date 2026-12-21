@@ -52,3 +52,18 @@ A disposable Kubernetes staging run exercised a controller replacement with two 
 The offline history import was repeated against PostgreSQL and a logical backup restored into an independent database on the same machine. The re-import checked source digests, indexed history and usage. This exercise does not demonstrate recovery from loss of the node.
 
 A dedicated subscription profile survived replacement of the enrollment pod. The fixed synthetic text request completed with a nonzero usage receipt and unchanged campaign ledgers. The isolated workspace contained no project and project instruction discovery was disabled for that request. The runtime denied nested namespace creation for Bubblewrap. The code-mode helper was absent. Tool-enabled inference, credential renewal and execution of project workloads remain unverified.
+
+### Offline Kubernetes sandbox probe
+
+Run `runner/probe-codex-kubernetes /path/to/linux-codex-package` from a Linux operator host. Check the active kubectl context first. The package needs `bin/codex` and `codex-resources/bwrap` for the target architecture. Use trusted binaries. This creates a disposable namespace with a deny-all NetworkPolicy and requests namespace deletion on exit. It requires a cluster that enforces NetworkPolicy, supports pod user namespaces and permits the container exceptions below. Keep the normal job namespace restricted.
+
+The init container receives only the two executables. The sandbox container mounts them read-only, creates a synthetic profile and runs a fixed command with `codex sandbox`. The probe checks nested procfs, workspace writes, denial of profile reads and writes, UID, effective capabilities, no-new-privileges and an active seccomp filter inside the command. It uses no subscription, campaign state, host mounts or Kubernetes service account token.
+
+The following combination passed on the staging node with Codex CLI 0.173.0.
+
+- Set `hostUsers: false` and `procMount: Unmasked`. With the default mask, the nested procfs mount failed.
+- Set the sandbox container's seccomp profile to `Unconfined`. RuntimeDefault blocked creation of the nested user namespace.
+- Set the sandbox container's AppArmor profile to `Unconfined` and install Bubblewrap at `/usr/bin/bwrap`. The default container profile denied mount propagation. Running the same binary from a temporary directory failed at UID mapping. At the installed path the node applied its Bubblewrap policy and the command reported `bwrap//&unpriv_bwrap (enforce)`.
+- Keep UID 65532, a read-only root filesystem, all capabilities dropped and privilege escalation disabled.
+
+These exceptions relax protection for the outer CLI process. The inner command's filter and AppArmor label describe only that command. This probe does not establish full credential isolation or exercise model-driven tool calls. Keep live inference disabled pending review of the runtime and a separately approved end-to-end test.
