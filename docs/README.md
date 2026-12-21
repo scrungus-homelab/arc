@@ -15,3 +15,5 @@
 - [Validation plan](controller-validation.md) defines the release gates, evidence and rollback tests.
 
 These plans describe future work. The current CLI and operator guide remain authoritative until each feature ships.
+
+- [Controller staging guide](controller-staging.md) covers the offline importer and synthetic controller tests.

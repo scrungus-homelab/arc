@@ -1,0 +1,46 @@
+# Controller staging guide
+
+This release supports PostgreSQL history imports, operator controls and synthetic CPU Jobs. Real inference is blocked. A trial in fixture mode checks a fixed CPU lookup and uses one synthetic unit. It does not run a model, modify source or advance a Git branch.
+
+## Prepare a disposable database
+
+Use a dedicated empty PostgreSQL database and the standard libpq environment. Keep the credentials outside the repository. Install the dependencies into a virtual environment with Python 3.11 or later. Run from a Git checkout.
+
+```sh
+python3 -m pip install -r requirements-controller.txt
+python3 -m arc_lab.controller migrate
+ARC_TEST_POSTGRES=1 python3 -m unittest discover -s tests -p test_controller.py -v
+```
+
+Integration tests create isolated schemas and drop only those schemas. Local experiments retain their existing SQLite path.
+
+## Rehearse an import
+
+Freeze the source writer. Make a consistent, access-controlled copy of the campaign directory including the original SQLite databases, their evidence and required side files. Checkpoint copies with WAL state before importing them. Never omit a nonempty journal. Preserve the original backup separately. Keep the importer away from production Git write credentials and provider access.
+
+Review the project's `.arc/import_history.py` at the selected revision. It runs as trusted code. It supplies a `collect(inventory)` function, registers the source files, maps usage and identifies blockers. Keep product-specific table interpretation in the project.
+
+```sh
+python3 -m arc_lab.controller import-history "$PROJECT_REPO" "$FROZEN_COPY" \
+    --revision "$REVIEWED_COMMIT" --repository "$OWNER_REPO"
+```
+
+The first run archives each selected source by SHA-256, verifies SQLite integrity, indexes events and usage, then verifies the result before committing a paused campaign. Repeat with identical input to check the archive. A changed binding or digest fails without overwriting state. An identical snapshot cannot reset a campaign. Inspect unreadable paths, missing reports, unknown receipts and out-of-band artifacts independently. Verification covers only the inventoried inputs. A verified import does not authorize starting a campaign.
+
+Test a logical database backup by restoring into a separate empty database with dispatch disabled. Repeat the verification there. Retain the backup and evidence until independent recovery has been proven.
+
+## Staging operator interface
+
+Use the infrastructure repository's staging chart and a loopback-only port forward. Keep ingress disabled. Run this command on the workstation with cluster access.
+
+```sh
+kubectl -n arc-staging port-forward svc/arc-controller 18080:8080
+```
+
+Open `http://127.0.0.1:18080`. A fixture needs a unique synthetic repository, objective, model label, trial limit, budget and approval. The dashboard records reasons and stale revisions. A paused reservation cannot launch new work. A submitted Job drains and settles its original receipt. Inspect the recent trial link for the operation ID, Job UID and specification digest.
+
+The subscription probe runs only in a trusted isolated runtime with a pinned CLI, dedicated profile and no API key. A detected session still needs a separately approved test of renewal and usage settlement. The controller rejects live starts regardless of probe status in this version.
+
+## Limitations
+
+This is a staging implementation of the [delivery plan](controller-plan.md). The controller does not yet launch autonomous project trials, publish Git changes or provide production authentication. The offline bundle is a rehearsal mechanism for a cluster without an approved image publishing path. Production requires verified images, project adapters, independent backup, a tested private network boundary, approved subscription integration, GPU reconciliation and the [remaining release gates](controller-validation.md).

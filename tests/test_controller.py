@@ -170,3 +170,29 @@ class Controller(unittest.TestCase):
         self.leader.reconcile(op)
         self.assertEqual(self.jobs.sent, [])
         self.assertEqual(self.control.campaigns(self.db)[0]["activity"], "blocked")
+
+
+class Subscription(unittest.TestCase):
+    def test_rejects_fallback_and_wrong_cli(self):
+        from unittest.mock import patch
+        from arc_lab.controller import subscription
+
+        with patch.dict(os.environ, {"OPENAI_API_KEY":"dummy"}, clear=True):
+            self.assertEqual(subscription.inspect(__file__, "."), "unsupported_provider_environment")
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(subscription.inspect(__file__, "."), "unapproved_cli")
+
+    def test_only_chatgpt_session_is_recognized(self):
+        from unittest.mock import patch
+        import hashlib
+        from arc_lab.controller import subscription
+
+        pin = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+        with (patch.dict(os.environ, {}, clear=True), patch.object(subscription, "CLI_SHA", pin),
+              patch.object(subscription.subprocess, "run") as run):
+            run.return_value.returncode = 0
+            run.return_value.stdout = b"Logged in with API key"
+            self.assertEqual(subscription.inspect(__file__, "."), "unsupported_login")
+            run.return_value.stdout = b"Logged in using ChatGPT\n"
+            self.assertEqual(subscription.inspect(__file__, "."), "session_detected")
+            self.assertEqual(run.call_args.args[0][-2:], ["login","status"])
