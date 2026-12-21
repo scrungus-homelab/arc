@@ -1,5 +1,7 @@
 # One Kubernetes controller for ARC
 
+Use the [production roadmap](production-roadmap.md) for remaining implementation work, acceptance tests and campaign approval gates.
+
 **Status — [The production controller is deployed](controller-production.md). Both first live product runs remain gated.** This document authorizes no deployment, migration, provider call or budget change. Use the [validation plan](controller-validation.md) to decide when each stage is ready.
 
 ## Outcome

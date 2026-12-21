@@ -1,5 +1,7 @@
 # Working on ARC
 
+Use the [production roadmap](docs/production-roadmap.md) for remaining implementation work, acceptance tests and campaign approval gates.
+
 For Kubernetes research campaigns, follow the [campaign onboarding runbook](docs/campaign-onboarding.md). Verify a dedicated product deploy key before enrollment and obtain separate first-run approval.
 
 ARC is a shared research framework. Keep a clean checkout usable with the bundled synthetic CPU experiments and no external project installed.

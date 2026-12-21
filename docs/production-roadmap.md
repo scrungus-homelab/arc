@@ -1,0 +1,126 @@
+# ARC production roadmap
+
+**Status — planned, 21 December 2026.** Start with **1.1**. This is the implementation backlog following the [single-controller rollout](controller-plan.md). The [operations guide](controller-production.md) describes what runs today. This plan grants no permission to start a campaign, spend tokens, change an allowance, publish a product change or interrupt the shared host.
+
+## What success looks like
+
+An operator can enroll a project, review its constraints, approve a bounded trial and see what it discovered at [arc.lab](https://arc.lab/). A mastermind can supply a worker with code, instructions and artifacts. The controller grades the resulting patch independently, preserves the evidence and publishes accepted work to the research branch. GRM controls GPU access. A framework release can replace the controller while research is underway without duplicating work or losing history.
+
+### Starting point
+
+- One production controller runs in Kubernetes with PostgreSQL, a private dashboard, dedicated product deploy keys and a subscription-backed Codex runtime. Argo CD applies pinned GitOps changes. Framework builds and digest promotion still require an operator.
+- JEV and Dendrite have already been imported paused. Both have an accepted research branch. Preserve their existing identities, original package pins, evidence and ledgers. Neither has an approved active production policy. Planning stays outside scope.
+- A two-turn synthetic subscription trial exercised planning, editing, grading and disposable Git publication. Separate checks exercised both product evaluators, synthetic upgrades and database restoration. Neither product has run an autonomous production trial.
+- The first implementation still embeds source in Job arguments, limits input to 90,000 bytes and uses a small termination message for results. Agent and evaluator resources are fixed. Product GPU diagnostics used a separate submission path.
+
+### Ownership and sequencing
+
+| Owner | Responsibilities |
+| --- | --- |
+| ARC | Controller, PostgreSQL migrations, workspace protocol, Git decisions, Job clients, receipts, dashboard, tests and release automation |
+| Product repositories | Reviewed `.arc/` packages, task grammar, project instructions, datasets, evaluator images, benchmarks, acceptance criteria and import adapters |
+| Homelab GitOps | Storage, service accounts, admission, isolation, quotas, image pins, private routing and Argo CD configuration |
+| GRM | GPU capacity, contention, priority, release of suspended Jobs and supported checkpoint operations |
+
+Keep project names and machine-specific defaults out of ARC code. Use synthetic fixtures in ARC tests. Begin dashboard read views and historical reconciliation alongside phase 1. Gate GPU and Git publication on verified workspace isolation. Test automatic rollout against disposable state before allowing it to update production. Complete phase 4 separately for each campaign.
+
+For every checkbox, record the reviewed changes, test command or Job ID, expected and actual outcome, evidence location and unresolved risks. Keep private evidence outside Git. Update this document and the relevant operator guide in the same change as the feature. A skipped test leaves its gate open.
+
+## Phase 1 — Research execution
+
+### 1.1 Replace inline payloads with mounted workspaces
+
+- [ ] Trace `arc_lab/controller/live.py`, `live_jobs.py`, `session.py`, `runner/native/turn.py` and both product graders. Define a versioned manifest in [the project API](projects.md) before changing producers or consumers.
+- [ ] Give each operation a durable identity and each role its own attempt and workspace. Record campaign, parent, base and main SHAs, package and image pins, artifact paths, sizes, digests, access mode, byte limit and expiration. Pass only opaque identifiers and integrity metadata in Kubernetes objects. Keep private source, prompts, datasets, patches and results out of arguments, environment, annotations, events and logs.
+- [ ] Prototype a short-lived PVC per handoff with a trusted preparation and collection step. Separate Jobs cannot share a pod-local emptyDir. Verify storage class, ownership, user namespace support, read-only mounts, isolation and recovery on the actual node. If cross-namespace sharing is required, copy verified objects into a destination-local volume through a trusted transfer step. Never grant agents storage management or cluster credentials.
+- [ ] Persist allocation, preparation, sealing, consumption, collection and cleanup transitions in PostgreSQL. Reconcile by operation, claim UID and manifest digest after restart. Keep in-flight legacy work readable during migration. Block incompatible work before dispatch.
+
+**First deliverable.** Run a synthetic mastermind, worker and evaluator in separate Jobs with a source tree larger than the current limit and a binary artifact. Restart the controller between producer exit and consumer launch. Recover the original handoff with matching hashes and no repeated turn. Search rendered and observed Job and Pod objects, events and logs for a unique test marker.
+
+### 1.2 Mastermind handoff and independent grading
+
+- [ ] Give the mastermind a read-only reviewed snapshot and a bounded writable handoff directory for instructions, datasets and supporting files. Treat its output as untrusted. After exit, validate paths, types, sizes and digests. Reject traversal, links, special files, unexpected paths and missing inputs.
+- [ ] Seal the approved handoff. Mount it read-only for the worker, with separate writable scratch and output. Start with one worker. Keep the manifest reusable so future workers can share a sealed input while retaining private output directories and budgets. Parallel scheduling is deferred.
+- [ ] Let the worker return a scoped patch and artifact references. Only the controller submits Jobs, reconstructs candidates and writes Git. Keep Codex subscription access in the trusted launcher and shield the profile from model tools.
+- [ ] Build a fresh grade workspace from the verified base and validated patch. Mount protected benchmarks and the reviewed evaluator independently. Exclude agent scratch, credentials, Git metadata and network access. Retain the verdict and underlying measurements. A measurement alone cannot advance a branch.
+
+**Pass when** a second reader sees identical sealed bytes, worker writes cannot change another role's inputs, a malicious patch cannot alter grading, and interrupted or corrupted transfers block acceptance.
+
+### 1.3 Artifact lifecycle
+
+- [ ] Index artifacts by digest, campaign, operation, producer, type, size and retention policy. Separate disposable scratch from retained datasets, accepted patches, decisions, usage receipts, raw measurements and release evidence.
+- [ ] Record a durable verified copy before deleting a workspace. Protect active readers, unresolved operations and referenced evidence. Add configurable quotas, expiry, an orphan report and a dry-run cleanup command. Verify backup and restore of database references and artifact bytes together.
+
+**Pass when** cleanup survives interruption, removes only expired unreferenced material and leaves a restored trial independently inspectable.
+
+### 1.4 GPU execution and resource controls
+
+- [ ] Add reviewed CPU, memory, scratch, GPU count, VRAM estimate, priority, deadline and concurrency limits to campaign policy. Validate browser and CLI requests against policy and cluster quotas. Report requested and effective values. Keep CPU-only tasks on the existing isolated path.
+- [ ] Have the controller request GPU experiments through GRM. Codex planning and coding use the subscription. A local model benchmark is a separate experiment. Avoid nested Job submission from worker pods.
+- [ ] Use the existing managed Job contract in `gpu-batch`. Set label `gpu.homelab/managed=true`, annotations `gpu.homelab/vram-mib` and `gpu.homelab/priority`, and `spec.suspend=true`. Request one NVIDIA slot with the NVIDIA runtime, a pinned image, no service account token, no retries and bounded cleanup. Recheck the deployed contract before rollout. Current maximums are 300 seconds of execution and 3,600 seconds of cleanup TTL.
+- [ ] Scope RBAC and admission to ARC-owned workloads. Establish equivalent network and storage isolation in the shared namespace before sending project data. Only GRM may unsuspend. Reconcile GRM's permitted changes without treating them as template tampering. Record queued, running, draining and terminal states, wait time, Job UID, receipt and failure reason.
+- [ ] For work longer than the deadline, validate resumable chunks with preserved seeds and evidence, or obtain a reviewed GRM policy change. Reject unsupported workloads explicitly. Start with one ARC GPU experiment at a time.
+
+**Pass when** two contending synthetic requests queue and release under GRM, a queued cancellation consumes no GPU, a restart creates no duplicate, and an isolated CUDA comparison returns validated evidence. Test deadline, insufficient VRAM, missing Job and invalid priority. Verify CPU work continues while the GPU is busy.
+
+## Phase 2 — Autonomous operation
+
+### 2.1 Upstream changes and product promotion
+
+- [ ] Reuse [research integration](research-integration.md) in the production coordinator. Poll product main on resume and before planning. Persist observed, reviewed and integrated tips separately. Show pending changes, conflicts and package changes to the mastermind. Review package activation independently.
+- [ ] Support clean merge, scoped adaptation, metered conflict delegation and explicit deferral. Use the existing worker patch acceptance path. Keep deferred changes visible. Stop on rewritten history, missing evidence or a competing writer.
+- [ ] Maintain one writer and one persistent `arc/research` branch per product. Journal publication intent and reconcile the expected remote SHA after interruption. For promotion, rerun checks and benchmarks against current main, freeze a snapshot and open one evidence-linked draft PR. Provision narrowly scoped PR authorization separately from SSH deploy keys. Require human review for product main.
+
+**Pass when** disposable remotes exercise all four choices, a changed upstream invalidates stale evidence, and interrupted publication or PR creation produces no duplicate commit or proposal.
+
+### 2.2 Subscription health and recovery
+
+- [ ] Distinguish login required, provider unavailable, rate limited, expired session and unknown cost. Expose last verified health and next action. Preserve single-writer profile locking. Never fall back to API billing.
+- [ ] Support normal CLI renewal and operator-initiated device login through the private dashboard. Review who can initiate account changes before enabling this control. Show only short-lived verification information. Exclude credentials, codes and raw provider events from durable logs and audit records.
+- [ ] Reconcile the original operation, receipt and reservation before resuming. Only previously approved, still eligible work may continue. Preserve deliberate pauses and exhausted allowances. Keep ambiguous charges blocked until separately resolved.
+
+**Pass when** simulated expiry, interrupted login, concurrent arrivals, restart after provider completion and lost delivery cannot cause a second charge. Record a separately authorized real renewal test when available.
+
+### 2.3 Automatic framework delivery
+
+- [ ] On a trusted ARC main change, run Linux and PostgreSQL tests, build affected images, publish immutable digests and update the matching release SHA and digest in the GitOps repository. Restrict publishing credentials to the trusted pipeline. Prevent concurrent builds from promoting older revisions over newer ones.
+- [ ] Render and dry-run manifests, verify schema compatibility and rehearse the update before enabling automatic production promotion. Let Argo CD reconcile the GitOps commit. Check the running release, dashboard, database, campaign state and pending operations. Preserve approved package pins and budgets.
+- [ ] On failure, stop promotion and restore the previous compatible digest. Drain agent turns before replacing an admission pin unless both versions can coexist safely. Document recovery for incompatible migrations.
+
+**Pass when** a framework change reaches a disposable deployment without manual image editing, a failing build leaves the old release serving and the phase 4 rollback rehearsal succeeds.
+
+## Phase 3 — Dashboard at arc.lab
+
+Use the existing private HTTPS route and shared controller policy checks. Build read views first, then controls. Distinguish missing data from zero, stale observations from current state and synthetic evidence from live results.
+
+| Work item | Operator outcome |
+| --- | --- |
+| 3.1 Fleet overview | See framework version, controller and database health, subscription status, active agents, queue age, campaign states and required actions. |
+| 3.2 Campaign detail | Inspect objective, limits, accepted tip, current task, latest decision, next action and an ordered timeline. |
+| 3.3 Research history | Read recorded planning decisions, concise rationales, worker tasks, patches, findings, rejected hypotheses and supporting evidence. |
+| 3.4 Experiments | Compare baseline and candidate results by metric, seed, evaluator and environment. Separate smoke results from promotion evidence. Browse and download permitted artifacts with integrity metadata. |
+| 3.5 Git | Inspect branch divergence, diffs, deferred changes, package review status and draft PRs. |
+| 3.6 Usage and capacity | See token trends, reservations, unknown charges, effective ceilings, GPU estimates, GRM queue state and resource use. |
+| 3.7 Controls | Create and configure paused campaigns, adjust approved resources and budgets, approve first runs, pause, resume, stop, recover authentication and review unresolved work. |
+
+- [ ] Implement 3.1–3.7 with paginated APIs, accessible navigation and links from findings to evidence. Show before and after values for sensitive changes. Enforce revision checks, idempotency, origin checks and audit reasons. Never expose secrets or claim individual attribution under network-only access.
+- [ ] Test from a tailnet browser, LAN client and unrelated pod. Exercise stale edits, duplicate submissions, cross-origin writes, unsafe downloads, restart persistence and unavailable dependencies.
+
+**Pass when** an operator can explain a campaign's last week of progress, verify a result, identify a blocker and safely resolve an authorized action without querying PostgreSQL.
+
+## Phase 4 — Production qualification
+
+- [ ] **JEV.** Reconcile the historical unknown receipt with its waiver, repair-specific allowance and incomplete or unbound journals. Verify research tip, external artifacts, field checks, offline builds and lookup benchmarks. Known spend exceeded the effective ceiling at import. Obtain a separate allowance decision before further inference.
+- [ ] **Dendrite.** Investigate the missing historical GPU attempt without resubmitting it. Retain unresolved status if proof is unavailable. The accepted branch transition is verified. Review objective, budget, thresholds, paired seeds and independent confirmation before autonomous trials.
+- [ ] **Both products.** Follow [campaign onboarding](campaign-onboarding.md). Verify dedicated keys, package and image digests, scope, protected inputs, positive and negative controls, backups and rollback ownership. Activate reviewed evaluator packages while paused. Preserve import reports. Never recreate campaigns to clear blockers.
+- [ ] **Upgrade rehearsal.** Follow the [validation matrix](controller-validation.md) with two disposable campaigns on the production execution path. Hold one evaluation in flight and one completed turn before settlement. Upgrade A to B through Argo, verify one writer, original execution identities, single settlement and subsequent planning on B. Repeat with paused, exhausted and incompatible campaigns. Roll back to A and compare Git refs, evidence and spend. Restore separately from off-node backup.
+- [ ] **Live canaries.** Present each owner with the exact import report, objective, policy digest, models, budget, effective allowance, resource limits and proposed single trial. Obtain separate approval for each campaign. Verify actual receipts, evidence, Git state and pause at the trial limit. Obtain authorization for continuing research. Observe the next compatible upgrade under approved work.
+
+**Pass when** each campaign has its own signed-off evidence record. Report pending approvals or failed checks individually. A healthy deployment or a successful import alone cannot close this phase.
+
+## Phase 5 — Cleanup and handoff
+
+- [ ] Inventory launchers, scripts, branches, credentials, namespaces, volumes and old execution paths. Verify ownership and replacement coverage. Keep recovery assets until the controller upgrade, rollback, restore and relevant product canary pass.
+- [ ] Retire superseded writers and redundant paths in reversible steps. Check staging retention before removing hibernated storage. Preserve unrelated projects and historical evidence. Obtain approval before irreversible deletion.
+- [ ] Update the project API, onboarding runbook, operator guide, release checklist, GitOps documentation and agent instructions. Verify intended changes are merged, account for remaining branches and local edits, and record tested rollback pins.
+- [ ] Publish a redacted sign-off with repository SHAs, running digests, test evidence, backup and restore results, outstanding risks and ownership. Confirm that another agent can onboard a synthetic campaign from the runbook alone.
