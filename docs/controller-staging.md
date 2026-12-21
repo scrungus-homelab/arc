@@ -1,4 +1,6 @@
-# Controller staging guide
+# Historical controller staging guide
+
+This describes the retired staging installation. For the current deployment see [production operations](controller-production.md) and [onboarding](campaign-onboarding.md).
 
 This release supports PostgreSQL history imports, browser controls, native sandbox rehearsals and synthetic CPU Jobs. The controller blocks live dispatch. A trial in fixture mode checks a fixed CPU lookup and uses one synthetic unit. It does not run a model, modify source or advance a Git branch.
 

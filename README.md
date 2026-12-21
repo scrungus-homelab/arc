@@ -1,5 +1,7 @@
 # Autonomous Research Centre (ARC)
 
+For Kubernetes research campaigns, follow the [campaign onboarding runbook](docs/campaign-onboarding.md). Verify a dedicated product deploy key before enrollment and obtain separate first-run approval.
+
 ARC helps you test an idea against a baseline and keep enough evidence to replay the result.
 
 A job takes three inputs. The **prompt** records the question you want to answer. The **environment** selects where to run it. The **evaluator** names a versioned workload and defines how to judge the result. You can try all three on a laptop with the bundled CPU experiments.

@@ -1,6 +1,6 @@
 # One Kubernetes controller for ARC
 
-**Status — GitOps staging is active. Production cutover remains blocked.** This document authorizes no deployment, migration, provider call or budget change. Use the [validation plan](controller-validation.md) to decide when each stage is ready.
+**Status — [The production controller is deployed](controller-production.md). Both first live product runs remain gated.** This document authorizes no deployment, migration, provider call or budget change. Use the [validation plan](controller-validation.md) to decide when each stage is ready.
 
 ## Outcome
 

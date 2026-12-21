@@ -102,3 +102,68 @@ def preflight(db, name):
             eligible=c["desired"] == "paused" and len(encode(snap)) <= 75000,
         )
     return result
+
+
+def bind_package(db, args):
+    """Explicitly activate a reviewed GitOps package on a paused import."""
+    refs = verify(args.name)
+    configured = json.loads(os.environ["ARC_CAMPAIGNS"])[args.name]
+    if (
+        not args.reason.strip()
+        or not re.fullmatch("[0-9a-f]{64}", args.evidence)
+        or not re.fullmatch(live.PIN, args.package)
+        or configured["package"] != args.package
+        or configured["repository"] != refs["repository"]
+        or configured["base"] != refs["research"]
+        or not re.fullmatch(live.IMAGE.format("evaluator"), configured["evaluator"])
+    ):
+        raise ValueError(
+            "reviewed policy, evaluator, research ref and evidence required"
+        )
+    with open_repository(args.name, refs["repository"]) as repo:
+        repo.git("fetch", "--depth=1", "--no-tags", repo.remote, args.package)
+        manifest = json.loads(repo.git("show", args.package + ":.arc/project.json"))
+        if (
+            manifest.get("api") != 1
+            or manifest.get("name") != args.name
+            or not manifest.get("evaluator")
+        ):
+            raise ValueError("wrong project manifest")
+    with db.transaction():
+        c = db.execute(
+            "SELECT * FROM arc_campaign WHERE name=%s FOR UPDATE", (args.name,)
+        ).fetchone()
+        if (
+            not c
+            or c["mode"] != "subscription"
+            or c["desired"] != "paused"
+            or c["revision"] != args.revision
+            or c["repository"] != refs["repository"]
+            or db.execute(
+                "SELECT 1 FROM arc_work WHERE campaign=%s AND state NOT IN ('failed','finished')",
+                (args.name,),
+            ).fetchone()
+        ):
+            raise ValueError("pause, drain and verify the campaign revision")
+        db.execute(
+            """UPDATE arc_campaign SET package=%s,approved=NULL,approval_binding=NULL,
+                   revision=revision+1,updated=now() WHERE name=%s""",
+            (args.package, args.name),
+        )
+        audit(
+            db,
+            str(uuid.uuid4()),
+            args.name,
+            "bind-package",
+            "operator",
+            args.reason,
+            dict(
+                before=c["package"],
+                after=args.package,
+                evaluator=configured["evaluator"],
+                refs=refs,
+                evidence=args.evidence,
+                revision=args.revision,
+            ),
+        )
+        return dict(name=args.name, package=args.package, revision=args.revision + 1)

@@ -34,15 +34,25 @@ def main():
     review.add_argument("--revision", required=True, type=int)
     for key in ("source", "finding", "evidence", "reason"):
         review.add_argument("--" + key, required=True)
+    bind = commands.add_parser(
+        "bind-package", help="Bind a reviewed package without starting work"
+    )
+    bind.add_argument("name")
+    bind.add_argument("--revision", required=True, type=int)
+    for key in ("package", "evidence", "reason"):
+        bind.add_argument("--" + key, required=True)
     args = cli.parse_args()
     if args.command == "serve":
         from .server import serve
 
         return serve()
     with connect() as db:
-        if args.command in ("preflight", "review-import"):
+        if args.command in ("preflight", "review-import", "bind-package"):
             from . import enrollment
 
+            if args.command == "bind-package":
+                print(json.dumps(enrollment.bind_package(db, args)))
+                return
             result = (
                 enrollment.preflight(db, args.name)
                 if args.command == "preflight"

@@ -1,0 +1,112 @@
+# Onboard a Kubernetes research campaign
+
+Start here when adding a product to the shared controller. The controller owns scheduling, accounting and Git publication. Each product owns its research policy and evaluator. Keep the campaign paused until its owner approves the exact first live trial.
+
+## 1. Identify ownership and freeze existing work
+
+Record the campaign slug, product owner/repository, objective, model and effort, approved editable files, benchmark, acceptance thresholds, safety checks, resource needs, token allowance, outstanding work and rollout owner. Use one writer per repository. Find the actual running launcher and database before migrating. Freeze the old writer, preserve Git objects, LFS payloads, raw measurements, SQLite journals and receipts, and take a consistent backup. Compare local, remote and ledger tips. Record unknown usage and missing Jobs without retrying them.
+
+Use an existing accepted research tip. Create a missing branch only after approval of the transition. This example fails if the remote branch already exists.
+
+```sh
+git ls-remote origin refs/heads/main refs/heads/arc/research
+git push --force-with-lease=refs/heads/arc/research: origin "$VERIFIED_TIP:refs/heads/arc/research"
+```
+
+Preserve the old branch during cutover. Review the exact commit containing the product's [project package](projects.md). Run local registration and evaluation against both a positive control and a bad candidate. Project registration in a local ARC home is independent of the cluster.
+
+## 2. Provision a dedicated product key
+
+Every new subscription campaign needs its own repository deploy key. Obtain authorization for persistent repository write access. A GitHub write deploy key can write any unprotected branch in that repository. Protect main on GitHub. Do not give the controller your personal SSH agent, a general GitHub token or a key to the ARC framework. Only the controller mounts keys.
+
+On a trusted operator machine with kubectl, gh and a previously verified GitHub SSH host key, set NAME, REPO and NS to the approved campaign slug, owner/repo and controller namespace. Check the current cluster and repository first. Generate the key once. Stop if the Secret already exists. Never commit the key or put secret values in Helm.
+
+```bash
+set -euo pipefail
+umask 077
+kubectl config current-context
+gh repo view "$REPO" --json nameWithOwner
+secret="arc-repo-$NAME"
+test -z "$(kubectl -n "$NS" get secret "$secret" --ignore-not-found -o name)"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+ssh-keygen -q -t ed25519 -N '' -C "$secret" -f "$tmp/id"
+ssh-keygen -F github.com | awk '$2=="ssh-ed25519"{print "github.com",$2,$3}' >"$tmp/known_hosts"
+test -s "$tmp/known_hosts"
+kubectl -n "$NS" create secret generic "$secret" --from-file="$tmp/id" --from-file="$tmp/id.pub" --from-file="$tmp/known_hosts"
+gh api -X POST "repos/$REPO/keys" -f title="$secret" -f key="$(cat "$tmp/id.pub")" -F read_only=false --jq '[.id,.read_only]'
+```
+
+If GitHub registration fails, recover only the public key with `kubectl -n "$NS" get secret "$secret" -o 'jsonpath={.data.id\.pub}' | base64 -d`. Record the GitHub key ID for revocation. Verify the published key and write flag with `gh api "repos/$REPO/keys"`. Rotation requires a paused, drained campaign, a new authorized key, verified access and revocation of the previous key.
+
+Add `repositories.<slug>: owner/repo` to the deployment repository's controller values. Merge through GitOps, check the Argo application and verify from the actual controller pod. Never pass a private key to the worker, evaluator or CLI prompt.
+
+```bash
+arc_controller() {
+  kubectl -n "$NS" exec deploy/arc-controller -- python3 -B -m arc_lab.controller "$@"
+}
+arc_controller preflight "$NAME"
+```
+
+Before creation, expect `registered=false` and both remote commits. Check the values against the operator's independent branch inventory. A mounted-key dashboard indicator alone cannot establish access.
+
+## 3. Build a protected evaluator
+
+Build from the reviewed package and sealed baseline. Pin the evaluator image by digest. The grade Job uses one base64 argument containing canonical JSON. Its fields are operation, role (grade), package, base, files, path, patch and criteria. The patch specifies find and replace for a single unique substring. Restrict the accepted grammar and verify the original files against sealed inputs. Do not execute arbitrary worker commands, tests or grader modifications.
+
+Write a JSON object under 3,800 bytes to /dev/termination-log containing operation, role, binding (SHA-256 of the decoded argument), verdict and nonempty evidence. Only passed allows publication. Use measured for smoke comparisons. Keep evidence self-contained or persist referenced artifacts independently. The current evaluator has no network or credentials, four CPU cores, 8 GiB RAM and a two-hour deadline. A GPU-dependent project needs a separately reviewed executor before enrollment.
+
+See [the example evaluator](../runner/native/grade-example.py) and [Job renderer](../arc_lab/controller/live_jobs.py). Run the actual image in the isolated evaluation namespace with positive, negative and measurement controls. Save image, baseline, package, Job UID, input digest and results. Do not substitute a synthetic evaluator for a product.
+
+## 4. Bind policy and create paused
+
+Add a reviewed entry to the deployment values under campaigns. The following example illustrates the shape only. Replace every example value, including the digest and both Git pins. Supply the product's exact criteria and guidance. Policies reside outside browser control.
+
+```yaml
+campaigns:
+  example:
+    repository: owner/example
+    package: "<reviewed 40-character product SHA>"
+    base: "<verified 40-character research SHA>"
+    evaluator: "registry.lab/arc/evaluator@sha256:<64 hexadecimal digits>"
+    paths: [src/lookup.py]
+    guidance: "Limit changes to the reviewed lookup implementation."
+    criteria: {}
+    objective: "Improve exact lookup throughput while preserving results"
+    model: subscription-default
+    effort: medium
+    budget: 160000
+    reserve: 80000
+    turns: 1
+```
+
+Budget is a cumulative ceiling, including imported spend. Reserve is a per-turn admission allowance. Allow two turns per trial. The CLI reports usage after each call, so a single call can overrun a reservation. ARC records the charge and blocks further work. The first trial should be bounded to one cycle. Do not reuse a repair grant as a general allowance.
+
+For a new campaign, choose New campaign, subscription mode and the matching package, objective, model, trial count and approved budget. For a migration, use the [frozen history import procedure](controller-staging.md#rehearse-an-import) on a disposable copy first. Import once into the stopped destination. Verify the report and all evidence hashes before starting the controller. Keep original pins until reviewed. Never create a duplicate campaign to bypass historical limits.
+
+If an imported campaign uses an earlier package, review the new package and evaluator controls, record the evidence digest and bind the approved package while paused. Binding invalidates prior start approval and preserves the import report.
+
+```bash
+arc_controller bind-package "$NAME" --revision "$REVISION" --package "$PACKAGE_SHA" \
+  --evidence "$EVIDENCE_SHA256" --reason "$REASON"
+```
+
+Run preflight again. Each historical finding requires independent evidence. An operator may record one resolved import finding with the exact current revision, original source digest, finding text, evidence digest and reason. Save the evidence outside the pod.
+
+```bash
+arc_controller review-import "$NAME" --revision "$REVISION" --source "$SOURCE" \
+  --finding "$FINDING" --evidence "$EVIDENCE_SHA256" --reason "$REASON"
+arc_controller preflight "$NAME"
+```
+
+This does not amend budgets, waive unknowns, or authorize inference. Stop on any mismatch, outstanding submission, ambiguous usage, exhausted ceiling or missing login. Keep a record of the review. Never clear blockers using raw SQL.
+
+## 5. First live run and rollback
+
+1. Verify one active writer, matching controller release, healthy database and off-node backup, subscription login, enforced admission, isolated network, image pins, Git refs, policy digest and effective allowance. Confirm no old scheduler is running. Run the [release checklist](controller-validation.md).
+2. Obtain explicit first-run approval per campaign with the exact import report, objective, model, evaluator, branch and allowance. Use Approve and start only after approval. Creating, configuring or deploying a campaign never authorizes a run.
+3. Watch the mastermind, worker and evaluation Jobs. Verify that the operation received one charge per provider turn. Compare evidence against the expected candidate. Confirm main stayed unchanged and the research branch advanced only on a passing verdict. Each new planning cycle fetches main and the research tip. The current controller supplies a scoped diff to the planner for adaptation or deferral.
+4. Verify the campaign pauses at its trial limit. Review actual spend and Git state before authorizing more trials. Product promotion is a separate [human-reviewed workflow](research-integration.md).
+5. On ambiguity, pause and drain. Preserve the namespace, original Job and pod IDs, turn journal, database, source and Git refs. Do not replay a turn, infer a missing receipt, resubmit missing work, or reset a ref. Reconcile evidence before resuming. Roll back the image digest only with a compatible database and one active writer. Restore a backup in isolation first.
+
+Hand off the product and framework pins, key ID, policy digest, branch tips, preflight result, test receipts, approvals, unresolved items, backup location and rollback owner. Report what ran and what remains paused.

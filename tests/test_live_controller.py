@@ -174,3 +174,30 @@ class Research(unittest.TestCase):
         self.run_cycle()
         self.assertEqual(len(self.runtime.sent), 1)
         self.assertEqual(self.control.campaigns(self.db)[0]["spent"], 3)
+
+    def test_reviewed_package_binding(self):
+        from types import SimpleNamespace
+        from unittest.mock import MagicMock
+        from arc_lab.controller import enrollment
+
+        self.change("pause", revision=2)
+        args = SimpleNamespace(
+            name="demo",
+            revision=3,
+            package="a" * 40,
+            reason="review",
+            evidence="a" * 64,
+        )
+        repo = MagicMock()
+        repo.git.return_value = b'{"api":1,"name":"demo","evaluator":"demo@1"}'
+        refs = dict(repository="owner/demo", research=self.tip)
+        with patch.object(enrollment, "verify", return_value=refs), patch.object(
+            enrollment, "open_repository"
+        ) as opened:
+            opened.return_value.__enter__.return_value = repo
+            self.assertEqual(enrollment.bind_package(self.db, args)["revision"], 4)
+            with self.assertRaises(ValueError):
+                enrollment.bind_package(self.db, args)
+        row = self.control.campaigns(self.db)[0]
+        self.assertIsNone(row["approved"])
+        self.assertEqual(row["desired"], "paused")
