@@ -509,10 +509,18 @@ class ParallelCommission(unittest.TestCase):
                     }
                 )
             )
+            # Add a third independent field for the concurrency fixture.
+            manifest = json.loads(catalog.read_bytes())
+            text = dict(manifest["tasks"][0], id="job-field-text", field="text",
+                        objective="Reject whitespace-only text values on upsert while preserving nonblank inputs.")
+            manifest["tasks"].append(text)
+            catalog = base / "catalog.json"
+            catalog.write_text(json.dumps(manifest))
             cfg = json.loads(policy.read_bytes())
+            cfg["dependencies"]["job-field-text"] = []
             cfg.update(
                 role_limits={"mastermind": 200000, "worker": 100000},
-                job_limits={"job-cli-arity": 16000, "job-field-id": 20000},
+                job_limits={"job-field-text": 16000, "job-field-id": 20000},
             )
             policy = base / "policy.json"
             policy.write_text(json.dumps(cfg))
@@ -560,7 +568,7 @@ class ParallelCommission(unittest.TestCase):
                             k
                             for k in (
                                 "job-field-id",
-                                "job-cli-arity",
+                                "job-field-text",
                                 "job-field-scope",
                             )
                             if k in packet["available"]

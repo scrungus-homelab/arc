@@ -11,7 +11,7 @@ import tarfile
 import tempfile
 import uuid
 
-REV = "6f940196f8ac5a14dbe9046d19c414fcd7ba6d51"
+REV = "faa063d16e808bcf55bc935fab7488041bb3f2e3"
 PATH = "src/main.rs"
 IMAGE = "docker.io/library/rust@sha256:45c1c35cd364b8055e9e86f8ecd3e8c874b2dcb658d8a4f94b5d111aa0d651a2"
 VENDOR = "1b4e54607f63a12e691b39f461171e4977dcfdafded52b544d1c1331c64f7c91"
@@ -25,6 +25,10 @@ cd src
 export HOME=/tmp CARGO_HOME=/tmp/cargo
 cargo --config 'source.crates-io.replace-with="vendor"' --config 'source.vendor.directory="/tmp/vendor"' build --offline --locked -q
 cargo --config 'source.crates-io.replace-with="vendor"' --config 'source.vendor.directory="/tmp/vendor"' test --offline --locked -q >&2
+if test -f src/cards.rs; then
+  echo 'Fixture source' > note.txt
+  target/debug/jev-engine cards.db ingest --scope fixture --id a --source note.txt >/dev/null
+fi
 q='{"op":"stats","scope":"fixture"}'
 printf '%s' "$q" | target/debug/jev-engine valid.db | grep -Fx '{"documents":0,"relations":0}' >/dev/null
 if printf '%s' "$q" | target/debug/jev-engine >/dev/null 2>&1; then exit 2; fi

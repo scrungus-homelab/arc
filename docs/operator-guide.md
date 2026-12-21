@@ -9,8 +9,8 @@ ARC runs bounded synthetic CPU experiments from a reviewed research contract and
 Use a Git checkout, Git, Python 3.11+, and libseccomp.so.2. On an Apple-silicon Mac use the Linux VM for evaluation. The checkout must remain at the campaign's recorded revision while executing. No package install is needed for the CLI or dashboard. The optional MCP adapter needs the SDK in requirements-mcp.txt.
 
 ```sh
-git clone https://github.com/scrungus/research-bot.git
-cd research-bot
+git clone https://github.com/scrungus/arc.git
+cd arc
 export ARC_HOME="$PWD/.arc"
 ./arc doctor
 ./arc init
@@ -271,3 +271,31 @@ Each admitted model call can include multiple provider requests. Token
 accounting settles on the attributable CLI receipt. A campaign ceiling or
 role allowance can deny another admission, but a call already in flight can
 overshoot its remaining allowance, including in soft mode.
+
+### Inspecting worker results
+
+A registered source worker can submit a scoped patch or return a JSON reason string
+(up to 4,096 UTF-8 bytes, with whitespace and line breaks preserved). A reason
+goes to an admitted mastermind turn as untrusted evidence. It skips grading.
+An empty or contradictory response is a protocol error. The released rank-key
+expression task retains its legacy expression contract.
+
+Use the operation or archive reference to inspect the local worker lifecycle log:
+
+```sh
+python -m arc_lab.worker_result /path/to/campaign.sqlite3 OPERATION_UUID
+```
+
+The campaign database retains up to 256 ordered CLI lifecycle records including
+edit status, check calls and available exit codes. The registered Cargo checker retains bounded Rust error codes and source line
+numbers from its output. Unknown command output and arbitrary compiler messages
+are omitted. The released Kubernetes dev-cpu slot stores its fixed controller
+diagnostic in the private slot's `check-log.json` before cleanup.
+Arguments, provider messages and authentication data are excluded. A partial capture or
+missing stream is marked explicitly. Historical operations have no backfilled
+transcript. The archive reader includes the original worker reason and its delivery state.
+A reason is bound to a planner operation and its private wire packet before
+dispatch. A returned answer with matching settled usage acknowledges delivery.
+Only a recorded failure to create the wrapper releases the reason for a new
+admitted turn. An ambiguous send stays pending. Claims from an older installation
+without a matching handoff record appear as legacy unverified.
