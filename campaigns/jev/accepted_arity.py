@@ -10,7 +10,7 @@ from arc_lab.accepted_tip import AcceptedTip
 from arc_lab import worker_environment as environment
 from . import product_worker as product
 
-PIN = "7c2d603c6249931779b99ffa3803cfccac26b0f680e142863c52b1207c1ae748"
+PIN = "fffdaf610b1ee804472c2c66c8a3093733bcd6adc3ec6aae4be72ec14ee451f9"
 
 
 def profiles():
