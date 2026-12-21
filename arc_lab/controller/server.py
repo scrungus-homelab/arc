@@ -16,7 +16,7 @@ import psycopg
 from .control import Coordinator, campaigns, change
 from .storage import connect, migrate
 
-STATIC = {"/": "index.html", "/app.js": "app.js", "/style.css": "style.css"}
+STATIC = {"/": "index.html", "/index.html": "index.html", "/app.js": "app.js", "/style.css": "style.css"}
 TYPES = {"html": "text/html", "css": "text/css", "js": "text/javascript"}
 
 
@@ -65,7 +65,8 @@ class Handler(BaseHTTPRequestHandler):
         )
         self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
-        self.wfile.write(payload)
+        if self.command != "HEAD":
+            self.wfile.write(payload)
 
     def allowed(self):
         if getattr(self.server, "health_only", False):
@@ -74,16 +75,22 @@ class Handler(BaseHTTPRequestHandler):
         return len(host) == 1 and host[0] in (self.server.origin.split("://", 1)[1],
                                              *getattr(self.server, "aliases", ()))
 
+    def do_HEAD(self):
+        self.do_GET()
+
     def do_GET(self):
-        if self.path in ("/ready", "/health"):
+        path = self.path.partition("?")[0]
+        if path in ("/ready", "/health"):
             ready = time.monotonic() - self.server.tick < 30
             return self.send(200 if ready else 503, {"ready": ready})
         if not self.allowed():
             return self.send(403, {})
-        if self.path in STATIC:
-            p = Path(__file__).with_name(STATIC[self.path])
+        if path == "/favicon.ico":
+            return self.send(204, b"")
+        if path in STATIC:
+            p = Path(__file__).with_name(STATIC[path])
             return self.send(200, p.read_bytes(), TYPES[p.suffix[1:]])
-        match = re.fullmatch("/receipts/([a-f0-9]{64})", self.path)
+        match = re.fullmatch("/receipts/([a-f0-9]{64})", path)
         if match:
             with connect() as db:
                 row = db.execute("""SELECT u.receipt FROM arc_usage u
@@ -91,7 +98,7 @@ class Handler(BaseHTTPRequestHandler):
                     WHERE w.state='finished' AND w.evidence=%s AND u.role='fixture'""",
                     (match[1],)).fetchone()
             return self.send(200, row["receipt"]) if row else self.send(404, {})
-        if self.path != "/api":
+        if path != "/api":
             return self.send(404, {})
         try:
             with connect() as db:
