@@ -66,7 +66,7 @@ Build versioned images from ARC, publish immutable digests and update the infras
 
 ### 4. Deliver the first dashboard at https://arc.lab
 
-Private CoreDNS resolves the dashboard to the node's Tailscale address. Cert-manager issues the TLS certificate. The shared Traefik endpoint redirects to the direct TLS listener on port 4443 because source translation obscured the client address in the initial ingress test. Only the direct listener serves the dashboard and API. Check [staging results](controller-staging.md) before changing the route.
+Private CoreDNS resolves [arc.lab](https://arc.lab/) to the node's Tailscale address. Traefik serves the dashboard and API directly on HTTPS port 443 with the homelab certificate issuer. The tailnet Service uses local traffic policy to preserve client addresses for the ARC allowlist. NetworkPolicy restricts access to the controller to Traefik. See [deployment and validation](controller-staging.md) for rollout details.
 
 Use Tailscale access in place of a separate ARC login for this release. Every admitted client can change campaigns and budgets. Verify the actual incoming identity or network path before enabling controls. Private DNS alone is insufficient. Deny direct LAN access, untrusted cluster clients and spoofed forwarded headers. If the shared ingress cannot enforce this, use a tailnet-only entry point or leave access disabled pending review.
 

@@ -31,7 +31,18 @@ Test a logical database backup by restoring into a separate empty database with 
 
 ## Staging operator interface
 
-Open [arc.lab](https://arc.lab/) on the private tailnet or use [the direct staging endpoint](https://arc-staging.lab:4443/). The main hostname redirects to port 4443. Kubernetes preserves the source address through local traffic policy. Both the network policy and HTTPS listener restrict clients. Plain HTTP only serves health probes. Every admitted tailnet client can operate staging. Forwarded headers confer no access. Do not expose this installation publicly.
+Open [arc.lab](https://arc.lab/) on the private tailnet. The dashboard and API share one HTTPS origin on port 443. Traefik terminates TLS, checks the client source against the tailnet range and forwards requests to the controller Service. The controller only accepts browser writes from the exact HTTPS origin. Every admitted tailnet client can operate staging. Forwarded headers confer no access. Do not expose this installation publicly.
+
+### How new revisions reach Kubernetes
+
+Both ARC and the homelab repository use `main`. The Argo CD application `arc-staging` tracks the homelab repository. Its name indicates the current validation stage. The dashboard hostname remains `arc.lab`.
+
+1. Test the chosen ARC commit on Linux. Build `Containerfile.controller` from a clean checkout and publish the image to the private registry. Record the immutable digest.
+2. Update `release` and `controllerImage` together in `helm/arc-controller/staging-native.yaml` in the homelab repository. The sandbox image has a separate pin. Validate the rendered chart and review the diff.
+3. Merge the infrastructure change into homelab `main`. Argo CD automatically reconciles that revision. An ARC source merge alone does not build, publish or select the image.
+4. Check the application's sync and health, the running controller image digest and the dashboard release. Verify that active Jobs keep their original identities, completed receipts settle once and paused campaigns stay paused. Use the previous compatible release and image digest together for rollback.
+
+The scheduler runs one replica. The current release only dispatches synthetic trials. Changing the controller image cannot approve a campaign, change a project pin or migrate a legacy launcher.
 
 The dashboard hides completed rehearsals by default. Select **Show completed rehearsals** to inspect their receipts. Choose the fixture model `native-sandbox` to run one offline mastermind Job followed by a worker Job and the CPU evaluation. The commands are fixed and consume no subscription. An ordinary fixture runs just the CPU lookup. The native image contains the pinned Linux Codex binaries, has no login volume or egress and checks all executable digests. The controller records agent Job and pod UIDs, prevents simultaneous use of the execution slot and preserves unknown delivery for reconciliation. Pausing or stopping drains any submitted step and cancels unstarted steps.
 
@@ -49,7 +60,7 @@ Do not enable production dispatch until renewal, restricted provider egress, adm
 
 Argo CD synchronized the staging controller and private dashboard. Release `0cfd5ec` replaced `9dcc952` with a synthetic CPU evaluation and a native sandbox trial outstanding. The original operation IDs were preserved across four settled trials with eight distinct Jobs. Both imported campaign records stayed unchanged. A separate server admission test rejected changes to the image, command, role, token mount, secret volume, environment, capabilities and retries.
 
-The browser test verified campaign creation, a confirmed budget change, pause, resume, stop, reload and rejection of requests from two other origins. An unrelated pod could not connect. The LAN address had no direct listener on port 4443. The source check rejected local node traffic with forged forwarding headers. A stale negative DNS cache on one workstation required the direct staging hostname.
+Browser tests verified campaign creation, a confirmed budget change, pause, resume, stop, reload and cross-origin rejection. After switching to shared HTTPS, the dashboard and API returned HTTP 200 on port 443 without a redirect. A LAN request with a forged forwarded client address and a browser write from the obsolete origin were denied. A workstation with an earlier negative DNS cache needed explicit address resolution during verification. The private DNS server returned the correct tailnet address.
 
 An off-node copy of the logical backup was restored into isolated PostgreSQL. Both frozen-source imports verified again and all 572 stored artifacts matched their digests. The restored operation and campaign snapshot matched the original. The prior controller read the restored state with no eligible work. Independent Git bundles contained the framework, product package and research commits. Git LFS payloads are outside the bundles. This rehearsal did not reboot the shared host or perform a production rollback.
 
