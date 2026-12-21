@@ -16,7 +16,12 @@ import psycopg
 from .control import Coordinator, campaigns, change
 from .storage import connect, migrate
 
-STATIC = {"/": "index.html", "/index.html": "index.html", "/app.js": "app.js", "/style.css": "style.css"}
+STATIC = {
+    "/": "index.html",
+    "/index.html": "index.html",
+    "/app.js": "app.js",
+    "/style.css": "style.css",
+}
 TYPES = {"html": "text/html", "css": "text/css", "js": "text/javascript"}
 
 
@@ -72,8 +77,10 @@ class Handler(BaseHTTPRequestHandler):
         if getattr(self.server, "health_only", False):
             return False
         host = self.headers.get_all("Host") or []
-        return len(host) == 1 and host[0] in (self.server.origin.split("://", 1)[1],
-                                             *getattr(self.server, "aliases", ()))
+        return len(host) == 1 and host[0] in (
+            self.server.origin.split("://", 1)[1],
+            *getattr(self.server, "aliases", ()),
+        )
 
     def do_HEAD(self):
         self.do_GET()
@@ -93,23 +100,33 @@ class Handler(BaseHTTPRequestHandler):
         match = re.fullmatch("/receipts/([a-f0-9]{64})", path)
         if match:
             with connect() as db:
-                row = db.execute("""SELECT u.receipt FROM arc_usage u
-                    JOIN arc_work w ON w.operation::text=u.operation AND w.campaign=u.campaign
-                    WHERE w.state='finished' AND w.evidence=%s AND u.role='fixture'""",
-                    (match[1],)).fetchone()
-            return self.send(200, row["receipt"]) if row else self.send(404, {})
+                row = db.execute(
+                    """SELECT a.data FROM arc_artifact a
+                    JOIN arc_work w ON w.evidence=a.digest
+                    WHERE w.state='finished' AND w.evidence=%s""",
+                    (match[1],),
+                ).fetchone()
+            return (
+                self.send(200, json.loads(bytes(row["data"])))
+                if row
+                else self.send(404, {})
+            )
         if path != "/api":
             return self.send(404, {})
         try:
             with connect() as db:
                 rows = campaigns(db)
-                work = db.execute("""SELECT operation,campaign,state,spec->>'framework' AS release,
+                work = db.execute(
+                    """SELECT operation,campaign,state,spec->>'framework' AS release,
                                  evidence,updated,created,job_uid,
                                  (SELECT jsonb_object_agg(t.role,t.state)
                                   FROM arc_turn t WHERE t.operation=w.operation) AS agents
-                                 FROM arc_work w ORDER BY updated DESC LIMIT 50""").fetchall()
-                audit = db.execute("""SELECT campaign,action,reason,created FROM arc_audit
-                                 ORDER BY id DESC LIMIT 20""").fetchall()
+                                 FROM arc_work w ORDER BY updated DESC LIMIT 50"""
+                ).fetchall()
+                audit = db.execute(
+                    """SELECT campaign,action,reason,created FROM arc_audit
+                                 ORDER BY id DESC LIMIT 20"""
+                ).fetchall()
             self.send(
                 200,
                 dict(
@@ -118,7 +135,11 @@ class Handler(BaseHTTPRequestHandler):
                     audit=audit,
                     framework=self.server.release,
                     fixtures=self.server.fixtures,
-                    subscription="configured" if os.getenv("ARC_SUBSCRIPTION_IMAGE") else "blocked",
+                    subscription=(
+                        "configured"
+                        if os.getenv("ARC_SUBSCRIPTION_IMAGE")
+                        else "blocked"
+                    ),
                     sandbox=bool(os.getenv("ARC_SANDBOX_IMAGE")),
                 ),
             )
@@ -129,7 +150,8 @@ class Handler(BaseHTTPRequestHandler):
         if (
             not self.allowed()
             or self.path != "/api"
-            or self.headers.get_all("Origin") != [self.server.origin.split("://")[0] + "://" + self.headers["Host"]]
+            or self.headers.get_all("Origin")
+            != [self.server.origin.split("://")[0] + "://" + self.headers["Host"]]
             or self.headers.get("Content-Type") != "application/json"
             or self.headers.get("X-ARC-Control") != "1"
         ):
@@ -152,9 +174,11 @@ class Handler(BaseHTTPRequestHandler):
             self.send(
                 409,
                 {
-                    "error": str(e)
-                    if type(e) is ValueError
-                    else "invalid or duplicate request"
+                    "error": (
+                        str(e)
+                        if type(e) is ValueError
+                        else "invalid or duplicate request"
+                    )
                 },
             )
         except psycopg.Error:

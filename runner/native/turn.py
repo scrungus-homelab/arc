@@ -1,4 +1,5 @@
 """Pinned subscription Job entrypoint. Only bounded structured output leaves the Job."""
+
 import base64
 import json
 import sys
@@ -12,8 +13,9 @@ spec = json.loads(payload)
 if session.encode(spec) != payload:
     raise ValueError("non-canonical turn")
 session.ENV["HTTPS_PROXY"] = "http://arc-provider:3128"
-if spec == {"probe":"diagnostics"}:
+if spec == {"probe": "diagnostics"}:
     from diagnostics import check
+
     record = check()
 else:
     record = session.execute(spec)

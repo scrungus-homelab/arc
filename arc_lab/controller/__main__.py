@@ -21,12 +21,35 @@ def main():
     load.add_argument("source", type=Path)
     load.add_argument("--revision", required=True)
     load.add_argument("--repository", required=True)
+    check = commands.add_parser(
+        "preflight",
+        help="Verify repository access and campaign gates without starting work",
+    )
+    check.add_argument("name")
+    review = commands.add_parser(
+        "review-import",
+        help="Record a verified historical finding without authorizing execution",
+    )
+    review.add_argument("name")
+    review.add_argument("--revision", required=True, type=int)
+    for key in ("source", "finding", "evidence", "reason"):
+        review.add_argument("--" + key, required=True)
     args = cli.parse_args()
     if args.command == "serve":
         from .server import serve
 
         return serve()
     with connect() as db:
+        if args.command in ("preflight", "review-import"):
+            from . import enrollment
+
+            result = (
+                enrollment.preflight(db, args.name)
+                if args.command == "preflight"
+                else enrollment.review(db, args)
+            )
+            print(json.dumps(result, sort_keys=True))
+            return
         migrate(db)
         if args.command == "import-history":
             from .legacy import Inventory

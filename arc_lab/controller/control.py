@@ -15,11 +15,11 @@ MAX = 2**53 - 1
 
 
 def campaigns(db):
-    rows=db.execute(f"SELECT {VISIBLE} FROM arc_campaign ORDER BY name").fetchall()
+    rows = db.execute(f"SELECT {VISIBLE} FROM arc_campaign ORDER BY name").fetchall()
     for row in rows:
-        if row["mode"]=="subscription":
-            row["eligible"]=live.ready(row)
-            row["key_registered"]=live.registration(row["name"],row["repository"])
+        if row["mode"] == "subscription":
+            row["eligible"] = live.ready(row)
+            row["key_registered"] = live.registration(row["name"], row["repository"])
     return rows
 
 
@@ -69,18 +69,16 @@ def change(db, data, source, fixtures=False):
             pin = data.get("package", "")
             if mode == "subscription" and not re.fullmatch("[a-f0-9]{40}", pin):
                 raise ValueError("full project revision required")
-            blockers = (
-                ["project registration and subscription checks pending"]
-                if mode == "subscription" and not live.registration(name,repo.lower())
-                else []
-            )
+            if mode == "subscription" and not live.registration(name, repo.lower()):
+                raise ValueError("enroll the dedicated product deploy key first")
+            blockers = []
             db.execute(
                 """INSERT INTO arc_campaign(name,repository,package,mode,config,budget,spent,blockers)
                           VALUES (%s,%s,%s,%s,%s,%s,0,%s)""",
                 (
                     name,
                     repo.lower(),
-                    pin if mode=="subscription" else "synthetic",
+                    pin if mode == "subscription" else "synthetic",
                     mode,
                     Jsonb(config(data)),
                     amount(data),
@@ -111,23 +109,33 @@ def change(db, data, source, fixtures=False):
                     or row["blockers"]
                     or row["unknowns"]
                     or active(db, name)
-                    or (row["mode"]=="fixture" and not fixtures)
-                    or (row["mode"]=="subscription" and not live.ready(row))
+                    or (row["mode"] == "fixture" and not fixtures)
+                    or (row["mode"] == "subscription" and not live.ready(row))
                 ):
                     raise ValueError("campaign is not eligible")
-                if row["spent"] >= min(row["budget"], row["ceiling"] if row["ceiling"] is not None else MAX):
+                if row["spent"] >= min(
+                    row["budget"], row["ceiling"] if row["ceiling"] is not None else MAX
+                ):
                     raise ValueError("allowance exhausted")
-                if row["mode"]=="subscription":
-                    binding=digest(encode(live.policy(row)))
-                    previous=db.execute("SELECT approval_binding FROM arc_campaign WHERE name=%s",(name,)).fetchone()
-                    if action=="resume" and previous["approval_binding"]!=binding:
+                if row["mode"] == "subscription":
+                    binding = digest(encode(live.policy(row)))
+                    previous = db.execute(
+                        "SELECT approval_binding FROM arc_campaign WHERE name=%s",
+                        (name,),
+                    ).fetchone()
+                    if action == "resume" and previous["approval_binding"] != binding:
                         raise ValueError("policy changed, approve again")
-                    if db.execute("""SELECT 1 FROM arc_campaign c WHERE lower(repository)=lower(%s)
+                    if db.execute(
+                        """SELECT 1 FROM arc_campaign c WHERE lower(repository)=lower(%s)
                             AND name<>%s AND (desired='running' OR EXISTS (SELECT 1 FROM arc_work
                             WHERE campaign=c.name AND state NOT IN ('finished','failed')))""",
-                            (row["repository"],name)).fetchone():
+                        (row["repository"], name),
+                    ).fetchone():
                         raise ValueError("repository already active")
-                    db.execute("UPDATE arc_campaign SET approval_binding=%s WHERE name=%s",(binding,name))
+                    db.execute(
+                        "UPDATE arc_campaign SET approval_binding=%s WHERE name=%s",
+                        (binding, name),
+                    )
                 if action == "approve":
                     row["approved"] = row["revision"]
                 elif row["approved"] is None:
@@ -199,8 +207,10 @@ class Coordinator:
             backend,
             capacity,
         )
-        self.generation = db.execute("""UPDATE arc_version SET generation=generation+1
-                                      RETURNING generation""").fetchone()["generation"]
+        self.generation = db.execute(
+            """UPDATE arc_version SET generation=generation+1
+                                      RETURNING generation"""
+        ).fetchone()["generation"]
 
     def fence(self):
         row = self.db.execute(
@@ -213,20 +223,25 @@ class Coordinator:
         with self.db.transaction():
             self.fence()
             if (
-                self.db.execute("""SELECT count(*) AS n FROM arc_work WHERE state IN
-                                ('reserved','dispatching','submitted')""").fetchone()[
-                    "n"
-                ]
+                self.db.execute(
+                    """SELECT count(*) AS n FROM arc_work WHERE state IN
+                                ('reserved','dispatching','submitted')"""
+                ).fetchone()["n"]
                 >= self.capacity
             ):
                 return
-            row = self.db.execute("""SELECT * FROM arc_campaign c WHERE desired='running'
+            row = self.db.execute(
+                """SELECT * FROM arc_campaign c WHERE desired='running'
                 AND ((mode='fixture' AND %s) OR (mode='subscription' AND %s)) AND blockers='[]' AND unknowns=0 AND approved IS NOT NULL
                 AND spent<least(budget,ceiling)
                 AND NOT EXISTS (SELECT 1 FROM arc_work w WHERE w.campaign=c.name
                     AND w.state NOT IN ('finished','failed'))
                 ORDER BY last_turn NULLS FIRST,name LIMIT 1 FOR UPDATE""",
-                (getattr(self.backend,"fixtures",True),bool(getattr(self.backend,"live",None)))).fetchone()
+                (
+                    getattr(self.backend, "fixtures", True),
+                    bool(getattr(self.backend, "live", None)),
+                ),
+            ).fetchone()
             if row is None:
                 return
             operation = uuid.uuid4()
@@ -239,20 +254,28 @@ class Coordinator:
                 cost=1,
                 executor=self.backend.identity,
             )
-            if row["mode"]=="subscription":
-                if not live.ready(row) or digest(encode(live.policy(row)))!=row["approval_binding"]:
-                    self.db.execute("""UPDATE arc_campaign SET desired='paused',approved=NULL,
-                        activity='blocked',revision=revision+1 WHERE name=%s""",(row["name"],))
+            if row["mode"] == "subscription":
+                if (
+                    not live.ready(row)
+                    or digest(encode(live.policy(row))) != row["approval_binding"]
+                ):
+                    self.db.execute(
+                        """UPDATE arc_campaign SET desired='paused',approved=NULL,
+                        activity='blocked',revision=revision+1 WHERE name=%s""",
+                        (row["name"],),
+                    )
                     return
                 spec.pop("cost")
                 spec.pop("executor")
-                spec["live"]=live.policy(row)
+                spec["live"] = live.policy(row)
             elif row["config"]["model"] == "native-sandbox":
                 agent = getattr(self.backend, "agent", None)
                 if agent is None:
-                    self.db.execute("""UPDATE arc_campaign SET desired='paused',activity='blocked',
+                    self.db.execute(
+                        """UPDATE arc_campaign SET desired='paused',activity='blocked',
                           blockers=blockers||%s,revision=revision+1 WHERE name=%s""",
-                          (Jsonb(["sandbox backend unavailable"]), row["name"]))
+                        (Jsonb(["sandbox backend unavailable"]), row["name"]),
+                    )
                     return
                 spec["agent"] = agent.identity
             self.db.execute(
@@ -267,13 +290,16 @@ class Coordinator:
             return operation
 
     def reconcile(self, op):
-        row = self.db.execute("SELECT state,spec FROM arc_work WHERE operation=%s", (op,)).fetchone()
+        row = self.db.execute(
+            "SELECT state,spec FROM arc_work WHERE operation=%s", (op,)
+        ).fetchone()
         if row and "live" in row["spec"]:
-            if getattr(self.backend,"live",None):
-                self.backend.live.reconcile(self,op)
+            if getattr(self.backend, "live", None):
+                self.backend.live.reconcile(self, op)
             return
         if row and row["state"] == "reserved" and "agent" in row["spec"]:
             from .native import advance
+
             if not getattr(self.backend, "agent", None) or not advance(self, op):
                 return
         with self.db.transaction():
@@ -291,10 +317,12 @@ class Coordinator:
                 ).fetchone()
                 if owner["desired"] != "running":
                     self.db.execute(
-                        "UPDATE arc_work SET state='failed',updated=now() WHERE operation=%s", (op,)
+                        "UPDATE arc_work SET state='failed',updated=now() WHERE operation=%s",
+                        (op,),
                     )
                     self.db.execute(
-                        "UPDATE arc_campaign SET activity=desired,updated=now() WHERE name=%s", (name,)
+                        "UPDATE arc_campaign SET activity=desired,updated=now() WHERE name=%s",
+                        (name,),
                     )
                     return
                 self.db.execute(
@@ -323,8 +351,11 @@ class Coordinator:
                 ):
                     raise ValueError("receipt binding mismatch")
                 if "agent" in spec:
-                    turns = self.db.execute("""SELECT role,receipt FROM arc_turn
-                        WHERE operation=%s AND state='finished'""", (op,)).fetchall()
+                    turns = self.db.execute(
+                        """SELECT role,receipt FROM arc_turn
+                        WHERE operation=%s AND state='finished'""",
+                        (op,),
+                    ).fetchall()
                     result["turns"] = {r["role"]: r["receipt"] for r in turns}
                     if set(result["turns"]) != {"mastermind", "worker"}:
                         raise ValueError("missing agent receipt")
@@ -378,8 +409,10 @@ class Coordinator:
             )
 
     def tick(self):
-        outstanding = self.db.execute("""SELECT operation FROM arc_work WHERE state IN
-                                     ('reserved','dispatching','submitted') ORDER BY created""").fetchall()
+        outstanding = self.db.execute(
+            """SELECT operation FROM arc_work WHERE state IN
+                                     ('reserved','dispatching','submitted') ORDER BY created"""
+        ).fetchall()
         for row in outstanding:
             try:
                 self.reconcile(row["operation"])

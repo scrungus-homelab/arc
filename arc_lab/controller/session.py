@@ -16,21 +16,49 @@ CLI = Path("/opt/tools/codex")
 PROFILE = Path("/profile/private")
 WORK = Path("/work")
 HELPERS = {
-    Path("/opt/tools/codex-code-mode-host"): "ce6427e9edfadc3bf1fbc0c60b4724eff534e4dabd1193185897c87ce5838da8",
-    Path("/usr/bin/bwrap"): "da9054d94cd60449bc998be430706ccd9d3fb8a1fcde0df86cbf134150e2848a",
+    Path(
+        "/opt/tools/codex-code-mode-host"
+    ): "ce6427e9edfadc3bf1fbc0c60b4724eff534e4dabd1193185897c87ce5838da8",
+    Path(
+        "/usr/bin/bwrap"
+    ): "da9054d94cd60449bc998be430706ccd9d3fb8a1fcde0df86cbf134150e2848a",
 }
-BASE = [str(CLI), "-a", "never", "-c", "project_doc_max_bytes=0",
-        "--disable", "plugins", "--disable", "multi_agent", "--disable", "multi_agent_v2",
-        "--disable", "view_image", "--disable", "shell_snapshot", "-c", 'web_search="disabled"',
-        "-c", 'permissions.arc.extends=":read-only"',
-        "-c", 'permissions.arc.filesystem={"/profile"="deny","/work"="write"}',
-        "-c", 'default_permissions="arc"', "-c", 'forced_login_method="chatgpt"',
-        "-c", 'model_provider="openai"']
+BASE = [
+    str(CLI),
+    "-a",
+    "never",
+    "-c",
+    "project_doc_max_bytes=0",
+    "--disable",
+    "plugins",
+    "--disable",
+    "multi_agent",
+    "--disable",
+    "multi_agent_v2",
+    "--disable",
+    "view_image",
+    "--disable",
+    "shell_snapshot",
+    "-c",
+    'web_search="disabled"',
+    "-c",
+    'permissions.arc.extends=":read-only"',
+    "-c",
+    'permissions.arc.filesystem={"/profile"="deny","/work"="write"}',
+    "-c",
+    'default_permissions="arc"',
+    "-c",
+    'forced_login_method="chatgpt"',
+    "-c",
+    'model_provider="openai"',
+]
 ENV = dict(HOME=str(WORK), CODEX_HOME=str(PROFILE), PATH="/usr/bin:/bin")
 
 
 def encode(data):
-    return json.dumps(data, sort_keys=True, allow_nan=False, separators=(",", ":")).encode()
+    return json.dumps(
+        data, sort_keys=True, allow_nan=False, separators=(",", ":")
+    ).encode()
 
 
 def preflight():
@@ -48,20 +76,51 @@ test ! -e /var/run/secrets/kubernetes.io/serviceaccount/token
 grep -qx 'bwrap//&unpriv_bwrap (enforce)' /proc/self/attr/current
 grep -Eq '^CapEff:[[:space:]]+0+$' /proc/self/status
 grep -Eq '^Seccomp:[[:space:]]+2$' /proc/self/status"""
-    subprocess.run(BASE + ["sandbox", "-P", "arc", "--", "sh", "-ec", check],
-                   cwd=WORK, env=ENV, timeout=20, check=True, stdin=subprocess.DEVNULL,
-                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    subprocess.run(
+        BASE + ["sandbox", "-P", "arc", "--", "sh", "-ec", check],
+        cwd=WORK,
+        env=ENV,
+        timeout=20,
+        check=True,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
 
 
 def invoke(spec):
-    model = [] if spec["model"] == "subscription-default" else ["--model", spec["model"]]
-    args = BASE + ["-c", "model_reasoning_effort=" + json.dumps(spec["effort"]),
-                   "exec", *model, "--ephemeral", "--json", "--ignore-rules",
-                   "--ignore-user-config", "--skip-git-repo-check", "-"]
-    prompt = encode(dict(role=spec["role"], packet=spec["packet"],
-                         format="Return exactly one JSON object matching the requested contract."))
-    process = subprocess.run(args, input=prompt, cwd=WORK, env=ENV, timeout=spec["timeout"],
-                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=False)
+    model = (
+        [] if spec["model"] == "subscription-default" else ["--model", spec["model"]]
+    )
+    args = BASE + [
+        "-c",
+        "model_reasoning_effort=" + json.dumps(spec["effort"]),
+        "exec",
+        *model,
+        "--ephemeral",
+        "--json",
+        "--ignore-rules",
+        "--ignore-user-config",
+        "--skip-git-repo-check",
+        "-",
+    ]
+    prompt = encode(
+        dict(
+            role=spec["role"],
+            packet=spec["packet"],
+            format="Return exactly one JSON object matching the requested contract.",
+        )
+    )
+    process = subprocess.run(
+        args,
+        input=prompt,
+        cwd=WORK,
+        env=ENV,
+        timeout=spec["timeout"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        check=False,
+    )
     events = [json.loads(line) for line in process.stdout.splitlines() if line.strip()]
     return events, process.returncode
 
@@ -69,21 +128,64 @@ def invoke(spec):
 def result(events, code):
     receipt = exec_receipt(events, successful_exit=code == 0)
     usage = counts(receipt.get("usage"))
-    if (not usage or not receipt.get("thread")
-            or sum(e.get("type") == "turn.started" for e in events) != 1
-            or sum(e.get("type") == "thread.started" for e in events) != 1):
-        messages = json.dumps([e for e in events if e.get("type") in ("error","turn.failed")]).lower()
-        hints = ("unauthorized","forbidden","unsupported","not supported","model","quota","limit",
-                 "connection","proxy","timeout","configuration","certificate","rate","network",
-                 "400","401","403","404","429","500","502","503","websocket","stream","blocked")
-        return {"state":"unknown", "exit":code, "diagnostic":[h for h in hints if h in messages],
-                "started":any(e.get("type")=="turn.started" for e in events)}
-    record = dict(state="failed", input_tokens=usage[0], output_tokens=usage[1],
-                  receipt=hashlib.sha256(receipt["thread"].encode()).hexdigest())
+    if (
+        not usage
+        or not receipt.get("thread")
+        or sum(e.get("type") == "turn.started" for e in events) != 1
+        or sum(e.get("type") == "thread.started" for e in events) != 1
+    ):
+        messages = json.dumps(
+            [e for e in events if e.get("type") in ("error", "turn.failed")]
+        ).lower()
+        hints = (
+            "unauthorized",
+            "forbidden",
+            "unsupported",
+            "not supported",
+            "model",
+            "quota",
+            "limit",
+            "connection",
+            "proxy",
+            "timeout",
+            "configuration",
+            "certificate",
+            "rate",
+            "network",
+            "400",
+            "401",
+            "403",
+            "404",
+            "429",
+            "500",
+            "502",
+            "503",
+            "websocket",
+            "stream",
+            "blocked",
+        )
+        return {
+            "state": "unknown",
+            "exit": code,
+            "diagnostic": [h for h in hints if h in messages],
+            "started": any(e.get("type") == "turn.started" for e in events),
+        }
+    record = dict(
+        state="failed",
+        input_tokens=usage[0],
+        output_tokens=usage[1],
+        receipt=hashlib.sha256(receipt["thread"].encode()).hexdigest(),
+    )
     if code:
         return record
-    messages = [event.get("item") for event in events if event.get("type") == "item.completed"]
-    if not messages or not isinstance(messages[-1], dict) or messages[-1].get("type") != "agent_message":
+    messages = [
+        event.get("item") for event in events if event.get("type") == "item.completed"
+    ]
+    if (
+        not messages
+        or not isinstance(messages[-1], dict)
+        or messages[-1].get("type") != "agent_message"
+    ):
         return record
     try:
         value = json.loads(messages[-1]["text"])
@@ -118,9 +220,14 @@ def execute(spec):
         raise ValueError("invalid turn fields")
     selection(spec["role"], spec["model"], spec["effort"])
     op = spec["operation"]
-    if (not spec["model"] or str(UUID(op)) != op or type(spec["timeout"]) is not int
-            or not 1 <= spec["timeout"] <= 350 or not isinstance(spec["packet"], dict)
-            or len(encode(spec)) > 262144):
+    if (
+        not spec["model"]
+        or str(UUID(op)) != op
+        or type(spec["timeout"]) is not int
+        or not 1 <= spec["timeout"] <= 350
+        or not isinstance(spec["packet"], dict)
+        or len(encode(spec)) > 262144
+    ):
         raise ValueError("invalid turn bounds")
     key = hashlib.sha256(encode(spec)).hexdigest()
     root = PROFILE.parent / "turns"
@@ -143,7 +250,9 @@ def execute(spec):
         preflight()
         save(pending, key)
         events, code = invoke(spec)
-        record = dict(operation=op, role=spec["role"], binding=key, **result(events, code))
+        record = dict(
+            operation=op, role=spec["role"], binding=key, **result(events, code)
+        )
         if record["state"] != "unknown":
             save(target, record)
             pending.unlink()

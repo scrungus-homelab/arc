@@ -191,7 +191,11 @@ class Controller(unittest.TestCase):
         self.assertFalse(self.control.active(self.db, "demo"))
 
     def test_subscription_fail_closed(self):
-        self.change("create", mode="subscription", package="a" * 40)
+        from unittest.mock import patch
+        with self.assertRaisesRegex(ValueError,"deploy key"):
+            self.change("create", mode="subscription", package="a" * 40)
+        with patch("arc_lab.controller.live.registration",return_value=True):
+            self.change("create", mode="subscription", package="a" * 40)
         with self.assertRaises(ValueError):
             self.change("approve", revision=1)
         self.assertIsNone(self.leader.reserve())

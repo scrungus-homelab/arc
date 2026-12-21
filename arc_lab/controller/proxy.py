@@ -1,4 +1,5 @@
 """TLS pass-through for the isolated subscription namespace."""
+
 import ipaddress
 import selectors
 import socket
@@ -15,8 +16,12 @@ class Tunnel(socketserver.StreamRequestHandler):
         try:
             verb, target, version = self.rfile.readline(512).decode("ascii").split()
             host, port = target.split(":")
-            if (verb != "CONNECT" or host not in HOSTS or port != "443"
-                    or version not in ("HTTP/1.0", "HTTP/1.1")):
+            if (
+                verb != "CONNECT"
+                or host not in HOSTS
+                or port != "443"
+                or version not in ("HTTP/1.0", "HTTP/1.1")
+            ):
                 return
             for _ in range(20):
                 if self.rfile.readline(1024) == b"\r\n":

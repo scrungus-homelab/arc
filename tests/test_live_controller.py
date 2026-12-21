@@ -13,71 +13,117 @@ import test_controller as base
 
 class Jobs:
     def __init__(self):
-        self.sent=[]
-        self.lost=False
-        self.verdict="passed"
-        self.pending=False
+        self.sent = []
+        self.lost = False
+        self.verdict = "passed"
+        self.pending = False
 
-    def dispatch(self,body):
+    def dispatch(self, body):
         self.sent.append(body)
         return body["metadata"]["name"]
 
-    def observe(self,body,uid):
+    def observe(self, body, uid):
         if self.lost:
-            return "unknown",uid,None
+            return "unknown", uid, None
         if self.pending:
-            return "submitted",uid,None
-        raw=base64.b64decode(body["spec"]["template"]["spec"]["containers"][0]["args"][0])
-        req=json.loads(raw)
-        r=dict(operation=req["operation"],role=req["role"],binding=hashlib.sha256(raw).hexdigest())
-        if req["role"]=="grade":
-            r.update(verdict=self.verdict,evidence={"tested":True})
+            return "submitted", uid, None
+        raw = base64.b64decode(
+            body["spec"]["template"]["spec"]["containers"][0]["args"][0]
+        )
+        req = json.loads(raw)
+        r = dict(
+            operation=req["operation"],
+            role=req["role"],
+            binding=hashlib.sha256(raw).hexdigest(),
+        )
+        if req["role"] == "grade":
+            r.update(verdict=self.verdict, evidence={"tested": True})
         else:
-            value=(dict(path="lookup.txt",task="edit",upstream="defer") if req["role"]=="mastermind"
-                   else dict(find="linear",replace="indexed"))
-            r.update(value=value,input_tokens=2,output_tokens=1,receipt=r["binding"],state="finished")
-        return "completed",uid,r
+            value = (
+                dict(path="lookup.txt", task="edit", upstream="defer")
+                if req["role"] == "mastermind"
+                else dict(find="linear", replace="indexed")
+            )
+            r.update(
+                value=value,
+                input_tokens=2,
+                output_tokens=1,
+                receipt=r["binding"],
+                state="finished",
+            )
+        return "completed", uid, r
 
 
-@unittest.skipUnless(os.getenv("ARC_TEST_POSTGRES")=="1","disposable PostgreSQL required")
+@unittest.skipUnless(
+    os.getenv("ARC_TEST_POSTGRES") == "1", "disposable PostgreSQL required"
+)
 class Research(unittest.TestCase):
-    connection=base.Controller.connection
-    change=base.Controller.change
+    connection = base.Controller.connection
+    change = base.Controller.change
 
     def setUp(self):
         from arc_lab.controller.live import Live
         from arc_lab.controller.repository import Repository
         from contextlib import contextmanager
+
         base.Controller.setUp(self)
-        temp=tempfile.TemporaryDirectory()
+        temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        repo=temp.name
+        repo = temp.name
+
         def git(*args):
-            return subprocess.check_output(["git","-C",repo,*args]).decode().strip()
-        self.git=git
-        git("init","-q","-b","main")
-        Path(repo,"lookup.txt").write_text("linear\n")
-        git("add",".")
-        git("-c","user.name=demo","-c","user.email=demo@test","commit","-qm","start")
-        self.tip=git("rev-parse","HEAD")
-        git("branch","arc/research")
+            return subprocess.check_output(["git", "-C", repo, *args]).decode().strip()
+
+        self.git = git
+        git("init", "-q", "-b", "main")
+        Path(repo, "lookup.txt").write_text("linear\n")
+        git("add", ".")
+        git(
+            "-c",
+            "user.name=demo",
+            "-c",
+            "user.email=demo@test",
+            "commit",
+            "-qm",
+            "start",
+        )
+        self.tip = git("rev-parse", "HEAD")
+        git("branch", "arc/research")
+
         @contextmanager
-        def opened(name,project):
+        def opened(name, project):
             with tempfile.TemporaryDirectory() as root:
-                yield Repository(root,repo,dict(PATH=os.environ["PATH"],HOME=root))
-        self.jobs.live=Live(None)
-        self.jobs.live.repository=opened
-        self.runtime=self.jobs.live.agent=self.jobs.live.evaluator=Jobs()
-        self.p=dict(repository="owner/demo",base=self.tip,package="a"*40,paths=["lookup.txt"],
-                    evaluator="registry.lab/arc/evaluator@sha256:"+"b"*64,
-                    reserve=5,model="demo",effort="low",objective="test",budget=10,turns=1)
-        for m in [patch("arc_lab.controller.live.registration",return_value=True),
-                  patch.dict(os.environ,ARC_SUBSCRIPTION_IMAGE="registry.lab/arc/subscription@sha256:"+"a"*64,
-                             ARC_CAMPAIGNS=json.dumps({"demo":self.p}))]:
+                yield Repository(root, repo, dict(PATH=os.environ["PATH"], HOME=root))
+
+        self.jobs.live = Live(None)
+        self.jobs.live.repository = opened
+        self.runtime = self.jobs.live.agent = self.jobs.live.evaluator = Jobs()
+        self.p = dict(
+            repository="owner/demo",
+            base=self.tip,
+            package="a" * 40,
+            paths=["lookup.txt"],
+            evaluator="registry.lab/arc/evaluator@sha256:" + "b" * 64,
+            reserve=5,
+            model="demo",
+            effort="low",
+            objective="test",
+            budget=10,
+            turns=1,
+        )
+        for m in [
+            patch("arc_lab.controller.live.registration", return_value=True),
+            patch.dict(
+                os.environ,
+                ARC_SUBSCRIPTION_IMAGE="registry.lab/arc/subscription@sha256:"
+                + "a" * 64,
+                ARC_CAMPAIGNS=json.dumps({"demo": self.p}),
+            ),
+        ]:
             m.start()
             self.addCleanup(m.stop)
-        self.change("create",mode="subscription",package="a"*40,model="demo")
-        self.change("approve",revision=1)
+        self.change("create", mode="subscription", package="a" * 40, model="demo")
+        self.change("approve", revision=1)
 
     def work(self):
         return self.db.execute("SELECT * FROM arc_work").fetchone()
@@ -87,44 +133,44 @@ class Research(unittest.TestCase):
             self.leader.tick()
 
     def test_restart(self):
-        self.runtime.pending=True
+        self.runtime.pending = True
         for _ in range(3):
             self.leader.tick()
         self.db.close()
-        self.db=self.connection()
-        self.leader=self.control.Coordinator(self.db,"B",self.jobs)
-        self.runtime.pending=False
+        self.db = self.connection()
+        self.leader = self.control.Coordinator(self.db, "B", self.jobs)
+        self.runtime.pending = False
         self.run_cycle()
-        self.assertEqual(self.work()["state"],"finished")
-        self.assertEqual(len(self.runtime.sent),3)
-        self.assertEqual(self.git("show","arc/research:lookup.txt"),"indexed")
-        self.assertEqual(self.git("show","main:lookup.txt"),"linear")
-        self.assertEqual(self.control.campaigns(self.db)[0]["spent"],6)
+        self.assertEqual(self.work()["state"], "finished")
+        self.assertEqual(len(self.runtime.sent), 3)
+        self.assertEqual(self.git("show", "arc/research:lookup.txt"), "indexed")
+        self.assertEqual(self.git("show", "main:lookup.txt"), "linear")
+        self.assertEqual(self.control.campaigns(self.db)[0]["spent"], 6)
 
     def test_missing(self):
-        self.runtime.lost=True
+        self.runtime.lost = True
         self.run_cycle()
-        self.assertEqual(len(self.runtime.sent),1)
-        self.assertEqual(self.work()["state"],"unknown")
-        self.assertEqual(self.control.campaigns(self.db)[0]["unknowns"],1)
+        self.assertEqual(len(self.runtime.sent), 1)
+        self.assertEqual(self.work()["state"], "unknown")
+        self.assertEqual(self.control.campaigns(self.db)[0]["unknowns"], 1)
 
     def test_measurement(self):
-        self.runtime.verdict="measured"
+        self.runtime.verdict = "measured"
         self.run_cycle()
-        self.assertEqual(self.work()["state"],"finished")
-        self.assertEqual(self.git("rev-parse","arc/research"),self.tip)
+        self.assertEqual(self.work()["state"], "finished")
+        self.assertEqual(self.git("rev-parse", "arc/research"), self.tip)
 
     def test_policy_change(self):
-        os.environ["ARC_CAMPAIGNS"]="{}"
+        os.environ["ARC_CAMPAIGNS"] = "{}"
         self.run_cycle()
         self.assertIsNone(self.work())
 
     def test_pause_during_turn(self):
-        self.runtime.pending=True
+        self.runtime.pending = True
         for _ in range(3):
             self.leader.tick()
-        self.change("pause",revision=2)
-        self.runtime.pending=False
+        self.change("pause", revision=2)
+        self.runtime.pending = False
         self.run_cycle()
-        self.assertEqual(len(self.runtime.sent),1)
-        self.assertEqual(self.control.campaigns(self.db)[0]["spent"],3)
+        self.assertEqual(len(self.runtime.sent), 1)
+        self.assertEqual(self.control.campaigns(self.db)[0]["spent"], 3)
