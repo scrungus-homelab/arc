@@ -35,7 +35,7 @@ function draw(data) {
   overview=data;
   byId("release").textContent="Release "+data.framework;
   byId("status").textContent=(data.fixtures?"Staging · Synthetic trials use one test unit each. ":"")+
-    "Subscription inference blocked. No provider calls.";
+    (data.subscription==="configured"?"Subscription runtime configured. Each campaign requires approval.":"Subscription inference blocked. No provider calls.");
   const cards=byId("cards"), trials=byId("trials"), audit=byId("audit");
   const opened=new Set([...cards.querySelectorAll("details[open]")].map(el=>el.dataset.name));
   for (const area of [cards,trials,audit]) area.replaceChildren();
@@ -66,9 +66,13 @@ function draw(data) {
       for(const [kind,count] of Object.entries(c.history_counts)) add(history,"div",kind+" · "+fmt(count));
       add(history,"small","Snapshot "+c.source_digest);
     }
+    if(c.mode==="subscription") {
+      add(card,"small",c.key_registered?"Repository key mounted":"Repository key required");
+      if(!c.eligible) add(card,"p","Live start unavailable. Check policy, unresolved work and allowance.","warning");
+    }
     const nav=add(card,"nav");
     const actions=c.desired==="running"?["pause","stop"]:c.desired==="stopped"?[]:["configure","budget","stop"];
-    if(c.desired==="paused" && !c.blockers.length && c.mode==="fixture" && data.fixtures)
+    if(c.desired==="paused" && !c.blockers.length && ((c.mode==="fixture" && data.fixtures) || c.eligible))
       actions.unshift(c.approved?"resume":"approve");
     for(const action of actions) add(nav,"button",titles[action]).onclick=()=>edit(action,c);
   }

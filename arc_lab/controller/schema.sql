@@ -96,3 +96,17 @@ CREATE UNIQUE INDEX IF NOT EXISTS arc_profile_writer ON arc_turn(slot)
     WHERE state IN ('dispatching','submitted','unknown');
 
 ALTER TABLE arc_work ADD COLUMN IF NOT EXISTS job_uid text;
+
+ALTER TABLE arc_campaign ADD COLUMN IF NOT EXISTS approval_binding text;
+CREATE UNIQUE INDEX IF NOT EXISTS arc_live_writer ON arc_campaign(lower(repository))
+    WHERE mode='subscription' AND desired='running';
+CREATE TABLE IF NOT EXISTS arc_review (
+    operation uuid PRIMARY KEY REFERENCES arc_work,
+    request jsonb NOT NULL,
+    job_uid text,
+    result jsonb,
+    candidate text,
+    publishing boolean NOT NULL DEFAULT false
+);
+CREATE UNIQUE INDEX IF NOT EXISTS arc_provider_receipt ON arc_usage ((receipt->>'receipt'))
+    WHERE role IN ('mastermind','worker') AND receipt ? 'binding';

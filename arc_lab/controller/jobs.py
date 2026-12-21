@@ -29,6 +29,9 @@ class Kubernetes:
         )
         self.tls = ssl.create_default_context(cafile=str(SERVICE / "ca.crt"))
 
+        from .live import Live
+        self.fixtures = os.getenv("ARC_FIXTURES")=="1"
+        self.live = Live(self.tls) if os.getenv("ARC_SUBSCRIPTION_IMAGE") else None
         self.agent = AgentJobs(self.tls) if os.getenv("ARC_SANDBOX_IMAGE") else None
 
     def request(self, path="", body=None, pods=False):

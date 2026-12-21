@@ -118,7 +118,7 @@ class Handler(BaseHTTPRequestHandler):
                     audit=audit,
                     framework=self.server.release,
                     fixtures=self.server.fixtures,
-                    subscription="blocked",
+                    subscription="configured" if os.getenv("ARC_SUBSCRIPTION_IMAGE") else "blocked",
                     sandbox=bool(os.getenv("ARC_SANDBOX_IMAGE")),
                 ),
             )
@@ -171,7 +171,8 @@ def serve():
         migrate(db)
         from .jobs import Kubernetes
 
-        leader = Coordinator(db, release, Kubernetes() if fixtures else None)
+        scheduling = fixtures or bool(os.getenv("ARC_SUBSCRIPTION_IMAGE"))
+        leader = Coordinator(db, release, Kubernetes() if scheduling else None)
         with ThreadingHTTPServer(("0.0.0.0", 8080), Handler) as server:
             server.origin = os.environ["ARC_ORIGIN"]
             server.release = release
@@ -190,7 +191,7 @@ def serve():
             threading.Thread(target=server.serve_forever, daemon=True).start()
             try:
                 while not done.is_set():
-                    if fixtures:
+                    if scheduling:
                         leader.tick()
                     else:
                         db.execute("SELECT 1")
