@@ -2,4 +2,5 @@ ARG BASE
 FROM ${BASE}
 COPY arc_lab /opt/arc/arc_lab
 COPY runner/native/turn.py /opt/arc/turn.py
+COPY runner/native/diagnostics.py /opt/arc/diagnostics.py
 ENTRYPOINT ["python3","-I","-B","/opt/arc/turn.py"]

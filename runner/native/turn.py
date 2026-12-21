@@ -12,7 +12,11 @@ spec = json.loads(payload)
 if session.encode(spec) != payload:
     raise ValueError("non-canonical turn")
 session.ENV["HTTPS_PROXY"] = "http://arc-provider:3128"
-record = session.execute(spec)
+if spec == {"probe":"diagnostics"}:
+    from diagnostics import check
+    record = check()
+else:
+    record = session.execute(spec)
 if len(session.encode(record)) > 3800:
     record.pop("value", None)
     record["state"] = "failed"
