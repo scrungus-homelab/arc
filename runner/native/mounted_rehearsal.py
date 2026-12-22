@@ -1,0 +1,259 @@
+"""Run the production reconciler with three credential-free synthetic Job images."""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+from contextlib import ExitStack
+from pathlib import Path
+from unittest.mock import patch
+
+from workspace_probe import environment, kubectl
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests"))
+from test_live_controller import Research
+
+from arc_lab.controller import dispatch, live, live_jobs, transfer, volumes
+from arc_lab.controller import workspace as ws
+
+
+def certificates(root):
+    def openssl(*argv):
+        subprocess.run(
+            ["openssl", *argv], cwd=root, check=True, stderr=subprocess.DEVNULL
+        )
+
+    openssl(
+        "req",
+        "-x509",
+        "-newkey",
+        "rsa:2048",
+        "-nodes",
+        "-days",
+        "1",
+        "-addext",
+        "keyUsage=critical,keyCertSign,cRLSign",
+        "-subj",
+        "/CN=probe",
+        "-keyout",
+        "ca.key",
+        "-out",
+        "ca.crt",
+    )
+    for name in ("arc-transfer", "arc-scheduler"):
+        d = root / name
+        d.mkdir()
+        (d / "ca.crt").write_bytes((root / "ca.crt").read_bytes())
+        (d / "names").write_text("subjectAltName=DNS:" + name + "\n")
+        openssl(
+            "req",
+            "-newkey",
+            "rsa:2048",
+            "-nodes",
+            "-subj",
+            "/CN=" + name,
+            "-keyout",
+            str(d / "tls.key"),
+            "-out",
+            str(d / "request"),
+        )
+        openssl(
+            "x509",
+            "-req",
+            "-days",
+            "1",
+            "-in",
+            str(d / "request"),
+            "-CA",
+            "ca.crt",
+            "-CAkey",
+            "ca.key",
+            "-CAcreateserial",
+            "-extfile",
+            str(d / "names"),
+            "-out",
+            str(d / "tls.crt"),
+        )
+
+
+def offline_template(*args, **kwargs):
+    body = live_jobs.template(*args, **kwargs)
+    p = body["spec"]["template"]["spec"]
+    c = p["containers"][0]
+    if c["name"] == "agent":
+        for k in ("appArmorProfile", "seccompProfile", "procMount"):
+            c["securityContext"].pop(k)
+        for items in (p["volumes"], c["volumeMounts"]):
+            items[:] = [v for v in items if v["name"] != "profile"]
+    return body
+
+
+def exercise(stack, root, agent, grade):
+    certificates(root)
+    controller = Research()
+    controller.setUp()
+    stack.callback(controller.doCleanups)
+    namespaces = [stack.enter_context(environment()) for _ in range(2)]
+    for ns in namespaces:
+        folder = root / "arc-transfer"
+        kubectl(
+            "-n",
+            ns,
+            "create",
+            "secret",
+            "generic",
+            "arc-transfer-tls",
+            *[
+                "--from-file=" + str(folder / f)
+                for f in ("ca.crt", "tls.crt", "tls.key")
+            ],
+        )
+    stack.enter_context(patch.object(transfer, "CERTS", root / "arc-scheduler"))
+    for module in (live, dispatch):
+        stack.enter_context(patch.object(module, "template", offline_template))
+    server = subprocess.Popen(
+        ["kubectl", "proxy", "--address=127.0.0.1", "--port=0"],
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    stack.callback(server.wait)
+    stack.callback(server.terminate)
+    addr = server.stdout.readline().strip().split()[-1]
+    ws.require(addr.startswith("127.0.0.1:"))
+    original = urllib.request.urlopen
+
+    def proxy(request, **kw):
+        url = request.full_url
+        ws.require(any("/namespaces/" + ns + "/" in url for ns in namespaces))
+        try:
+            return original(
+                urllib.request.Request(
+                    url.replace("https://kubernetes.default.svc", "http://" + addr),
+                    data=request.data,
+                    method=request.get_method(),
+                    headers={"Content-Type": "application/json"},
+                ),
+                timeout=10,
+            )
+        except urllib.error.HTTPError as e:
+            if e.code not in (404, 409):
+                print(e.code, json.loads(e.read()).get("message", "")[:450], flush=True)
+            raise
+
+    (root / "token").write_text("unused")
+    from arc_lab.controller import jobs
+
+    for module in (jobs, volumes):
+        stack.enter_context(patch.object(module, "SERVICE", root))
+    stack.enter_context(patch.object(urllib.request, "urlopen", proxy))
+    controller.jobs.live.agent = live_jobs.Runtime(None, namespaces[0])
+    controller.jobs.live.evaluator = live_jobs.Runtime(None, namespaces[1])
+    marker = os.urandom(16).hex()
+    controller.p.update(
+        transport="mounted-v1", evaluator=grade, guidance=marker + "a" * 100000
+    )
+    os.environ.update(
+        ARC_WORKSPACE_TRANSPORT="mounted-v1",
+        ARC_WORKSPACE_STORAGE="local-path",
+        ARC_CAMPAIGNS=json.dumps({"demo": controller.p}),
+        ARC_SUBSCRIPTION_IMAGE=agent,
+    )
+    controller.change("pause", revision=2)
+    controller.change("approve", revision=3)
+    advance = controller.jobs.live.advance
+
+    def checked(*args):
+        try:
+            return advance(*args)
+        except (ValueError, TypeError, KeyError):
+            import traceback
+
+            traceback.print_exc()
+            raise
+
+    controller.jobs.live.advance = checked
+    restarted = False
+    last = None
+    for _ in range(150):
+        controller.leader.tick()
+        work = controller.work()
+        rows = controller.db.execute(
+            "SELECT role,state,job_uid FROM arc_workspace ORDER BY role"
+        ).fetchall()
+        if rows != last:
+            print(rows, flush=True)
+            last = rows
+        if not restarted and any(r["state"] == "consuming" for r in rows):
+            controller.db.close()
+            controller.db = controller.connection()
+            controller.leader = controller.control.Coordinator(
+                controller.db, "B", controller.jobs
+            )
+            restarted = True
+        if work and work["state"] in ("finished", "failed", "unknown"):
+            break
+        time.sleep(1)
+    if not restarted or work["state"] != "finished":
+        for ns in namespaces:
+            print(kubectl("-n", ns, "get", "pod,job").decode(), flush=True)
+    ws.require(restarted and work["state"] == "finished")
+    ws.require(controller.git("show", "arc/research:lookup.txt") == "indexed")
+    ws.require(controller.control.campaigns(controller.db)[0]["spent"] == 6)
+    for ns in namespaces:
+        objects = kubectl("-n", ns, "get", "job,pod,event,pvc", "-ojson")
+        ws.require(marker.encode() not in objects)
+        for pod in kubectl("-n", ns, "get", "pod", "-oname").decode().split():
+            ws.require(not kubectl("-n", ns, "logs", pod))
+    from arc_lab.controller import retention,handoff,storage
+    runtime=controller.jobs.live
+    db=controller.db
+    preview=list(retention.inventory(db,runtime))
+    ws.require(len(preview)==3 and all(item["status"]=="retained" for item in preview))
+    backup=os.getenv("ARC_TEST_DATABASE_CONTAINER")
+    if backup:
+        ws.require(backup.startswith("arc-test-"))
+        command=["podman","exec","-i",backup]
+        snapshot=subprocess.check_output(command+["pg_dump","-U","postgres","-Fc","-n",controller.schema,"postgres"])
+        subprocess.run(command+["createdb","-U","postgres","restored"],check=True)
+        subprocess.run(command+["pg_restore","-U","postgres","-e","-d","restored"],input=snapshot,check=True)
+        with patch.dict(os.environ,PGDATABASE="restored"),storage.connect() as restored:
+            restored.execute("SET search_path TO "+controller.schema)
+            ws.require(retention.report(db)==retention.report(restored))
+            for row in retention.candidates(db):
+                args=(row["operation"],row["role"])
+                ws.require(handoff.recover(restored,*args)==handoff.recover(db,*args))
+        print("Archive restored with matching bytes",flush=True)
+    # Simulate the normal Job TTL elapsing. The PVC protection controller can
+    # retain a claim until all terminal pods referencing it have been removed.
+    for ns in namespaces:
+        jobs=json.loads(kubectl("-n",ns,"get","jobs","-ojson"))["items"]
+        for job in jobs:
+            name=job["metadata"]["name"]
+            ws.require(name.startswith(("arc-prepare-","arc-collect-","arc-mastermind-","arc-worker-","arc-grade-")))
+            kubectl("-n",ns,"wait","--for=condition=Complete","job/"+name,"--timeout=45s")
+            kubectl("-n",ns,"patch","job",name,"--type=merge","-p",'{"spec":{"ttlSecondsAfterFinished":1}}')
+        kubectl("-n",ns,"wait","--for=delete","pod","--all","--timeout=60s")
+    with patch("time.time",return_value=2**40):
+        for _ in range(35):
+            list(retention.inventory(db,runtime,apply=True))
+            if not retention.candidates(db):
+                break
+            time.sleep(1)
+    ws.require(not retention.candidates(db) and not list(retention.inventory(db,runtime)))
+    print("Mounted transport and claim retirement passed", flush=True)
+
+
+if __name__ == "__main__":
+    ws.require(os.getenv("ARC_TEST_POSTGRES") == "1")
+    agent, grade, helper = sys.argv[1:]
+    os.environ["ARC_TRANSFER_IMAGE"] = helper
+    with ExitStack() as stack:
+        exercise(
+            stack,
+            Path(stack.enter_context(tempfile.TemporaryDirectory())),
+            agent,
+            grade,
+        )

@@ -203,3 +203,17 @@ CREATE TABLE IF NOT EXISTS arc_compute (
 );
 CREATE INDEX IF NOT EXISTS arc_synthetic_usage ON arc_usage(campaign)
     WHERE receipt->>'synthetic'='true';
+
+-- Retention applies to copies on claims. Durable evidence is never deleted here.
+CREATE OR REPLACE VIEW arc_workspace_inventory AS
+ SELECT w.campaign,s.operation,s.attempt,s.workspace,s.role,s.state,f.digest,
+        octet_length(a.data) AS bytes,split_part(f.path,'/',1) AS category,
+        'evidence'::text AS retention
+ FROM arc_workspace_file f JOIN arc_artifact a USING(digest)
+ JOIN arc_workspace s USING(workspace) JOIN arc_work w USING(operation)
+ UNION ALL
+ SELECT w.campaign,s.operation,s.attempt,s.workspace,s.role,s.state,a.digest,
+        octet_length(a.data),CASE WHEN a.digest=s.result THEN 'result' ELSE 'manifest' END,
+        'evidence'::text
+ FROM arc_workspace s JOIN arc_work w USING(operation)
+ JOIN arc_artifact a ON a.digest IN (s.manifest,s.result);

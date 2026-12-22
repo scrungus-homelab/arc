@@ -14,6 +14,12 @@ def main():
     commands = cli.add_subparsers(dest="command", required=True)
     commands.add_parser("migrate")
     commands.add_parser("serve")
+    workspaces = commands.add_parser(
+        "workspaces", help="Report claims and retained evidence"
+    )
+    workspaces.add_argument(
+        "--apply", action="store_true", help="Retire expired verified claim copies"
+    )
     load = commands.add_parser(
         "import-history", help="Import a frozen copy using a reviewed project adapter"
     )
@@ -47,6 +53,23 @@ def main():
 
         return serve()
     with connect() as db:
+        if args.command == "workspaces":
+            from . import retention
+            from .jobs import Kubernetes
+
+            backend = Kubernetes()
+            if backend.live is None:
+                raise ValueError("workspace runtime required")
+            print(
+                json.dumps(
+                    dict(
+                        artifacts=retention.report(db),
+                        claims=list(retention.inventory(db, backend.live, args.apply)),
+                    ),
+                    default=str,
+                )
+            )
+            return
         if args.command in ("preflight", "review-import", "bind-package"):
             from . import enrollment
 

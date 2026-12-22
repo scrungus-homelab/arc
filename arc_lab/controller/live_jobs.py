@@ -6,12 +6,12 @@ import re
 import urllib.request
 
 from . import session
+from .jobs import SERVICE, AgentJobs
 from .native import matches
 from .storage import digest, encode
-from .jobs import AgentJobs, SERVICE
 
 
-def template(image, request):
+def template(image, request, workspace=None):
     role = request["role"]
     agent = role in ("mastermind", "worker")
     if role not in ("mastermind", "worker", "grade"):
@@ -22,7 +22,7 @@ def template(image, request):
     ):
         raise ValueError("unapproved image")
     raw = encode(request)
-    argument = session.request_bytes(raw)
+    argument = b"" if workspace else session.request_bytes(raw)
     if agent and (
         type(request["timeout"]) is not int
         or not 1 <= request["timeout"] <= session.MAX_TIMEOUT
@@ -80,12 +80,36 @@ def template(image, request):
                 persistentVolumeClaim=dict(claimName="subscription-profile"),
             )
         )
+    binding = digest(raw)
+    if workspace:
+        binding = workspace["manifest"]
+        c["args"] = ["mounted-v1", binding]
+        for name, claim_prefix, ro in (("input", "w-", True), ("output", "o-", False)):
+            pod["volumes"].append(
+                dict(
+                    name=name,
+                    persistentVolumeClaim=dict(
+                        claimName=claim_prefix + str(workspace["workspace"]),
+                        **({"readOnly": True} if ro else {}),
+                    ),
+                )
+            )
+            c["volumeMounts"].append(
+                dict(
+                    name=name,
+                    mountPath="/" + name,
+                    **({"readOnly": True} if ro else {}),
+                )
+            )
+        if role == "mastermind":
+            pod["volumes"].append(dict(name="handoff", emptyDir=dict(sizeLimit="4Mi")))
+            c["volumeMounts"].append(dict(name="handoff", mountPath="/handoff"))
     return dict(
         apiVersion="batch/v1",
         kind="Job",
         metadata=dict(
             name="arc-" + role + "-" + request["operation"],
-            annotations={"arc.io/spec": digest(raw)},
+            annotations={"arc.io/spec": binding},
         ),
         spec=dict(
             backoffLimit=0,
@@ -98,7 +122,10 @@ def template(image, request):
 
 class Runtime(AgentJobs):
     def __init__(self, tls, namespace):
+        from .volumes import Volumes
+
         self.tls, self.namespace = tls, namespace
+        self.workspace = Volumes(self)
 
     def dispatch(self, body):
         created = self.request(body=body)
@@ -181,6 +208,10 @@ class Runtime(AgentJobs):
                 and result.get("binding")
                 == body["metadata"]["annotations"]["arc.io/spec"]
             ):
+                if container["args"][0] == "mounted-v1":
+                    if set(result) != {"binding", "result", "size"}:
+                        return "unknown", observed, None
+                    return "completed", observed, result
                 if container["name"] == "agent" and "payload_sha256" in result:
                     try:
                         result = session.recover(result, self.payload(pod))

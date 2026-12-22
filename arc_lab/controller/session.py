@@ -5,13 +5,13 @@ import fcntl
 import hashlib
 import json
 import os
-import signal
 import resource
-import time
+import signal
 import stat
 import subprocess
 import tempfile
 import threading
+import time
 import zlib
 from collections import deque
 from pathlib import Path
@@ -103,6 +103,10 @@ test ! -e /var/run/secrets/kubernetes.io/serviceaccount/token
 grep -qx 'bwrap//&unpriv_bwrap (enforce)' /proc/self/attr/current
 grep -Eq '^CapEff:[[:space:]]+0+$' /proc/self/status
 grep -Eq '^Seccomp:[[:space:]]+2$' /proc/self/status"""
+    if Path("/output").is_dir():
+        check += "\ntest ! -w /output\ntest ! -w /input/tree"
+        if Path("/handoff").is_dir():
+            check += "\ntest -w /handoff"
     subprocess.run(
         BASE + ["sandbox", "-P", "arc", "--", "sh", "-ec", check],
         cwd=WORK,
@@ -459,7 +463,7 @@ def save(path, record):
     sync_directory(path.parent)
 
 
-def execute(spec):
+def execute(spec, *, mounted_key=None):
     """Run only after controller admission. A lost result must never launch a second turn."""
     if set(spec) != {"operation", "role", "model", "effort", "packet", "timeout"}:
         raise ValueError("invalid turn fields")
@@ -475,6 +479,14 @@ def execute(spec):
     ):
         raise ValueError("invalid turn bounds")
     key = hashlib.sha256(encode(spec)).hexdigest()
+    if mounted_key:
+        # This launcher executes exactly once in a dedicated process.
+        extra = ',"/output"="deny"'
+        if spec["role"] == "mastermind":
+            extra += ',"/handoff"="write"'
+        for i, option in enumerate(BASE):
+            if option.startswith("permissions.arc.filesystem="):
+                BASE[i] = option[:-1] + extra + "}"
     root = PROFILE.parent / "turns"
     root.mkdir(mode=0o700, exist_ok=True)
     sync_directory(root.parent)
@@ -484,7 +496,7 @@ def execute(spec):
         pending = root / "pending"
         if target.exists():
             saved = json.loads(target.read_bytes())
-            if saved.get("binding") != key:
+            if saved.get("binding") != key or saved.get("manifest") != mounted_key:
                 raise ValueError("operation binding changed")
             if pending.exists() and json.loads(pending.read_bytes()) == key:
                 pending.unlink()
@@ -515,6 +527,16 @@ def execute(spec):
                     )
             except (OSError, ValueError, TypeError, RecursionError, OverflowError):
                 pass
+        if mounted_key:
+            record["manifest"] = mounted_key
+            if spec["role"] == "mastermind" and record["state"] == "finished":
+                from .mounted import attachments
+
+                try:
+                    record["attachments"] = attachments()
+                except (OSError, ValueError):
+                    record.pop("value", None)
+                    record["state"] = "failed"
         after = resource.getrusage(resource.RUSAGE_CHILDREN)
         record["cpu_ns"] = max(
             0,

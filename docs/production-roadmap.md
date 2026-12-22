@@ -31,9 +31,9 @@ For every checkbox, record the reviewed changes, test command or Job ID, expecte
 ### 1.1 Replace inline payloads with mounted workspaces
 
 - [x] Trace `arc_lab/controller/live.py`, `live_jobs.py`, `session.py`, `runner/native/turn.py` and both product graders. Define a versioned manifest in [the project API](projects.md) before changing producers or consumers.
-- [ ] Give each operation a durable identity and each role its own attempt and workspace. Record campaign, parent, base and main SHAs, package and image pins, artifact paths, sizes, digests, access mode, byte limit and expiration. Pass only opaque identifiers and integrity metadata in Kubernetes objects. Keep private source, prompts, datasets, patches and results out of arguments, environment, annotations, events and logs.
+- [x] Give each operation a durable identity and each role its own attempt and workspace. Record campaign, parent, base and main SHAs, package and image pins, artifact paths, sizes, digests, access mode, byte limit and expiration. Pass only opaque identifiers and integrity metadata in Kubernetes objects. Keep private source, prompts, datasets, patches and results out of arguments, environment, annotations, events and logs.
 - [x] Prototype a short-lived PVC per handoff with a trusted preparation and collection step. Separate Jobs cannot share a pod-local emptyDir. Verify storage class, ownership, user namespace support, read-only mounts, isolation and recovery on the actual node. If cross-namespace sharing is required, copy verified objects into a destination-local volume through a trusted transfer step. Never grant agents storage management or cluster credentials.
-- [ ] Persist allocation, preparation, sealing, consumption, collection and cleanup transitions in PostgreSQL. Reconcile by operation, claim UID and manifest digest after restart. Keep in-flight legacy work readable during migration. Block incompatible work before dispatch.
+- [x] Persist allocation, preparation, sealing, consumption, collection and cleanup transitions in PostgreSQL. Reconcile by operation, claim UID and manifest digest after restart. Keep in-flight legacy work readable during migration. Block incompatible work before dispatch.
 
 **22 December evidence.** The [transport trace](controller-production.md#workspace-migration)
 and [v1 manifest](projects.md#mounted-workspace-v1) cover the existing readers.
@@ -43,24 +43,32 @@ passed. A fresh coordinating process recovered each role from the database.
 Mastermind Job `22583ec6` produced a binary handoff. Worker `09541aa8` and
 independent reader `01a92116` returned the same manifest digest. Grader
 `c79a760e` verified the candidate in a separate namespace. Marker and empty-log
-checks passed. These are synthetic storage results. Live dispatch, restart of
-the deployed controller, admission and interrupted cleanup remain open.
+checks passed. The [coordinator rehearsal](controller-validation.md#mounted-coordinator-rehearsal)
+used Jobs `26533199`, `fa6b1885` and `75369cc4`. It recovered the leader
+connection during consumption, verified a synthetic research commit, restored
+the PostgreSQL dump byte for byte and retired the six claims after Job TTL.
+The 171-test Linux run included dropped dispatch responses, corrupted results
+and interrupted cleanup. The GitOps admission test covered valid and forbidden
+Jobs, Pods and claims. Offline product controls rejected out-of-scope changes,
+passed the permitted field edit and returned measurement-only on the CPU smoke
+trial. A real native subscription turn and Deployment replacement remain open.
+The product adapters and GitOps changes require review and rollout.
 
 **First deliverable.** Run a synthetic mastermind, worker and evaluator in separate Jobs with a source tree larger than the current limit and a binary artifact. Restart the controller between producer exit and consumer launch. Recover the original handoff with matching hashes and no repeated turn. Search rendered and observed Job and Pod objects, events and logs for a unique test marker.
 
 ### 1.2 Mastermind handoff and independent grading
 
-- [ ] Give the mastermind a read-only reviewed snapshot and a bounded writable handoff directory for instructions, datasets and supporting files. Treat its output as untrusted. After exit, validate paths, types, sizes and digests. Reject traversal, links, special files, unexpected paths and missing inputs.
-- [ ] Seal the approved handoff. Mount it read-only for the worker, with separate writable scratch and output. Start with one worker. Keep the manifest reusable so future workers can share a sealed input while retaining private output directories and budgets. Parallel scheduling is deferred.
+- [x] Give the mastermind a read-only reviewed snapshot and a bounded writable handoff directory for instructions, datasets and supporting files. Treat its output as untrusted. After exit, validate paths, types, sizes and digests. Reject traversal, links, special files, unexpected paths and missing inputs.
+- [x] Seal the approved handoff. Mount it read-only for the worker, with separate writable scratch and output. Start with one worker. Keep the manifest reusable so future workers can share a sealed input while retaining private output directories and budgets. Parallel scheduling is deferred.
 - [ ] Let the worker return a scoped patch and artifact references. Only the controller submits Jobs, reconstructs candidates and writes Git. Keep Codex subscription access in the trusted launcher and shield the profile from model tools.
-- [ ] Build a fresh grade workspace from the verified base and validated patch. Mount protected benchmarks and the reviewed evaluator independently. Exclude agent scratch, credentials, Git metadata and network access. Retain the verdict and underlying measurements. A measurement alone cannot advance a branch.
+- [x] Build a fresh grade workspace from the verified base and validated patch. Mount protected benchmarks and the reviewed evaluator independently. Exclude agent scratch, credentials, Git metadata and network access. Retain the verdict and underlying measurements. A measurement alone cannot advance a branch.
 
 **Pass when** a second reader sees identical sealed bytes, worker writes cannot change another role's inputs, a malicious patch cannot alter grading, and interrupted or corrupted transfers block acceptance.
 
 ### 1.3 Artifact lifecycle
 
-- [ ] Index artifacts by digest, campaign, operation, producer, type, size and retention policy. Separate disposable scratch from retained datasets, accepted patches, decisions, usage receipts, raw measurements and release evidence.
-- [ ] Record a durable verified copy before deleting a workspace. Protect active readers, unresolved operations and referenced evidence. Add configurable quotas, expiry, an orphan report and a dry-run cleanup command. Verify backup and restore of database references and artifact bytes together.
+- [x] Index artifacts by digest, campaign, operation, producer, type, size and retention policy. Separate disposable scratch from retained datasets, accepted patches, decisions, usage receipts, raw measurements and release evidence.
+- [x] Record a durable verified copy before deleting a workspace. Protect active readers, unresolved operations and referenced evidence. Add configurable quotas, expiry, an orphan report and a dry-run cleanup command. Verify backup and restore of database references and artifact bytes together.
 
 **Pass when** cleanup survives interruption, removes only expired unreferenced material and leaves a restored trial independently inspectable.
 

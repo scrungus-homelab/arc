@@ -80,7 +80,7 @@ def allocate(db, identity, files):
         return key
 
 
-def recover(db, operation, role):
+def recover(db, operation, role, *, archive=False):
     with db.transaction():
         row = db.execute(
             """SELECT s.*,w.campaign FROM arc_workspace s JOIN arc_work w USING(operation)
@@ -90,7 +90,8 @@ def recover(db, operation, role):
         if not row:
             return None
         raw = read(db, row["manifest"])
-        m = open_manifest(raw, row["manifest"])
+        at = 0 if archive else None
+        m = open_manifest(raw, row["manifest"], at=at)
         for k in ("workspace", "operation", "attempt", "role", "parent", "campaign"):
             require(m[k] == (str(row[k]) if row[k] is not None else None))
         data = db.execute(
@@ -98,7 +99,7 @@ def recover(db, operation, role):
             (row["workspace"],),
         ).fetchall()
         files = {a["path"]: read(db, a["digest"]) for a in data}
-        require(seal(m, files) == raw)
+        require(seal(m, files, at=at) == raw)
         result = read(db, row["result"]) if row["result"] else None
         return row, raw, files, result
 
@@ -108,7 +109,7 @@ def advance(
 ):
     """Compare live UIDs with the original binding, including on idempotent retries."""
     with db.transaction():
-        recovered = recover(db, operation, role)
+        recovered = recover(db, operation, role, archive=state in ("cleaning","removed"))
         require(recovered is not None)
         row, _, _, previous = recovered
         require(key == row["manifest"] and state in STATES[1:])

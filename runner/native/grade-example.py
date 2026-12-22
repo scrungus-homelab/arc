@@ -1,6 +1,6 @@
 """Sealed synthetic evaluator. Never import or execute the submitted files.
 
-Build this example with runner/native as the context. A product evaluator must
+Build this example with the repository root as the context. A product evaluator must
 supply its own pinned baselines, reviewed scopes, criteria and independent tests.
 """
 
@@ -22,8 +22,8 @@ FIXTURES = (
 )
 
 
-def grade(raw):
-    if len(raw) > 90000:
+def grade(raw, mounted=False):
+    if len(raw) > ((32 << 20) if mounted else 90000):
         raise ValueError("oversized argument")
     if not raw.startswith(b"{"):
         decoder = zlib.decompressobj()
@@ -79,5 +79,14 @@ def grade(raw):
 
 
 if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "mounted-v1":
+        sys.path.insert(0, "/opt/arc")
+        from arc_lab.controller import mounted
+
+        key = sys.argv[2]
+        request = mounted.read(key, ("grade",))
+        result = grade(mounted.ws.encode(request), mounted=True)
+        Path("/dev/termination-log").write_bytes(mounted.write(key, result))
+        sys.exit(0)
     raw = base64.b64decode(sys.argv[1], validate=True)
     Path("/dev/termination-log").write_text(json.dumps(grade(raw)))

@@ -34,3 +34,32 @@ research-director preview also supports a log frame for larger outputs. Neither
 channel is suitable for private file transfer. The [v1 contract](projects.md#mounted-workspace-v1)
 requires separate input and output mounts. Keep product dispatch paused until
 compatible images, admission, recovery and isolation pass together.
+
+### Enabling mounted transport
+
+The opt-in coordinator path requires `ARC_WORKSPACE_TRANSPORT=mounted-v1`,
+`ARC_WORKSPACE_STORAGE`, a digest-pinned `ARC_TRANSFER_IMAGE` and matching
+`transport: mounted-v1` in every reviewed policy. Drain prior operations before
+changing admission or images. Keep the original release available to resolve
+legacy work. An absent or replaced Job after dispatch intent needs investigation.
+Never issue another paid turn to recover its result.
+
+The controller verifies immutable inputs and transfers them over mutually
+authenticated TLS to a tokenless preparation Job. The role sees read-only
+`/input` and private `/work`. Mastermind supporting files go directly under
+`/handoff` (64 files, 4 MiB total). The worker sees verified copies under
+`/input/tree/artifacts`. The controller reconstitutes the grade request from
+the original snapshot and scoped changes. Each output claim is collected
+read-only by a separate trusted Job. Keep credentials and raw outputs out
+of logs. Only digests and sizes travel in the termination message.
+
+Set `workspace_bytes` between 1024 and 33554432 and `workspace_seconds`
+between 3600 and 604800 in the reviewed policy. Defaults are 32 MiB and 48
+hours. Allow enough time for queueing, the role deadline, and collection.
+The limits bound admitted input and retention. Local-path capacity is not a
+filesystem quota. Run `python3 -m arc_lab.controller workspaces` in the
+controller environment for the dry run. Review unknown work and orphan claims.
+Adding `--apply` retires only expired verified copies of terminal work.
+Repeat to reconcile asynchronous storage deletion. Never remove protection
+finalizers. The evidence index counts logical references, including shared
+bytes. Database evidence remains available after claim deletion.

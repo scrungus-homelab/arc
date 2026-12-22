@@ -114,22 +114,22 @@ def validate(m, now):
     require("request.json" in seen)
 
 
-def seal(identity, files):
+def seal(identity, files, *, at=None):
     """Controller only. Files have already passed the campaign path policy."""
     entries = [
         dict(path=name, access="ro", size=len(data), sha256=digest(data))
         for name, data in sorted(files.items())
     ]
     manifest = dict(identity, files=entries, version=1)
-    validate(manifest, time.time())
+    validate(manifest, time.time() if at is None else at)
     return encode(manifest)
 
 
-def open_manifest(raw, expected):
+def open_manifest(raw, expected, *, at=None):
     require(digest(raw) == expected)
     manifest = json.loads(raw)
     require(encode(manifest) == raw)
-    validate(manifest, time.time())
+    validate(manifest, time.time() if at is None else at)
     return manifest
 
 

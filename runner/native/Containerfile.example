@@ -1,4 +1,5 @@
 FROM docker.io/library/python@sha256:59ce5371bb6eb927616f5882ac7a38a9230df547ef128c25f2e52327c2639fc6
-COPY --chmod=0444 grade-example.py /grade.py
+COPY arc_lab/controller/workspace.py arc_lab/controller/mounted.py /opt/arc/arc_lab/controller/
+COPY --chmod=0444 runner/native/grade-example.py /grade.py
 USER 65532:65532
 ENTRYPOINT ["python3","-I","-B","/grade.py"]

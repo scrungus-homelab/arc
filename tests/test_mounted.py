@@ -1,0 +1,174 @@
+import base64
+import json
+import os
+import tempfile
+import unittest
+import uuid
+from pathlib import Path
+from unittest.mock import patch
+
+import test_live_controller as live
+
+from arc_lab.controller import mounted, transfer
+from arc_lab.controller import workspace as ws
+
+
+def uid():
+    return str(uuid.uuid4())
+
+
+class Cluster:
+    def __init__(self):
+        self.workspace = self
+        self.sent = {}
+        self.ids = {}
+        self.requests = {}
+        self.results = {}
+        self.corrupt = False
+        self.lost = True
+
+    def claims(self, row, create):
+        key = row["manifest"]
+        if create:
+            self.ids.setdefault(key, (uid(), uid()))
+        return self.ids[key]
+
+    def prepare(self, row, raw, files):
+        with (
+            tempfile.TemporaryDirectory() as d,
+            patch.object(transfer, "ROOT", Path(d)),
+            patch.object(mounted, "INPUT", Path(d)),
+        ):
+            transfer.prepare(
+                transfer.packet(raw, files), str(row["workspace"]), row["manifest"]
+            )
+            req = mounted.read(row["manifest"], (row["role"],))
+            artifact = Path(d) / "tree/artifacts/sample.bin"
+            if row["role"] == "worker":
+                ws.require(artifact.read_bytes() == bytes(range(256)))
+            else:
+                ws.require(not artifact.exists())
+            self.requests[row["manifest"]] = req
+        return True
+
+    def dispatch(self, body):
+        key = body["metadata"]["annotations"]["arc.io/spec"]
+        assert key not in self.sent
+        self.sent[key] = uid()
+        if self.lost:
+            self.lost = False
+            raise OSError("connection dropped after Job creation")
+        return self.sent[key]
+
+    def observe(self, body, original):
+        key = body["metadata"]["annotations"]["arc.io/spec"]
+        request = self.requests[key]
+        assert original in (None, self.sent[key])
+        assert body["spec"]["template"]["spec"]["containers"][0]["args"] == [
+            "mounted-v1",
+            key,
+        ]
+        assert "linear" not in json.dumps(body)
+        legacy = {
+            "spec": {
+                "template": {
+                    "spec": {
+                        "containers": [{"args": [base64.b64encode(ws.encode(request))]}]
+                    }
+                }
+            }
+        }
+        _, _, record = live.Jobs().observe(legacy, self.sent[key])
+        if request["role"] == "mastermind":
+            record["attachments"] = {
+                "sample.bin": base64.b64encode(bytes(range(256))).decode()
+            }
+        with (
+            tempfile.TemporaryDirectory() as d,
+            patch.object(mounted, "OUTPUT", Path(d)),
+        ):
+            receipt = mounted.write(key, record)
+            self.results[key] = (Path(d) / "result").read_bytes()
+        return "completed", self.sent[key], json.loads(receipt)
+
+    def acknowledge(self, row):
+        pass
+
+    def collect(self, row):
+        data = self.results[row["manifest"]]
+        return data + b"!" if self.corrupt else data
+
+
+@unittest.skipUnless(
+    os.getenv("ARC_TEST_POSTGRES") == "1", "disposable PostgreSQL required"
+)
+class Mounted(unittest.TestCase):
+    connection = live.Research.connection
+    change = live.Research.change
+    work = live.Research.work
+
+    def setUp(self):
+        live.Research.setUp(self)
+        os.environ["ARC_WORKSPACE_TRANSPORT"] = "mounted-v1"
+        self.p["transport"] = "mounted-v1"
+        os.environ["ARC_CAMPAIGNS"] = json.dumps({"demo": self.p})
+        self.change("pause", revision=2)
+        self.change("approve", revision=3)
+        self.runtime = self.jobs.live.agent = self.jobs.live.evaluator = Cluster()
+
+    def test_recover(self):
+        for i in range(25):
+            self.leader.tick()
+            if self.runtime.sent:
+                break
+        self.assertEqual(len(self.runtime.sent), 1)
+        self.db.close()
+        self.db = self.connection()
+        self.leader = self.control.Coordinator(self.db, "new", self.jobs)
+        for _ in range(20):
+            self.leader.tick()
+        self.assertEqual(self.work()["state"], "finished")
+        self.assertEqual(self.git("show", "arc/research:lookup.txt"), "indexed")
+        self.assertEqual(len(self.runtime.sent), 3)
+        self.assertEqual(self.control.campaigns(self.db)[0]["spent"], 6)
+
+    def test_lost_integrity(self):
+        self.runtime.corrupt = True
+        for _ in range(20):
+            self.leader.tick()
+        self.assertEqual(self.work()["state"], "unknown")
+        self.assertEqual(len(self.runtime.sent), 1)
+        self.assertEqual(self.git("rev-parse", "arc/research"), self.tip)
+
+    def test_retire_only_verified_expired_claims(self):
+        from unittest.mock import Mock
+
+        from arc_lab.controller import retention as r
+
+        for _ in range(20):
+            self.leader.tick()
+        row, *others = r.candidates(self.db)
+        self.assertEqual(len(others), 2)
+        io = Mock()
+        io.claims.return_value = (str(row["claim_uid"]), str(row["output_uid"]))
+        self.assertEqual(r.disposition(self.db, row, io), "retained")
+        with patch("time.time", return_value=2**40):
+            io.busy.return_value = True
+            self.assertEqual(r.disposition(self.db, row, io), "in-use")
+            io.busy.return_value = False
+            io.api.side_effect = [
+                dict(metadata=dict(uid=str(row["claim_uid"]), resourceVersion="1")),
+                None,
+                OSError("lost"),
+            ]
+            with self.assertRaises(OSError):
+                r.retire(self.db, row, io)
+            row = r.candidates(self.db)[0]
+            self.assertEqual(row["state"], "cleaning")
+            io.api.side_effect = [None, dict(metadata=dict(uid=uid()))]
+            with self.assertRaises(ValueError):
+                r.retire(self.db, row, io)
+            io.api.side_effect = [None, None]
+            r.retire(self.db, row, io)
+        self.assertEqual(len(r.candidates(self.db)), 2)
+        self.assertTrue(any(x["category"] == "result" for x in r.report(self.db)))

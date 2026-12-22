@@ -104,3 +104,29 @@ production scheduler. Still required are production admission and transfer,
 restart of the deployed controller, native image checks, corruption injection
 and interrupted cleanup. A local-path claim size alone does not enforce a hard
 write quota.
+
+## Mounted coordinator rehearsal
+
+With the same disposable database and cluster prerequisites, run from a Linux
+host that can reach the test Pod IPs. Build the three test images from the
+repository root with `runner/native/Containerfile.offline-turn`,
+`runner/native/Containerfile.example` and `runner/native/Containerfile.transfer`.
+Use immutable digests in the subscription, evaluator and transfer repositories.
+The offline launcher is strictly for tests. Never promote it to a credentialed
+namespace.
+
+```sh
+ARC_TEST_POSTGRES=1 python3 runner/native/mounted_rehearsal.py \
+  "$OFFLINE_AGENT" "$EXAMPLE_EVALUATOR" "$TRANSFER_IMAGE"
+```
+
+For the dump check, set `ARC_TEST_DATABASE_CONTAINER` to the disposable
+`arc-test-*` PostgreSQL container. The test restores into a separate database
+named `restored`. Verify that every workspace recovers the same manifest,
+input and result bytes. The test simulates both completed Job TTL and expired
+workspaces, checks all claims are removed, and deletes its two namespaces.
+Check for remaining PVs after namespace deletion. The diagnostic harness uses
+a loopback API proxy and fresh test certificates. It replaces the coordinator
+connection while a Job is in flight. It does not restart the production
+Deployment or use its service account. Run the separate GitOps admission
+suite against disposable bindings before any rollout.
