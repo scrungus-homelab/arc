@@ -233,13 +233,27 @@ class Handler(BaseHTTPRequestHandler):
             self.send(503, {"error": "state unavailable"})
 
 
+def initial_connection(done):
+    """Allow the database route to become ready before acquiring leadership."""
+    for delay in (1, 2, 4, 8):
+        try:
+            return connect()
+        except psycopg.OperationalError:
+            if done.wait(delay):
+                return None
+    return connect()
+
+
 def serve():
     done = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: done.set())
     signal.signal(signal.SIGINT, lambda *_: done.set())
     fixtures = os.getenv("ARC_FIXTURES") == "1"
     release = os.environ["ARC_RELEASE"]
-    with connect() as db:
+    connection = initial_connection(done)
+    if connection is None:
+        return
+    with connection as db:
         migrate(db)
         from .jobs import Kubernetes
 
