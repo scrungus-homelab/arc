@@ -5,6 +5,8 @@ import os
 import subprocess
 import tempfile
 import uuid
+import time
+import psycopg
 from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
@@ -186,7 +188,16 @@ def bootstrap(db):
 
 def main():
     check_environment()
-    with storage.connect() as db:
+    # Argo CD can finish applying the Cluster before the primary accepts clients.
+    for attempt in range(30):
+        try:
+            connection = storage.connect()
+            break
+        except psycopg.OperationalError:
+            if attempt == 29:
+                raise
+            time.sleep(2)
+    with connection as db:
         if not db.execute(
             """SELECT current_database()='synthetic' AND current_user='synthetic'
             AND NOT rolsuper AND pg_get_userbyid(datdba)=current_user AS safe

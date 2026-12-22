@@ -117,6 +117,7 @@ class Handler(BaseHTTPRequestHandler):
                             args.get("q", ""),
                             args.get("node"),
                             args.get("before"),
+                            frontier_offset=args.get("frontier_offset", 0),
                         )
                 return self.send(200, data)
             except (ValueError, KeyError, TypeError, psycopg.DataError):

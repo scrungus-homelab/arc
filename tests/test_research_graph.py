@@ -1,0 +1,93 @@
+"""Research control-plane boundaries and event delivery with real PostgreSQL."""
+
+import json
+import os
+import unittest
+import uuid
+
+import test_controller as base
+
+
+@unittest.skipUnless(
+    os.getenv("ARC_TEST_POSTGRES") == "1", "disposable PostgreSQL required"
+)
+class Graph(unittest.TestCase):
+    connection = base.Controller.connection
+    change = base.Controller.change
+
+    def setUp(self):
+        from arc_lab.controller import graph
+
+        self.graph = graph
+        base.Controller.setUp(self)
+        self.change("create")
+        self.change("create", name="other")
+
+    def command(self, action, **extra):
+        return self.graph.command(
+            self.db,
+            dict(
+                campaign="demo",
+                action=action,
+                title="Investigate",
+                body="Explanation",
+                request=str(uuid.uuid4()),
+            )
+            | extra,
+            "test",
+        )
+
+    def test_idempotent_operator_commands(self):
+        request = str(uuid.uuid4())
+        item = self.command("investigation", request=request)
+        self.assertEqual(item, self.command("investigation", request=request))
+        with self.assertRaises(ValueError):
+            self.command("guidance", request=request)
+        self.command("prioritize", node=item["id"], priority=50)
+        self.command("pause", node=item["id"])
+        self.assertIsNone(self.graph.select(self.db, "demo", uuid.uuid4()))
+        self.command("resume", node=item["id"])
+        page = self.graph.view(self.db, "demo")
+        self.assertEqual(page["frontier"][0]["priority"], 50)
+        self.assertEqual(page["frontier"][0]["status"], "queued")
+        self.assertEqual(self.graph.view(self.db, "other")["nodes"], [])
+        self.assertIsNone(self.leader.reserve())
+
+    def test_distinguish_interpretation_repetition_and_replication(self):
+        claim = dict(
+            kind="finding",
+            title="Result",
+            body="It works",
+            confidence="verified",
+            status="passed",
+        )
+        k = self.graph.add(self.db, "demo", claim, "worker")
+        self.assertEqual(
+            self.graph.lookup(self.db, "demo", k)["confidence"], "interpretation"
+        )
+        with self.assertRaises(ValueError):
+            self.graph.add(self.db, "demo", dict(claim, kind="evaluation"), "worker")
+        with self.assertRaises(ValueError), self.db.transaction():
+            self.graph.add(
+                self.db,
+                "other",
+                dict(claim, links=[dict(target=k, relation="supports")]),
+                "worker",
+            )
+        a = self.command("investigation")
+        self.assertEqual(a, self.command("investigation", title=" INVESTIGATE  "))
+        b = self.command("investigation", replicates=a["id"])
+        self.assertNotEqual(a, b)
+
+    def test_coalesced_wake_and_context_privacy(self):
+        row = dict(name="demo", approved=5)
+        self.assertTrue(self.graph.wake(self.db, row))
+        self.assertFalse(self.graph.wake(self.db, row))
+        for i in range(6):
+            self.command("guidance", title=str(i))
+        self.assertTrue(self.graph.wake(self.db, row))
+        self.assertFalse(self.graph.wake(self.db, row))
+        self.graph.node(
+            self.db, "demo", "evaluation", "Measured", "WITHHELD", author="evaluator"
+        )
+        self.assertNotIn("WITHHELD", json.dumps(self.graph.context(self.db, "demo")))

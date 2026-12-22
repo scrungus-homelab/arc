@@ -83,7 +83,7 @@ DIRECTOR = """Direct this campaign. Use evidence, cost, uncertainty, novelty and
 resources to choose a strategy. Explore competing hypotheses, branch, consolidate, replicate
 or stop when appropriate. Explain priorities in your report. Propose work as investigation
 nodes, highest priority first. Without new proposals existing queued work is eligible.
-If no work remains, explain why. Keep findings separate from speculation."""
+If no work remains, explain why. To stop even with queued work, propose {kind:"conclude",body:reason}. Keep findings separate from speculation."""
 WORKER = """Investigate the assigned question using the workspace and available tools.
 Keep a record of methods, evidence, limitations and negative results. Changes are optional.
 Use reviewed paths only. Never change evaluation rules. Propose follow-ups when useful."""
@@ -135,6 +135,11 @@ def delta(original, files):
 
 def assign(db, w, c):
     spec = w["spec"]
+    if db.execute(
+        "SELECT 1 FROM arc_node WHERE operation=%s AND author='mastermind' AND kind='conclusion'",
+        (w["operation"],),
+    ).fetchone():
+        return finish(db, w, c, dict(head=spec["snapshot"]["base"], idle=True))
     plan = graph.select(db, c["name"], w["operation"])
     if not plan:
         pending = db.execute(
@@ -221,10 +226,13 @@ def finish(db, w, c, report):
         AND spec->>'revision'=%s""",
         (c["name"], str(spec["revision"])),
     ).fetchone()["n"]
+    current = db.execute(
+        "SELECT spent FROM arc_campaign WHERE name=%s", (c["name"],)
+    ).fetchone()
     done = (
         report.get("idle", False)
         or count >= spec["config"]["turns"]
-        or remaining(c) < 2 * spec["live"]["reserve"]
+        or remaining(dict(c, spent=current["spent"])) < 2 * spec["live"]["reserve"]
     )
     state = "paused" if done and c["desired"] == "running" else c["desired"]
     db.execute(
@@ -547,7 +555,15 @@ class Live:
                     return block(db, w, "uncertain Git publication", True)
                 return finish(db, w, c, dict(report, head=review["candidate"]))
             if repo.heads().get(BRANCH) != base:
-                return finish(db, w, c, dict(report, stale=True))
+                accepted = db.execute(
+                    "SELECT body FROM arc_node WHERE campaign=%s AND kind='acceptance' AND author='controller' ORDER BY id DESC LIMIT 1",
+                    (c["name"],),
+                ).fetchone()
+                if accepted and accepted["body"] == repo.heads().get(BRANCH):
+                    return finish(
+                        db, w, c, dict(report, stale=True, head=accepted["body"])
+                    )
+                return block(db, w, "unreviewed research ref change")
             candidate = repo.commit_changes(
                 base, changes, str(w["operation"]), w["created"].isoformat()
             )

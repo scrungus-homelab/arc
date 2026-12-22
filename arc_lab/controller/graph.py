@@ -220,7 +220,17 @@ def command(db, data, source):
         return result
 
 
-def view(db, campaign, q="", node=None, before=None, limit=50):
+def view(
+    db,
+    campaign,
+    q="",
+    node=None,
+    before=None,
+    limit=50,
+    *,
+    dashboard=True,
+    frontier_offset=0
+):
     c = db.execute(
         "SELECT config,budget,spent,ceiling FROM arc_campaign WHERE name=%s",
         (campaign,),
@@ -258,8 +268,8 @@ def view(db, campaign, q="", node=None, before=None, limit=50):
     frontier = db.execute(
         """SELECT f.id,n.title,n.body,f.status,f.priority,f.reason,f.operation
         FROM arc_frontier f JOIN arc_node n USING(campaign,id) WHERE f.campaign=%s
-        ORDER BY (f.status='active') DESC,(f.status='queued') DESC,f.priority DESC,f.id DESC LIMIT 100""",
-        (campaign,),
+        ORDER BY (f.status='active') DESC,(f.status='queued') DESC,f.priority DESC,f.id DESC LIMIT 101 OFFSET %s""",
+        (campaign, int(frontier_offset)),
     ).fetchall()
     summary = db.execute(
         "SELECT body FROM arc_node WHERE campaign=%s AND kind='summary' ORDER BY id DESC LIMIT 1",
@@ -271,15 +281,39 @@ def view(db, campaign, q="", node=None, before=None, limit=50):
         JOIN arc_work USING(operation) WHERE campaign=%s""",
         (campaign,),
     ).fetchone()
+    extra = {}
+    if dashboard:
+        extra["growth"] = db.execute(
+            """SELECT n.id,n.kind,n.created,n.title,n.status,
+            CASE WHEN n.kind IN ('evaluation','acceptance') THEN left(n.body,4096) END AS body,
+            n.metadata || jsonb_strip_nulls(jsonb_build_object('tokens',u.tokens,'cpu_ns',a.cpu_ns,'wall_ms',a.wall_ms)) AS metadata
+            FROM arc_node n LEFT JOIN arc_compute a ON a.operation=n.operation AND
+             a.role=CASE WHEN n.kind='evaluation' THEN 'grade' ELSE n.author END
+            LEFT JOIN arc_usage u ON u.campaign=n.campaign AND u.operation=n.operation::text||':'||n.author
+            WHERE n.campaign=%s AND (n.kind IN ('evaluation','acceptance','report')
+              OR (n.kind='decision' AND n.author='mastermind' AND n.evidence IS NOT NULL))
+            ORDER BY n.id DESC LIMIT 100""",
+            (campaign,),
+        ).fetchall()
+    synthetic = db.execute(
+        "SELECT 1 FROM arc_usage WHERE campaign=%s AND receipt->>'synthetic'='true' LIMIT 1",
+        (campaign,),
+    ).fetchone()
     return dict(
+        **extra,
         nodes=rows,
         edges=edges,
-        frontier=frontier,
+        frontier=frontier[:100],
+        frontier_next=int(frontier_offset) + 100 if len(frontier) > 100 else None,
         next=rows[limit - 1]["id"] if more else None,
         summary=summary["body"] if summary else "",
         objective=c["config"]["objective"],
         usage=dict(
-            tokens=c["spent"], budget=c["budget"], ceiling=c["ceiling"], **compute
+            tokens=c["spent"],
+            budget=c["budget"],
+            ceiling=c["ceiling"],
+            synthetic=bool(synthetic),
+            **compute,
         ),
     )
 
@@ -297,9 +331,9 @@ def artifact(db, campaign, key):
 
 def context(db, campaign, focus=None):
     """Bound recent state; include relevant older records even outside this window."""
-    page = view(db, campaign, limit=24)
+    page = view(db, campaign, limit=24, dashboard=False)
     if focus:
-        near = view(db, campaign, node=focus, limit=16)
+        near = view(db, campaign, node=focus, limit=16, dashboard=False)
         known = {n["id"] for n in page["nodes"]}
         page["nodes"].extend(n for n in near["nodes"] if n["id"] not in known)
         page["edges"].extend(near["edges"])
@@ -365,10 +399,32 @@ def capture(db, w, role, result):
     proposals = value.get("actions") or []
     if not isinstance(proposals, list):
         proposals = [None]
+    if len(proposals) > 128:
+        node(
+            db,
+            campaign,
+            "diagnostic",
+            "Proposal batch exceeds transaction limit",
+            "Only the first 128 proposals were applied. Remaining proposals are in the receipt.",
+            author="controller",
+            operation=op,
+            evidence=store(db, encode(result)),
+        )
     for item in proposals[:128]:
         try:
             with db.transaction():
-                if item.get("kind") == "recall":
+                if role == "mastermind" and item.get("kind") == "conclude":
+                    end = node(
+                        db,
+                        campaign,
+                        "conclusion",
+                        "Director recommends stopping",
+                        item["body"].strip(),
+                        author=role,
+                        operation=op,
+                    )
+                    edge(db, campaign, end, key, "derived_from")
+                elif item.get("kind") == "recall":
                     ref = node(
                         db,
                         campaign,
@@ -473,7 +529,7 @@ def complete(db, w, report):
             metadata=dict(verdict=verdict, head=report["head"]),
         )
         edge(db, campaign, key, impl, "tests")
-        if report["head"] != w["spec"]["snapshot"]["base"]:
+        if not report.get("stale") and report["head"] != w["spec"]["snapshot"]["base"]:
             accepted = node(
                 db,
                 campaign,

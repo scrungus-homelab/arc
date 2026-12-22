@@ -268,3 +268,45 @@ class Exploration(unittest.TestCase):
                 for e in dashboard["edges"]
             )
         )
+
+    def test_director_can_continue_while_evaluation_pending(self):
+        from unittest.mock import patch
+        from arc_lab.controller import session
+        import base64
+
+        self.p["overlap_evaluation"] = True
+        os.environ["ARC_CAMPAIGNS"] = json.dumps({"demo": self.p})
+        self.change("pause", revision=6)
+        self.change("approve", revision=7)
+        observe = self.runtime.observe
+
+        def hold(body, uid):
+            spec = session.unpack(
+                base64.b64decode(
+                    body["spec"]["template"]["spec"]["containers"][0]["args"][0]
+                )
+            )
+            if spec["role"] == "grade":
+                return "submitted", uid, None
+            return observe(body, uid)
+
+        with patch.object(self.runtime, "observe", hold):
+            self.tick_until(
+                lambda: self.db.execute(
+                    "SELECT count(*) AS n FROM arc_turn WHERE role='mastermind' AND state='finished'"
+                ).fetchone()["n"]
+                == 2
+            )
+            self.assertEqual(
+                self.db.execute(
+                    "SELECT count(*) AS n FROM arc_work WHERE evaluating AND state='submitted'"
+                ).fetchone()["n"],
+                1,
+            )
+            self.assertEqual(
+                self.db.execute("SELECT count(*) AS n FROM arc_work").fetchone()["n"], 2
+            )
+        self.tick_until(
+            lambda: self.control.campaigns(self.db)[0]["desired"] == "paused"
+        )
+        self.assertEqual(self.control.campaigns(self.db)[0]["spent"], 18)
