@@ -233,7 +233,15 @@ class Coordinator:
                 AND ((mode='fixture' AND %s) OR (mode='subscription' AND %s)) AND blockers='[]' AND unknowns=0 AND approved IS NOT NULL
                 AND spent<least(budget,ceiling)
                 AND NOT EXISTS (SELECT 1 FROM arc_work w WHERE w.campaign=c.name
-                    AND w.state NOT IN ('finished','failed'))
+                    AND (NOT w.evaluating OR w.state='unknown') AND w.state NOT IN ('finished','failed'))
+                AND (mode='fixture' OR (
+                    NOT EXISTS (SELECT FROM arc_cursor x WHERE x.campaign=c.name AND x.approval=c.approved
+                       AND NOT EXISTS (SELECT FROM arc_node n WHERE n.campaign=c.name AND n.id>x.seen))
+                    AND (SELECT count(*) FROM arc_work w WHERE w.campaign=c.name
+                       AND w.spec->>'revision'=c.approved::text AND w.state<>'failed') < (config->>'turns')::int
+                    AND NOT EXISTS (SELECT FROM arc_review r JOIN arc_work w USING(operation)
+                       WHERE w.campaign=c.name AND r.publishing AND w.state<>'finished')
+                ))
                 ORDER BY last_turn NULLS FIRST,name LIMIT 1 FOR UPDATE""",
                 (
                     getattr(self.backend, "fixtures", True),

@@ -76,8 +76,11 @@ CREATE TABLE IF NOT EXISTS arc_work (
     created timestamptz NOT NULL DEFAULT now(),
     updated timestamptz NOT NULL DEFAULT now()
 );
-CREATE UNIQUE INDEX IF NOT EXISTS arc_active ON arc_work(campaign)
-    WHERE state IN ('reserved','dispatching','submitted','unknown');
+-- Release the planning lane only after an independently admitted Job has a UID.
+ALTER TABLE arc_work ADD COLUMN IF NOT EXISTS evaluating boolean NOT NULL DEFAULT false;
+CREATE UNIQUE INDEX IF NOT EXISTS arc_planning_lane ON arc_work(campaign)
+    WHERE NOT evaluating AND state IN ('reserved','dispatching','submitted','unknown');
+DROP INDEX IF EXISTS arc_active;
 
 -- The reservation survives session loss. Uncertain delivery holds the slot.
 CREATE TABLE IF NOT EXISTS arc_turn (
@@ -151,4 +154,15 @@ CREATE TABLE IF NOT EXISTS arc_cursor (
     campaign text PRIMARY KEY REFERENCES arc_campaign,
     seen bigint NOT NULL DEFAULT 0,
     approval bigint NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS arc_digest (
+    campaign text REFERENCES arc_campaign NOT NULL,
+    through bigint NOT NULL, content jsonb NOT NULL,
+    PRIMARY KEY(campaign,through)
+);
+CREATE TABLE IF NOT EXISTS arc_compute (
+    operation uuid REFERENCES arc_work NOT NULL, role text NOT NULL,
+    cpu_ns bigint CHECK(cpu_ns>=0), wall_ms bigint CHECK(wall_ms>=0),
+    PRIMARY KEY(operation,role)
 );

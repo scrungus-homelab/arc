@@ -6,6 +6,7 @@ import uuid
 
 from psycopg.types.json import Jsonb
 
+from . import recall
 from .storage import audit, digest, encode, store
 
 
@@ -264,6 +265,12 @@ def view(db, campaign, q="", node=None, before=None, limit=50):
         "SELECT body FROM arc_node WHERE campaign=%s AND kind='summary' ORDER BY id DESC LIMIT 1",
         (campaign,),
     ).fetchone()
+    compute = db.execute(
+        """SELECT sum(cpu_ns)::bigint AS cpu_ns,sum(wall_ms)::bigint AS wall_ms,
+        count(*) FILTER(WHERE cpu_ns IS NOT NULL) AS cpu_samples FROM arc_compute
+        JOIN arc_work USING(operation) WHERE campaign=%s""",
+        (campaign,),
+    ).fetchone()
     return dict(
         nodes=rows,
         edges=edges,
@@ -271,7 +278,9 @@ def view(db, campaign, q="", node=None, before=None, limit=50):
         next=rows[limit - 1]["id"] if more else None,
         summary=summary["body"] if summary else "",
         objective=c["config"]["objective"],
-        usage=dict(tokens=c["spent"], budget=c["budget"], ceiling=c["ceiling"]),
+        usage=dict(
+            tokens=c["spent"], budget=c["budget"], ceiling=c["ceiling"], **compute
+        ),
     )
 
 
@@ -295,7 +304,9 @@ def context(db, campaign, focus=None):
         page["nodes"].extend(n for n in near["nodes"] if n["id"] not in known)
         page["edges"].extend(near["edges"])
     for row in page["nodes"]:
-        row["body"] = row["body"][:1200]
+        row["body"] = (
+            "" if row["kind"] in ("evaluation", "diagnostic") else row["body"][:1200]
+        )
         row["metadata"] = {
             k: v
             for k, v in row["metadata"].items()
@@ -306,6 +317,24 @@ def context(db, campaign, focus=None):
         for f in page["frontier"][:20]
     ]
     page["summary"] = page["summary"][:2500]
+    batch = db.execute(
+        "SELECT through,content FROM arc_digest WHERE campaign=%s ORDER BY through DESC LIMIT 1",
+        (campaign,),
+    ).fetchone()
+    if batch:
+        page["consolidated"] = [
+            {k: v for k, v in n.items() if k in ("id", "kind", "title", "confidence")}
+            for n in batch["content"]["sources"]
+        ]
+    asks = db.execute(
+        """SELECT metadata FROM arc_node WHERE campaign=%s AND kind='recall'
+        AND id>coalesce((SELECT max(id) FROM arc_node WHERE campaign=%s AND kind='decision' AND author='mastermind'
+        AND id<(SELECT coalesce(max(id),0) FROM arc_node WHERE campaign=%s AND kind='decision' AND author='mastermind')),0)
+        ORDER BY id DESC LIMIT 8""",
+        (campaign, campaign, campaign),
+    ).fetchall()
+    if asks:
+        page["recall"] = recall.expand(db, campaign, [a["metadata"] for a in asks])
     return json.loads(json.dumps(page, default=str))
 
 
@@ -336,10 +365,32 @@ def capture(db, w, role, result):
     proposals = value.get("actions") or []
     if not isinstance(proposals, list):
         proposals = [None]
-    for item in proposals:
+    for item in proposals[:128]:
         try:
             with db.transaction():
-                add(db, campaign, item, role, op, key)
+                if item.get("kind") == "recall":
+                    ref = node(
+                        db,
+                        campaign,
+                        "recall",
+                        "Requested historical context",
+                        "",
+                        author=role,
+                        operation=op,
+                        metadata=item,
+                    )
+                    edge(db, campaign, ref, key, "motivated_by")
+                elif role == "mastermind" and item.get("kind") == "exhaust":
+                    target = lookup(db, campaign, item["target"])
+                    if not db.execute(
+                        """UPDATE arc_frontier SET status='exhausted',reason=%s
+                        WHERE id=%s AND status='queued' RETURNING id""",
+                        (item["body"], target["id"]),
+                    ).fetchone():
+                        raise ValueError("not queued")
+                    edge(db, campaign, key, target["id"], "exhausts")
+                else:
+                    add(db, campaign, item, role, op, key)
         except (KeyError, ValueError, TypeError, AttributeError):
             node(
                 db,
@@ -351,6 +402,16 @@ def capture(db, w, role, result):
                 operation=op,
                 evidence=store(db, encode(item)),
             )
+    after = db.execute(
+        "SELECT coalesce(max(through),0) AS n FROM arc_digest WHERE campaign=%s",
+        (campaign,),
+    ).fetchone()["n"]
+    batch = recall.consolidate(db, campaign, after)
+    if batch:
+        db.execute(
+            "INSERT INTO arc_digest VALUES (%s,%s,%s)",
+            (campaign, batch["through"], Jsonb(batch)),
+        )
     return key
 
 

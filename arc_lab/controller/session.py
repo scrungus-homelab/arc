@@ -6,6 +6,8 @@ import hashlib
 import json
 import os
 import signal
+import resource
+import time
 import stat
 import subprocess
 import tempfile
@@ -494,10 +496,22 @@ def execute(spec):
         files = spec["packet"]["snapshot"]["files"]
         stage(files)
         save(pending, key)
+        start = time.monotonic_ns()
+        before = resource.getrusage(resource.RUSAGE_CHILDREN)
         events, code = invoke(spec)
+        elapsed = time.monotonic_ns() - start
         record = dict(
             operation=op, role=spec["role"], binding=key, **result(events, code, files)
         )
+        after = resource.getrusage(resource.RUSAGE_CHILDREN)
+        record["cpu_ns"] = max(
+            0,
+            round(
+                (after.ru_utime - before.ru_utime + after.ru_stime - before.ru_stime)
+                * 1e9
+            ),
+        )
+        record["wall_ms"] = elapsed // 1000000
         if record["state"] != "unknown":
             save(target, record)
             pending.unlink()
