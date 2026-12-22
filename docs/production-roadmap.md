@@ -130,7 +130,7 @@ Trusted publication triggers GitHub Actions on the homelab runner. Compare publi
 
 - [x] Select the current trusted ARC main commit, run Linux and PostgreSQL tests, build affected images and publish immutable digests. Review the release SHA and digest changes against the current GitOps head. Refuse stale builds.
 - [x] Render and dry-run manifests, verify schema compatibility and rehearse the update before promoting to production. Let Argo CD reconcile the GitOps commit. Check the running release, dashboard, database, campaign state and pending operations. Preserve approved package pins and budgets.
-- [ ] On failure, stop promotion and restore the previous compatible digest. Drain agent turns before replacing an admission pin unless both versions can coexist safely. Document recovery for incompatible migrations.
+- [x] On failure, stop promotion and restore the previous compatible digest. Drain agent turns before replacing an admission pin unless both versions can coexist safely. Document recovery for incompatible migrations.
 
 **Pass when** a framework change reaches a disposable deployment from reviewed digest pins, a failing build leaves the old release serving and the phase 4 rollback rehearsal succeeds.
 
@@ -161,6 +161,11 @@ Use the existing private HTTPS route and shared controller policy checks. Build 
 - [ ] **Upgrade rehearsal.** Follow the [validation matrix](controller-validation.md) with two disposable campaigns on the production execution path. Hold one evaluation in flight and one completed turn before settlement. Upgrade A to B through Argo, verify one writer, original execution identities, single settlement and subsequent planning on B. Repeat with paused, exhausted and incompatible campaigns. Roll back to A and compare Git refs, evidence and spend. Restore separately from off-node backup.
 - [ ] **Live canaries.** Present each owner with the exact import report, objective, policy digest, models, budget, effective allowance, resource limits and proposed single trial. Obtain separate approval for each campaign. Verify actual receipts, evidence, Git state and pause at the trial limit. Obtain authorization for continuing research. Observe the next compatible upgrade under approved work.
 
+The [release rehearsal](controller-validation.md#release-evidence-for-fab8494) passed
+with two separate checks. Argo replaced Deployments during fixture Jobs.
+The mounted coordinator test used separate processes with Kubernetes Jobs.
+A single Argo test covering both the mounted path and the settlement gap remains open.
+
 The [two-campaign coordinator test](controller-validation.md#two-campaign-coordinator-recovery)
 passed with six mounted Jobs. It exercised a change of leadership within one
 build. It does not qualify a production upgrade. Read-only import reconciliation
@@ -176,10 +181,10 @@ scheduler and did not exercise a Deployment rollback. Detailed evidence stays in
 
 ## Phase 5 — Cleanup and handoff
 
-**2026-12-22 cleanup record.** The roadmap is on main. Closed review branches and duplicate local checkouts were archived. The two open reviews and the synthetic installation remain active. An isolated staging restore reproduced both imports, 906 history rows and 572 artifact checksums. The hibernated staging database and its three namespaces were then retired. The four standalone test namespaces and their admission policies were retired after archiving completed runs. Optional test charts now own their submitter permissions. Production retains only its scheduler identity for dispatch. Upgrade, rollback and product canaries remain open. Preserve the recovery archives through qualification.
+**2026-12-22 cleanup record.** The roadmap is on main. Closed review branches and duplicate local checkouts were archived. The Planning observer review and the synthetic installation remain active. An isolated staging restore reproduced both imports, 906 history rows and 572 artifact checksums. The hibernated staging database and its three namespaces were then retired. The four standalone test namespaces and their admission policies were retired after archiving completed runs. Optional test charts now own their submitter permissions. Production retains only its scheduler identity for dispatch. Upgrade, rollback and product canaries remain open. Preserve the recovery archives through qualification.
 
 **Inventory recheck, 22 December.** One canonical framework checkout remains.
-The two open reviews and separately pinned synthetic installation are retained.
+The research director landed on main. The Planning observer draft and separately pinned synthetic installation are retained.
 There are no matching host services, user services, or persistent Podman
 containers on the execution host. The production controller has the two
 dedicated repository mounts. The profile claim is in inference. Production
@@ -191,5 +196,5 @@ or volumes were retired during this verification.
 
 - [x] Inventory launchers, scripts, branches, credentials, namespaces, volumes and old execution paths. Verify ownership and replacement coverage. Keep recovery assets until the controller upgrade, rollback, restore and relevant product canary pass.
 - [x] Retire superseded writers and redundant paths in reversible steps. Check staging retention before removing hibernated storage. Preserve unrelated projects and historical evidence. Obtain approval before irreversible deletion.
-- [ ] Update the project API, onboarding runbook, operator guide, release checklist, GitOps documentation and agent instructions. Verify intended changes are merged, account for remaining branches and local edits, and record tested rollback pins.
+- [x] Update the project API, onboarding runbook, operator guide, release checklist, GitOps documentation and agent instructions. Verify intended changes are merged, account for remaining branches and local edits, and record tested rollback pins.
 - [ ] Publish a redacted sign-off with repository SHAs, running digests, test evidence, backup and restore results, outstanding risks and ownership. Confirm that another agent can onboard a synthetic campaign from the runbook alone.

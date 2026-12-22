@@ -304,3 +304,47 @@ The latter dispatches one GPU Job plus its CPU comparison. On interruption
 inspect the printed IDs before cleanup. Never replay an ambiguous submission.
 Remove the qualification pin after collection. This check exercises runtime
 transport and collection. It does not exercise campaign settlement or restart.
+
+## Release evidence for fab8494
+
+On 22 December 2026 the Linux and PostgreSQL suite passed 202 tests. An
+isolated, network-disabled PostgreSQL 16 restore of a fresh off-node dump
+ran the previous, candidate and previous controller migrations and API
+reads. Both approvals stayed empty. All 906 history records, campaign
+balances and 572 artifact hashes matched. No scheduler ran on the copy.
+
+| Role | Previous release 2e1aa8e | Deployed release fab8494 |
+| --- | --- | --- |
+| controller | `sha256:61c342ae38d75a692d068da666332f52a88b43446c287af986d10bcca592d847` | `sha256:b9c382cd11c73fd892884b7f66e4172191cf4ffc16970315000b09db41140773` |
+| subscription | `sha256:bd48f054ffcacf32c2eeedbe89fb5690a9a53a0b8a969efb432cb89052f0527c` | `sha256:2a02db5067eb79dd8c72a32b6c9caee132ce7f3a9f24c779a6915dd0d0a74bbd` |
+| transfer | `sha256:cffa50d686ac06cb8b5acd41eb0296052e373ab95191fb12dc86b3c4bfc7eaf8` | `sha256:27e8ca91dabdea7a13182ccc38e12216128411f698dce73dce3c2abe0afa3dc6` |
+
+The homelab publication workflow advanced GitOps from 304afae to 7aae234.
+Argo converged on the new release. Repeating the same event preserved the
+Git commit, controller Pod UID and zero restart count. To roll back a
+compatible release, drain ARC role Jobs including suspended GPU work, check
+pending refreshes and reservations, restore all three previous pins and
+the matching release SHA in one reviewed GitOps change, and verify actual
+Pod identity, one writer, approvals, evidence and spend. Incompatible state
+requires an isolated restore and reconciliation before directing traffic.
+
+Two rehearsals covered different failure boundaries.
+
+- In an isolated Argo Application with a fresh database and no provider
+  credentials, two campaigns each submitted a CPU fixture Job on 2e1aa8e.
+  Argo replaced the Deployment during execution. The new leader settled
+  both, then submitted one more Job per campaign on fab8494. Argo rolled
+  back during execution. Generation three settled both original Jobs.
+  Four unique Job UIDs matched four receipts and four artifact checksums.
+  Each campaign spent two fixture units and paused. Paused, exhausted and
+  explicitly blocked controls spent zero. An invalid digest failed render
+  while the existing Pod remained ready. Restoring the valid pin recovered
+  Argo health. The temporary Application, namespaces and volume were removed.
+- The mounted coordinator rehearsal repeated 2e1aa8e to fab8494 and back
+  with separate coordinator processes, simulated inference, disposable Git
+  stores and six Kubernetes Jobs. It verified recovery after collection,
+  single settlement, original identities, archive restoration and retirement
+  of the twelve claims. It did not run the coordinator inside an Argo Deployment.
+
+The combined mounted Deployment rehearsal, independent onboarding review
+and owner-approved product canaries remain open.

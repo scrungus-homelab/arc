@@ -52,7 +52,7 @@ Before creation, expect `registered=false` and both remote commits. Check the va
 
 ## 3. Build a protected evaluator
 
-For the mounted controller candidate, follow the [mounted workspace contract](projects.md#mounted-workspace-v1).
+For production, follow the [mounted workspace contract](projects.md#mounted-workspace-v1).
 Pin the launcher, transfer and evaluator images together. Select `transport: mounted-v1`
 and review [evaluator limits](controller-production.md#candidate-evaluator-resource-controls).
 Run preflight on the paused campaign. It builds a planning packet in memory,
@@ -62,9 +62,20 @@ input only. The controller validates the actual handoff again at dispatch.
 Exercise a handoff larger than the inline limit, tamper rejection and restoration
 of sealed evidence. The subscription probe must pass both exact file checks.
 
-For the inline controller, build from the reviewed package and sealed baseline. Pin the evaluator image by digest. The grade Job uses one base64 argument containing canonical JSON, zlib-compressed for inputs larger than 90,000 bytes. Limit decoded output to 12 MiB and reject trailing data. Its fields are operation, role (grade), package, base, files, paths, changes and criteria on the research director branch. Files is the approved source projection. Paths are reviewed exact files or directory prefixes ending in a slash. Changes maps paths to full UTF-8 text or null for deletion. Pin the matching evaluator and agent versions together. Restrict the accepted grammar and verify the original files against sealed inputs. Do not execute arbitrary worker commands, tests or grader modifications.
+Install the [evaluator network filter](projects.md#mounted-evaluator-isolation)
+before reading input. For mounted grading, write the bound record with
+`mounted.write` and return only its header to the termination log. Preserve the
+output volume through verified collection. Check that a child process cannot
+open TCP or UDP sockets. Require denied access to other campaigns' claims.
+Record GPU admission, queue and completion evidence separately when applicable.
+
+#### Legacy recovery
+
+For legacy inline recovery only, build from the reviewed package and sealed baseline. Pin the evaluator image by digest. The grade Job uses one base64 argument containing canonical JSON, zlib-compressed for inputs larger than 90,000 bytes. Limit decoded output to 12 MiB and reject trailing data. Its fields are operation, role (grade), package, base, files, paths, changes and criteria on the research director branch. Files is the approved source projection. Paths are reviewed exact files or directory prefixes ending in a slash. Changes maps paths to full UTF-8 text or null for deletion. Pin the matching evaluator and agent versions together. Restrict the accepted grammar and verify the original files against sealed inputs. Do not execute arbitrary worker commands, tests or grader modifications.
 
 Write a JSON object under 3,800 bytes to /dev/termination-log containing operation, role, binding (SHA-256 of uncompressed canonical JSON), verdict and nonempty evidence. Only passed allows publication. Use measured for smoke comparisons. Keep evidence self-contained or persist referenced artifacts independently. The current evaluator has no network or credentials, four CPU cores, 8 GiB RAM and a two-hour deadline. A GPU-dependent project needs a separately reviewed executor before enrollment.
+
+#### Image acceptance
 
 See [the example evaluator](../runner/native/grade-example.py) and [Job renderer](../arc_lab/controller/live_jobs.py). Run the actual image in the isolated evaluation namespace with positive, negative and measurement controls. Save image, baseline, package, Job UID, input digest and results. Do not substitute a synthetic evaluator for a product.
 
@@ -76,6 +87,8 @@ Add a reviewed entry to the deployment values under campaigns. The following exa
 campaigns:
   example:
     repository: owner/example
+    transport: mounted-v1
+    resources: {cpu_milli: 4000, memory_mib: 8192, scratch_mib: 8192, deadline: 7200, gpu_count: 0}
     package: "<reviewed 40-character product SHA>"
     base: "<verified 40-character research SHA>"
     evaluator: "registry.lab/arc/evaluator@sha256:<64 hexadecimal digits>"

@@ -13,6 +13,13 @@ ARC is a shared research framework. Keep a clean checkout usable with the bundle
 - If a change spans both repositories, define the smallest shared interface first. Test it with a synthetic project, then run the affected projects against the same ARC revision. Document interface changes in [the project API](docs/projects.md).
 - If a campaign has no known owning repository, identify its owner before moving its artifacts. Preserve outstanding review work until its replacement is verified.
 
+Use mounted-v1 for new deployments. Verify the evaluator applies the
+[network filter](docs/projects.md#mounted-evaluator-isolation) before accepting
+files. Check both image admission and socket denial in the target namespace.
+Follow the [release checklist](docs/controller-validation.md) and keep controller,
+subscription and transfer images on a common revision. Record the scope of each
+rehearsal and keep campaign approvals separate from release approval.
+
 ## Code map
 
 - `arc` and `arc_lab/cli.py` dispatch commands. `arc_lab/core.py` owns SQLite state and evidence blobs.
@@ -26,7 +33,7 @@ For campaigns using the research controller, keep one writer per product reposit
 
 When making ordinary product changes, use the project's normal review process. ARC polls product `main` on resume and before planning. The mastermind can merge, adapt, delegate an eligible conflict or defer it. Keep reviewed and integrated revisions distinct. Changes to the project package require separate review and registration before activation.
 
-Production promotion requires fresh checks and a benchmark against current `main`. ARC opens a draft PR from a fixed snapshot for human review. Never treat a measurement alone as approval or automate a production merge. See [research integration](docs/research-integration.md).
+Production promotion requires fresh checks and a benchmark against current `main`. The local proposal workflow opens a draft PR from a fixed snapshot for human review. Kubernetes draft publication still needs separate authorization and integration. Never treat a measurement alone as approval or automate a production merge. See [research integration](docs/research-integration.md).
 
 ## Validate changes
 

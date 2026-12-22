@@ -83,6 +83,7 @@ if __name__ == "__main__":
         sys.path.insert(0, "/opt/arc")
         from arc_lab.controller import mounted
 
+        mounted.isolate_network()
         key = sys.argv[2]
         request = mounted.read(key, ("grade",))
         result = grade(mounted.ws.encode(request), mounted=True)
