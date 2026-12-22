@@ -23,3 +23,7 @@ For Kubernetes research campaigns, follow the [campaign onboarding runbook](camp
 - [Validation plan](controller-validation.md) defines the release gates, evidence and rollback tests.
 
 - [Controller staging guide](controller-staging.md) covers the operator interface, import, native sandbox and remaining release gates.
+
+## Design proposals
+
+- [Proposal index and writing guide](../proposals/README.md) tracks design decisions separately from shipped behaviour.

@@ -1,0 +1,38 @@
+# ARC proposals
+
+Use this directory for design decisions that need review before implementation. A proposal records intent. The [production roadmap](../docs/production-roadmap.md) tracks approved work, and the [project API](../docs/projects.md) describes shipped contracts. A proposal grants no deployment, campaign, spending or publication authority.
+
+## Index
+
+| ID | Proposal | Status | Decision requested |
+| --- | --- | --- | --- |
+| 0001 | [Adaptive evaluators with a protected research objective](0001-adaptive-evaluators.md) | Proposed | Endorse the trust boundaries and begin the synthetic measurement-only milestone. |
+
+## Writing a proposal
+
+1. Check the target branch for the next free four-digit ID. Use `NNNN-short-title.md`. Keep the ID stable, resolve collisions before merging and add a row above.
+2. Begin with a short executive summary that stands alone. Explain the problem, the proposed change, the main risk and the decision needed. Put the implementation detail below it.
+3. Distinguish the current behaviour at a named revision from the design. Link to the source and existing contracts. Label example values and unimplemented interfaces explicitly.
+4. Keep product-specific logic and private evidence in the owning project. Use synthetic examples here. State which changes belong to ARC, products or infrastructure.
+5. End with a first independently testable slice. A new contributor should know where to start, what must remain unchanged and how to demonstrate success.
+
+Use the headings below as a starting point. Omit irrelevant sections and add diagrams or examples when they clarify a decision.
+
+```markdown
+# NNNN — Title
+
+**Status** Proposed · **Date** YYYY-MM-DD · **Baseline** Git revision
+**Decision requested** One sentence specifying the scope.
+
+## Executive summary
+## Current behaviour and problem
+## Goals and non-goals
+## Proposed design and worked example
+## Interfaces, data ownership and trust boundaries
+## Failure modes, migration and rollback
+## Alternatives and trade-offs
+## Delivery milestones and acceptance tests
+## Open questions and decision record
+```
+
+Use **Draft** for incomplete designs, **Proposed** for review, **Accepted** for an agreed design, **Deferred** or **Rejected** for a recorded decision, and **Superseded** when a newer proposal replaces it. Record the date, scope, rationale and decision link when the status changes. An accepted design can still be unimplemented. Link the delivery issues, PRs and revised operating docs as they become available. Preserve previous decisions and cross-link replacements.
