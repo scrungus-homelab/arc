@@ -220,3 +220,25 @@ a missing login before invocation writes a terminal no-start record and pauses
 the campaign. A later login cannot turn replay of that operation into a paid
 call. An ambiguous result after invocation still blocks the profile. Login
 renewal through the dashboard remains disabled.
+
+### Browser write rehearsal
+
+Start `runner/native/dashboard_fixture.py PORT` on loopback with an empty
+disposable PostgreSQL socket directory in PGHOST, ARC_TEST_POSTGRES=1 and
+ARC_TEST_DATABASE_CONTAINER naming the disposable arc-test- container.
+Use the controller dependencies and the tests in the same checkout. No
+scheduler ticks occur. Run the following with Chrome and playwright-core
+installed, forwarding the loopback port over SSH when necessary.
+
+```sh
+node runner/native/dashboard_check.cjs "http://127.0.0.1:$PORT"
+```
+
+The fixture creates an isolated schema and an inactive synthetic repository.
+It supplies a simulated namespace quota and no real deploy key. The client
+checks the offline fixture identity before writing. On 22 December Chrome
+verified fleet health, a rejected resource increase, an accepted reduction,
+audit history, replay, conflicting request IDs, a stale revision, two foreign
+origins, reload persistence and research navigation. The client stops the
+fixture at the end. The server times out after 150 seconds. Reconciliation of
+a live product or an actual release change remains outside this test.

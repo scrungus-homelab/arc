@@ -88,8 +88,8 @@ access. See the [worker citation contract](projects.md#mounted-workspace-v1).
 **Development evidence, 22 December.** The [GRM checks](controller-validation.md#grm-qualification)
 covered scheduling, cancellation and CUDA readback. The [resource controls](controller-production.md#candidate-evaluator-resource-controls)
 and redacted subscription status passed the Linux suite with PostgreSQL (180 tests).
-Live campaign GPU access remains disabled. The 193-test suite covered quota rejection and campaign edits. Live quota snapshots matched both namespaces. A browser write rehearsal,
-an isolated mounted GPU run and the restart rehearsal remain open.
+Live campaign GPU access remains disabled. The 193-test suite covered quota rejection and campaign edits. Live quota snapshots matched both namespaces. The [browser write rehearsal](controller-validation.md#browser-write-rehearsal) passed.
+An isolated mounted GPU run and the restart rehearsal remain open.
 
 **Pass when** two contending synthetic requests queue and release under GRM, a queued cancellation consumes no GPU, a restart creates no duplicate, and an isolated CUDA comparison returns validated evidence. Test deadline, insufficient VRAM, missing Job and invalid priority. Verify CPU work continues while the GPU is busy.
 

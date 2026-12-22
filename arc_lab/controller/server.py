@@ -16,7 +16,7 @@ import psycopg
 
 from . import capacity, graph
 from .control import Coordinator, campaigns, change
-from .storage import connect, migrate
+from .storage import connect, digest, migrate
 
 STATIC = {
     "/": "index.html",
@@ -136,8 +136,8 @@ class Handler(BaseHTTPRequestHandler):
                     (match[1],),
                 ).fetchone()
             return (
-                self.send(200, json.loads(bytes(row["data"])))
-                if row
+                self.send(200, bytes(row["data"]))
+                if row and digest(bytes(row["data"])) == match[1]
                 else self.send(404, {})
             )
         if path != "/api":
@@ -145,6 +145,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             with connect() as db:
                 rows = campaigns(db)
+                fleet = capacity.fleet(db)
+                fleet["controller_ready"] = time.monotonic() - self.server.tick < 30
                 profile = capacity.profile(db)
                 gpu = capacity.gpu(db)
                 work = db.execute(
@@ -155,13 +157,15 @@ class Handler(BaseHTTPRequestHandler):
                                  FROM arc_work w ORDER BY updated DESC LIMIT 50"""
                 ).fetchall()
                 audit = db.execute(
-                    """SELECT campaign,action,reason,created FROM arc_audit
+                    """SELECT campaign,action,reason,created,
+                        changes->'before' AS prior,changes->'after' AS current FROM arc_audit
                                  ORDER BY id DESC LIMIT 20"""
                 ).fetchall()
             self.send(
                 200,
                 dict(
                     campaigns=rows,
+                    fleet=fleet,
                     profile=profile,
                     gpu=gpu,
                     work=work,

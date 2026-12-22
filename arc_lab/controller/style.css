@@ -119,3 +119,9 @@ button:disabled{opacity:.5;cursor:default;background:white;color:#536a6d}
 .event>small{grid-column:1/-1;text-align:left}
 #atlas text{font-size:12px}
 }
+
+#fleet{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,215px),1fr));gap:12px;margin:0 0 22px}
+#fleet>div{display:grid;gap:4px;padding:14px 18px;background:#e4efec;border-left:3px solid #167464;border-radius:4px}
+#fleet b{font-size:20px;font-variant-numeric:tabular-nums}
+#audit pre{white-space:pre-wrap;overflow-wrap:anywhere}
+#audit summary{cursor:pointer}

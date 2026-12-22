@@ -46,6 +46,21 @@ function draw(data) {
       (p.verified?" Last metered turn "+new Date(p.verified).toLocaleString()+".":"")+
       (p.state?" Latest observation "+p.campaign+" · "+p.role+" · "+p.state+" · "+new Date(p.updated).toLocaleString():"");
   }
+  const fleet=byId("fleet");
+  fleet.replaceChildren();
+  if(data.fleet) {
+    const f=data.fleet;
+    const metric=(label,value,detail)=>{
+      const tile=add(fleet,"div");
+      add(tile,"small",label);
+      add(tile,"b",value);
+      add(tile,"small",detail);
+    };
+    metric("Controller",f.controller_ready?"Ready":"Tick overdue","Database read "+new Date(f.observed).toLocaleTimeString());
+    metric("Agent turns",fmt(f.agents),f.token_reservation==null?"No recorded reservation":fmt(f.token_reservation)+" tokens reserved");
+    metric("Reserved trials",fmt(f.reserved),f.oldest_seconds==null?"Queue empty":"Oldest trial "+fmt(f.oldest_seconds)+"s");
+    metric("Unresolved trials",fmt(f.unresolved),"Since migration");
+  }
   const cards=byId("cards"), trials=byId("trials"), audit=byId("audit");
   const opened=new Set([...cards.querySelectorAll("details[open]")].map(el=>el.dataset.name));
   for (const area of [cards,trials,audit]) area.replaceChildren();
@@ -125,7 +140,18 @@ function draw(data) {
     else td.textContent="No receipt";
   }
   if(!trials.children.length) add(add(trials,"tr"),"td","No trials yet").colSpan=5;
-  for(const a of data.audit) add(audit,"div",[a.campaign,a.action,a.reason,new Date(a.created).toLocaleString()].join(" · "));
+  for(const a of data.audit) {
+    const title=[a.campaign,a.action,a.reason,new Date(a.created).toLocaleString()].join(" · ");
+    if(!a.current) {add(audit,"div",title);continue;}
+    const item=add(audit,"details");
+    add(item,"summary",title);
+    for(const [field,value] of Object.entries(a.current)) {
+      const before=a.prior?.[field];
+      if(JSON.stringify(before)===JSON.stringify(value)) continue;
+      if(before===undefined && a.action!=="create") continue;
+      add(item,"pre",field+" · "+(before===undefined?"unset":JSON.stringify(before))+" → "+JSON.stringify(value),"prose");
+    }
+  }
   if(!data.audit.length) add(audit,"p","No actions yet.");
 }
 let refreshIndex=0;
@@ -136,7 +162,13 @@ async function refresh() {
     if(!r.ok) throw Error();
     const data=await r.json();
     if(index===refreshIndex) draw(data);
-  } catch {byId("status").textContent="Controller unavailable. Displayed data may be stale.";}
+  } catch {
+    if(index!==refreshIndex) return;
+    byId("fleet").replaceChildren();
+    byId("status").textContent="Controller unavailable. Displayed data may be stale.";
+    overview=null;
+    for(const button of byId("cards").querySelectorAll("nav button")) button.disabled=true;
+  }
 }
 byId("include").checked=localStorage.getItem("arc.rehearsals")==="show";
 byId("include").onchange=()=>{

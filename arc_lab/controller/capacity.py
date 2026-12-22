@@ -57,3 +57,15 @@ def gpu(db):
       extract(epoch FROM (coalesce(released,now())-queued))::int AS wait_seconds
     FROM timeline JOIN arc_work USING(operation)
     WHERE rank=1 ORDER BY observed DESC LIMIT 20""").fetchall()
+
+
+def fleet(db):
+    return db.execute("""SELECT clock_timestamp() AS observed,
+        (SELECT count(*) FROM arc_turn WHERE state IN ('dispatching','submitted')) AS agents,
+        (SELECT count(*) FROM arc_work WHERE state='reserved') AS reserved,
+        (SELECT count(*) FROM arc_work WHERE state='unknown') AS unresolved,
+        (SELECT extract(epoch FROM now()-min(created))::bigint FROM arc_work
+         WHERE state='reserved') AS oldest_seconds,
+        (SELECT sum((w.spec->'live'->>'reserve')::bigint) FROM arc_turn t JOIN arc_work w USING(operation)
+         WHERE t.slot='subscription' AND t.state IN ('dispatching','submitted')) AS token_reservation
+        """).fetchone()
