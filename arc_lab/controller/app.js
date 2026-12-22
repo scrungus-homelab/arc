@@ -179,10 +179,8 @@ async function loadResearch(q="",cursors=[""],node=null,message="",back=false) {
   const state=research, read=++state.read;
   const params=new URLSearchParams({campaign:state.campaign});
   if(node!=null) params.set("node",node);
-  else {
-    if(q) params.set("q",q);
-    if(cursors.at(-1)!=="") params.set("before",cursors.at(-1));
-  }
+  if(q) params.set("q",q);
+  if(cursors.at(-1)!=="") params.set("before",cursors.at(-1));
   notice(message+"Loading research…");
   try {
     const response=await fetch("/research?"+params);
@@ -195,7 +193,7 @@ async function loadResearch(q="",cursors=[""],node=null,message="",back=false) {
       else if(state.selected!=null && key(node)!==key(state.selected)) {
         state.trail.push(state.selected);
       }
-      renderRecord(node,data);
+      renderRecord(node,data,cursors);
       byId("record").focus();
     } else {
       Object.assign(state,{q,cursors,nodes:data.nodes,edges:data.edges,next:data.next,
@@ -243,7 +241,7 @@ function renderFrontier(start=0) {
   const phase=byId("phase").value;
   const items=research.frontier.filter(n=>!phase||n.status===phase);
   show("frontier",items.length?"":"No investigations here.");
-  show("pages","");
+  show("pages",research.frontier.length>=100?"Showing the first 100 investigations. Filters apply to this set.":"");
   pager(byId("pages"),items,start,6,renderFrontier);
   for(const item of items.slice(start,start+6)) {
     const card=add(byId("frontier"),"article");
@@ -256,7 +254,7 @@ function renderFrontier(start=0) {
     }
     const nav=add(card,"nav");
     add(nav,"button","Inspect").onclick=()=>inspect(item.id);
-    if(!["completed","exhausted","failed","cancelled","done"].includes(item.status)) {
+    if(["queued","paused"].includes(item.status)) {
       for(const action of ["prioritize",item.status==="paused"?"resume":"pause"])
         add(nav,"button",actions[action]).onclick=()=>propose(action,item);
     }
@@ -286,7 +284,7 @@ function renderTimeline() {
 function inspect(id) {
   loadResearch("",[""],id);
 }
-function renderRecord(id,data) {
+function renderRecord(id,data,cursors=[""]) {
   const nodes=new Map(data.nodes.map(n=>[key(n.id),n]));
   const current=key(id), n=nodes.get(current), panel=byId("record");
   for(const button of byId("timeline").children)
@@ -298,7 +296,7 @@ function renderRecord(id,data) {
   }
   add(panel,"small",[n.kind,n.status,n.created&&new Date(n.created).toLocaleString()].filter(Boolean).join(" · "));
   add(panel,"h2",n.title);
-  add(panel,"small","Confidence · "+(n.confidence??"Unspecified"));
+  add(panel,"small",["#"+id,n.author,"Confidence · "+(n.confidence??"Unspecified")].filter(Boolean).join(" · "));
   if(n.operation) add(panel,"small","Operation · "+n.operation);
   if(n.body) add(panel,"div",n.body,"prose");
   add(panel,"h3","Evidence");
@@ -307,8 +305,8 @@ function renderRecord(id,data) {
   for(const ref of refs) {
     const digest=typeof ref==="string"?ref:ref?.digest;
     if(typeof digest==="string" && /^[a-f0-9]{64}$/.test(digest)) {
-      const link=add(panel,"a","Open receipt · "+digest.slice(0,16));
-      link.href="/receipts/"+digest;
+      const link=add(panel,"a","Open original artifact ↗");
+      link.href="/research?"+new URLSearchParams({campaign:research.campaign,artifact:id});
       link.target="_blank";
       link.rel="noopener";
     }
@@ -322,10 +320,18 @@ function renderRecord(id,data) {
     };
   }
   const edges=data.edges.filter(e=>key(e.source)===current||key(e.target)===current);
-  add(panel,"h3","Relationships · "+edges.length);
+  add(panel,"h3","Relationships on this page · "+edges.length);
+  if(data===research) {
+    add(panel,"button","Explore neighborhood").onclick=()=>inspect(id);
+  } else if(data.next!=null || cursors.length>1) {
+    const navigation=add(panel,"nav");
+    if(cursors.length>1) add(navigation,"button","Newer connections").onclick=()=>
+      loadResearch("",cursors.slice(0,-1),id);
+    if(data.next!=null) add(navigation,"button","Older connections").onclick=()=>
+      loadResearch("",[...cursors,data.next],id);
+  }
   if(!edges.length) {
-    if(data===research) add(panel,"button","Look up connected records").onclick=()=>inspect(id);
-    else add(panel,"small","No connected records returned.");
+    if(data!==research) add(panel,"small","No connected records returned.");
     return;
   }
   const graph=add(panel,"div");

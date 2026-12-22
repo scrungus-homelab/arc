@@ -66,7 +66,11 @@ test("research graph, isolation, pagination and authenticated operator actions",
   await click(".neighbor");
   await wait("#record a");
   assert.equal(reads.at(-1).node,"2");
-  assert.equal(await page.$eval("#record a",a=>a.pathname),"/receipts/"+receipt);
+  assert.equal(await page.$eval("#record a",a=>a.pathname+a.search),"/research?campaign=Alpha&artifact=2");
+  await click("#record nav button");
+  await page.waitForFunction(()=>document.querySelector("#record nav")?.textContent==="Newer connections");
+  assert.equal(reads.at(-1).before,"a+b&c");
+  assert.equal(reads.at(-1).node,"2");
   await click("#record summary");
   await wait("#record details pre");
   assert.match(await content("#record details"),/kept/);

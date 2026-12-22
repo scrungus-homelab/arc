@@ -31,7 +31,7 @@
 <div id="pages"></div>
 <h2>Knowledge graph</h2>
 <form id="lookup">
-<input type="search" name="q" placeholder="Search campaign history" aria-label="Search campaign history">
+<input type="search" name="q" maxlength="500" placeholder="Search campaign history" aria-label="Search campaign history">
 <button>Search</button><button type="button" id="clear">Clear</button>
 </form>
 <div class="explorer">
@@ -46,9 +46,9 @@
 </main>
 <dialog id="input"><form id="proposal">
 <h2 id="intent"></h2><p id="target"></p>
-<label>Title<input required name="title"></label>
-<label><span id="body-caption">Details</span><textarea required name="body" rows="5"></textarea></label>
-<label>Priority<input type="number" step="1" required name="priority"></label>
+<label>Title<input required name="title" maxlength="300"></label>
+<label><span id="body-caption">Details</span><textarea required name="body" maxlength="64000" rows="5"></textarea></label>
+<label>Priority<input type="number" step="1" min="-1000" max="1000" required name="priority"></label>
 <p role="alert" id="denied"></p>
 <div class="bar"><button type="button" id="dismiss">Cancel</button><button id="submit">Submit</button></div>
 </form></dialog>
