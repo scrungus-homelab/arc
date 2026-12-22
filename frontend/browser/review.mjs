@@ -300,14 +300,6 @@ const fixture = await serve()
 fixture.state.graph = graph
 try {
   await smoke(await open(browser, fixture.url), fixture)
-  const denied = await open(browser, fixture.url)
-  await denied.addInitScript(() =>
-    Object.defineProperty(navigator, 'gpu', { value: { requestAdapter: async () => null } }),
-  )
-  await denied.goto(fixture.url + '/?renderer=webgpu')
-  await denied.waitForSelector('canvas[data-renderer=webgl2]')
-  await waitDraw(denied, 38)
-  await denied.close()
   await fallback(browser, fixture.url)
   if (process.argv.includes('--video')) await video(browser, fixture.url)
   if (process.argv.includes('--bench')) {

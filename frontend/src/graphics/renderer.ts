@@ -40,7 +40,7 @@ export function createRenderer(canvas: HTMLCanvasElement, onMode?: (mode: string
     painter = undefined
     // Once a context has been acquired the browser disallows switching its type.
     // Keep the original event surface in place while awaiting restoration.
-    if ((gl || mode === 'webgpu') && !overlay) {
+    if (gl && !overlay) {
       overlay = document.createElement('canvas')
       overlay.setAttribute('aria-hidden', 'true')
       overlay.style.cssText = 'position:absolute;pointer-events:none'
@@ -148,7 +148,7 @@ export function createRenderer(canvas: HTMLCanvasElement, onMode?: (mode: string
       painter.draw(camera, Math.round(ch * 0.61), ch)
     } catch (e) {
       console.warn('ARC graphics failure', e)
-      if (mode === 'webgl2' || mode === 'webgpu') useCanvas()
+      if (mode === 'webgl2') useCanvas()
       else {
         painter.dispose()
         painter = undefined
@@ -249,34 +249,7 @@ export function createRenderer(canvas: HTMLCanvasElement, onMode?: (mode: string
     if (visible) invalidate()
     else cancel()
   })
-  async function start() {
-    if (navigator.gpu && new URLSearchParams(location.search).get('renderer') === 'webgpu') {
-      try {
-        const { webgpu } = await import('./webgpu')
-        if (disposed) return
-        const next = await webgpu(canvas, () => {
-          if (!disposed) useCanvas()
-        })
-        if (disposed) {
-          next.dispose()
-          return
-        }
-        painter = next
-        setMode('webgpu')
-        painter.upload(samples)
-        invalidate()
-        return
-      } catch {
-        if (disposed) return
-        if (mode === 'webgpu') {
-          useCanvas()
-          return
-        }
-      }
-    }
-    setup()
-  }
-  void start()
+  setup()
   resize()
   ro.observe(canvas)
   io.observe(canvas)

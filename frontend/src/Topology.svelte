@@ -206,13 +206,7 @@
   </div>
   <footer>
     <span><b>@</b> active　# hub　o node　. : / path</span><span role="status">
-      {backend === 'webgpu'
-        ? 'WebGPU · '
-        : backend === 'webgl2'
-          ? 'WebGL2 · '
-          : backend === 'canvas'
-            ? 'Canvas · '
-            : ''}{warning}
+      {backend === 'webgl2' ? 'WebGL2 · ' : backend === 'canvas' ? 'Canvas · ' : ''}{warning}
       {partial ? 'Partial graph · ' : ''}{counts ? fmt(active) + ' active' : ''}
     </span>
   </footer>

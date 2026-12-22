@@ -88,7 +88,13 @@ export function geometry({ nodes, edges }: Layout) {
         const v = a.y + dy * t + side * ny + lift * by
         const w = a.z + dz * t + lift * bz
         const radius = fine ? 0.28 : strand ? 0.38 : width * (0.65 + 0.35 * t)
-        emit(x, y, z, u, v, w, radius, 0)
+        // Negative values carry a short falloff along an active endpoint.
+        // Only positive values represent nodes. Never tint an entire link.
+        const tip =
+          steps < 6 || fine || strand
+            ? 0
+            : Math.max(0, a.active ? 1 - (3 * (k - 1)) / steps : 0, b.active ? 1 - 3 * (1 - t) : 0)
+        emit(x, y, z, u, v, w, radius, tip ? -tip : 0)
         x = u
         y = v
         z = w

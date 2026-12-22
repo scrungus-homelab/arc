@@ -75,7 +75,7 @@ it('anchors every filament at the original endpoints without introducing extra n
   for (let i = 0; i < count; i += stride) {
     expect(Array.from(data.slice(i, i + 3))).toEqual([-2, 1, 0])
     expect(Array.from(data.slice(i + stride - 5, i + stride - 2))).toEqual([-1, 0, 0.5])
-    for (let j = i; j < i + stride; j += 8) expect(data[j + 7]).toBe(0)
+    for (let j = i; j < i + stride; j += 8) expect(data[j + 7]).toBeLessThanOrEqual(0)
   }
   expect(geometry({ ...g, edges: [{ ...edge, relation: 'tests' }] }).length).toBe(
     stride + 8 * g.nodes.length,
@@ -87,4 +87,15 @@ it('keeps vertical and self-linked geometry finite', () => {
   g.nodes[1].y = g.nodes[0].y
   g.edges.push({ source: 17, target: 17, relation: 'refines' })
   expect(geometry(g).every(Number.isFinite)).toBe(true)
+})
+
+it('lights only the shaft near an active endpoint', () => {
+  const g = graph()
+  const single = { ...g, edges: [g.edges[0]] }
+  const lit = geometry(single)
+  expect(lit[7]).toBe(0)
+  expect(lit[23 * 8 + 7]).toBe(-1)
+  g.nodes[1].active = false
+  const idle = geometry(single)
+  expect(idle.filter((x, i) => i % 8 === 7 && x < 0)).toHaveLength(0)
 })

@@ -7,7 +7,7 @@ export interface Painter {
   dispose(): void
 }
 
-export function atlas(cw: number, ch: number) {
+function atlas(cw: number, ch: number) {
   const sheet = document.createElement('canvas')
   sheet.width = cw * shader.alphabet.length
   sheet.height = ch

@@ -10,7 +10,7 @@
     "isolatedModules": true,
     "verbatimModuleSyntax": true,
     "noEmit": true,
-    "types": ["vite/client", "@webgpu/types"]
+    "types": ["vite/client"]
   },
   "include": ["src/**/*", "tests/**/*", "vite.config.ts"]
 }

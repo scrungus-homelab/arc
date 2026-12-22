@@ -33,13 +33,6 @@ export function installProbe() {
       return super.postMessage(message, ...rest)
     }
   }
-  if (window.GPUQueue) {
-    const submit = GPUQueue.prototype.submit
-    GPUQueue.prototype.submit = function (...args) {
-      submit.apply(this, args)
-      p.frames.push(now())
-    }
-  }
   const gl = WebGL2RenderingContext.prototype
   const draw = gl.drawArrays
   gl.drawArrays = function (...args) {

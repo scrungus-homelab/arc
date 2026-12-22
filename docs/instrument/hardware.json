@@ -7,9 +7,9 @@
       "shape": "branch",
       "campaign": "dendrite",
       "n": 38,
-      "ingest": 0.9,
-      "worker": 6.5,
-      "first": 365.7,
+      "ingest": 1.7,
+      "worker": 7.1,
+      "first": 390.2,
       "drift": {
         "fps": 29.7,
         "p50": 33.3,
@@ -20,7 +20,7 @@
         "p50": 16.7,
         "p95": 16.8
       },
-      "longestTask": 317
+      "longestTask": 335
     },
     {
       "renderer": "webgl2",
@@ -28,9 +28,9 @@
       "shape": "branch",
       "campaign": "dendrite",
       "n": 100,
-      "ingest": 1.4,
-      "worker": 10.5,
-      "first": 37.6,
+      "ingest": 1.7,
+      "worker": 10.3,
+      "first": 38,
       "drift": {
         "fps": 29.7,
         "p50": 33.3,
@@ -50,17 +50,17 @@
       "campaign": "dendrite",
       "n": 1000,
       "ingest": 0.9,
-      "worker": 18.3,
+      "worker": 18.8,
       "first": 51.6,
       "drift": {
         "fps": 29.7,
         "p50": 33.3,
-        "p95": 33.4
+        "p95": 33.5
       },
       "interaction": {
         "fps": 60,
         "p50": 16.7,
-        "p95": 16.9
+        "p95": 16.8
       },
       "longestTask": 0
     },
@@ -70,113 +70,13 @@
       "shape": "components",
       "campaign": "dendrite",
       "n": 10000,
-      "ingest": 5.2,
-      "worker": 47.1,
-      "first": 83.9,
+      "ingest": 6.6,
+      "worker": 50.4,
+      "first": 83.1,
       "drift": {
         "fps": 29.7,
         "p50": 33.3,
         "p95": 33.4
-      },
-      "interaction": {
-        "fps": 60,
-        "p50": 16.7,
-        "p95": 16.9
-      },
-      "longestTask": 0
-    },
-    {
-      "renderer": "webgpu",
-      "adapter": [
-        "nvidia",
-        "lovelace",
-        false
-      ],
-      "shape": "branch",
-      "campaign": "dendrite",
-      "n": 38,
-      "ingest": 1.1,
-      "worker": 11.3,
-      "first": 123.5,
-      "drift": {
-        "fps": 29.7,
-        "p50": 33.3,
-        "p95": 33.5
-      },
-      "interaction": {
-        "fps": 60,
-        "p50": 16.7,
-        "p95": 16.8
-      },
-      "longestTask": 0
-    },
-    {
-      "renderer": "webgpu",
-      "adapter": [
-        "nvidia",
-        "lovelace",
-        false
-      ],
-      "shape": "branch",
-      "campaign": "dendrite",
-      "n": 100,
-      "ingest": 1.4,
-      "worker": 11,
-      "first": 104.9,
-      "drift": {
-        "fps": 29.7,
-        "p50": 33.3,
-        "p95": 33.6
-      },
-      "interaction": {
-        "fps": 60,
-        "p50": 16.7,
-        "p95": 16.8
-      },
-      "longestTask": 0
-    },
-    {
-      "renderer": "webgpu",
-      "adapter": [
-        "nvidia",
-        "lovelace",
-        false
-      ],
-      "shape": "dense",
-      "campaign": "dendrite",
-      "n": 1000,
-      "ingest": 6.2,
-      "worker": 11.4,
-      "first": 118.6,
-      "drift": {
-        "fps": 29.7,
-        "p50": 33.3,
-        "p95": 33.5
-      },
-      "interaction": {
-        "fps": 60,
-        "p50": 16.7,
-        "p95": 16.8
-      },
-      "longestTask": 0
-    },
-    {
-      "renderer": "webgpu",
-      "adapter": [
-        "nvidia",
-        "lovelace",
-        false
-      ],
-      "shape": "components",
-      "campaign": "dendrite",
-      "n": 10000,
-      "ingest": 6.8,
-      "worker": 50,
-      "first": 118.2,
-      "drift": {
-        "fps": 29.7,
-        "p50": 33.3,
-        "p95": 33.5
       },
       "interaction": {
         "fps": 60,

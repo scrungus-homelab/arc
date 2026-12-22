@@ -43,7 +43,7 @@ export function fallback(ctx: CanvasRenderingContext2D): Painter {
           Math.min(y, y + dy) >= rows
         )
           continue
-        const marker = points[i + 7],
+        const marker = Math.max(0, points[i + 7]),
           slope = Math.abs(dy) / (Math.abs(dx) + 0.0001)
         const code = marker ? 8 + marker : slope < 0.32 ? 3 : slope > 1.65 ? 4 : dx * dy > 0 ? 5 : 6
         const steps = Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) * 2)

@@ -1,6 +1,6 @@
 # Exploration topology graphics
 
-ARC uses a custom TypeScript renderer with a default two-draw WebGL2 path and an optional WebGPU compute path. The renderer has no third-party runtime dependencies. The only input is the selected campaign's layout. It has no network access or knowledge of inference, acceptance or evaluator policy.
+ARC uses a custom TypeScript renderer with two WebGL2 draw calls and a Canvas fallback. The renderer has no third-party runtime dependencies. The only input is the selected campaign's layout. It has no network access or knowledge of inference, acceptance or evaluator policy.
 
 ## Alternatives reviewed
 
@@ -19,22 +19,12 @@ The camera rotates in 3D with orthographic projection. Perspective would make th
 
 Each real link contributes a tapered curve between its actual endpoints. Below 150 edges each curve has 24 segments. Four helical filaments wind around the main shaft in a local orthonormal frame. Their radius falls to zero at each endpoint. Tests, supporting evidence and contradictions use a single fine strand. A rounded surface normal controls lighting and glyph density. At 150, 750 and 2,500 edges detail drops to one strand with six, two and one segments respectively. The last level draws straight segments. Every resolved edge remains in the buffer. Coincident edges, self-links and overlapping markers may share a cell. This overview does not identify all relation types or distinguish every edge direction.
 
-On the default WebGL2 path, the renderer uses two passes.
+On the WebGL2 path, the renderer uses two passes.
 
 1. A reusable instance buffer carries two 3D endpoints, radius and marker class. One instanced draw projects conservative bounding quads onto a cell-resolution framebuffer. Distance to the projected segment gives fractional coverage even when a thin line misses the cell centre. A depth attachment resolves overlaps by depth, coverage and marker priority.
 2. Each winning cell holds a glyph index, intensity and activity flag. A full-screen triangle samples a monochrome atlas rasterised at the current physical cell dimensions. No per-frame pixel readback, DOM text creation or canvas upload is needed.
 
-Orange `@` means active, `#` marks a hub with at least four incident endpoints and `o` marks other nodes. Activity takes precedence. Dots, colons and directional strokes delineate paths. The surrounding marks add volume to the same geometry. Neither brightness nor drift indicates scientific confidence.
-
-## Optional WebGPU path
-
-Append `?renderer=webgpu` to the dashboard URL or add `&renderer=webgpu` to a campaign bookmark. The footer reports the actual backend. Rendering uses the viewing device. Opening the homelab dashboard from another computer does not allocate the server GPU.
-
-The optional module shares the same geometry, camera, spacing and atlas. One WGSL compute invocation projects each segment and clips its footprint to the grid. An atomic maximum resolves conflicts using a packed value with visibility priority in the upper 16 bits and brightness, activity and character in the lower 16. A second pass composites a full-screen triangle. The frame stays on the GPU.
-
-WebGPU needs a [secure context and available adapter](https://developer.mozilla.org/en-US/docs/Web/API/GPU/requestAdapter). The dashboard checks for a hardware adapter and builds both pipelines before acquiring the canvas. Initialization failures fall back to WebGL2. After device loss the canvas type is fixed, so a Canvas 2D overlay keeps the scene usable. Reload to retry hardware rendering.
-
-The two implementations make different tradeoffs. WebGL2 uses the rasterizer to cover cells in parallel. WebGPU can directly combine cell data in storage buffers, but overlapping writes contend and long segments involve more work per invocation. Both reached the frame cap in the hardware comparison. One full Chromium headless launch configuration produced a black WebGPU capture despite a populated GPU texture. Chromium headless shell rendered correctly on the same adapter. Given this compatibility difference and the measured parity, WebGPU remains opt-in.
+Orange `@` means active, `#` marks a hub with at least four incident endpoints and `o` marks other nodes. Activity takes precedence. A short orange taper touches the adjacent structural shaft at an active endpoint. It does not assert activity at the other end of the link. Dots, colons and directional strokes delineate paths. The surrounding marks add volume to the same geometry. Neither brightness nor drift indicates scientific confidence.
 
 ## Integration and limits
 
@@ -42,7 +32,7 @@ Call `createRenderer(canvas)` once with a CSS-sized canvas in a positioned conta
 
 Drift targets 20–25 frames per second on WebGL2 and about 10 on Canvas. Input requests the next animation frame. Hidden and offscreen surfaces suspend, and stationary paused scenes do no further work until invalidated. Device pixel ratio is capped at two with a five-megapixel surface budget. Unchanged layouts skip geometry generation and upload.
 
-The live `mode` getter reports `loading`, `webgl2`, `webgpu`, `canvas` or `unavailable`. Canvas draws a simpler projected grid. A temporary sibling surface handles WebGL loss since the original canvas cannot switch context type. Restoration recreates GPU resources from retained geometry. Call `dispose()` on unmount to release observers, timers, listeners and GPU resources.
+The live `mode` getter reports `loading`, `webgl2`, `canvas` or `unavailable`. Canvas draws a simpler projected grid. A temporary sibling surface handles WebGL loss since the original canvas cannot switch context type. Restoration recreates GPU resources from retained geometry. Call `dispose()` on unmount to release observers, timers, listeners and GPU resources.
 
 ## Focused checks
 

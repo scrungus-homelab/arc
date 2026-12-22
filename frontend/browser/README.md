@@ -60,8 +60,6 @@ node browser/hardware.mjs
 
 This launches Playwright's Chromium headless shell with the software rasterizer
 disabled and the GPU blocklist bypassed for this loopback test only. It checks
-the selected backend, samples the same camera motions, records PNGs and
-`hardware.json`, and destroys the WebGPU device to verify fallback. Use the
-reported adapter to confirm the GPU. The WebGPU probe timestamps queue submissions
-and the WebGL2 probe timestamps composite draws. Both can hit the browser's frame
-rate cap. Neither measures actual presentation latency or available GPU headroom.
+the WebGL2 backend and records PNGs and `hardware.json`. Confirm the GPU using the
+reported adapter. The probe timestamps composite draws. It measures submission
+rate, which can hit the browser frame cap, without measuring presentation latency.

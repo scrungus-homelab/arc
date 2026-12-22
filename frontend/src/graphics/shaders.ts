@@ -47,7 +47,7 @@ void main(){
  vec2 normal=offset/max(radius,.45);
  float crown=sqrt(max(0.,1.-dot(normal,normal)));
  float diffuse=max(0.,dot(vec3(normal,crown),vec3(-.48,.62,.62)));
- float depth=.26+.82*z;
+ float depth=.33+.74*z;
  float light=depth*(.46+.62*diffuse+.27*pow(diffuse,6.));
  float slope=abs(line.y)/max(.0001,abs(line.x));
  float symbol=slope<.32?3.:slope>1.65?4.:line.x*line.y>0.?5.:6.;
@@ -56,10 +56,13 @@ void main(){
    float shade=light*weight;
    symbol=shade>.96?16.:shade>.81?15.:shade>.68?17.:shade>.57?8.:shade>.46?7.:shade>.38?14.:2.;
  }
+ if(!node && weight>.78 && radius<1. && slope<.32)symbol=light>.87?12.:3.;
  if(core)symbol=8.+style.y;
- float intensity=core?(hot?1.:.48+.65*z):light*sqrt(weight);
- gl_FragDepth=core?.9+.02*style.y+.02*z:.08+.55*z+.14*crown+.09*weight;
- record=vec4(symbol/255.,intensity,hot?1.:0.,1.);
+ // Preserve the discrete node marker and light only the adjacent shaft.
+ float accent=hot?1.:max(0.,-style.y);
+ float intensity=core?(hot?1.:.48+.65*z):max(light,accent*.94)*sqrt(weight);
+ gl_FragDepth=core?.9+.02*style.y+.02*z:.08+.55*z+.14*crown+.09*weight+.03*accent;
+ record=vec4(symbol/255.,intensity,accent,1.);
 }`
 
 export const screen = `#version 300 es
