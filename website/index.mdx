@@ -1,0 +1,24 @@
+---
+title: "Autonomous Research Centre"
+sidebarTitle: "Overview"
+description: "Compare an idea with a baseline and keep the evidence behind each decision."
+---
+
+Suppose you need to find 130 keys in a list of 256 items. Should you scan the list each time or build an index first? ARC lets you charge the index for its setup work, check every answer, and compare both methods on the same inputs.
+
+[Run the lookup experiment](/quickstart) on a Linux machine with a CPU. The bundled experiments work offline after checkout.
+
+## What defines a job?
+
+| Input | Example | Purpose |
+| --- | --- | --- |
+| Prompt | Can an index reduce repeated work? | Records your question |
+| Environment | `cpu` | Selects an approved execution profile with a job limit |
+| Evaluator | `lookup@1` | Selects a versioned workload and the rules for judging it |
+
+Changing the prompt records a different question. To change what ARC measures, select a different evaluator. The local profile compares registered methods using synthetic data.
+
+## Follow the evidence
+
+- [Compare methods](/experiments) to see why a method that does no work can still fail.
+- [Inspect and replay a campaign](/evidence) to check the measurements after a run.

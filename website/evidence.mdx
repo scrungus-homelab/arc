@@ -1,0 +1,36 @@
+---
+title: "Inspect and replay a campaign"
+sidebarTitle: "Evidence and replay"
+description: "Read a decision, export the evidence and reproduce a local CPU comparison."
+---
+
+Copy the campaign ID from your [local run](/quickstart). In the same checkout and shell, replace the example value below with that ID.
+
+```bash
+campaign="your-campaign-id"
+./arc report "$campaign" --markdown
+```
+
+## Read the decision
+
+1. Check that the workload and control match the question you asked.
+2. Check answer errors before comparing inspection counts. One incorrect answer is enough to reject a candidate.
+3. Compare work on each development seed. A candidate that passes development must also pass confirmation on separate inputs.
+
+A lower inspection count describes work on this fixture. Measure latency separately before drawing conclusions about application performance.
+
+## Export a replay
+
+```bash
+./arc export "$campaign" --output lookup-evidence.zip
+```
+
+The bundle includes executable evaluator code. Only replay a bundle you trust. Extract it into a new directory on Linux and run the included script from there.
+
+```bash
+python3 -m zipfile -e lookup-evidence.zip replay-lookup
+cd replay-lookup
+python3 -I replay.py
+```
+
+Replay checks hashes and recomputes results. Look for matching answers and inspection counts. Elapsed time can vary across runs.

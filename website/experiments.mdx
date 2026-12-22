@@ -1,0 +1,28 @@
+---
+title: "Compare CPU experiments"
+sidebarTitle: "Experiments"
+description: "Explore the available workloads and compare a scan with candidate methods."
+---
+
+## Available workloads
+
+- `count@1` — How many times does each key occur?
+- `lookup@1` — Does each key occur in the list?
+- `signal@1` — What is the maximum value up to each stopping point?
+
+## A single lookup trial
+
+These measurements come from the bundled evaluator on development seed 19. Each method gets the same queries. The index pays for building its table.
+
+| Method | Queries | Inspections | Wrong answers |
+| --- | ---: | ---: | ---: |
+| `scan` | 130 | 13313 | 0 |
+| `memoize` | 130 | 5721 | 0 |
+| `index` | 130 | 386 | 0 |
+| `constant` | 130 | 0 | 97 |
+
+The scan searches until it finds a match or runs out of rows. Memoization reuses results for repeated keys. The index reads every row once and then looks up each key.
+
+The constant method always reports absence. It inspects nothing, but every present key exposes a mistake. A full campaign checks multiple seeds before accepting a result.
+
+[Run the full experiment](/quickstart) or [inspect the evidence](/evidence).
