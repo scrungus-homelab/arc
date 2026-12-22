@@ -71,3 +71,36 @@ Record each campaign's first-run approval independently. Approval for one never 
 - Use a separately approved synthetic turn to read a fresh workspace challenge through a shell command. Confirm the observed command completed, the answer matched and a single nonzero usage receipt was captured. Never put real login contents in test inputs or evidence.
 - Test concurrent planner and worker arrivals, lease loss, profile renewal, interrupted receipt delivery and controller replacement. Demonstrate one active writer per profile and no automatic second charge.
 - Verify the agent cannot access unrelated storage, controller APIs, Git write credentials or experiment credentials. Verify the evaluator receives only the bounded candidate and approved inputs. Reject changes to the agent template, security context, network policy or profile mount outside the reviewed configuration.
+
+## Mounted workspace rehearsal
+
+Run on Linux with a **disposable** PostgreSQL 16 instance selected via libpq,
+`psycopg`, and a test cluster context able to create and remove namespaces.
+Use a reviewed Python image pinned by digest with a non-root interpreter and
+a tested storage class. The probe requires no Codex login, deploy keys or
+product repository. It creates two temporary namespaces and a unique database
+schema. Destroy the disposable database after inspecting the results.
+
+```sh
+export ARC_TEST_POSTGRES=1
+python3 -m unittest discover -s tests
+python3 runner/native/workspace_probe.py --storage "$TEST_STORAGE_CLASS" --image "$TEST_PYTHON_IMAGE"
+```
+
+Expect one mastermind, two reads of the same worker input and one grader Job.
+The second reader has no output claim. The worker digests must match. The
+coordinating process exits after each role. The next process recovers the
+previous receipt and bytes from PostgreSQL. Check the same operation has three
+collected attempts. Each input includes over 100,000 source bytes and a binary
+fixture. The worker consumes the mastermind's reversed binary file. The grader
+checks a candidate independently reconstructed by the controller and receives
+fresh claims in its own namespace. The probe checks read-only enforcement,
+token absence, empty logs, object and event contents, Job ownership and
+claim identities. Confirm namespace and PV deletion after the run.
+
+The harness uses a trusted operator's kubectl stream and deterministic programs.
+This validates the storage prototype. It does not authorize pods/exec for the
+production scheduler. Still required are production admission and transfer,
+restart of the deployed controller, native image checks, corruption injection
+and interrupted cleanup. A local-path claim size alone does not enforce a hard
+write quota.

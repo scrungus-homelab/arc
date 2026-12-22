@@ -71,6 +71,61 @@ class Controller(unittest.TestCase):
         self.change("create", name, turns=2)
         self.change("approve", name, revision=1)
 
+    def test_workspace_recovery(self):
+        import time
+        from arc_lab.controller import handoff as h
+
+        self.enable()
+        op = str(self.leader.reserve())
+        self.assertIsNone(h.recover(self.db, op, "mastermind"))
+        parent = None
+        for role in ("mastermind", "worker", "grade"):
+            identity = dict(
+                operation=op, campaign="demo", role=role, parent=parent,
+                attempt=str(uuid.uuid4()), workspace=str(uuid.uuid4()),
+                base="1"*40, main="2"*40, package="3"*40,
+                image="example.invalid/role@sha256:" + "4"*64,
+                expires=int(time.time())+600, limit=200000,
+            )
+            files = {"request.json": b"{}", "source/test": b"a"*100000,
+                     "artifacts/blob": bytes(range(256))}
+            key = h.allocate(self.db, identity, files)
+            self.assertEqual(h.allocate(self.db, identity, files), key)
+            with self.assertRaises(ValueError):
+                h.allocate(self.db, dict(identity, attempt=str(uuid.uuid4())), files)
+            claim, output, job = (str(uuid.uuid4()) for _ in range(3))
+            with self.assertRaises(ValueError):
+                h.advance(self.db, op, role, key, "sealed", claim, output)
+            for state in ("preparing", "sealed"):
+                h.advance(self.db, op, role, key, state, claim, output)
+            self.db.close()
+            self.db = self.connection()
+            row, _, restored, result = h.recover(self.db, op, role)
+            self.assertEqual((row["state"], restored, result), ("sealed", files, None))
+            with self.assertRaises(ValueError):
+                h.advance(self.db, op, role, key, "consuming", job, claim, output)
+            with self.assertRaises(ValueError):
+                h.advance(self.db, op, role, key, "consuming", claim, job, output)
+            h.advance(self.db, op, role, key, "consuming", claim, output, job)
+            with self.assertRaises(ValueError):
+                h.advance(self.db, op, role, key, "collected", claim, output, claim, b"wrong")
+            for _ in range(2):
+                h.advance(self.db, op, role, key, "collected", claim, output, job, b"receipt")
+            with self.assertRaises(ValueError):
+                h.advance(self.db, op, role, key, "collected", claim, output, job, b"changed")
+            parent = identity["attempt"]
+        for role in ("grade", "worker", "mastermind"):
+            row, _, _, result = h.recover(self.db, op, role)
+            self.assertEqual(result, b"receipt")
+            for state in ("cleaning", "removed"):
+                h.advance(self.db, op, role, row["manifest"], state,
+                          str(row["claim_uid"]), str(row["output_uid"]), str(row["job_uid"]))
+        count = self.db.execute("SELECT count(*) n FROM arc_workspace_event").fetchone()
+        self.assertEqual(count["n"], 21)
+        self.db.execute("UPDATE arc_artifact SET data='bad' WHERE digest=%s", (key,))
+        with self.assertRaises(ValueError):
+            h.recover(self.db, op, "grade")
+
     def test_upgrade_and_idempotent_completion(self):
         self.enable()
         op = self.leader.reserve()

@@ -1,6 +1,6 @@
 # ARC production roadmap
 
-**Status — planned, 21 December 2026.** Start with **1.1**. This is the implementation backlog following the [single-controller rollout](controller-plan.md). The [operations guide](controller-production.md) describes what runs today. This plan grants no permission to start a campaign, spend tokens, change an allowance, publish a product change or interrupt the shared host.
+**Status — in progress, 22 December 2026.** The mounted workspace prototype is under test. Production still uses the inline transport. This is the implementation backlog following the [single-controller rollout](controller-plan.md). The [operations guide](controller-production.md) describes what runs today. This plan grants no permission to start a campaign, spend tokens, change an allowance, publish a product change or interrupt the shared host.
 
 ## What success looks like
 
@@ -30,10 +30,21 @@ For every checkbox, record the reviewed changes, test command or Job ID, expecte
 
 ### 1.1 Replace inline payloads with mounted workspaces
 
-- [ ] Trace `arc_lab/controller/live.py`, `live_jobs.py`, `session.py`, `runner/native/turn.py` and both product graders. Define a versioned manifest in [the project API](projects.md) before changing producers or consumers.
+- [x] Trace `arc_lab/controller/live.py`, `live_jobs.py`, `session.py`, `runner/native/turn.py` and both product graders. Define a versioned manifest in [the project API](projects.md) before changing producers or consumers.
 - [ ] Give each operation a durable identity and each role its own attempt and workspace. Record campaign, parent, base and main SHAs, package and image pins, artifact paths, sizes, digests, access mode, byte limit and expiration. Pass only opaque identifiers and integrity metadata in Kubernetes objects. Keep private source, prompts, datasets, patches and results out of arguments, environment, annotations, events and logs.
-- [ ] Prototype a short-lived PVC per handoff with a trusted preparation and collection step. Separate Jobs cannot share a pod-local emptyDir. Verify storage class, ownership, user namespace support, read-only mounts, isolation and recovery on the actual node. If cross-namespace sharing is required, copy verified objects into a destination-local volume through a trusted transfer step. Never grant agents storage management or cluster credentials.
+- [x] Prototype a short-lived PVC per handoff with a trusted preparation and collection step. Separate Jobs cannot share a pod-local emptyDir. Verify storage class, ownership, user namespace support, read-only mounts, isolation and recovery on the actual node. If cross-namespace sharing is required, copy verified objects into a destination-local volume through a trusted transfer step. Never grant agents storage management or cluster credentials.
 - [ ] Persist allocation, preparation, sealing, consumption, collection and cleanup transitions in PostgreSQL. Reconcile by operation, claim UID and manifest digest after restart. Keep in-flight legacy work readable during migration. Block incompatible work before dispatch.
+
+**22 December evidence.** The [transport trace](controller-production.md#workspace-migration)
+and [v1 manifest](projects.md#mounted-workspace-v1) cover the existing readers.
+The [storage rehearsal](controller-validation.md#mounted-workspace-rehearsal)
+passed on Linux with PostgreSQL 16 and local-path storage. The 125-test suite
+passed. A fresh coordinating process recovered each role from the database.
+Mastermind Job `22583ec6` produced a binary handoff. Worker `09541aa8` and
+independent reader `01a92116` returned the same manifest digest. Grader
+`c79a760e` verified the candidate in a separate namespace. Marker and empty-log
+checks passed. These are synthetic storage results. Live dispatch, restart of
+the deployed controller, admission and interrupted cleanup remain open.
 
 **First deliverable.** Run a synthetic mastermind, worker and evaluator in separate Jobs with a source tree larger than the current limit and a binary artifact. Restart the controller between producer exit and consumer launch. Recover the original handoff with matching hashes and no repeated turn. Search rendered and observed Job and Pod objects, events and logs for a unique test marker.
 

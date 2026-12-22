@@ -22,3 +22,15 @@ The subscription Job uses the dedicated login, a pinned CLI and a file lock. Nat
 - Provider renewal through expiry and the first live product cycles remain unverified. Do not infer eligibility from a healthy deployment. A login failure must block the affected work. No API fallback is configured.
 - The subscription CLI can exceed its per-turn reservation. Receipts settle actual spend. An unknown receipt is never zero. Back up the profile separately from the database using protected operator storage. Never place login data in repository files or dashboard evidence.
 - Retain release, policy, database, Git refs and evidence together. Back up after each review and release. Verify restores outside the live namespace. The staging database was retired after a verified restore. Keep the archived dump offline and never attach a second scheduler to restored state.
+
+### Workspace migration
+
+The current release still uses inline requests. In `live.py`, the snapshot and
+plan feed `packet` or a grade request. `live_jobs.template` encodes a single
+argument. The native turn launcher decodes it and calls `session.execute`, which
+journals receipts on the subscription profile. Both current product grade
+entrypoints decode the same argument and return a termination message. The
+research-director preview also supports a log frame for larger outputs. Neither
+channel is suitable for private file transfer. The [v1 contract](projects.md#mounted-workspace-v1)
+requires separate input and output mounts. Keep product dispatch paused until
+compatible images, admission, recovery and isolation pass together.

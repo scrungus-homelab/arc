@@ -31,3 +31,39 @@ Use `arc_lab.reviewed_files.load(directory, pins)` for small additional inputs w
 For an automated campaign create a controller-owned `AcceptedTip(directory, source, start)` from `arc_lab.accepted_tip`. Construct `arc_lab.research.Research(store, remote, repository, grade, delegate_paths=())` and pass it as `research` to the bounded loop. The optional delegate handles a single conflicting path on the approved list. The controller excludes the project package from worker checkouts.
 
 The trusted callback `grade(store, candidate, main, benchmark)` reads commits from the campaign store, including unpublished integrations. Return a JSON object with a boolean `passed`, checks and, for production proposals, a nonempty `benchmark`. Use the same project grading logic as standalone evaluation. See [synchronization and promotion](research-integration.md). An operator-driven evaluator can use the standalone API without starting a campaign.
+
+## Mounted workspace v1
+
+This is a new transport contract. Existing inline operations retain their original
+reader. Never change transports or issue a fresh attempt to recover a missing
+receipt. Producers and consumers must both support v1 before dispatch.
+
+The controller stores a private manifest as UTF-8 JSON with sorted keys, ASCII
+escapes, compact separators and no trailing newline. Its SHA-256 covers those
+exact bytes. Reject additional fields, aliases, duplicate keys and other encodings.
+
+| Field | Meaning |
+| --- | --- |
+| `version` | Integer 1 |
+| `operation`, `attempt`, `workspace` | Lowercase canonical UUIDs for the work item, role invocation and private workspace |
+| `campaign`, `role`, `parent` | Campaign name, mastermind/worker/grade, and preceding attempt UUID (null for mastermind) |
+| `base`, `main`, `package` | Full lowercase Git SHA-1 pins for the accepted snapshot, upstream and reviewed package |
+| `image` | Approved role image including its registry and SHA-256 digest |
+| `limit`, `expires` | Positive total input byte ceiling and UTC Unix expiry in whole seconds |
+| `files` | Nonempty array sorted by unique relative POSIX path. Each entry has `path`, integer `size`, lowercase hex `sha256` and `access` equal to `ro`. |
+
+Reserve `request.json` for the canonical private request. Place source under
+`source/`, supporting files under `artifacts/` and grader-only inputs under
+`protected/`. Exclude Git metadata. Keep the manifest outside the file tree.
+Accept only regular single-link files and their parent directories. Verify the
+complete inventory against controller-approved paths and bounds after the writer
+has exited. Never follow links. Materialize verified bytes into a fresh claim
+local to the next role's namespace. Readers mount inputs read-only. Scratch and
+output are separate, and an output cannot authorize itself as the next input.
+
+Pass only opaque IDs and the manifest digest to the launcher. Do not log request,
+result, file names or file content. Bind the claim and Job UIDs to the attempt
+before accepting output. After a restart reconcile the original identities and
+digests. Block on drift, unsupported versions or expiry. Independently reconstruct
+grading input from the accepted snapshot and allowed patch, then add the reviewed
+package and protected data. Never mount the worker's output volume in the grader.

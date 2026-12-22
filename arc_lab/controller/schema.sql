@@ -110,3 +110,38 @@ CREATE TABLE IF NOT EXISTS arc_review (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS arc_provider_receipt ON arc_usage ((receipt->>'receipt'))
     WHERE role IN ('mastermind','worker') AND receipt ? 'binding';
+
+-- Optional v1 handoffs. Legacy turns have no workspace rows.
+CREATE TABLE IF NOT EXISTS arc_workspace (
+    workspace uuid PRIMARY KEY,
+    attempt uuid NOT NULL UNIQUE,
+    operation uuid NOT NULL REFERENCES arc_work,
+    role text NOT NULL CHECK (role IN ('mastermind','worker','grade')),
+    parent uuid REFERENCES arc_workspace(attempt),
+    manifest text NOT NULL REFERENCES arc_artifact,
+    claim_uid uuid UNIQUE,
+    output_uid uuid UNIQUE,
+    job_uid uuid UNIQUE,
+    result text REFERENCES arc_artifact,
+    state text NOT NULL CHECK (state IN
+        ('allocated','preparing','sealed','consuming','collected','cleaning','removed')),
+    UNIQUE(operation,role),
+    CHECK ((role='mastermind') = (parent IS NULL)),
+    CHECK ((state='allocated') = (claim_uid IS NULL)),
+    CHECK ((state='allocated') = (output_uid IS NULL)),
+    CHECK (claim_uid <> output_uid),
+    CHECK ((state IN ('allocated','preparing','sealed')) = (job_uid IS NULL)),
+    CHECK ((state IN ('collected','cleaning','removed')) = (result IS NOT NULL))
+);
+CREATE TABLE IF NOT EXISTS arc_workspace_event (
+    workspace uuid REFERENCES arc_workspace,
+    state text NOT NULL,
+    recorded timestamptz NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY(workspace,state)
+);
+CREATE TABLE IF NOT EXISTS arc_workspace_file (
+    workspace uuid REFERENCES arc_workspace,
+    path text NOT NULL,
+    digest text NOT NULL REFERENCES arc_artifact,
+    PRIMARY KEY(workspace,path)
+);
