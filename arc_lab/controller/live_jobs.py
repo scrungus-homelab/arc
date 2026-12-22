@@ -3,10 +3,12 @@
 import base64
 import json
 import re
+import urllib.request
 
+from . import session
 from .native import matches
 from .storage import digest, encode
-from .jobs import AgentJobs
+from .jobs import AgentJobs, SERVICE
 
 
 def template(image, request):
@@ -20,7 +22,13 @@ def template(image, request):
     ):
         raise ValueError("unapproved image")
     raw = encode(request)
-    if len(raw) > 90000:
+    argument = session.request_bytes(raw) if agent else raw
+    if agent and (
+        type(request["timeout"]) is not int
+        or not 1 <= request["timeout"] <= session.MAX_TIMEOUT
+    ):
+        raise ValueError("invalid subscription timeout")
+    if len(argument) > 90000:
         raise ValueError("oversized packet")
     volumes = ["tmp", "work"]
     security = dict(
@@ -38,7 +46,7 @@ def template(image, request):
     c = dict(
         name="agent" if agent else "evaluator",
         image=image,
-        args=[base64.b64encode(raw).decode()],
+        args=[base64.b64encode(argument).decode()],
         securityContext=security,
         volumeMounts=[dict(name=n, mountPath="/" + n) for n in volumes],
         resources=dict(
@@ -81,7 +89,7 @@ def template(image, request):
         ),
         spec=dict(
             backoffLimit=0,
-            activeDeadlineSeconds=420 if agent else 7200,
+            activeDeadlineSeconds=max(420, request["timeout"] + 70) if agent else 7200,
             ttlSecondsAfterFinished=86400,
             template=dict(metadata=dict(labels={"app": "arc-" + prefix}), spec=pod),
         ),
@@ -95,6 +103,23 @@ class Runtime(AgentJobs):
     def dispatch(self, body):
         created = self.request(body=body)
         return created["metadata"]["uid"] if created else None
+
+    def payload(self, pod):
+        name = pod["metadata"]["name"]
+        if not re.fullmatch(r"[a-z0-9.-]+", name):
+            raise ValueError("invalid pod name")
+        request = urllib.request.Request(
+            f"https://kubernetes.default.svc/api/v1/namespaces/{self.namespace}/pods/{name}/log"
+            f"?container=agent&limitBytes={session.MAX_FRAME}",
+            headers={
+                "Authorization": "Bearer " + (SERVICE / "token").read_text().strip()
+            },
+        )
+        with urllib.request.urlopen(request, context=self.tls, timeout=10) as response:
+            frame = response.read(session.MAX_FRAME + 1)
+        if len(frame) > session.MAX_FRAME:
+            raise ValueError("oversized pod output")
+        return frame
 
     def observe(self, body, uid):
         job = self.request("/" + body["metadata"]["name"])
@@ -125,6 +150,28 @@ class Runtime(AgentJobs):
             or not matches(pod["spec"], body["spec"]["template"]["spec"])
         ):
             return "unknown", observed, None
+        spec = pod["spec"]
+        container = spec["containers"][0]
+        if container["name"] == "agent" and (
+            any(
+                spec.get(k)
+                for k in (
+                    "initContainers",
+                    "ephemeralContainers",
+                    "hostPID",
+                    "hostIPC",
+                    "hostNetwork",
+                )
+            )
+            or any(
+                container.get(k)
+                for k in ("command", "env", "envFrom", "lifecycle", "workingDir")
+            )
+            or container["securityContext"].get("privileged")
+            or container.get("terminationMessagePath", "/dev/termination-log")
+            != "/dev/termination-log"
+        ):
+            return "unknown", observed, None
         end = statuses[0].get("state", {}).get("terminated", {})
         try:
             result = json.loads(end.get("message", ""))
@@ -134,6 +181,14 @@ class Runtime(AgentJobs):
                 and result.get("binding")
                 == body["metadata"]["annotations"]["arc.io/spec"]
             ):
+                if container["name"] == "agent" and "payload_sha256" in result:
+                    try:
+                        result = session.recover(result, self.payload(pod))
+                    except (OSError, ValueError, TypeError, RecursionError):
+                        if result.get("state") == "finished":
+                            result["state"] = "failed"
+                        result.pop("value", None)
+                        result["diagnostic"] = ["unavailable_agent_payload"]
                 result.update(job_uid=observed, pod_uid=pod["metadata"]["uid"])
                 return "completed", observed, result
         except (ValueError, TypeError):
