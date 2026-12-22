@@ -32,6 +32,10 @@ def main():
         help="Verify repository access and campaign gates without starting work",
     )
     check.add_argument("name")
+    promotion = commands.add_parser(
+        "promotion-check", help="Check an accepted proposal without publishing"
+    )
+    promotion.add_argument("name")
     review = commands.add_parser(
         "review-import",
         help="Record a verified historical finding without authorizing execution",
@@ -59,6 +63,11 @@ def main():
 
         return serve()
     with connect() as db:
+        if args.command == "promotion-check":
+            from .enrollment import promotion_check
+
+            print(json.dumps(promotion_check(db, args.name), sort_keys=True))
+            return
         if args.command == "resources":
             from . import live, resources
 

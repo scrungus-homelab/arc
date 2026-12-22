@@ -28,9 +28,28 @@ Only a passing fresh evaluation can lead to a two-parent commit. The controller
 checks main again before pushing to the leased research ref. A remote change
 after the last check is still possible. Recheck both refs during promotion.
 A lost response is reconciled by comparing the expected remote SHA without
-repeating the push. The production draft PR path is still pending.
+repeating the push. For paused campaigns run `python -m arc_lab.controller promotion-check NAME`
+in the scheduler. This read-only command checks the dedicated repository
+binding, unresolved work, most recent accepted tip, evaluator and package
+agreement, integration of the current main tip and the full changed file set.
+It rechecks both refs and rejects an existing snapshot that points elsewhere.
+The comparison fingerprint binds the entire baseline, delta and reviewed policy.
+It never returns the source files. The strongest successful result is
+`benchmark_required`. It grants no publication authority.
+
+A production draft still requires a fresh isolated benchmark on those refs
+and separate, repository-scoped PR authorization. Never use the product SSH
+deploy key as a PR credential. Neither an accepted change nor a smoke test
+is sufficient for promotion.
 
 ## Local Research interface
+
+The local proposal workflow creates a fixed snapshot with a create-only
+lease after fresh grading. It records the intent before requesting a draft.
+If delivery is interrupted, retrying the same proposal only searches for the
+original repository, branch, head and body. A missing or mismatched result
+requires manual reconciliation. A custom proposal callback must implement
+the keyword-only `lookup_only=True` mode without creating a PR.
 
 Bind a Research instance to a campaign with a trusted grade callback, repository and remote.
 

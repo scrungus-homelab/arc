@@ -4,11 +4,11 @@ import sqlite3
 import subprocess
 import tempfile
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from arc_lab.accepted_tip import AcceptedTip
 from arc_lab.bounded_loop import run
-from arc_lab.research import Research, BRANCH
+from arc_lab.research import Research, BRANCH, github_pr
 
 
 class ResearchTests(unittest.TestCase):
@@ -156,6 +156,55 @@ class ResearchTests(unittest.TestCase):
         self.pr.assert_called_once()
         self.assertEqual(self.git("rev-parse", self.pr.call_args.args[1]), candidate)
         self.assertEqual(self.git("rev-parse", "main"), self.start)
+
+    def test_draft_retry_only_observes_original_snapshot(self):
+        candidate = self.worker()["candidate"]
+        view = self.project.poll()
+        calls=[]
+        def draft(*args,lookup_only=False):
+            calls.append((args,lookup_only))
+            if not lookup_only:
+                raise TimeoutError("lost response")
+            return "test-url"
+        self.project.propose=draft
+        with self.assertRaises(TimeoutError):
+            self.project.act(view,"research:propose","original")
+        self.open_store()
+        self.project.propose=draft
+        result=self.project.act(view,"research:propose","changed")
+        self.assertEqual(result["url"],"test-url")
+        self.assertEqual(calls,[(calls[0][0],False),(calls[0][0],True)])
+        self.grade.assert_called_once()
+        self.assertEqual(self.git("rev-parse","arc/proposal-"+candidate),candidate)
+
+    @patch("arc_lab.research.subprocess.run")
+    def test_unconfirmed_delivery_never_reposts(self, run):
+        run.return_value.stdout = "[]"
+        with self.assertRaisesRegex(ValueError, "reconcile"):
+            github_pr("owner/product", "arc/proposal-"+"a"*40, "test", "result", lookup_only=True)
+        run.assert_called_once()
+        self.assertEqual(run.call_args.args[0][:3], ["gh", "pr", "list"])
+
+    def test_existing_snapshot_is_never_fast_forwarded(self):
+        candidate = self.worker()["candidate"]
+        view = self.project.poll()
+        branch="arc/proposal-"+candidate
+        self.git("branch",branch,self.start)
+        with self.assertRaisesRegex(ValueError,"changed independently"):
+            self.project.act(view,"research:propose","review")
+        self.assertEqual(self.git("rev-parse",branch),self.start)
+        self.pr.assert_not_called()
+
+    def test_changed_research_during_benchmark(self):
+        self.worker()
+        view = self.project.poll()
+        def race(*args):
+            self.git("update-ref",BRANCH,self.start)
+            return {"passed":True,"benchmark":{"elapsed":5}}
+        self.grade.side_effect=race
+        with self.assertRaisesRegex(ValueError,"stale proposal"):
+            self.project.act(view,"research:propose","review")
+        self.pr.assert_not_called()
 
     def test_rejection_never_published(self):
         self.worker(False)

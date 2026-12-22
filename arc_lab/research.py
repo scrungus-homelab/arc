@@ -3,19 +3,27 @@ import json
 import re
 import subprocess
 
+from . import promotion
+
 BRANCH = "refs/heads/arc/research"
 MAIN = "refs/arc/upstream"
 ZERO = "0" * 40
 
 
-def github_pr(repository, branch, title, body):
+def github_pr(repository, branch, title, body, *, lookup_only=False):
     def gh(*args):
         return subprocess.run(["gh", "pr", *args, "--repo", repository],
                               check=True, capture_output=True, text=True, timeout=45).stdout.strip()
     previous = json.loads(gh("list", "--state", "all", "--base", "main",
-                             "--head", branch, "--json", "url"))
+                             "--head", branch, "--json", "url,headRefOid,isCrossRepository,body"))
     if previous:
+        if (len(previous) != 1 or previous[0]["isCrossRepository"]
+                or previous[0]["headRefOid"] != branch.removeprefix("arc/proposal-")
+                or previous[0]["body"].replace("\r\n", "\n") != body.replace("\r\n", "\n")):
+            raise ValueError("existing proposal needs manual reconciliation")
         return previous[0]["url"]
+    if lookup_only:
+        raise ValueError("no matching draft visible, reconcile previous request")
     return gh("create", "--base", "main", "--head", branch, "--title", title,
               "--body", body, "--draft")
 
@@ -252,18 +260,35 @@ class Research:
 
     def _proposal(self, view, rationale):
         tip, main = view["tip"], view["main"]
-        evidence = self.grade(self.store, tip, main, True)
-        if evidence["passed"] is not True or not evidence.get("benchmark") or self._fetch() != main:
+        pending = self.db.execute(
+            "SELECT * FROM research_events WHERE candidate=? AND outcome='draft-intent' ORDER BY id DESC LIMIT 1",
+            (tip,),
+        ).fetchone()
+        if pending:
+            if pending["upstream"] != main or not promotion.inspect(self.git, self.remote, main, tip):
+                raise ValueError("draft intent no longer matches remote refs")
+            evidence = json.loads(pending["evidence"])
+            rationale = pending["rationale"]
+            branch = promotion.branch(tip)
+        else:
+            evidence = self.grade(self.store, tip, main, True)
+            if evidence["passed"] is not True or not evidence.get("benchmark") or self._fetch() != main:
+                with self.db:
+                    self.log(view, "research:propose", rationale, "blocked", tip, evidence)
+                return dict(outcome="blocked", evidence=evidence)
+            branch = promotion.freeze(self.git, self.remote, main, tip)
             with self.db:
-                self.log(view, "research:propose", rationale, "blocked", tip, evidence)
-            return dict(outcome="blocked", evidence=evidence)
-        # A later accepted job must never silently change an open PR.
-        branch = "arc/proposal-" + tip
-        self.git("push", self.remote, tip + ":refs/heads/" + branch)
+                self.log(view, "research:propose", rationale, "draft-intent", tip, evidence)
         body = (rationale + "\n\nBase `" + main + "`\n\nCandidate `" + tip +
                 "`\n\nIndependent checks and benchmark\n\n    " +
                 json.dumps(evidence, sort_keys=True) + "\n\nHuman approval required. No automatic merge.")
-        url = self.propose(self.repository, branch, "ARC research " + tip[:12], body)
+        args = self.repository, branch, "ARC research " + tip[:12], body
+        if pending:
+            url = self.propose(*args, lookup_only=True)
+        else:
+            url = self.propose(*args)
+        if not url:
+            raise ValueError("draft status unknown")
         result = dict(outcome="proposed", url=url, candidate=tip, evidence=evidence)
         with self.db:
             self.log(view, "research:propose", rationale, "proposed", tip, result)

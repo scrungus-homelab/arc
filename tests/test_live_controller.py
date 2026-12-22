@@ -83,9 +83,8 @@ class Research(unittest.TestCase):
     def setUp(self):
         from contextlib import contextmanager
 
-        from arc_lab.controller.repository import Repository
-
         from arc_lab.controller.live import Live
+        from arc_lab.controller.repository import Repository
 
         base.Controller.setUp(self)
         temp = tempfile.TemporaryDirectory()
@@ -253,6 +252,30 @@ class Research(unittest.TestCase):
         self.run_cycle()
         self.assertEqual(self.git("rev-parse", "arc/research"), self.tip)
         self.assertEqual(self.work()["state"], "finished")
+
+    def test_promotion_preflight_never_publishes(self):
+        from arc_lab.controller import enrollment
+
+        self.run_cycle()
+        refs = dict(
+            repository="owner/demo",
+            research=self.git("rev-parse", "arc/research"),
+            main=self.tip,
+        )
+        with (
+            patch.object(enrollment, "verify", return_value=refs),
+            patch.object(enrollment, "open_repository", self.jobs.live.repository),
+        ):
+            check = enrollment.promotion_check(self.db, "demo")
+            self.assertEqual(check["stage"], "benchmark_required")
+            self.assertFalse(check["snapshot_exists"] or check["publishable"])
+            self.assertEqual(check["files"], 1)
+            self.assertNotIn("indexed", str(check))
+            self.assertEqual(self.git("branch", "--list", "arc/proposal-*"), "")
+            refs["main"] = self.move_main("changed\n")
+            self.assertEqual(
+                enrollment.promotion_check(self.db, "demo")["stage"], "blocked"
+            )
 
     def test_mounted_preflight(self):
         from arc_lab.controller import enrollment

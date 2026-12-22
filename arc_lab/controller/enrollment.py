@@ -215,3 +215,77 @@ def bind_package(db, args):
             ),
         )
         return dict(name=args.name, package=args.package, revision=args.revision + 1)
+
+
+def promotion_check(db, name):
+    """Read-only review of the full delta. This never grants publication authority."""
+    from .. import promotion
+    from .repository import validate_changes
+
+    refs = verify(name)
+    c = db.execute("SELECT * FROM arc_campaign WHERE name=%s", (name,)).fetchone()
+    if not c or c["repository"] != refs["repository"] or c["mode"] != "subscription":
+        raise ValueError("repository binding mismatch")
+    result = dict(refs, revision=c["revision"], package=c["package"], publishable=False)
+    if c["desired"] != "paused" or c["blockers"] or c["unknowns"]:
+        return dict(result, stage="blocked", reason="pause and reconcile campaign")
+    if db.execute(
+        """SELECT FROM arc_work WHERE campaign=%s
+            AND state NOT IN ('failed','finished')""",
+        (name,),
+    ).fetchone():
+        return dict(result, stage="blocked", reason="drain unresolved work")
+    policy = live.policy(c)
+    main, tip = refs["main"], refs["research"]
+    accepted = db.execute(
+        """SELECT n.body,w.spec,w.evidence FROM arc_node n
+        JOIN arc_work w ON n.operation=w.operation AND n.campaign=w.campaign
+        WHERE n.campaign=%s AND n.kind='acceptance' AND n.author='controller'
+          AND w.state='finished' ORDER BY n.id DESC LIMIT 1""",
+        (name,),
+    ).fetchone()
+    if not accepted or accepted["body"] != tip or not accepted["evidence"]:
+        return dict(
+            result, stage="blocked", reason="no verified acceptance at research tip"
+        )
+    if any(
+        accepted["spec"]["live"].get(k) != policy.get(k)
+        for k in ("package", "evaluator", "paths", "criteria")
+    ):
+        return dict(result, stage="blocked", reason="review changed evaluator policy")
+    with open_repository(name, refs["repository"]) as git:
+        snap = git.snapshot(tip, policy["paths"])
+        if snap["main"] != main or snap["pending"] or tip == main:
+            return dict(
+                result,
+                stage="blocked",
+                reason="integrate current main before comparison",
+            )
+        before = git._files(main, policy["paths"])
+        after = snap["files"]
+        changes = {
+            path: after.get(path)
+            for path in before.keys() | after.keys()
+            if before.get(path) != after.get(path)
+        }
+        raw = git.git("diff", "--no-renames", "--name-only", "-z", main, tip, "--")
+        paths = {p.decode() for p in raw.split(b"\0") if p}
+        if (
+            not changes
+            or paths != set(changes)
+            or validate_changes(before, changes, policy["paths"]) != after
+        ):
+            raise ValueError("proposal includes unreviewed changes")
+        snapshot = promotion.inspect(git.git, git.remote, main, tip)
+    return dict(
+        result,
+        stage="benchmark_required",
+        files=len(changes),
+        snapshot_exists=snapshot,
+        accepted_receipt=accepted["evidence"],
+        comparison=digest(
+            encode(
+                dict(main=main, tip=tip, policy=policy, files=before, changes=changes)
+            )
+        ),
+    )
