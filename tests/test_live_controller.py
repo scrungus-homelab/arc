@@ -247,6 +247,31 @@ class Research(unittest.TestCase):
         self.assertEqual(self.git("rev-parse", "arc/research"), self.tip)
         self.assertEqual(self.work()["state"], "finished")
 
+    def test_mounted_preflight(self):
+        from arc_lab.controller import enrollment
+
+        self.change("pause", revision=2)
+        self.tip = self.move_main("x" * 110000)
+        self.git("branch", "-f", "arc/research", self.tip)
+        policy = dict(self.p, base=self.tip, transport="mounted-v1")
+        refs = dict(repository="owner/demo", research=self.tip, main=self.tip)
+        with (
+            patch.object(enrollment, "verify", return_value=refs),
+            patch.object(enrollment, "open_repository", self.jobs.live.repository),
+            patch.dict(
+                os.environ,
+                ARC_WORKSPACE_TRANSPORT="mounted-v1",
+                ARC_CAMPAIGNS=json.dumps({"demo": policy}),
+            ),
+        ):
+            result = enrollment.preflight(self.db, "demo")
+            self.assertGreater(result["workspace_bytes"], 90000)
+            self.assertTrue(result["eligible"])
+            policy["workspace_bytes"] = 4096
+            os.environ["ARC_CAMPAIGNS"] = json.dumps({"demo": policy})
+            self.assertFalse(enrollment.preflight(self.db, "demo")["eligible"])
+            self.assertIsNone(self.work())
+
     def test_resource_policy(self):
         self.change("pause", revision=2)
         policy = dict(self.p, transport="mounted-v1", resources=dict(cpu_milli=500))

@@ -52,7 +52,17 @@ Before creation, expect `registered=false` and both remote commits. Check the va
 
 ## 3. Build a protected evaluator
 
-Build from the reviewed package and sealed baseline. Pin the evaluator image by digest. The grade Job uses one base64 argument containing canonical JSON, zlib-compressed for inputs larger than 90,000 bytes. Limit decoded output to 12 MiB and reject trailing data. Its fields are operation, role (grade), package, base, files, paths, changes and criteria on the research director branch. Files is the approved source projection. Paths are reviewed exact files or directory prefixes ending in a slash. Changes maps paths to full UTF-8 text or null for deletion. Pin the matching evaluator and agent versions together. Restrict the accepted grammar and verify the original files against sealed inputs. Do not execute arbitrary worker commands, tests or grader modifications.
+For the mounted controller candidate, follow the [mounted workspace contract](projects.md#mounted-workspace-v1).
+Pin the launcher, transfer and evaluator images together. Select `transport: mounted-v1`
+and review [evaluator limits](controller-production.md#candidate-evaluator-resource-controls).
+Run preflight on the paused campaign. It builds a planning packet in memory,
+checks the current research and main refs, measures the encoded request and
+checks the mounted path and byte limits. Results describe the current planning
+input only. The controller validates the actual handoff again at dispatch.
+Exercise a handoff larger than the inline limit, tamper rejection and restoration
+of sealed evidence. The subscription probe must pass both exact file checks.
+
+For the inline controller, build from the reviewed package and sealed baseline. Pin the evaluator image by digest. The grade Job uses one base64 argument containing canonical JSON, zlib-compressed for inputs larger than 90,000 bytes. Limit decoded output to 12 MiB and reject trailing data. Its fields are operation, role (grade), package, base, files, paths, changes and criteria on the research director branch. Files is the approved source projection. Paths are reviewed exact files or directory prefixes ending in a slash. Changes maps paths to full UTF-8 text or null for deletion. Pin the matching evaluator and agent versions together. Restrict the accepted grammar and verify the original files against sealed inputs. Do not execute arbitrary worker commands, tests or grader modifications.
 
 Write a JSON object under 3,800 bytes to /dev/termination-log containing operation, role, binding (SHA-256 of uncompressed canonical JSON), verdict and nonempty evidence. Only passed allows publication. Use measured for smoke comparisons. Keep evidence self-contained or persist referenced artifacts independently. The current evaluator has no network or credentials, four CPU cores, 8 GiB RAM and a two-hour deadline. A GPU-dependent project needs a separately reviewed executor before enrollment.
 

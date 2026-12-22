@@ -7,8 +7,8 @@ import uuid
 
 from psycopg.types.json import Jsonb
 
-from . import live
-from .repository import open_repository, BRANCH
+from . import graph, live, mounted, session, workspace
+from .repository import BRANCH, open_repository
 from .storage import audit, digest, encode
 
 
@@ -94,12 +94,55 @@ def preflight(db, name):
         raise ValueError("repository binding mismatch")
     if live.ready(c):
         policy = live.policy(c)
+        previous = db.execute(
+            "SELECT * FROM arc_upstream WHERE campaign=%s", (name,)
+        ).fetchone()
+        accepted = db.execute(
+            """SELECT body FROM arc_node WHERE campaign=%s AND kind='acceptance'
+            AND author='controller' ORDER BY id DESC LIMIT 1""",
+            (name,),
+        ).fetchone()
+        expected = accepted["body"] if accepted else policy["base"]
+        if refs["research"] != expected:
+            raise ValueError("unexpected research tip")
         with open_repository(name, c["repository"]) as git:
-            snap = git.snapshot(refs["research"], policy["paths"])
+            snap = git.snapshot(expected, policy["paths"], previous)
+        if snap["main"] != refs["main"]:
+            raise ValueError("main moved during preflight")
+        request = live.packet(
+            dict(
+                live=policy,
+                operation=str(uuid.uuid4()),
+                snapshot=snap,
+                context=graph.context(db, name),
+            ),
+            "mastermind",
+        )
+        for path in snap["files"]:
+            session.workspace_path(path)
+        raw = encode(request)
+        if policy.get("transport") == "mounted-v1":
+            files = mounted.pack(request, {})
+            limit = policy.get("workspace_bytes", mounted.MAX_INPUT)
+            total = sum(map(len, files.values()))
+            fits = (
+                total <= limit
+                and len(raw) <= session.MAX_REQUEST
+                and all(workspace.path_allowed(k, "mastermind") for k in files)
+            )
+            result.update(workspace_bytes=total, workspace_limit=limit)
+        else:
+            try:
+                session.request_bytes(raw)
+                fits = True
+            except ValueError:
+                fits = False
         result.update(
             policy=digest(encode(policy)),
             source_bytes=len(encode(snap)),
-            eligible=c["desired"] == "paused" and len(encode(snap)) <= 75000,
+            request_bytes=len(raw),
+            transport=policy.get("transport", "inline"),
+            eligible=c["desired"] == "paused" and fits,
         )
     return result
 

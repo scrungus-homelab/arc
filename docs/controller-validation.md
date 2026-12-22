@@ -159,3 +159,20 @@ Queued Job `fd92d64e` was cancelled without a Pod. This tested GRM with a
 public fixture. The ARC evaluator path still needs a mounted GPU comparison,
 a restart during queueing, simultaneous CPU progress and isolation checks.
 Do not enable product GPU dispatch on the strength of this test alone.
+
+### Controller regression checks on 22 December
+
+The candidate controller passed 190 Linux tests with disposable PostgreSQL.
+The mounted rerun used mastermind `1e598f2b`, worker `6b3d838a` and grader
+`5cb839a5` with offline fixtures. Backup restoration matched the original
+bytes and claim retirement passed. The preflight test admitted 110,000 bytes
+of source under mounted defaults and rejected the same source with a 4096
+byte workspace limit. Replaying an identical campaign request after a later
+budget change returned the original result and left the new revision intact.
+Reusing that request ID with a different payload was rejected.
+
+Chrome loaded two paused cards on the production route. A separate candidate
+page with synthetic data exercised resource details, opening and cancelling
+an edit, and navigation to research. No browser write reached production.
+LAN and unrelated Pod access tests and an end-to-end edit against a disposable
+deployment remain outstanding.

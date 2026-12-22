@@ -69,7 +69,18 @@ def change(db, data, source, fixtures=False):
         or len(reason) > 500
     ):
         raise ValueError("invalid campaign name or reason")
+    fingerprint = digest(encode(data))
     with db.transaction():
+        # A create has no campaign row to lock yet. Serialize duplicate deliveries
+        # by request ID, then check its payload before considering the revision.
+        db.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))", (request,))
+        previous = db.execute(
+            "SELECT changes FROM arc_audit WHERE request=%s", (request,)
+        ).fetchone()
+        if previous:
+            if previous["changes"].get("request_digest") != fingerprint:
+                raise ValueError("request already used")
+            return previous["changes"]["result"]
         row = db.execute(
             f"SELECT {VISIBLE} FROM arc_campaign WHERE name=%s FOR UPDATE", (name,)
         ).fetchone()
@@ -214,6 +225,11 @@ def change(db, data, source, fixtures=False):
                 "mode",
             )
         }
+        result = dict(
+            new,
+            updated=str(new["updated"]),
+            last_turn=str(new["last_turn"]) if new["last_turn"] else None,
+        )
         audit(
             db,
             request,
@@ -221,9 +237,15 @@ def change(db, data, source, fixtures=False):
             action,
             source,
             reason,
-            {"before": before, "after": after, "revision": new["revision"]},
+            {
+                "before": before,
+                "after": after,
+                "revision": new["revision"],
+                "request_digest": fingerprint,
+                "result": result,
+            },
         )
-        return new
+        return result
 
 
 def active(db, name):

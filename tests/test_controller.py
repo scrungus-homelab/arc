@@ -71,6 +71,18 @@ class Controller(unittest.TestCase):
         self.change("create", name, turns=2)
         self.change("approve", name, revision=1)
 
+    def test_control_replay(self):
+        request=str(uuid.uuid4())
+        row=self.change("create",request=request)
+        self.change("budget",revision=1,budget=20)
+        self.assertEqual(row,self.change("create",request=request))
+        with self.assertRaisesRegex(ValueError,"request already used"):
+            self.change("create",request=request,budget=40)
+        current=self.control.campaigns(self.db)[0]
+        self.assertEqual(current["budget"],20)
+        self.assertEqual(current["revision"],2)
+        self.assertEqual(self.db.execute("SELECT count(*) n FROM arc_audit").fetchone()["n"],2)
+
     def test_workspace_recovery(self):
         import time
         from arc_lab.controller import handoff as h
