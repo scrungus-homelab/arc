@@ -94,7 +94,7 @@
     }
   ],
   "before": {
-    "heapBytes": 3546948,
+    "heapBytes": 3580780,
     "objects": {
       "Buffer": 1,
       "Texture": 2,
@@ -106,7 +106,7 @@
     }
   },
   "after20Switches": {
-    "heapBytes": 3837936,
+    "heapBytes": 3870272,
     "objects": {
       "Buffer": 1,
       "Texture": 2,
@@ -122,13 +122,32 @@
       "shape": "branch",
       "campaign": "dendrite",
       "n": 38,
-      "ingest": 0.5,
-      "worker": 6.6,
-      "first": 50,
+      "ingest": 0.3,
+      "worker": 13.9,
+      "first": 58.5,
       "drift": {
-        "fps": 29.8,
-        "p50": 33.3,
-        "p95": 33.4
+        "fps": 22.4,
+        "p50": 33.4,
+        "p95": 50.6
+      },
+      "interaction": {
+        "fps": 21.2,
+        "p50": 50.3,
+        "p95": 52.3
+      },
+      "longestTask": 0
+    },
+    {
+      "shape": "lineage",
+      "campaign": "jev",
+      "n": 1,
+      "ingest": 0.2,
+      "worker": 7,
+      "first": 337,
+      "drift": {
+        "fps": 0,
+        "p50": null,
+        "p95": null
       },
       "interaction": {
         "fps": 59.3,
@@ -138,40 +157,21 @@
       "longestTask": 0
     },
     {
-      "shape": "lineage",
-      "campaign": "jev",
-      "n": 1,
-      "ingest": 0.3,
-      "worker": 10.4,
-      "first": 47.3,
-      "drift": {
-        "fps": 0,
-        "p50": null,
-        "p95": null
-      },
-      "interaction": {
-        "fps": 59.3,
-        "p50": 16.7,
-        "p95": 16.9
-      },
-      "longestTask": 0
-    },
-    {
       "shape": "branch",
       "campaign": "marrow-jit",
       "n": 100,
-      "ingest": 0.3,
-      "worker": 10.6,
-      "first": 47.8,
+      "ingest": 0.2,
+      "worker": 16.7,
+      "first": 47.7,
       "drift": {
-        "fps": 29.7,
-        "p50": 33.3,
-        "p95": 33.4
+        "fps": 7.8,
+        "p50": 106.7,
+        "p95": 131
       },
       "interaction": {
-        "fps": 49.4,
-        "p50": 21.2,
-        "p95": 22.8
+        "fps": 11,
+        "p50": 124.8,
+        "p95": 132.1
       },
       "longestTask": 0
     },
@@ -179,18 +179,18 @@
       "shape": "dense",
       "campaign": "talon-sched",
       "n": 1000,
-      "ingest": 1,
-      "worker": 21.3,
-      "first": 178.3,
+      "ingest": 1.1,
+      "worker": 17.5,
+      "first": 811.9,
       "drift": {
-        "fps": 7.9,
-        "p50": 109.6,
-        "p95": 689.6
+        "fps": 21.6,
+        "p50": 33.4,
+        "p95": 52.8
       },
       "interaction": {
-        "fps": 9.9,
-        "p50": 135.8,
-        "p95": 139.4
+        "fps": 20,
+        "p50": 53.1,
+        "p95": 55.4
       },
       "longestTask": 0
     },
@@ -198,18 +198,18 @@
       "shape": "components",
       "campaign": "kestrel-kv",
       "n": 10000,
-      "ingest": 9.3,
-      "worker": 46,
-      "first": 905.9,
+      "ingest": 11.8,
+      "worker": 41.9,
+      "first": 404.6,
       "drift": {
-        "fps": 4.3,
-        "p50": 91.9,
-        "p95": 208.9
+        "fps": 4.4,
+        "p50": 89.1,
+        "p95": 207.3
       },
       "interaction": {
         "fps": 8.5,
-        "p50": 207,
-        "p95": 210.1
+        "p50": 192.1,
+        "p95": 211
       },
       "longestTask": 0
     },
@@ -217,18 +217,18 @@
       "shape": "lineage",
       "campaign": "dendrite",
       "n": 1000,
-      "ingest": 0.5,
-      "worker": 16.8,
-      "first": 1214.4,
+      "ingest": 0.6,
+      "worker": 13.9,
+      "first": 1234.7,
       "drift": {
-        "fps": 15.9,
-        "p50": 44.7,
-        "p95": 75
+        "fps": 29.7,
+        "p50": 33.3,
+        "p95": 33.4
       },
       "interaction": {
-        "fps": 15.3,
-        "p50": 74.6,
-        "p95": 78.2
+        "fps": 36.7,
+        "p50": 30.9,
+        "p95": 33.1
       },
       "longestTask": 0
     },
@@ -237,17 +237,17 @@
       "campaign": "dendrite",
       "n": 1000,
       "ingest": 0.5,
-      "worker": 12.6,
-      "first": 542.8,
+      "worker": 12.5,
+      "first": 270.8,
       "drift": {
-        "fps": 15.2,
-        "p50": 47.8,
-        "p95": 78.4
+        "fps": 29.7,
+        "p50": 33.3,
+        "p95": 33.4
       },
       "interaction": {
-        "fps": 14.6,
-        "p50": 74.7,
-        "p95": 79.3
+        "fps": 35.8,
+        "p50": 31,
+        "p95": 33.5
       },
       "longestTask": 0
     }

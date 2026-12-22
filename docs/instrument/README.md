@@ -21,7 +21,7 @@ The topology shows the selected campaign. Orange marks an active frontier item. 
 - The overview polls `/api` every five seconds. Its cursor stacks are independent. Stale responses are discarded. An outage leaves the previous view visible, marks it stale and disables campaign controls. The controller remains responsible for eligibility, approvals, request deduplication, policy and accounting.
 - A private read-only `GET /topology?campaign=NAME` reads a repeatable PostgreSQL snapshot. Version 1 includes node IDs, kinds, statuses, frontier activity and typed directed edges. It excludes record bodies. The response flags truncation above the newest 10,000 nodes or 40,000 links between them. Counts describe the returned slice. Research retains access to the underlying records.
 - The selected campaign polls topology every ten seconds with a private ETag. Unchanged snapshots skip layout. Revalidation still incurs query and serialization costs. Hidden tabs suspend polling. A campaign change aborts reads, clears the old graph and terminates the worker. Sequence numbers guard late results.
-- The worker orders a spanning forest for placement only. It preserves old positions on growth and returns every original relation, including cycles, shared descendants and cross-links. The WebGL2 renderer projects the geometry into glyph cells and samples a cached glyph atlas. Canvas is the fallback. See the [renderer design and upstream comparison](../graphics-engine.md).
+- The worker orders a spanning forest for placement only. It preserves old positions on growth and returns every original relation, including cycles, shared descendants and cross-links. The default WebGL2 renderer projects the geometry into glyph cells and samples a cached glyph atlas. Canvas is the fallback. See the [renderer design and upstream comparison](../graphics-engine.md).
 
 ## Parity checks
 
@@ -66,25 +66,42 @@ The reference at 1920 × 1080 has a 56 px header, 60 px telemetry strip, 24/36/4
 
 Visual passes corrected missing button glyphs, adjusted component spacing to reveal disconnected clusters and verified mobile scrolling. The video uses the CSS fullscreen fallback to keep the recording inside the capture area. Browser tests also exercise native fullscreen.
 
-### Measurements
+### Hardware comparison
+
+The second visual pass changes the fork layout, winds four filaments around each structural shaft on small graphs and uses rounded lighting and a finer character grid. All filaments join their original endpoints. The geometry and camera are shared across backends.
+
+[38 nodes on WebGL2](webgl2-38.png) · [38 nodes on WebGPU](webgpu-38.png) · [100 nodes on WebGL2](webgl2-100.png) · [100 nodes on WebGPU](webgpu-100.png)
+
+The Linux hardware run used Playwright Chromium headless shell 161 on an NVIDIA RTX 4070 with Vulkan. The same 1920 × 1080 page and camera input yielded the following submission rates. Both paths reached the browser frame cap. This test cannot distinguish their maximum throughput. See the [hardware samples](hardware.json) for p95 intervals and adapter details.
+
+| Scene | WebGL2 input FPS | WebGPU input FPS |
+| --- | ---: | ---: |
+| 38 branching | 60 | 60 |
+| 100 branching | 59.3 | 60 |
+| 1,000 dense | 60 | 60 |
+| 10,000 components | 60 | 60 |
+
+Use `?renderer=webgpu` to opt into the WGSL compute path. The graph footer shows the backend in use. The browser suite checks initialization fallback and device loss. WebGL2 stays the default because a separate full Chromium headless configuration showed a black WebGPU surface on this machine. Actual user browser performance and other driver combinations remain unverified.
+
+### Software measurements
 
 One isolated run used Linux on a Ryzen 9 7950X with headless Chromium 161 and ANGLE SwiftShader. These are software-rendered composite submissions. First frame includes navigation, worker startup and shader initialization. Worker time includes message copies and scheduling. See [raw measurements](measurements.json) for ingestion, interval percentiles, heap and WebGL object counts.
 
 | Nodes and shape | Worker ms | First frame ms | Drift FPS | Input FPS | Input p95 ms |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| 1 singleton | 10.4 | 47.3 | 0 | 59.3 | 16.9 |
-| 38 branching | 6.6 | 50.0 | 29.8 | 59.3 | 16.8 |
-| 100 branching | 10.6 | 47.8 | 29.7 | 49.4 | 22.8 |
-| 1,000 dense | 21.3 | 178.3 | 7.9 | 9.9 | 139.4 |
-| 1,000 lineage | 16.8 | 1214.4 | 15.9 | 15.3 | 78.2 |
-| 1,000 wide | 12.6 | 542.8 | 15.2 | 14.6 | 79.3 |
-| 10,000 components | 46.0 | 905.9 | 4.3 | 8.5 | 210.1 |
+| 1 singleton | 7 | 337 | 0 | 59.3 | 16.8 |
+| 38 branching | 13.9 | 58.5 | 22.4 | 21.2 | 52.3 |
+| 100 branching | 16.7 | 47.7 | 7.8 | 11 | 132.1 |
+| 1,000 dense | 17.5 | 811.9 | 21.6 | 20 | 55.4 |
+| 1,000 lineage | 13.9 | 1234.7 | 29.7 | 36.7 | 33.1 |
+| 1,000 wide | 12.5 | 270.8 | 29.7 | 35.8 | 33.5 |
+| 10,000 components | 41.9 | 404.6 | 4.4 | 8.5 | 211 |
 
-The singleton stays still by design. WebGL object counts held steady across 20 switches. Post-GC JS heap grew from 3.55 to 3.84 MB. Large graphs fall short of the interaction target on SwiftShader and many nodes can share a glyph cell. Use zoom and Research for individual records. Physical GPU performance, long-duration memory behaviour, other browser engines, real mobile devices and production traffic remain unverified.
+The singleton stays still by design. WebGL object counts held steady across 20 switches. Post-GC JS heap grew from 3.58 to 3.87 MB. Large graphs fall short of the interaction target on SwiftShader and many nodes can share a glyph cell. Use zoom and Research for individual records. Long-duration memory behaviour, other browser engines, real mobile devices and production traffic remain unverified.
 
 ### Build and validation
 
-- 228 Python tests passed with disposable PostgreSQL 16. All 18 Vitest tests, Svelte checks, formatting checks, both Playwright operator suites and the visual and performance run passed.
-- The production build totaled 287,550 bytes including font files and licenses. JavaScript measured 109.59 kB (42.57 kB gzip), CSS 21.03 kB (5.33 kB gzip) and the layout worker 3.32 kB.
-- Both local Podman images served the index and 13 assets as UID 65532 with a read-only filesystem, loopback networking and no Node runtime. The smoke check used the actual HTTP handler. It did not exercise cluster TLS or the live reverse proxy.
+- 228 Python tests passed with disposable PostgreSQL 16. All 20 Vitest tests, Svelte checks, formatting checks, both Playwright operator suites and the visual and performance run passed.
+- The production build totaled 296,126 bytes including font files and licenses. The main script measured 111.99 kB (43.71 kB gzip), the optional WebGPU module 6.24 kB (2.87 kB gzip), CSS 21.03 kB (5.33 kB gzip) and the layout worker 3.26 kB.
+- Both local Podman images served the index and 14 assets as UID 65532 with a read-only filesystem, loopback networking and no Node runtime. The smoke check used the actual HTTP handler. It did not exercise cluster TLS or the live reverse proxy.
 - Deployment remains a separate release decision. No campaign, allowance, subscription, live Kubernetes resource or GitOps pin was changed.
