@@ -171,12 +171,12 @@ The [operator handoff](controller-validation.md#operator-handoff-on-22-december)
 - [x] **Dendrite.** Investigate the missing historical GPU attempt without resubmitting it. Retain unresolved status if proof is unavailable. The accepted branch transition is verified. Review objective, budget, thresholds, paired seeds and independent confirmation before autonomous trials.
 - [x] **Both products.** Follow [campaign onboarding](campaign-onboarding.md). Verify dedicated keys, package and image digests, scope, protected inputs, positive and negative controls, backups and rollback ownership. Activate reviewed evaluator packages while paused. Preserve import reports. Never recreate campaigns to clear blockers.
 - [x] **Upgrade rehearsal.** Follow the [validation matrix](controller-validation.md) with two disposable campaigns on the production execution path. Hold one evaluation in flight and one completed turn before settlement. Upgrade A to B through Argo, verify one writer, original execution identities, single settlement and subsequent planning on B. Repeat with paused, exhausted and incompatible campaigns. Roll back to A and compare Git refs, evidence and spend. Restore separately from off-node backup.
-- [ ] **Live canaries.** Present each owner with the exact import report, objective, policy digest, models, budget, effective allowance, resource limits and proposed single trial. Obtain separate approval for each campaign. Verify actual receipts, evidence, Git state and pause at the trial limit. Obtain authorization for continuing research. Observe the next compatible upgrade under approved work.
+- [x] **Live canaries and synthetic upgrade.** Present each owner with the exact import report, objective, policy digest, models, budget, effective allowance, resource limits and proposed single trial. Obtain separate approval for each campaign. Verify actual receipts, evidence, Git state and pause at the trial limit. Use the owner-approved synthetic campaigns for the in-flight upgrade check. Require separate authorization before continuing product research.
 
 The [first live trials](qualification-2026-12-22.md#first-live-trials)
 verified one accepted patch and one rejection, matching usage receipts,
 remote Git state and automatic pauses. Neither campaign has continuing
-approval. The upgrade under continuing approved work remains open.
+approval. The [synthetic upgrade and rollback](qualification-2026-12-22.md#in-flight-synthetic-upgrade) passed with the previous and current production releases.
 
 The [release rehearsal](controller-validation.md#release-evidence-for-fab8494) passed
 with two separate checks. Argo replaced Deployments during fixture Jobs.

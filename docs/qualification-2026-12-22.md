@@ -178,3 +178,34 @@ checksums verified. The live controller was replaced after grading drained.
 Argo reported Synced and Healthy. Chrome loaded both research views.
 Both campaigns remained paused with unchanged spend, no blockers and no
 active approvals. This upgrade did not exercise live in-flight work.
+
+## In-flight synthetic upgrade
+
+The owner chose synthetic campaigns for the remaining upgrade check.
+In two disposable namespaces, Argo replaced the previous controller
+(`9a51a2a`) with the current production version (`a320ac0`) and rolled back.
+The run used the homelab `tests/mounted-upgrade` harness at `450bfac`
+with controller and transfer images pinned to the corresponding releases.
+Deterministic offline agents and a sealed lookup grader used only synthetic
+data and local Git remotes. No Job mounted a subscription profile.
+
+- Alpha's original grader (`fc674db9`) survived the upgrade. Beta's
+  worker result (`28cbc718`) was collected before replacement and settled
+  exactly once afterwards.
+- Gamma planned on the new controller. Its grader (`a86d0f21`) was running
+  during rollback and the original operation completed on the previous release.
+- Three leader generations each held the writer lock exclusively. Nine
+  role Jobs and eighteen transfer Jobs completed. Six synthetic usage
+  receipts and three single-commit research advances matched the original
+  Jobs. All three campaigns paused. Paused, incompatible and exhausted
+  controls incurred no new charges.
+- An isolated PostgreSQL restore matched campaign balances, operation and
+  Job identities, receipts, manifest hashes, results and evidence. All 36
+  artifact hashes verified. Three off-node Git bundles passed `git fsck`
+  with the expected main and research refs.
+
+Production stayed on `a320ac0`. Both product campaigns remained paused
+with unchanged balances and evidence. This rehearsal consumed zero
+subscription tokens. Production GitOps still drains active Jobs before
+changing release pins.
+The temporary Argo Application, two namespaces and all 20 volumes were removed.
