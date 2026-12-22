@@ -25,6 +25,9 @@ def campaigns(db):
         row["synthetic"] = row["name"] in demos
         if row["mode"] == "subscription":
             row["eligible"] = live.ready(row)
+            row["upstream"] = db.execute(
+                "SELECT * FROM arc_upstream WHERE campaign=%s", (row["name"],)
+            ).fetchone()
             try:
                 policy = live.policy(row)
                 if "resource_ceiling" in policy:

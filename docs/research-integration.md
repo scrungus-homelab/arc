@@ -2,6 +2,36 @@
 
 Each registered campaign has one persistent accepted tip and one GitHub branch named `arc/research`. Give a repository a single writing campaign. Workers receive a snapshot without Git history, credentials or push access. The controller owns Git operations and PR creation.
 
+## Kubernetes coordinator candidate
+
+The mounted controller polls at the first planning reservation after approval
+or resume and before each subsequent planning turn. A paused or blocked
+campaign does no remote work. The controller checks the research tip, compares
+the last observed and reviewed main tips with current history and records the
+merge base separately. It stops if ancestry cannot be established within
+512 commits or if multiple merge bases make integration ambiguous. The
+dashboard shows the latest observation time. The diff covers only approved
+paths and excludes changes already integrated on the research branch.
+
+The mastermind can submit one object in `.arc-actions.json` with a `kind`
+from the table below, the observed `main` SHA and a rationale in `body`.
+A defer decision leaves main pending. The other three choices consume the
+normal worker reservation. ARC requires every differing target path and
+rejects unrelated edits. Merge requires exact upstream bytes. Adapt permits
+replacement content on the target paths. Delegate is restricted to one
+conflicting target. A path modified on both sides is conservatively considered
+a conflict even when individual hunks might merge cleanly.
+
+Truncated changes, unsupported file types, edits outside the reviewed scope
+and package changes cannot be auto-integrated. Review them independently.
+Only a passing fresh evaluation can lead to a two-parent commit. The controller
+checks main again before pushing to the leased research ref. A remote change
+after the last check is still possible. Recheck both refs during promotion.
+A lost response is reconciled by comparing the expected remote SHA without
+repeating the push. The production draft PR path is still pending.
+
+## Local Research interface
+
 Bind a Research instance to a campaign with a trusted grade callback, repository and remote.
 
 The first publication expects a missing research branch or the exact local tip. A conflicting remote, rewritten upstream history or missing registration on a bound campaign stops execution. Preserve the accepted directory with the campaign database. It contains the object store, accepted jobs, receipts, upstream decisions and publication state. Restore them together after a failure.

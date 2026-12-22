@@ -77,6 +77,16 @@ function draw(data) {
       add(history,"small","Snapshot "+c.source_digest);
     }
     if(c.mode==="subscription") {
+      if(c.upstream) {
+        const git=add(card,"details");
+        git.dataset.name=c.name+"-git";
+        git.open=opened.has(git.dataset.name);
+        const u=c.upstream;
+        add(git,"summary",u.observed===u.integrated?"Main integrated at last check":"Pending changes on main");
+        for(const field of ["observed","reviewed","integrated","research","action"]) add(git,"div",field+" · "+(u[field]||"none"));
+        if(u.package_changed) add(git,"p","Upstream package changed. Activation requires independent review.","warning");
+        add(git,"small","Last check "+new Date(u.updated).toLocaleString());
+      }
       if(c.capacity) {
         const panel=add(card,"details");
         panel.dataset.name=c.name+"-limits";

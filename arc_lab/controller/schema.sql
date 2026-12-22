@@ -226,3 +226,14 @@ CREATE TABLE IF NOT EXISTS arc_gpu_event (
     observed timestamptz NOT NULL DEFAULT clock_timestamp(),
     PRIMARY KEY (operation,phase)
 );
+
+CREATE TABLE IF NOT EXISTS arc_upstream (
+    campaign text PRIMARY KEY REFERENCES arc_campaign,
+    observed text NOT NULL,
+    reviewed text,
+    integrated text NOT NULL,
+    research text NOT NULL,
+    package_changed boolean NOT NULL,
+    action text,
+    updated timestamptz NOT NULL DEFAULT now()
+);

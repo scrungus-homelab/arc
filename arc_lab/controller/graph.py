@@ -22,7 +22,7 @@ def node(
     confidence="interpretation",
     status="recorded",
     evidence=None,
-    metadata=None
+    metadata=None,
 ):
     return db.execute(
         """INSERT INTO arc_node(campaign,kind,title,body,author,operation,confidence,status,evidence,metadata)
@@ -243,7 +243,7 @@ def view(
     limit=50,
     *,
     dashboard=True,
-    frontier_offset=0
+    frontier_offset=0,
 ):
     c = db.execute(
         "SELECT config,budget,spent,ceiling FROM arc_campaign WHERE name=%s",
@@ -427,7 +427,60 @@ def capture(db, w, role, result):
     for item in proposals[:128]:
         try:
             with db.transaction():
-                if role == "mastermind" and item.get("kind") == "conclude":
+                if role == "mastermind" and item.get("kind") in (
+                    "upstream:defer",
+                    "upstream:merge",
+                    "upstream:adapt",
+                    "upstream:delegate",
+                ):
+                    snapshot = w["spec"]["snapshot"]
+                    choice = item["kind"].split(":")[1]
+                    reason = item["body"].strip()
+                    if (
+                        not reason
+                        or len(reason) > 2000
+                        or not snapshot["pending"]
+                        or item["main"] != snapshot["main"]
+                    ):
+                        raise ValueError("invalid upstream decision")
+                    if choice != "defer" and (
+                        snapshot["truncated"]
+                        or snapshot["outside_scope"]
+                        or snapshot["package_changed"]
+                        or not snapshot["targets"]
+                        or (choice == "merge" and snapshot["conflicts"])
+                        or (
+                            choice == "delegate"
+                            and (
+                                len(snapshot["conflicts"]) != 1
+                                or len(snapshot["targets"]) != 1
+                            )
+                        )
+                    ):
+                        raise ValueError("unsupported upstream scope")
+                    if db.execute(
+                        "SELECT 1 FROM arc_node WHERE operation=%s AND metadata ? 'upstream_action'",
+                        (op,),
+                    ).fetchone():
+                        raise ValueError("multiple upstream decisions")
+                    if not db.execute(
+                        """UPDATE arc_upstream SET reviewed=observed,action=%s,updated=now()
+                        WHERE campaign=%s AND observed=%s AND research=%s RETURNING campaign""",
+                        (choice, campaign, item["main"], snapshot["base"]),
+                    ).fetchone():
+                        raise ValueError("stale upstream decision")
+                    decision = node(
+                        db,
+                        campaign,
+                        "decision",
+                        "Upstream " + choice,
+                        reason,
+                        author=role,
+                        operation=op,
+                        metadata=dict(main=item["main"], upstream_action=choice),
+                    )
+                    edge(db, campaign, decision, key, "derived_from")
+                elif role == "mastermind" and item.get("kind") == "conclude":
                     end = node(
                         db,
                         campaign,

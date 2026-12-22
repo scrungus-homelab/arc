@@ -1,5 +1,6 @@
 """Bare Git operations. No checkout, hooks, submodules or product code on the controller."""
 
+import hashlib
 import re
 import subprocess
 import tempfile
@@ -153,39 +154,95 @@ class Repository:
         _check_tree(files, exact, prefixes)
         return files
 
-    def snapshot(self, base, paths):
+    def snapshot(self, base, paths, previous=None):
         heads = self.heads()
         if heads.get(BRANCH) != base or not base:
             raise ValueError("research branch moved")
         main = heads["refs/heads/main"]
-        self.git("fetch", "--no-tags", "--depth=1", self.remote, base, main)
+        # Bound the walk. An unresolved ancestry check requires manual review.
+        self.git("fetch", "--no-tags", "--depth=512", self.remote, base, main)
+        roots = self.git("merge-base", "--all", main, base).decode().splitlines()
+        if len(roots) != 1:
+            raise ValueError("ambiguous integration base")
+        integrated = roots[0]
+        if previous:
+            for key in ("observed", "reviewed", "integrated"):
+                old = previous.get(key)
+                if old and self.git("merge-base", old, main).decode().strip() != old:
+                    raise ValueError("main history rewritten")
+            if (
+                self.git("merge-base", previous["integrated"], integrated)
+                .decode()
+                .strip()
+                != previous["integrated"]
+            ):
+                raise ValueError("lost research ancestry")
         files = self._files(base, paths)
-        # An exact file on research may have become a directory on main.
-        # Git's recursive diff would otherwise disclose unreviewed descendants.
-        if main != base:
-            self._files(main, paths)
+        before = self._files(integrated, paths)
+        incoming = self._files(main, paths)
+        changed = sorted(
+            k
+            for k in incoming.keys() | before.keys()
+            if incoming.get(k) != before.get(k)
+        )
+        conflicts = [
+            k for k in changed if files.get(k) not in (before.get(k), incoming.get(k))
+        ]
+        package_changed = bool(
+            self.git(
+                "diff", "--no-renames", "--name-only", integrated, main, "--", ".arc/"
+            )
+        )
+        outside = bool(
+            self.git(
+                "diff",
+                "--no-renames",
+                "--name-only",
+                integrated,
+                main,
+                "--",
+                ".",
+                *[":(exclude,literal)" + p.rstrip("/") for p in paths],
+            )
+        )
         diff = self.git(
             "diff",
             "--no-renames",
             "--no-ext-diff",
             "--no-textconv",
-            base,
+            integrated,
             main,
             "--",
             *paths,
         )
+        reviewed = previous.get("reviewed") if previous else None
         return dict(
             base=base,
             main=main,
             files=files,
+            integrated=integrated,
+            reviewed=reviewed,
+            pending=main != integrated,
+            previous_action=previous.get("action") if previous else None,
+            package_changed=package_changed,
+            outside_scope=outside,
+            conflicts=conflicts[:32],
+            changed=changed[:32],
+            targets={
+                k: hashlib.sha256(incoming[k].encode()).hexdigest()
+                if k in incoming
+                else None
+                for k in changed[:32]
+                if files.get(k) != incoming.get(k)
+            },
             upstream=diff[:8192].decode(errors="replace"),
-            truncated=len(diff) > 8192,
+            truncated=len(diff) > 8192 or len(changed) > 32,
         )
 
     def commit(self, base, path, content, op, timestamp):
         return self.commit_changes(base, {path: content}, op, timestamp)
 
-    def commit_changes(self, base, changes, operation, stamp):
+    def commit_changes(self, base, changes, operation, stamp, *, upstream=None):
         """Reconstruct a validated delta in a fresh index, without moving any ref.
 
         The caller must validate against campaign paths before grading and publication.
@@ -197,6 +254,12 @@ class Repository:
             raise ValueError("invalid or empty changes")
         paths = sorted(_path(path) for path in changes)
         self.git("fetch", "--depth=1", "--no-tags", self.remote, base)
+        parents = ["-p", base]
+        if upstream:
+            if not re.fullmatch("[0-9a-f]{40}", upstream) or upstream == base:
+                raise ValueError("invalid upstream parent")
+            self.git("fetch", "--depth=1", "--no-tags", self.remote, upstream)
+            parents.extend(["-p", upstream])
         original = self._files(base, paths)
         expected = validate_changes(original, changes, paths)
         self.git("read-tree", base)
@@ -238,9 +301,7 @@ class Repository:
                 }
             )
         return (
-            self.git(
-                "commit-tree", tree, "-p", base, "-m", "ARC trial " + str(operation)
-            )
+            self.git("commit-tree", tree, *parents, "-m", "ARC trial " + str(operation))
             .decode()
             .strip()
         )

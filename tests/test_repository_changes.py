@@ -1,12 +1,12 @@
 import hashlib
-import zlib
 import json
 import os
-from pathlib import Path
 import runpy
 import subprocess
 import tempfile
 import unittest
+import zlib
+from pathlib import Path
 
 from arc_lab.controller.repository import BRANCH, Repository, validate_changes
 
@@ -55,6 +55,48 @@ class RepositoryChanges(unittest.TestCase):
         return Repository(
             root, str(self.remote), dict(PATH=os.environ["PATH"], HOME=root)
         )
+
+    def test_upstream_poll(self):
+        (self.remote / "lookup.txt").write_text("main-only\n")
+        self.git(
+            "-c",
+            "user.name=T",
+            "-c",
+            "user.email=t@test",
+            "commit",
+            "-qam",
+            "main change",
+        )
+        view = self.repo.snapshot(self.base, SCOPE)
+        self.assertEqual(view["integrated"], self.base)
+        self.assertEqual(view["changed"], ["lookup.txt"])
+        self.assertFalse(view["outside_scope"])
+        self.assertIn("main-only", view["upstream"])
+        prev = dict(
+            observed=view["main"],
+            reviewed=view["main"],
+            integrated=self.base,
+            action="defer",
+        )
+        (self.remote / ".arc").mkdir()
+        (self.remote / ".arc" / "project.py").write_text("private marker")
+        self.git("add", ".arc")
+        self.git(
+            "-c",
+            "user.name=T",
+            "-c",
+            "user.email=t@test",
+            "commit",
+            "-qm",
+            "package change",
+        )
+        view = self.repo.snapshot(self.base, SCOPE, prev)
+        self.assertTrue(view["outside_scope"] and view["package_changed"])
+        self.assertNotIn("private marker", str(view))
+        self.assertEqual(view["reviewed"], prev["observed"])
+        self.git("update-ref", "refs/heads/main", self.base)
+        with self.assertRaises((ValueError, subprocess.CalledProcessError)):
+            self.repo.snapshot(self.base, SCOPE, prev)
 
     def test_independent_grade_and_reconstruct(self):
         snap = self.repo.snapshot(self.base, SCOPE)

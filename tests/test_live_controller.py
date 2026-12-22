@@ -49,6 +49,14 @@ class Jobs:
                 if req["role"] == "mastermind"
                 else dict(report="indexed", changes={"lookup.txt": "indexed\n"})
             )
+            if req["role"] == "mastermind" and hasattr(self, "choice"):
+                value["actions"] = [
+                    dict(
+                        kind="upstream:" + self.choice,
+                        main=req["packet"]["snapshot"]["main"],
+                        body="review change",
+                    )
+                ]
             r.update(
                 value=value,
                 input_tokens=2,
@@ -69,9 +77,8 @@ class Research(unittest.TestCase):
     def setUp(self):
         from contextlib import contextmanager
 
-        from arc_lab.controller.repository import Repository
-
         from arc_lab.controller.live import Live
+        from arc_lab.controller.repository import Repository
 
         base.Controller.setUp(self)
         temp = tempfile.TemporaryDirectory()
@@ -81,6 +88,7 @@ class Research(unittest.TestCase):
         def git(*args):
             return subprocess.check_output(["git", "-C", repo, *args]).decode().strip()
 
+        self.repo_path = Path(repo)
         self.git = git
         git("init", "-q", "-b", "main")
         Path(repo, "lookup.txt").write_text("linear\n")
@@ -153,6 +161,91 @@ class Research(unittest.TestCase):
         self.assertEqual(self.git("show", "arc/research:lookup.txt"), "indexed")
         self.assertEqual(self.git("show", "main:lookup.txt"), "linear")
         self.assertEqual(self.control.campaigns(self.db)[0]["spent"], 6)
+
+    def move_main(self, content):
+        (self.repo_path / "lookup.txt").write_text(content)
+        self.git(
+            "-c",
+            "user.name=T",
+            "-c",
+            "user.email=t@test",
+            "commit",
+            "-qam",
+            "main update",
+        )
+        return self.git("rev-parse", "HEAD")
+
+    def upstream(self, choice, content):
+        self.runtime.choice = choice
+        main = self.move_main(content)
+        self.run_cycle()
+        row = self.control.campaigns(self.db)[0]["upstream"]
+        self.assertEqual(row["observed"], main)
+        self.assertEqual(row["reviewed"], main)
+        self.assertEqual(row["action"], choice)
+        self.assertEqual(self.git("rev-parse", "main"), main)
+        if choice == "defer":
+            self.assertEqual(row["integrated"], self.tip)
+            self.assertEqual(self.git("rev-parse", "arc/research"), self.tip)
+            self.assertEqual(len(self.runtime.sent), 1)
+        else:
+            self.assertEqual(self.work()["state"], "finished")
+            self.assertEqual(row["integrated"], main)
+            self.assertEqual(self.git("rev-parse", "arc/research^2"), main)
+            self.assertEqual(self.git("show", "arc/research:lookup.txt"), "indexed")
+            self.assertEqual(len(self.runtime.sent), 3)
+
+    def test_lost_publication_response(self):
+        from arc_lab.controller.repository import Repository
+
+        publish = Repository.publish
+        pushes = []
+
+        def dropped(repo, base, candidate):
+            pushes.append(candidate)
+            publish(repo, base, candidate)
+            raise subprocess.TimeoutExpired("push", 45)
+
+        with patch.object(Repository, "publish", dropped):
+            self.upstream("merge", "indexed\n")
+        self.assertEqual(pushes, [self.git("rev-parse", "arc/research")])
+
+    def test_upstream_wrong_merge_bytes(self):
+        self.runtime.choice = "merge"
+        self.move_main("not the worker result\n")
+        self.run_cycle()
+        self.assertEqual(self.work()["state"], "failed")
+        self.assertEqual(self.git("rev-parse", "arc/research"), self.tip)
+        self.assertEqual(len(self.runtime.sent), 2)
+
+    def test_upstream_merge(self):
+        self.upstream("merge", "indexed\n")
+
+    def test_upstream_adapt(self):
+        self.upstream("adapt", "new lookup\n")
+
+    def test_upstream_defer(self):
+        self.upstream("defer", "pending\n")
+
+    def test_upstream_delegate(self):
+        self.git("switch", "-q", "arc/research")
+        self.tip = self.move_main("different research\n")
+        self.git("switch", "-q", "main")
+        self.p["base"] = self.tip
+        os.environ["ARC_CAMPAIGNS"] = json.dumps({"demo": self.p})
+        self.change("pause", revision=2)
+        self.change("approve", revision=3)
+        self.upstream("delegate", "different upstream\n")
+
+    def test_stale_main_before_publish(self):
+        self.runtime.pending = True
+        for _ in range(3):
+            self.leader.tick()
+        self.move_main("changed while busy\n")
+        self.runtime.pending = False
+        self.run_cycle()
+        self.assertEqual(self.git("rev-parse", "arc/research"), self.tip)
+        self.assertEqual(self.work()["state"], "finished")
 
     def test_resource_policy(self):
         self.change("pause", revision=2)

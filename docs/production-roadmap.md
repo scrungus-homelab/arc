@@ -92,9 +92,17 @@ an isolated mounted GPU run and the restart rehearsal remain open.
 
 ### 2.1 Upstream changes and product promotion
 
-- [ ] Reuse [research integration](research-integration.md) in the production coordinator. Poll product main on resume and before planning. Persist observed, reviewed and integrated tips separately. Show pending changes, conflicts and package changes to the mastermind. Review package activation independently.
-- [ ] Support clean merge, scoped adaptation, metered conflict delegation and explicit deferral. Use the existing worker patch acceptance path. Keep deferred changes visible. Stop on rewritten history, missing evidence or a competing writer.
+- [x] Reuse [research integration](research-integration.md) in the production coordinator. Poll product main on resume and before planning. Persist observed, reviewed and integrated tips separately. Show pending changes, conflicts and package changes to the mastermind. Review package activation independently.
+- [x] Support clean merge, scoped adaptation, metered conflict delegation and explicit deferral. Use the existing worker patch acceptance path. Keep deferred changes visible. Stop on rewritten history, missing evidence or a competing writer.
 - [ ] Maintain one writer and one persistent `arc/research` branch per product. Journal publication intent and reconcile the expected remote SHA after interruption. For promotion, rerun checks and benchmarks against current main, freeze a snapshot and open one evidence-linked draft PR. Provision narrowly scoped PR authorization separately from SSH deploy keys. Require human review for product main.
+
+**Development evidence, 22 December.** The Linux suite passed 188 tests with
+PostgreSQL. The coordinator tests exercised all four choices against disposable
+Git remotes, rejected incorrect merge bytes, withheld a stale result and
+recovered a lost publication response with one push. Repository tests covered
+rewrites and package exclusion. See [scope limits](research-integration.md#kubernetes-coordinator-candidate).
+No product branch was written. Draft PR credentials, benchmark qualification
+and proposal reconciliation remain open.
 
 **Pass when** disposable remotes exercise all four choices, a changed upstream invalidates stale evidence, and interrupted publication or PR creation produces no duplicate commit or proposal.
 
