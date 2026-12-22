@@ -8,6 +8,7 @@ Use this directory for design decisions that need review before implementation. 
 | --- | --- | --- | --- |
 | 0001 | [Adaptive evaluators with a protected research objective](0001-adaptive-evaluators.md) | Proposed | Endorse the trust boundaries and begin the synthetic measurement-only milestone. |
 | 0002 | [Curated campaign knowledge with pluggable backends](0002-campaign-knowledge.md) | Proposed | Share worker observations within a campaign, curate claims through pluggable backends and explore optional deterministic replay. |
+| 0003 | [Concurrent autonomous research](0003-concurrent-research.md) | Proposed | Keep one mastermind per campaign and let independent workers and evaluators progress without waiting for a whole round. |
 
 ## Writing a proposal
 
