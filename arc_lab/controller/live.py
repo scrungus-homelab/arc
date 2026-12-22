@@ -258,17 +258,28 @@ def finish(db, w, c, report):
         "UPDATE arc_work SET state='finished',evidence=%s,updated=now() WHERE operation=%s",
         (key, w["operation"]),
     )
+    if report.get("idle"):
+        db.execute(
+            """UPDATE arc_work SET spec=spec||'{"concluded":true}'::jsonb
+                   WHERE operation=%s""",
+            (w["operation"],),
+        )
     count = db.execute(
-        """SELECT count(*) AS n FROM arc_work WHERE campaign=%s AND state='finished'
+        """SELECT count(*) AS n,bool_or(spec->>'concluded'='true') AS concluded FROM arc_work WHERE campaign=%s AND state='finished'
         AND spec->>'revision'=%s""",
         (c["name"], str(spec["revision"])),
-    ).fetchone()["n"]
+    ).fetchone()
     current = db.execute(
         "SELECT spent FROM arc_campaign WHERE name=%s", (c["name"],)
     ).fetchone()
-    done = (
-        report.get("idle", False)
-        or count >= spec["config"]["turns"]
+    pending = db.execute(
+        """SELECT 1 FROM arc_work WHERE campaign=%s
+        AND state IN ('reserved','dispatching','submitted') LIMIT 1""",
+        (c["name"],),
+    ).fetchone()
+    done = not pending and (
+        bool(count["concluded"])
+        or count["n"] >= spec["config"]["turns"]
         or remaining(dict(c, spent=current["spent"])) < 2 * spec["live"]["reserve"]
     )
     state = "paused" if done and c["desired"] == "running" else c["desired"]

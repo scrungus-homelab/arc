@@ -247,7 +247,13 @@ class Coordinator:
                     AND (NOT w.evaluating OR w.state='unknown') AND w.state NOT IN ('finished','failed'))
                 AND (mode='fixture' OR (
                     NOT EXISTS (SELECT FROM arc_cursor x WHERE x.campaign=c.name AND x.approval=c.approved
-                       AND NOT EXISTS (SELECT FROM arc_node n WHERE n.campaign=c.name AND n.id>x.seen))
+                       AND NOT EXISTS (SELECT FROM arc_node n WHERE n.campaign=c.name AND n.id>x.seen
+                            AND (n.author<>'mastermind' OR n.kind='recall')))
+                    AND NOT EXISTS (SELECT FROM arc_work w WHERE w.campaign=c.name
+                        AND w.evaluating AND w.state='submitted'
+                        AND (least(c.budget,c.ceiling)-c.spent < 2*(w.spec->'live'->>'reserve')::numeric
+                         OR EXISTS (SELECT FROM arc_work closed WHERE closed.campaign=c.name
+                            AND closed.spec->>'revision'=c.approved::text AND closed.spec->>'concluded'='true')))
                     AND (SELECT count(*) FROM arc_work w WHERE w.campaign=c.name
                        AND w.spec->>'revision'=c.approved::text AND w.state<>'failed') < (config->>'turns')::bigint
                     AND NOT EXISTS (SELECT FROM arc_review r JOIN arc_work w USING(operation)
@@ -287,6 +293,7 @@ class Coordinator:
                 spec.pop("cost")
                 spec.pop("executor")
                 spec["live"] = live.policy(row)
+                spec["director_version"] = 1
             elif row["config"]["model"] == "native-sandbox":
                 agent = getattr(self.backend, "agent", None)
                 if agent is None:

@@ -509,7 +509,9 @@ def wake(db, c):
     """Consume all prior events atomically with the durable operation reservation."""
     name = c["name"]
     latest = db.execute(
-        "SELECT coalesce(max(id),0) AS id FROM arc_node WHERE campaign=%s", (name,)
+        """SELECT coalesce(max(id),0) AS id FROM arc_node WHERE campaign=%s
+           AND (author<>'mastermind' OR kind='recall')""",
+        (name,),
     ).fetchone()["id"]
     return db.execute(
         """INSERT INTO arc_cursor(campaign,seen,approval) VALUES (%s,%s,%s)

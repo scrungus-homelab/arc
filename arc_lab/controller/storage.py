@@ -15,6 +15,12 @@ def migrate(db):
     with db.transaction():
         db.execute("SELECT pg_advisory_xact_lock(12401653)")
         db.execute(Path(__file__).with_name("schema.sql").read_text())
+        if db.execute(
+            """SELECT 1 FROM arc_work WHERE spec ? 'live'
+                AND spec->>'director_version' IS DISTINCT FROM '1'
+                AND state IN ('reserved','dispatching','submitted') LIMIT 1"""
+        ).fetchone():
+            raise ValueError("drain legacy subscription work before migrating")
         if db.execute("SELECT version FROM arc_version").fetchone()["version"] != 1:
             raise ValueError("unsupported controller schema")
 
