@@ -79,6 +79,13 @@ class Cluster:
             }
         }
         _, _, record = live.Jobs().observe(legacy, self.sent[key])
+        if "promotion" in request and not getattr(self, "smoke", False):
+            record["evidence"] = dict(
+                comparison=request["promotion"]["comparison"],
+                checks_passed=True,
+                baseline=dict(ms=10),
+                candidate=dict(ms=7),
+            )
         if "seed_batch" in request:
             record.update(
                 verdict="measured",
@@ -130,6 +137,128 @@ class Mounted(unittest.TestCase):
         self.change("pause", revision=2)
         self.change("approve", revision=3)
         self.runtime = self.jobs.live.agent = self.jobs.live.evaluator = Cluster()
+
+    def benchmark(self, stale=False, smoke=False):
+        from argparse import Namespace
+        from arc_lab.controller import enrollment, qualification, storage
+
+        self.p["promotion_criteria"] = dict(min_gain=0.15)
+        os.environ["ARC_CAMPAIGNS"] = json.dumps({"demo": self.p})
+        os.environ["ARC_RELEASE"] = "test"
+        self.change("pause", revision=4)
+        self.change("approve", revision=5)
+        self.runtime.lost = False
+        for _ in range(30):
+            self.leader.tick()
+        self.assertEqual(self.work()["state"], "finished")
+        tip = self.git("rev-parse", "arc/research")
+        refs = dict(repository="owner/demo", main=self.tip, research=tip)
+        with (
+            patch.object(enrollment, "verify", return_value=refs),
+            patch.object(enrollment, "open_repository", self.jobs.live.repository),
+        ):
+            check = enrollment.promotion_check(self.db, "demo")
+            args = Namespace(
+                name="demo",
+                reason="review",
+                revision=check["revision"],
+                comparison="bad",
+            )
+            with self.assertRaises(ValueError):
+                qualification.request(self.db, args)
+            args.comparison = check["comparison"]
+            work = qualification.request(self.db, args)
+            self.assertEqual(work, qualification.request(self.db, args))
+            self.runtime.lost = True
+            self.runtime.smoke = smoke
+            for _ in range(3):
+                self.leader.tick()
+            self.assertEqual(len(self.runtime.sent), 4)
+            if stale:
+                live.Research.move_main(self, "new baseline\n")
+            self.db.close()
+            self.db = self.connection()
+            storage.migrate(self.db)
+            self.leader = self.control.Coordinator(self.db, "new", self.jobs)
+            for _ in range(6):
+                self.leader.tick()
+            done = qualification.request(self.db, args)
+            self.assertEqual(done["state"], "finished")
+            self.assertEqual(work["operation"], done["operation"])
+            result = self.db.execute(
+                "SELECT result FROM arc_review WHERE operation=%s", (done["operation"],)
+            ).fetchone()["result"]
+            self.assertEqual(result["qualified"], not (stale or smoke))
+            self.assertEqual(len(self.runtime.sent), 4)
+            self.assertEqual(self.git("rev-parse", "arc/research"), tip)
+            self.assertEqual(self.git("branch", "--list", "arc/proposal-*"), "")
+            c = self.control.campaigns(self.db)[0]
+            self.assertEqual((c["desired"], c["spent"]), ("paused", 6))
+            self.assertEqual(c["benchmark"]["qualified"], not (stale or smoke))
+            after = enrollment.promotion_check(self.db, "demo")
+            expected = (
+                "blocked" if stale else "not_qualified" if smoke else "review_required"
+            )
+            self.assertEqual(after["stage"], expected)
+            self.assertFalse(after["publishable"])
+            if not stale and not smoke:
+                self.draft(args, after)
+
+    def draft(self, args, check):
+        from arc_lab.controller import proposals
+
+        args.receipt = check["benchmark_receipt"]
+        records = []
+        posts = []
+
+        def github(query="", data=None):
+            if not data:
+                return records
+            posts.append(data)
+            repo = dict(full_name="owner/demo")
+            records.append(
+                dict(
+                    number=42,
+                    draft=data["draft"],
+                    state="open",
+                    body=data["body"],
+                    base=dict(repo=repo, ref=data["base"], sha=self.tip),
+                    head=dict(repo=repo, ref=data["head"], sha=check["research"]),
+                )
+            )
+            raise OSError("response lost")
+
+        with (
+            patch.dict(os.environ, ARC_ORIGIN="https://arc.invalid"),
+            patch.object(proposals, "Pulls") as api,
+        ):
+            api.return_value.call.side_effect = github
+            with self.assertRaises(OSError):
+                proposals.publish(self.db, args)
+            saved = records.pop()
+            with self.assertRaises(ValueError):
+                proposals.publish(self.db, args)
+            records.append(saved)
+            for _ in range(2):
+                self.assertEqual(
+                    proposals.publish(self.db, args)["url"],
+                    "https://github.com/owner/demo/pull/42",
+                )
+            saved["draft"] = False
+            with self.assertRaises(ValueError):
+                proposals.publish(self.db, args)
+            self.assertEqual(len(posts), 1)
+            self.assertEqual(self.git("rev-parse", "main"), self.tip)
+            self.assertEqual(self.git("rev-parse", posts[0]["head"]), check["research"])
+
+    def test_recover_benchmark(self):
+        self.benchmark()
+
+    def test_stale_benchmark(self):
+        self.benchmark(stale=True)
+
+    def test_smoke_only_benchmark(self):
+        self.benchmark(smoke=True)
 
     def test_resume_seed_batches(self):
         from arc_lab.controller import capacity, storage

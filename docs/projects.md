@@ -114,3 +114,25 @@ Only the controller authorizes the next Job. Recovery continues from the
 stored batch after replacement. A missing Job, changed seed, bad receipt or
 uncertain result requires review. A pause stops further batches after the
 current measurement. It does not grant permission to replay any measurement.
+
+## Promotion benchmarks
+
+A promotion is a new mounted grade operation with the original accepted
+worker attempt as its provenance. The controller verifies that attempt
+against the campaign acceptance record. The new workspace contains a fresh
+snapshot of current main and the entire validated delta to the research tip.
+It reuses no worker files. Both manifest base and main identify current main.
+
+The grade request adds `promotion.comparison` and `promotion.research`.
+Its criteria come from the separately reviewed `promotion_criteria` policy.
+Run the protected checks and a fresh baseline and candidate benchmark in the
+same evaluator. Enforce the reviewed thresholds in the product evaluator.
+Return `verdict="passed"` only if all checks and thresholds pass. The evidence
+must include the original `comparison`, boolean `checks_passed` and nonempty
+`baseline` and `candidate` measurement objects. Include units, paired seeds and
+environment information appropriate to the project. Keep secrets and source
+files out of evidence. Unsupported evaluators must fail closed.
+
+A measured result alone cannot qualify a proposal. Independent seed batches
+are measurement-only and cannot use this path. Drain director version 3
+operations before rolling back to a controller without promotion support.

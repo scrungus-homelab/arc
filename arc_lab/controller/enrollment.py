@@ -217,7 +217,7 @@ def bind_package(db, args):
         return dict(name=args.name, package=args.package, revision=args.revision + 1)
 
 
-def promotion_check(db, name):
+def promotion_check(db, name, *, inputs=None):
     """Read-only review of the full delta. This never grants publication authority."""
     from .. import promotion
     from .repository import validate_changes
@@ -238,7 +238,7 @@ def promotion_check(db, name):
     policy = live.policy(c)
     main, tip = refs["main"], refs["research"]
     accepted = db.execute(
-        """SELECT n.body,w.spec,w.evidence FROM arc_node n
+        """SELECT n.body,w.spec,w.evidence,w.operation FROM arc_node n
         JOIN arc_work w ON n.operation=w.operation AND n.campaign=w.campaign
         WHERE n.campaign=%s AND n.kind='acceptance' AND n.author='controller'
           AND w.state='finished' ORDER BY n.id DESC LIMIT 1""",
@@ -277,7 +277,14 @@ def promotion_check(db, name):
         ):
             raise ValueError("proposal includes unreviewed changes")
         snapshot = promotion.inspect(git.git, git.remote, main, tip)
-    return dict(
+    if inputs is not None:
+        inputs.update(
+            policy=policy,
+            files=before,
+            changes=changes,
+            accepted=str(accepted["operation"]),
+        )
+    summary = dict(
         result,
         stage="benchmark_required",
         files=len(changes),
@@ -289,3 +296,21 @@ def promotion_check(db, name):
             )
         ),
     )
+
+    row = db.execute(
+        """SELECT w.evidence,a.data FROM arc_work w JOIN arc_artifact a ON a.digest=w.evidence
+           WHERE w.campaign=%s AND w.spec->'promotion'->>'comparison'=%s
+           AND w.spec->'promotion'->>'revision'=%s AND w.state='finished'
+           ORDER BY w.created DESC LIMIT 1""",
+        (name, summary["comparison"], str(c["revision"])),
+    ).fetchone()
+    if row:
+        raw = bytes(row["data"])
+        if digest(raw) != row["evidence"]:
+            raise ValueError("benchmark receipt corrupted")
+        report = json.loads(raw)
+        summary.update(
+            stage="review_required" if report["qualified"] is True else "not_qualified",
+            benchmark_receipt=row["evidence"],
+        )
+    return summary

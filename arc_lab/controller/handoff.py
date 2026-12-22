@@ -32,7 +32,7 @@ def allocate(db, identity, files, *, part=0):
     m = open_manifest(raw, digest(raw))
     with db.transaction():
         work = db.execute(
-            "SELECT campaign,state FROM arc_work WHERE operation=%s FOR UPDATE",
+            "SELECT campaign,state,spec FROM arc_work WHERE operation=%s FOR UPDATE",
             (m["operation"],),
         ).fetchone()
         require(
@@ -47,7 +47,23 @@ def allocate(db, identity, files, *, part=0):
         if existing:
             require(existing["manifest"] == digest(raw))
             return digest(raw)
-        if m["parent"]:
+        if "promotion" in work["spec"]:
+            # The original worker produced the accepted tip, not this new
+            # baseline. Never reuse its files or relax normal turn ancestry.
+            p = work["spec"]["promotion"]
+            require(m["role"] == "grade" and m["parent"] == p["parent"])
+            require(m["base"] == m["main"] == p["main"])
+            require(
+                db.execute(
+                    """SELECT 1 FROM arc_workspace s JOIN arc_work w USING(operation)
+                   JOIN arc_node n ON n.operation=w.operation AND n.campaign=w.campaign
+                   WHERE s.attempt=%s AND s.role='worker' AND s.result IS NOT NULL
+                     AND w.campaign=%s AND w.state='finished' AND w.evidence=%s
+                     AND n.author='controller' AND n.kind='acceptance' AND n.body=%s""",
+                    (m["parent"], m["campaign"], p["accepted_receipt"], p["research"]),
+                ).fetchone()
+            )
+        elif m["parent"]:
             parent = db.execute(
                 "SELECT role,state,manifest FROM arc_workspace WHERE operation=%s AND attempt=%s FOR UPDATE",
                 (m["operation"], m["parent"]),

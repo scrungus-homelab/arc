@@ -18,7 +18,7 @@ def migrate(db):
         if db.execute(
             """SELECT 1 FROM arc_work WHERE spec ? 'live'
                 AND spec->>'director_version' IS DISTINCT FROM
-                    (CASE WHEN (spec->'live') ? 'seed_batches' THEN '2' ELSE '1' END)
+                    (CASE WHEN spec ? 'promotion' THEN '3' WHEN (spec->'live') ? 'seed_batches' THEN '2' ELSE '1' END)
                 AND state IN ('reserved','dispatching','submitted') LIMIT 1"""
         ).fetchone():
             raise ValueError("drain legacy subscription work before migrating")

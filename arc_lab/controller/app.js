@@ -68,6 +68,25 @@ function gitReview(card,c,opened) {
   } else {
     add(panel,"small","Branch links show live GitHub state. ARC checks upstream on resume and before planning.");
   }
+  const proposal=c.proposal;
+  if(proposal && sha(proposal.research)) {
+    const created=proposal.action==="draft-opened";
+    add(panel,"p",(created?"Draft verified":"Draft publication unconfirmed")+" · "+
+      proposal.research.slice(0,12)+" · "+new Date(proposal.created).toLocaleString());
+    const pr=created && proposal.url?.match(/\/pull\/([1-9][0-9]*)$/);
+    if(pr) link("Review PR #"+pr[1],"pull/"+pr[1]);
+  }
+  const b=c.benchmark;
+  if(b && sha(b.main) && sha(b.research)) {
+    const outcome=b.state==="finished"?(b.qualified?"Qualified at completion":"Did not qualify"):b.state;
+    add(panel,"p","Promotion benchmark · "+outcome+" · "+new Date(b.updated).toLocaleString());
+    link("Benchmark comparison", "compare/"+b.main+"..."+b.research);
+    if(b.state==="finished" && /^[a-f0-9]{64}$/.test(b.evidence)) {
+      const receipt=add(links,"a","Benchmark receipt");
+      receipt.href="/receipts/"+b.evidence;
+      receipt.download=b.evidence+".json";
+    }
+  }
   if(sha(c.package)) link("Bound package","tree/"+c.package+"/.arc");
   link("Research branch","tree/arc/research");
   link("Open drafts in repository","pulls?q=is%3Apr+is%3Aopen+draft%3Atrue");

@@ -51,7 +51,7 @@ The 171-test Linux run included dropped dispatch responses, corrupted results
 and interrupted cleanup. The GitOps admission test covered valid and forbidden
 Jobs, Pods and claims. Offline product controls rejected out-of-scope changes,
 passed the permitted field edit and returned measurement-only on the CPU smoke
-trial. The [mounted subscription qualification](controller-validation.md#mounted-subscription-qualification) passed both file checks after the prompt correction. Deployment replacement remains open.
+trial. The [mounted subscription qualification](controller-validation.md#mounted-subscription-qualification) passed both file checks after the prompt correction. The combined replacement rehearsal is recorded in phase 4.
 The product adapters and GitOps changes require review and rollout.
 
 **First deliverable.** Run a synthetic mastermind, worker and evaluator in separate Jobs with a source tree larger than the current limit and a binary artifact. Restart the controller between producer exit and consumer launch. Recover the original handoff with matching hashes and no repeated turn. Search rendered and observed Job and Pod objects, events and logs for a unique test marker.
@@ -106,8 +106,14 @@ PostgreSQL. The coordinator tests exercised all four choices against disposable
 Git remotes, rejected incorrect merge bytes, withheld a stale result and
 recovered a lost publication response with one push. Repository tests covered
 rewrites and package exclusion. See [scope limits](research-integration.md#kubernetes-coordinator-candidate).
-No product branch was written. Draft PR credentials, benchmark qualification
-and proposal reconciliation remain open.
+No product branch was written. The [mounted promotion workflow](research-integration.md#promotion-of-a-paused-campaign)
+was tested with disposable PostgreSQL and Git using
+`python3 -m unittest discover -s tests -p test_mounted.py -k benchmark`.
+The original Job survived a simulated lost response and leader change.
+Stale main and smoke-only results did not qualify. A simulated GitHub
+response loss yielded one draft request across retries. The dashboard
+shows the recorded outcome and evidence. Live product benchmarks, scoped
+credentials and GitHub verification remain open.
 
 **Pass when** disposable remotes exercise all four choices, a changed upstream invalidates stale evidence, and interrupted publication or PR creation produces no duplicate commit or proposal.
 

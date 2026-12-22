@@ -25,6 +25,22 @@ def campaigns(db):
         row["synthetic"] = row["name"] in demos
         if row["mode"] == "subscription":
             row["eligible"] = live.ready(row)
+            row["proposal"] = db.execute(
+                """SELECT action,changes->>'research' AS research,changes->>'url' AS url,
+                          created FROM arc_audit WHERE campaign=%s AND source='cli'
+                   AND action IN ('draft-intent','draft-opened') ORDER BY id DESC LIMIT 1""",
+                (row["name"],),
+            ).fetchone()
+            row["benchmark"] = db.execute(
+                """SELECT w.state,w.evidence,w.updated,
+                   w.spec->'promotion'->>'main' AS main,
+                   w.spec->'promotion'->>'research' AS research,
+                   r.result->'qualified' AS qualified
+                   FROM arc_work w JOIN arc_review r USING(operation)
+                   WHERE w.campaign=%s AND w.spec ? 'promotion'
+                   ORDER BY w.created DESC LIMIT 1""",
+                (row["name"],),
+            ).fetchone()
             row["upstream"] = db.execute(
                 "SELECT * FROM arc_upstream WHERE campaign=%s", (row["name"],)
             ).fetchone()
@@ -378,7 +394,12 @@ class Coordinator:
         ).fetchone()
         if row and "live" in row["spec"]:
             if getattr(self.backend, "live", None):
-                self.backend.live.reconcile(self, op)
+                if "promotion" in row["spec"]:
+                    from . import qualification
+
+                    qualification.advance(self, op, self.backend.live)
+                else:
+                    self.backend.live.reconcile(self, op)
             return
         if row and row["state"] == "reserved" and "agent" in row["spec"]:
             from .native import advance

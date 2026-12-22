@@ -33,7 +33,7 @@ For campaigns using the research controller, keep one writer per product reposit
 
 When making ordinary product changes, use the project's normal review process. ARC polls product `main` on resume and before planning. The mastermind can merge, adapt, delegate an eligible conflict or defer it. Keep reviewed and integrated revisions distinct. Changes to the project package require separate review and registration before activation.
 
-Production promotion requires fresh checks and a benchmark against current `main`. The local proposal workflow opens a draft PR from a fixed snapshot for human review. Kubernetes draft publication still needs separate authorization and integration. Never treat a measurement alone as approval or automate a production merge. See [research integration](docs/research-integration.md).
+Production promotion requires fresh checks and a benchmark against current `main`. The local proposal workflow opens a draft PR from a fixed snapshot for human review. Kubernetes draft publication requires separate operator authorization and a repository-scoped PR credential. Never treat a measurement alone as approval or automate a production merge. See [research integration](docs/research-integration.md).
 
 ## Validate changes
 
