@@ -5,7 +5,7 @@ import uuid
 
 from psycopg.types.json import Jsonb
 
-from . import live
+from . import live, graph
 from .storage import audit, digest, encode, store
 
 LEADER = 12401655
@@ -207,10 +207,8 @@ class Coordinator:
             backend,
             capacity,
         )
-        self.generation = db.execute(
-            """UPDATE arc_version SET generation=generation+1
-                                      RETURNING generation"""
-        ).fetchone()["generation"]
+        self.generation = db.execute("""UPDATE arc_version SET generation=generation+1
+                                      RETURNING generation""").fetchone()["generation"]
 
     def fence(self):
         row = self.db.execute(
@@ -223,10 +221,10 @@ class Coordinator:
         with self.db.transaction():
             self.fence()
             if (
-                self.db.execute(
-                    """SELECT count(*) AS n FROM arc_work WHERE state IN
-                                ('reserved','dispatching','submitted')"""
-                ).fetchone()["n"]
+                self.db.execute("""SELECT count(*) AS n FROM arc_work WHERE state IN
+                                ('reserved','dispatching','submitted')""").fetchone()[
+                    "n"
+                ]
                 >= self.capacity
             ):
                 return
@@ -264,6 +262,8 @@ class Coordinator:
                         activity='blocked',revision=revision+1 WHERE name=%s""",
                         (row["name"],),
                     )
+                    return
+                if not graph.wake(self.db, row):
                     return
                 spec.pop("cost")
                 spec.pop("executor")

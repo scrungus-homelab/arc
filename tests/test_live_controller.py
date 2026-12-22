@@ -40,9 +40,14 @@ class Jobs:
             r.update(verdict=self.verdict, evidence={"tested": True})
         else:
             value = (
-                dict(path="lookup.txt", task="edit", upstream="defer")
+                dict(
+                    report="try indexing",
+                    actions=[
+                        dict(kind="investigation", title="index", body="try indexing")
+                    ],
+                )
                 if req["role"] == "mastermind"
-                else dict(find="linear", replace="indexed")
+                else dict(report="indexed", changes={"lookup.txt": "indexed\n"})
             )
             r.update(
                 value=value,

@@ -110,3 +110,45 @@ CREATE TABLE IF NOT EXISTS arc_review (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS arc_provider_receipt ON arc_usage ((receipt->>'receipt'))
     WHERE role IN ('mastermind','worker') AND receipt ? 'binding';
+
+-- Append-only research records. Only queue projections and cursors change.
+CREATE TABLE IF NOT EXISTS arc_node (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    campaign text NOT NULL REFERENCES arc_campaign,
+    operation uuid REFERENCES arc_work,
+    kind text NOT NULL, title text NOT NULL, body text NOT NULL,
+    status text NOT NULL, confidence text NOT NULL, author text NOT NULL,
+    evidence text REFERENCES arc_artifact,
+    metadata jsonb NOT NULL DEFAULT '{}',
+    created timestamptz NOT NULL DEFAULT clock_timestamp(),
+    UNIQUE (campaign,id),
+    CHECK (confidence NOT IN ('verified','measured') OR
+           (author='evaluator' AND evidence IS NOT NULL AND operation IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS arc_recent ON arc_node(campaign,kind,id DESC);
+CREATE INDEX IF NOT EXISTS arc_operation_nodes ON arc_node(operation);
+CREATE INDEX IF NOT EXISTS arc_search ON arc_node USING gin
+    (to_tsvector('simple',title || ' ' || body));
+CREATE TABLE IF NOT EXISTS arc_edge (
+    campaign text NOT NULL,
+    source bigint NOT NULL, target bigint NOT NULL, relation text NOT NULL,
+    PRIMARY KEY (campaign,source,target,relation),
+    FOREIGN KEY (campaign,source) REFERENCES arc_node(campaign,id),
+    FOREIGN KEY (campaign,target) REFERENCES arc_node(campaign,id),
+    CHECK (source <> target)
+);
+CREATE INDEX IF NOT EXISTS arc_reverse ON arc_edge(campaign,target);
+CREATE TABLE IF NOT EXISTS arc_frontier (
+    campaign text NOT NULL, id bigint PRIMARY KEY,
+    status text NOT NULL CHECK(status IN ('queued','active','paused','completed','exhausted','failed')),
+    priority integer NOT NULL, reason text NOT NULL, fingerprint text NOT NULL,
+    operation uuid UNIQUE REFERENCES arc_work,
+    FOREIGN KEY (campaign,id) REFERENCES arc_node(campaign,id),
+    UNIQUE (campaign,fingerprint)
+);
+CREATE INDEX IF NOT EXISTS arc_queue ON arc_frontier(campaign,status,priority DESC,id);
+CREATE TABLE IF NOT EXISTS arc_cursor (
+    campaign text PRIMARY KEY REFERENCES arc_campaign,
+    seen bigint NOT NULL DEFAULT 0,
+    approval bigint NOT NULL
+);
