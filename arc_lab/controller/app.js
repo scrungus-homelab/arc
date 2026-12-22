@@ -74,6 +74,7 @@ function draw(data) {
       if(c.desired==="paused" && !c.eligible) add(card,"p","Live start unavailable. Check policy, unresolved work and allowance.","warning");
     }
     const nav=add(card,"nav");
+    add(nav,"button","Research").onclick=()=>openResearch(c);
     const actions=c.desired==="running"?["pause","stop"]:c.desired==="stopped"?[]:["configure","budget","stop"];
     if(c.desired==="paused" && !c.blockers.length && ((c.mode==="fixture" && data.fixtures) || c.eligible))
       actions.unshift(c.approved?"resume":"approve");
@@ -134,3 +135,267 @@ form.onsubmit=async event=>{
 };
 refresh();
 setInterval(()=>{if(!dialog.open) refresh();},5000);
+
+// Research reads are explicit snapshots. Ignore late responses after navigation.
+const actions={guidance:"Give guidance",hypothesis:"Add hypothesis",investigation:"Queue investigation",
+               prioritize:"Set priority",pause:"Pause direction",resume:"Resume direction"};
+const proposal=byId("proposal"), lookup=byId("lookup");
+const show=(id,value)=>{byId(id).textContent=value;};
+const describe=value=>typeof value==="object"?JSON.stringify(value,null,2):String(value);
+const key=id=>String(id);
+let research, pending;
+function notice(message,failed=false) {
+  show("notice",message);
+  byId("notice").classList.toggle("failed",failed);
+}
+function options(id,values,label) {
+  const select=byId(id);
+  select.replaceChildren(new Option(label,""));
+  for(const value of [...new Set(values.filter(Boolean))].sort()) select.add(new Option(value,value));
+}
+function openResearch(c) {
+  research={campaign:c.name,q:"",cursors:[""],nodes:[],frontier:[],read:0};
+  byId("overview").hidden=true;
+  byId("research").hidden=false;
+  show("campaign",c.name);
+  show("objective",c.config.objective);
+  for(const id of ["timeline","record","abstract","usage","frontier","pages"]) show(id,"");
+  byId("digest").hidden=true;
+  byId("digest").open=false;
+  lookup.reset();
+  options("phase",[],"All states");
+  options("kind",[],"All kinds on page");
+  renderTimeline();
+  window.scrollTo(0,0);
+  loadResearch();
+}
+byId("back").onclick=()=>{
+  research=null;
+  byId("research").hidden=true;
+  byId("overview").hidden=false;
+  window.scrollTo(0,0);
+};
+async function loadResearch(q="",cursors=[""],node=null,message="",back=false) {
+  const state=research, read=++state.read;
+  const params=new URLSearchParams({campaign:state.campaign});
+  if(node!=null) params.set("node",node);
+  else {
+    if(q) params.set("q",q);
+    if(cursors.at(-1)!=="") params.set("before",cursors.at(-1));
+  }
+  notice(message+"Loading research…");
+  try {
+    const response=await fetch("/research?"+params);
+    if(!response.ok) throw Error("Research unavailable ("+response.status+").");
+    const data=await response.json();
+    if(research!==state || state.read!==read) return;
+    if(node!=null) {
+      if(!data.nodes.some(n=>key(n.id)===key(node))) throw Error("Record unavailable.");
+      if(back) state.trail.pop();
+      else if(state.selected!=null && key(node)!==key(state.selected)) {
+        state.trail.push(state.selected);
+      }
+      renderRecord(node,data);
+      byId("record").focus();
+    } else {
+      Object.assign(state,{q,cursors,nodes:data.nodes,edges:data.edges,next:data.next,
+                           frontier:data.frontier});
+      lookup.elements.q.value=q;
+      if(data.objective) show("objective",data.objective);
+      show("abstract",describe(data.summary||""));
+      byId("digest").hidden=!data.summary;
+      show("usage","");
+      for(const [label,value] of Object.entries(data.usage||{})) {
+        const tile=add(byId("usage"),"div");
+        add(tile,"small",label.replaceAll("_"," "));
+        add(tile,"b",value==null?"Unknown":typeof value==="number"?fmt(value):describe(value));
+      }
+      options("phase",data.frontier.map(n=>n.status),"All states");
+      options("kind",data.nodes.map(n=>n.kind),"All kinds on page");
+      renderFrontier();
+      renderTimeline();
+    }
+    notice(message+"Snapshot at "+new Date().toLocaleTimeString());
+  } catch(error) {
+    if(research===state && read===state.read) notice(message+error.message+" Displayed data may be stale.",true);
+  }
+}
+lookup.onsubmit=e=>{e.preventDefault();loadResearch(lookup.elements.q.value.trim());};
+byId("clear").onclick=()=>loadResearch();
+byId("reload").onclick=()=>loadResearch(research.q);
+byId("older").onclick=()=>loadResearch(research.q,[...research.cursors,research.next]);
+byId("newer").onclick=()=>loadResearch(research.q,research.cursors.slice(0,-1));
+byId("phase").onchange=()=>renderFrontier();
+byId("kind").onchange=()=>{research.read++;notice("");renderTimeline();};
+
+function pager(parent,items,start,size,render) {
+  if(items.length<=size) return;
+  const bar=add(parent,"div",undefined,"pager");
+  const prev=add(bar,"button","Previous");
+  prev.disabled=start===0;
+  prev.onclick=()=>render(start-size);
+  add(bar,"small",(start+1)+"–"+Math.min(items.length,start+size)+" of "+items.length);
+  const next=add(bar,"button","Next");
+  next.disabled=start+size>=items.length;
+  next.onclick=()=>render(start+size);
+}
+function renderFrontier(start=0) {
+  const phase=byId("phase").value;
+  const items=research.frontier.filter(n=>!phase||n.status===phase);
+  show("frontier",items.length?"":"No investigations here.");
+  show("pages","");
+  pager(byId("pages"),items,start,6,renderFrontier);
+  for(const item of items.slice(start,start+6)) {
+    const card=add(byId("frontier"),"article");
+    add(card,"small",item.status+" · Priority "+(item.priority??"unset"));
+    add(card,"b",item.title);
+    if(item.reason) {
+      const why=add(card,"details");
+      add(why,"summary","Priority rationale");
+      add(why,"p",item.reason);
+    }
+    const nav=add(card,"nav");
+    add(nav,"button","Inspect").onclick=()=>inspect(item.id);
+    if(!["completed","exhausted","failed","cancelled","done"].includes(item.status)) {
+      for(const action of ["prioritize",item.status==="paused"?"resume":"pause"])
+        add(nav,"button",actions[action]).onclick=()=>propose(action,item);
+    }
+  }
+}
+function renderTimeline() {
+  research.trail=[];
+  research.selected=null;
+  const kind=byId("kind").value;
+  const nodes=research.nodes.filter(n=>!kind||n.kind===kind);
+  show("timeline",nodes.length?"":"No records on this page.");
+  byId("timeline").scrollTop=0;
+  byId("newer").disabled=research.cursors.length===1;
+  byId("older").disabled=research.next==null||research.next==="";
+  show("page","Page "+research.cursors.length);
+  for(const n of nodes) {
+    const button=add(byId("timeline"),"button");
+    button.dataset.node=n.id;
+    add(button,"small",[n.kind,n.status,n.created&&new Date(n.created).toLocaleDateString()].filter(Boolean).join(" · "));
+    add(button,"span",n.title);
+    button.title=n.title;
+    button.onclick=()=>inspect(n.id);
+  }
+  if(nodes.length) renderRecord(nodes[0].id,research);
+  else show("record","Try another search or clear the filters.");
+}
+function inspect(id) {
+  loadResearch("",[""],id);
+}
+function renderRecord(id,data) {
+  const nodes=new Map(data.nodes.map(n=>[key(n.id),n]));
+  const current=key(id), n=nodes.get(current), panel=byId("record");
+  for(const button of byId("timeline").children)
+    button.setAttribute("aria-current",String(button.dataset.node===current));
+  research.selected=id;
+  panel.replaceChildren();
+  if(research.trail.length) {
+    add(panel,"button","← Previous record").onclick=()=>loadResearch("",[""],research.trail.at(-1),"",true);
+  }
+  add(panel,"small",[n.kind,n.status,n.created&&new Date(n.created).toLocaleString()].filter(Boolean).join(" · "));
+  add(panel,"h2",n.title);
+  add(panel,"small","Confidence · "+(n.confidence??"Unspecified"));
+  if(n.operation) add(panel,"small","Operation · "+n.operation);
+  if(n.body) add(panel,"div",n.body,"prose");
+  add(panel,"h3","Evidence");
+  const refs=Array.isArray(n.evidence)?n.evidence:n.evidence?[n.evidence]:[];
+  if(!refs.length) add(panel,"small","No evidence attached.");
+  for(const ref of refs) {
+    const digest=typeof ref==="string"?ref:ref?.digest;
+    if(typeof digest==="string" && /^[a-f0-9]{64}$/.test(digest)) {
+      const link=add(panel,"a","Open receipt · "+digest.slice(0,16));
+      link.href="/receipts/"+digest;
+      link.target="_blank";
+      link.rel="noopener";
+    }
+    add(panel,"pre",describe(ref),"prose");
+  }
+  if(n.metadata && Object.keys(n.metadata).length) {
+    const details=add(panel,"details");
+    add(details,"summary","Metadata & artifacts");
+    details.ontoggle=()=>{
+      if(details.open && details.children.length===1) add(details,"pre",describe(n.metadata),"prose");
+    };
+  }
+  const edges=data.edges.filter(e=>key(e.source)===current||key(e.target)===current);
+  add(panel,"h3","Relationships · "+edges.length);
+  if(!edges.length) {
+    if(data===research) add(panel,"button","Look up connected records").onclick=()=>inspect(id);
+    else add(panel,"small","No connected records returned.");
+    return;
+  }
+  const graph=add(panel,"div");
+  function drawEdges(start=0) {
+    graph.replaceChildren();
+    const net=add(graph,"div",undefined,"network");
+    const incoming=add(net,"div");
+    add(net,"div",n.title,"hub");
+    const outgoing=add(net,"div");
+    for(const edge of edges.slice(start,start+10)) {
+      const out=key(edge.source)===current;
+      const other=out?edge.target:edge.source;
+      const title=nodes.get(key(other))?.title||"Record "+other;
+      const button=add(out?outgoing:incoming,"button",undefined,"neighbor");
+      button.classList.toggle("conflict",/contradict|reject|supersed/i.test(edge.relation));
+      add(button,"b",(out?"To · ":"From · ")+edge.relation);
+      add(button,"span",title);
+      button.title=out?n.title+" → "+edge.relation+" → "+title:title+" → "+edge.relation+" → "+n.title;
+      button.onclick=()=>inspect(other);
+    }
+    pager(graph,edges,start,10,drawEdges);
+  }
+  drawEdges();
+}
+
+for(const action of ["guidance","hypothesis","investigation"])
+  add(byId("contribute"),"button",actions[action]).onclick=()=>propose(action);
+function propose(action,item) {
+  pending={campaign:research.campaign,action,node:item?.id??null};
+  proposal.reset();
+  show("intent",actions[action]);
+  show("target",[research.campaign,item?.title].filter(Boolean).join(" · "));
+  show("denied","");
+  const {title,priority}=proposal.elements;
+  title.parentElement.hidden=!!item;
+  title.disabled=!!item;
+  priority.disabled=!["prioritize","investigation"].includes(action);
+  priority.parentElement.hidden=priority.disabled;
+  priority.value=item?.priority??0;
+  byId("body-caption").textContent=item?"Reason":"Details";
+  byId("input").showModal();
+}
+byId("dismiss").onclick=()=>byId("input").close();
+byId("input").oncancel=e=>{if(byId("submit").disabled) e.preventDefault();};
+proposal.onsubmit=async event=>{
+  event.preventDefault();
+  if(byId("submit").disabled) return;
+  const fields=proposal.elements;
+  const payload={campaign:pending.campaign,action:pending.action,node:pending.node,
+                 title:fields.title.value.trim(),body:fields.body.value.trim(),
+                 priority:fields.priority.valueAsNumber};
+  if(!payload.body || (!fields.title.disabled && !payload.title)) {
+    show("denied","Complete all visible fields.");
+    return;
+  }
+  // Reuse the same operation identity on an ambiguous network failure.
+  const signature=JSON.stringify(payload);
+  if(signature!==pending.signature) {
+    pending.signature=signature;
+    pending.request=crypto.randomUUID();
+  }
+  payload.request=pending.request;
+  byId("submit").disabled=byId("dismiss").disabled=true;
+  show("denied","");
+  try {
+    const response=await fetch("/research",{method:"POST",
+      headers:{"Content-Type":"application/json","X-ARC-Control":"1"},body:JSON.stringify(payload)});
+    if(!response.ok) throw Error((await response.json()).error||"Request denied");
+    byId("input").close();
+    loadResearch("",[""],null,"Saved. ");
+  } catch(error) {show("denied",error.message);}
+  finally {byId("submit").disabled=byId("dismiss").disabled=false;}
+};

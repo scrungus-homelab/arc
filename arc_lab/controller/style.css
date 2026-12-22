@@ -41,3 +41,42 @@ code{font-size:13px}
 details{margin-top:12px}
 summary{cursor:pointer}
 article small{display:block;margin:6px 0}
+
+#research{overflow-wrap:anywhere}
+.eyebrow{display:block;margin-top:22px;text-transform:uppercase;letter-spacing:.13em;font-weight:650}
+#notice{min-height:1.5em;margin:12px 0;color:#536a6d}
+#notice.failed,#denied{color:#a22526}
+#usage,#frontier{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr))}
+#usage>div,#digest{background:#e3efea;padding:12px 16px;border-radius:10px}
+#usage b,#frontier small,#timeline small,#record small{display:block}
+#phase{width:auto;max-width:100%;margin:12px 0}
+#frontier article{display:flex;flex-direction:column;padding:14px}
+#frontier p,#timeline button,.neighbor{display:-webkit-box;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:3}
+#frontier p{color:#536a6d;font-size:14px;margin-bottom:auto}
+#frontier details p{display:block}
+#pages,.pager,#lookup{display:flex;align-items:center;gap:8px;margin:12px 0}
+#lookup input{min-width:0}
+.explorer{display:grid;grid-template-columns:minmax(240px,29%) minmax(0,1fr);gap:16px;align-items:start}
+#timeline{max-height:65vh;overflow:auto;margin:10px 0}
+#timeline button,.neighbor{width:100%;text-align:left;margin:0 0 6px;overflow-wrap:anywhere}
+#timeline button[aria-current=true],#submit{background:#10644f;color:white}
+#timeline button[aria-current=true] small,button:hover small{color:inherit}
+#record h3{font-size:16px;margin:20px 0 6px}
+#record:focus{outline:2px solid #157259;outline-offset:3px}
+.prose{white-space:pre-wrap;margin-top:10px;max-height:55vh;overflow:auto}
+pre.prose{background:#f3f6f5;padding:12px;font-size:13px}
+.network{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;margin-top:12px;gap:8px}
+.network>div{min-width:0}
+.hub{border-radius:12px;background:#103439;color:#aff3ca;padding:10px;text-align:center;max-width:13ch;font-size:13px}
+.neighbor{border-left:4px solid #397462}
+.neighbor.conflict{border-left-color:#b34b1a}
+.neighbor b{display:block;font-size:12px}
+button:disabled{opacity:.5;cursor:default;background:white;color:#536a6d}
+@media(max-width:760px){
+.explorer,.network{grid-template-columns:1fr}
+#timeline{max-height:28vh}
+.hub{max-width:none}
+#lookup{flex-wrap:wrap}
+#lookup input{flex-basis:100%}
+#record{padding:14px}
+}
