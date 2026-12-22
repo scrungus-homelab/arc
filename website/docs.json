@@ -10,17 +10,34 @@
   "navigation": {
     "groups": [
       {
-        "group": "Get started",
+        "group": "Start here",
         "pages": [
           "index",
-          "quickstart"
+          "walkthrough",
+          "first-evaluation"
         ]
       },
       {
-        "group": "Local research",
+        "group": "Research campaigns",
         "pages": [
+          "campaigns",
+          "architecture",
+          "review"
+        ]
+      },
+      {
+        "group": "Local CPU tutorial",
+        "pages": [
+          "quickstart",
           "experiments",
           "evidence"
+        ]
+      },
+      {
+        "group": "Reference",
+        "pages": [
+          "projects",
+          "cli"
         ]
       }
     ]

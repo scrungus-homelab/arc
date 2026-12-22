@@ -1,0 +1,39 @@
+---
+title: "Run your first evaluation"
+sidebarTitle: "First evaluation"
+description: "Try a project evaluator and inspect both outcomes using Git and Python 3.11 or later."
+---
+
+A project evaluator turns a research goal into a test. Start with the smallest example in ARC. It checks whether a file contains exactly the bytes `42`. You can see the difference between a failed candidate and a broken run.
+
+## Get ARC
+
+```bash
+git clone https://github.com/scrungus/arc.git
+cd arc
+python3 --version
+git --version
+```
+
+Use a shell with Python 3.11 or later and Git on your path. The example uses a temporary Git repository. It needs no AI provider, database server or GPU.
+
+## Run the example
+
+```bash
+python3 examples/onboard.py
+```
+
+Expect two lines like these. The identifiers will vary.
+
+```text
+passed <receipt for 42>
+failed <receipt for 41>
+```
+
+**Both lines together mean the example worked.** The script registers a reviewed version of the evaluator, creates two candidate commits and checks both results. It verifies that the stored receipts match the comparison before removing the temporary files.
+
+## Read the result
+
+A **receipt** identifies a record of the comparison. It includes the project and framework revisions, both commits, the verdict and supporting evidence. This example uses a single boolean called `exact_answer`. A real evaluator might record errors, workload size and a cost measurement.
+
+The temporary receipts disappear when the example exits. To keep results and view them in a browser, [run a local CPU campaign](/quickstart) on Linux. To replace the example with your own comparison, [connect a project](/projects).

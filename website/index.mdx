@@ -1,24 +1,36 @@
 ---
 title: "Autonomous Research Centre"
 sidebarTitle: "Overview"
-description: "Compare an idea with a baseline and keep the evidence behind each decision."
+description: "ARC coordinates research agents, tests their changes against a baseline and keeps the evidence for the next investigation."
 ---
 
-Suppose you need to find 130 keys in a list of 256 items. Should you scan the list each time or build an index first? ARC lets you charge the index for its setup work, check every answer, and compare both methods on the same inputs.
+Give ARC a question, a codebase and a way to judge an answer. Across a series of experiments, agents can propose changes, inspect failures and build on earlier attempts. You decide what the agents may change, how much work they can do and whether a result belongs in your product.
 
-[Run the lookup experiment](/quickstart) on a Linux machine with a CPU. The bundled experiments work offline after checkout.
+## How a failed experiment becomes useful
 
-## What defines a job?
+Imagine a team asking **can we search these lists with fewer comparisons while returning exactly the same answers?**
 
-| Input | Example | Purpose |
-| --- | --- | --- |
-| Prompt | Can an index reduce repeated work? | Records your question |
-| Environment | `cpu` | Selects an approved execution profile with a job limit |
-| Evaluator | `lookup@1` | Selects a versioned workload and the rules for judging it |
+In ARC's [scripted example](/walkthrough), the first attempt uses binary search. It gets every answer right but spends more work sorting the input than the original search spent scanning it. ARC keeps the rejected code. A separate investigation finds that the lists already arrive sorted. The next attempt reuses the search and removes the sort.
 
-Changing the prompt records a different question. To change what ARC measures, select a different evaluator. The local profile compares registered methods using synthetic data.
+The team can now review the change, the earlier failure and the assumption that made the improvement possible. If the product also accepts unsorted lists, the team has a reason to ask for another test before merging.
 
-## Follow the evidence
+## Where to start
 
-- [Compare methods](/experiments) to see why a method that does no work can still fail.
-- [Inspect and replay a campaign](/evidence) to check the measurements after a run.
+<CardGroup cols={2}>
+  <Card title="Follow an investigation" icon="magnifying-glass" href="/walkthrough">
+    Trace the two attempts and reproduce the measurements on your computer.
+  </Card>
+  <Card title="Run your first evaluation" icon="terminal" href="/first-evaluation">
+    Compare two Git revisions with a small Python example. No account or cluster required.
+  </Card>
+  <Card title="Design a campaign" icon="flask" href="/campaigns">
+    Define the question, acceptance criteria and limits for a research agent.
+  </Card>
+  <Card title="Connect a project" icon="code-branch" href="/projects">
+    Supply the evaluator and choose the exact version ARC will trust.
+  </Card>
+</CardGroup>
+
+## What runs where?
+
+The local examples teach individual parts of ARC with fixed inputs. The [campaign controller](/architecture) coordinates ongoing investigations, separate evaluation jobs and a persistent research history. Running a local example leaves your product repository and any live campaigns untouched.

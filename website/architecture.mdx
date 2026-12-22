@@ -1,0 +1,39 @@
+---
+title: "How the controller works"
+sidebarTitle: "Architecture"
+description: "Follow a research decision from the work queue to an independently evaluated Git change."
+---
+
+The controller coordinates campaign work. The director chooses what to investigate, a worker carries out the investigation, and a separate evaluator checks proposed changes. The controller keeps the records needed to recover and review those decisions.
+
+```mermaid
+flowchart TD
+  H["Campaign history and remaining budget"] --> D["Director selects an investigation"]
+  D --> W["Worker examines a snapshot"]
+  W -->|Observation| G["Research graph"]
+  W -->|Candidate| E["Independent evaluator"]
+  E -->|Receipt and verdict| G
+  G --> H
+  E -->|Passing candidate| C["Controller checks the research branch"]
+  C --> R["Accepted research revision"]
+```
+
+## What gets stored?
+
+| Store | What you can recover |
+| --- | --- |
+| PostgreSQL | Investigations, their relationships, queue state and resource accounting |
+| Artifacts | The underlying reports, candidate changes and supporting evidence referenced by the graph |
+| Git | The accepted research history and its relationship to the product branch |
+
+A worker's report is an attributed observation. A measurement from a separate evaluator has a receipt tied to a particular comparison. Following that distinction keeps an agent's hypothesis from turning into a verified result just because another agent repeats it.
+
+## What happens when work stops?
+
+The controller tracks work by operation and job identity. After an interruption it can compare the recorded operation with the job and any receipt. Where the outcome remains uncertain, the operator needs to reconcile it before repeating work that might consume the budget twice.
+
+## Choose the right environment
+
+The Kubernetes controller uses PostgreSQL and dispatches separate jobs. A live campaign needs an enrolled repository, approved policy, execution resources and a project evaluator. Registration with the local CLI alone does not start this service.
+
+The [local CPU example](/quickstart) uses SQLite and local files under `ARC_HOME`. Its dashboard and replay bundle describe that local campaign. The [offline rehearsal](/walkthrough) uses scripted decisions so you can study the research loop without a running cluster.

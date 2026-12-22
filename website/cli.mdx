@@ -1,0 +1,42 @@
+---
+title: "Local CLI reference"
+sidebarTitle: "CLI and configuration"
+description: "Find the commands for local CPU campaigns, project comparisons and stored evidence."
+---
+
+Run commands from the root of the ARC checkout. Use `./arc --help` or append `--help` to a command to see its arguments.
+
+## State directory
+
+Use `ARC_HOME` to keep related runs together, or supply `--home` before the command. The default is `.arc` relative to your working directory. For a registered project, choose storage outside the product repository so its tracked `.arc/` package stays separate.
+
+```bash
+export ARC_HOME="$HOME/.local/share/arc-demo"
+./arc doctor
+```
+
+## Local CPU campaigns
+
+| Command | What it does |
+| --- | --- |
+| `./arc setup cpu --jobs 1` | Check the Linux evaluator and approve one submission. |
+| `./arc job "Compare lookups" cpu lookup@1` | Submit a question to a versioned workload. |
+| `./arc dashboard` | Open a local server for inspecting campaigns. |
+| `./arc report ID --markdown` | Print the report for a campaign ID. |
+| `./arc export ID --output run.zip` | Write a replay bundle to a new file. |
+
+Use the [CPU walkthrough](/quickstart) for prerequisites and the [workload catalog](/experiments) to choose the evaluator. Keep the same state directory between submission and export.
+
+## Registered projects
+
+| Command | What it does |
+| --- | --- |
+| `./arc project register NAME REPO --revision SHA` | Bind a name to a reviewed project commit. |
+| `./arc project inspect NAME` | Show the saved path, revision and manifest. |
+| `./arc project run NAME` | Invoke the project's own command handler. |
+| `./arc project evaluate NAME BASE CANDIDATE` | Compare two commits with the pinned evaluator. |
+| `./arc evidence DIGEST` | Read the stored evidence for a receipt digest. |
+
+A receipt digest identifies a stored record. A campaign ID selects a campaign report. A Git SHA selects a revision. Keep all three with the experiment when applicable.
+
+See the [project API](/projects) for the manifest, functions and verdicts.
