@@ -166,3 +166,5 @@ CREATE TABLE IF NOT EXISTS arc_compute (
     cpu_ns bigint CHECK(cpu_ns>=0), wall_ms bigint CHECK(wall_ms>=0),
     PRIMARY KEY(operation,role)
 );
+CREATE INDEX IF NOT EXISTS arc_synthetic_usage ON arc_usage(campaign)
+    WHERE receipt->>'synthetic'='true';

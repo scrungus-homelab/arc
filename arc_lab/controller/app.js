@@ -59,7 +59,7 @@ function draw(data) {
     for (const msg of c.blockers) add(card,"p",msg,"warning");
     const limit=Math.min(c.ceiling??c.budget,c.budget);
     const meter=add(card,"progress"); meter.max=limit||1; meter.value=c.spent;
-    add(card,"p",fmt(c.spent)+" / "+fmt(c.budget)+(c.mode==="fixture"?" test units":" tokens"));
+    add(card,"p",fmt(c.spent)+" / "+fmt(c.budget)+(c.mode==="fixture"||c.synthetic?" test units":" tokens"));
     if (c.ceiling!==null || c.unknowns) add(card,"small","Effective limit "+fmt(limit)+" · "+c.unknowns+" unknown receipts");
     if(c.history_counts) {
       const history=add(card,"details");
@@ -305,7 +305,7 @@ function renderRecord(id,data,cursors=[""],visibleNodes=data.nodes) {
   if(n.body) add(panel,"div",n.body,"prose");
   add(panel,"h3","Evidence");
   const refs=Array.isArray(n.evidence)?n.evidence:n.evidence?[n.evidence]:[];
-  if(!refs.length) add(panel,"small","No evidence attached.");
+  if(!refs.length) add(panel,"small",n.kind==="acceptance"?"Follow the evaluation link below for the independent measurement.":"No direct attachment. Check related records for provenance.");
   for(const ref of refs) {
     const digest=typeof ref==="string"?ref:ref?.digest;
     if(typeof digest==="string" && /^[a-f0-9]{64}$/.test(digest)) {
@@ -486,13 +486,13 @@ function renderHistory(usage,rows) {
   }
   const counts=kind=>rows.filter(r=>r.kind===kind).length;
   add(root,"small","Latest "+rows.length+" events · "+counts("evaluation")+" evaluations · "+
-    counts("acceptance")+" accepted revisions");
+    counts("acceptance")+" accepted "+(counts("acceptance")===1?"revision":"revisions"));
   const runs=rows.filter(r=>r.kind!=="acceptance");
   const agents=runs.filter(r=>r.kind==="report"||r.kind==="decision");
   if(runs.length) add(root,"small","Missing in this history · "+
     runs.filter(r=>r.metadata?.cpu_ns==null).length+" CPU times · "+
     runs.filter(r=>r.metadata?.wall_ms==null).length+" wall times · "+
-    agents.filter(r=>r.metadata?.tokens==null).length+" agent "+units+" counts");
+    agents.filter(r=>r.metadata?.tokens==null).length+" missing "+units+" records");
   const filter=add(root,"select");
   filter.setAttribute("aria-label","History events");
   filter.add(new Option("All events",""));

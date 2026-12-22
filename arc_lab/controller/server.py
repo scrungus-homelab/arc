@@ -185,7 +185,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(403, {})
         try:
             size = int(self.headers.get("Content-Length", "0"))
-            if not 0 < size <= 8192:
+            if not 0 < size <= (262144 if self.path == "/research" else 8192):
                 return self.send(413, {})
             data = json.loads(self.rfile.read(size))
             with connect() as db:

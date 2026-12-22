@@ -16,7 +16,12 @@ MAX = 2**53 - 1
 
 def campaigns(db):
     rows = db.execute(f"SELECT {VISIBLE} FROM arc_campaign ORDER BY name").fetchall()
+    demos = {
+        r["campaign"] for r in db.execute("""SELECT DISTINCT campaign FROM arc_usage
+            WHERE receipt->>'synthetic'='true'""")
+    }
     for row in rows:
+        row["synthetic"] = row["name"] in demos
         if row["mode"] == "subscription":
             row["eligible"] = live.ready(row)
             row["key_registered"] = live.registration(row["name"], row["repository"])
