@@ -128,9 +128,19 @@ The owner temporarily added a private test repository. Its synthetic
 main, research and frozen snapshot refs were verified. GitHub rejected
 creation with HTTP 422 on two independent synthetic snapshots because it
 could not read all refs. Listing open and closed PRs confirmed zero drafts.
-Live creation and duplicate recovery remain open pending verification of
-Contents read-only access. Never retry an uncertain POST automatically.
-Remove the test selection after qualification.
+After the owner enabled Contents read-only, ARC `a320ac0` requested a
+single-repository token with that scope. A new synthetic benchmark against
+the disposable repository's main produced a receipt and a frozen snapshot.
+GitHub created one draft with a synthetic receipt link. The harness dropped
+the response after creation. Two subsequent attempts recovered that same
+draft by lookup. GitHub reported one PR in total. Both product PR list
+checks also passed. The synthetic link used a placeholder origin and
+does not expose production evidence.
+
+The draft was closed unmerged, the test token and deploy key were revoked,
+the isolated database was retired and the private repository was archived.
+GitHub denied CLI removal of the test repository from the installation.
+The owner can remove that selection in GitHub App settings.
 
 ## Automatic recovery
 

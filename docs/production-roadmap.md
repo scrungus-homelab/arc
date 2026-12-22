@@ -101,7 +101,7 @@ The [mounted CUDA run](controller-validation.md#mounted-cuda-and-cpu-overlap) pa
 
 - [x] Reuse [research integration](research-integration.md) in the production coordinator. Poll product main on resume and before planning. Persist observed, reviewed and integrated tips separately. Show pending changes, conflicts and package changes to the mastermind. Review package activation independently.
 - [x] Support clean merge, scoped adaptation, metered conflict delegation and explicit deferral. Use the existing worker patch acceptance path. Keep deferred changes visible. Stop on rewritten history, missing evidence or a competing writer.
-- [ ] Maintain one writer and one persistent `arc/research` branch per product. Journal publication intent and reconcile the expected remote SHA after interruption. For promotion, rerun checks and benchmarks against current main, freeze a snapshot and open one evidence-linked draft PR. Provision narrowly scoped PR authorization separately from SSH deploy keys. Require human review for product main.
+- [x] Maintain one writer and one persistent `arc/research` branch per product. Journal publication intent and reconcile the expected remote SHA after interruption. For promotion, rerun checks and benchmarks against current main, freeze a snapshot and open one evidence-linked draft PR. Provision narrowly scoped PR authorization separately from SSH deploy keys. Require human review for product main.
 
 **Development evidence, 22 December.** The Linux suite passed 188 tests with
 PostgreSQL. The coordinator tests exercised all four choices against disposable
@@ -115,7 +115,9 @@ The original Job survived a simulated lost response and leader change.
 Stale main and smoke-only results did not qualify. A simulated GitHub
 response loss yielded one draft request across retries. The dashboard
 shows the recorded outcome and evidence. The [live credential check](qualification-2026-12-22.md#draft-pr-access) passed for both products.
-Promotion benchmarks against current main and live draft creation remain open.
+A private synthetic repository passed the live draft test with one POST
+and two lookup-only recoveries. Product benchmarks and draft publication
+still require a current integrated baseline and separate authorization.
 
 **Pass when** disposable remotes exercise all four choices, a changed upstream invalidates stale evidence, and interrupted publication or PR creation produces no duplicate commit or proposal.
 
@@ -157,9 +159,9 @@ Use the existing private HTTPS route and shared controller policy checks. Build 
 | 3.7 Controls | Create and configure paused campaigns, adjust approved resources and budgets, approve first runs, pause, resume, stop, request recovery of a failed session and review unresolved work. |
 
 - [x] Implement 3.1–3.7 with paginated APIs, accessible navigation and links from findings to evidence. Show before and after values for sensitive changes. Enforce revision checks, idempotency, origin checks and audit reasons. Never expose secrets or claim individual attribution under network-only access.
-- [ ] Test from a tailnet browser, LAN client and unrelated pod. Exercise stale edits, duplicate submissions, cross-origin writes, unsafe downloads, restart persistence and unavailable dependencies.
+- [ ] **Deferred in part by the owner.** Test from a tailnet browser, LAN client and unrelated pod. Exercise stale edits, duplicate submissions, cross-origin writes, unsafe downloads, restart persistence and unavailable dependencies.
 
-The [operator handoff](controller-validation.md#operator-handoff-on-22-december) covers dashboard evidence and separate remaining network checks.
+The [operator handoff](controller-validation.md#operator-handoff-on-22-december) covers dashboard evidence. The separate physical LAN client check was deferred on 22 December. Retain the tailnet ingress restriction. A timeout from a different network does not establish the expected HTTP 403 from the ingress subnet.
 
 **Pass when** an operator can explain a campaign's last week of progress, verify a result, identify a blocker and safely resolve an authorized action without querying PostgreSQL.
 
