@@ -165,6 +165,16 @@ class Research(unittest.TestCase):
         self.assertEqual(self.work()["state"], "finished")
         self.assertEqual(self.git("rev-parse", "arc/research"), self.tip)
 
+    def test_resume_without_first_dispatch_is_a_wakeup(self):
+        op = self.leader.reserve()
+        self.change("pause", revision=2)
+        self.leader.reconcile(op)
+        self.assertEqual(self.work()["state"], "failed")
+        self.change("resume", revision=3)
+        self.run_cycle()
+        self.assertEqual(self.control.campaigns(self.db)[0]["spent"], 6)
+        self.assertEqual(len(self.runtime.sent), 3)
+
     def test_policy_change(self):
         os.environ["ARC_CAMPAIGNS"] = "{}"
         self.run_cycle()

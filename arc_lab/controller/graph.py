@@ -74,6 +74,8 @@ def add(db, campaign, item, author, op=None, parent=None):
         "control",
         "report",
         "objective",
+        "conclusion",
+        "diagnostic",
     ):
         raise ValueError("reserved or invalid kind")
     title = item["title"].strip()
@@ -90,6 +92,14 @@ def add(db, campaign, item, author, op=None, parent=None):
                 raise ValueError("not an investigation")
             meta[field] = target["id"]
     if kind == "investigation":
+        parents = item.get("combine", [])
+        if not isinstance(parents, list) or len(parents) > 16:
+            raise ValueError("invalid lineage list")
+        if parents:
+            for key in parents:
+                if lookup(db, campaign, key)["kind"] != "implementation":
+                    raise ValueError("expected an implementation")
+            meta["combine"] = sorted(set(parents))
         priority = item.get("priority", 0)
         if type(priority) is not int or abs(priority) > 1000:
             raise ValueError("priority must be between -1000 and 1000")
@@ -145,6 +155,10 @@ def add(db, campaign, item, author, op=None, parent=None):
     if parent:
         edge(db, campaign, key, parent, "derived_from")
     for field, target in meta.items():
+        if field == "combine":
+            for implementation in target:
+                edge(db, campaign, key, implementation, "combines")
+            continue
         edge(
             db,
             campaign,
@@ -437,6 +451,8 @@ def capture(db, w, role, result):
                     )
                     edge(db, campaign, ref, key, "motivated_by")
                 elif role == "mastermind" and item.get("kind") == "exhaust":
+                    if not isinstance(item["body"], str) or not item["body"].strip():
+                        raise ValueError("expected reason")
                     target = lookup(db, campaign, item["target"])
                     if not db.execute(
                         """UPDATE arc_frontier SET status='exhausted',reason=%s
@@ -508,7 +524,7 @@ def complete(db, w, report):
     campaign = w["campaign"]
     op = w["operation"]
     plan = w["spec"].get("plan")
-    if not plan:
+    if not plan or report.get("conflict"):
         return
     db.execute("UPDATE arc_frontier SET status='completed' WHERE operation=%s", (op,))
     evaluation = report.get("evaluation")

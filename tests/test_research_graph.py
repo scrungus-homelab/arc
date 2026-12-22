@@ -1,5 +1,6 @@
 """Research control-plane boundaries and event delivery with real PostgreSQL."""
 
+import importlib.util
 import json
 import os
 import unittest
@@ -91,3 +92,27 @@ class Graph(unittest.TestCase):
             self.db, "demo", "evaluation", "Measured", "WITHHELD", author="evaluator"
         )
         self.assertNotIn("WITHHELD", json.dumps(self.graph.context(self.db, "demo")))
+
+
+@unittest.skipUnless(
+    importlib.util.find_spec("psycopg"), "requires controller dependencies"
+)
+class Lineages(unittest.TestCase):
+    def test_combination_requires_same_base_and_consistent_edits(self):
+        from arc_lab.controller.live import combine
+
+        snapshot = dict(base="a" * 40, files={"lib/a": "original"})
+        left = dict(base=snapshot["base"], changes={"lib/a": "better"})
+        right = dict(base=snapshot["base"], changes={"lib/b": "new"})
+        self.assertEqual(
+            combine(snapshot, [left, right], ["lib/"]),
+            {"lib/a": "better", "lib/b": "new"},
+        )
+        for invalid in (
+            dict(right, base="b" * 40),
+            dict(right, changes={"lib/a": "different"}),
+            dict(right, changes={"protected": "x"}),
+        ):
+            with self.assertRaises(ValueError):
+                combine(snapshot, [left, invalid], ["lib/"])
+        self.assertEqual(snapshot["files"], {"lib/a": "original"})

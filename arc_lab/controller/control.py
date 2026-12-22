@@ -30,8 +30,8 @@ def config(data):
     if not isinstance(model, str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,80}", model):
         raise ValueError("invalid model")
     limit = data.get("turns", 1)
-    if type(limit) is not int or not 1 <= limit <= 100:
-        raise ValueError("choose 1 to 100 trials")
+    if type(limit) is not int or not 1 <= limit <= MAX:
+        raise ValueError("choose a positive trial allowance")
     return dict(objective=objective, model=model, turns=limit)
 
 
@@ -140,6 +140,17 @@ def change(db, data, source, fixtures=False):
                     row["approved"] = row["revision"]
                 elif row["approved"] is None:
                     raise ValueError("explicit approval required")
+                if row["mode"] == "subscription":
+                    # Explicit resume is an event even before the first dispatch.
+                    graph.node(
+                        db,
+                        name,
+                        "control",
+                        action,
+                        reason,
+                        author="operator",
+                        confidence="guidance",
+                    )
                 desired = "running"
             elif action in ("pause", "stop"):
                 desired = "paused" if action == "pause" else "stopped"
@@ -238,7 +249,7 @@ class Coordinator:
                     NOT EXISTS (SELECT FROM arc_cursor x WHERE x.campaign=c.name AND x.approval=c.approved
                        AND NOT EXISTS (SELECT FROM arc_node n WHERE n.campaign=c.name AND n.id>x.seen))
                     AND (SELECT count(*) FROM arc_work w WHERE w.campaign=c.name
-                       AND w.spec->>'revision'=c.approved::text AND w.state<>'failed') < (config->>'turns')::int
+                       AND w.spec->>'revision'=c.approved::text AND w.state<>'failed') < (config->>'turns')::bigint
                     AND NOT EXISTS (SELECT FROM arc_review r JOIN arc_work w USING(operation)
                        WHERE w.campaign=c.name AND r.publishing AND w.state<>'finished')
                 ))
