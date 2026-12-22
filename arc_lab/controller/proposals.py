@@ -66,17 +66,19 @@ def app_token(root, repository):
         or type(installation["id"]) is not int
     ):
         raise ValueError("expected a scoped GitHub App installation")
+    # Private snapshot refs require read access even when listing PRs works.
+    requested = dict(pull_requests="write")
+    if installation.get("permissions", {}).get("contents") == "read":
+        requested["contents"] = "read"
     result = api(
         jwt,
         f"/app/installations/{installation['id']}/access_tokens",
-        dict(repositories=[repo], permissions=dict(pull_requests="write")),
+        dict(repositories=[repo], permissions=requested),
     )
     permissions = result["permissions"]
     if (
         [r["full_name"] for r in result["repositories"]] != [repository]
-        or permissions.get("pull_requests") != "write"
-        or permissions.get("metadata", "read") != "read"
-        or permissions.keys() - {"pull_requests", "metadata"}
+        or permissions not in (requested, dict(requested, metadata="read"))
     ):
         raise ValueError("unexpected installation token scope")
     return result["token"]

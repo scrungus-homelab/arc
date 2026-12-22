@@ -124,8 +124,13 @@ listed open pull requests and revoked both test tokens. Both campaigns
 remained paused with unchanged spend.
 
 Draft creation is an operator command. No product draft was created.
-Live creation and duplicate recovery still need a separately authorized
-test repository. Keep the installation limited to the approved products.
+The owner temporarily added a private test repository. Its synthetic
+main, research and frozen snapshot refs were verified. GitHub rejected
+creation with HTTP 422 on two independent synthetic snapshots because it
+could not read all refs. Listing open and closed PRs confirmed zero drafts.
+Live creation and duplicate recovery remain open pending verification of
+Contents read-only access. Never retry an uncertain POST automatically.
+Remove the test selection after qualification.
 
 ## Automatic recovery
 

@@ -57,6 +57,11 @@ operator access. Each step has a separate purpose and authorization.
    A stale result, smoke test or `not_qualified` cannot open a PR.
 4. For an authorized draft only, use a private GitHub App installed on
    selected product repositories with pull requests read/write permission.
+   For private refs, review Contents read-only access with the owner.
+   When the installation grants this permission, ARC requests it for the
+   selected repository. Keep Contents write disabled. Verify the installation
+   permissions after saving the App settings. A successful PR list request
+   alone cannot verify draft creation.
    Mount its numeric ID and private key under `/proposal-keys/NAME/` as
    `app-id` and `app.pem`. ARC obtains a short-lived token scoped to the
    single repository and rejects additional permissions. For an existing

@@ -36,7 +36,32 @@ class ProposalAuth(unittest.TestCase):
                         repositories=["demo"], permissions=dict(pull_requests="write")
                     ),
                 )
+            scoped = dict(installation, permissions={"contents": "read"})
+            private = dict(
+                result, permissions=dict(result["permissions"], contents="read")
+            )
+            with patch.object(proposals, "api", side_effect=[scoped, private]) as api:
+                self.assertEqual(proposals.app_token(root, "owner/demo"), "test")
+                self.assertEqual(
+                    api.call_args.args[2],
+                    dict(
+                        repositories=["demo"],
+                        permissions=dict(pull_requests="write", contents="read"),
+                    ),
+                )
+            for unexpected in (
+                result,
+                dict(
+                    private, permissions=dict(private["permissions"], contents="write")
+                ),
+            ):
+                with (
+                    patch.object(proposals, "api", side_effect=[scoped, unexpected]),
+                    self.assertRaises(ValueError),
+                ):
+                    proposals.app_token(root, "owner/demo")
             for bad in [
+                private,
                 dict(result, permissions=dict(pull_requests="write", contents="write")),
                 dict(result, repositories=[dict(full_name="owner/other")]),
             ]:
