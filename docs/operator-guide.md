@@ -99,6 +99,8 @@ grant experiment authors a shell on the controller.
 
 ### Optional k3s diagnostic
 
+The standalone test namespaces are no longer provisioned by production GitOps. Use the optional `arc-jobs` chart in a test cluster for this diagnostic. The [CPU worker review](worker-executors.md) and developer checks below use separate charts. Production evaluations run through the scheduler.
+
 The cluster operator first provisions the dedicated namespace, restricted pod
 security, GPU quota, deny-all network policy and scoped service accounts from the
 companion homelab chart. Verify CNI policy enforcement and obtain a dedicated
@@ -159,7 +161,7 @@ correctness. Project evaluation and the k3s dispatcher are separate environments
 
 ### Developer identity acceptance check
 
-With the homelab ARC controller chart synced, an operator can start one bounded
+With the optional `arc-dev` chart installed in a test cluster, an operator can start one bounded
 check using `python3 runner/developer/render.py | kubectl create -f -`.
 Read its outcome with `kubectl -n arc-controller logs job/<returned-name>`.
 The controller has no listener and requests a projected ten-minute API credential.
@@ -169,7 +171,7 @@ the Secret and cross-namespace denials. The Job expires after completion.
 
 ### Fixed Kubernetes developer CPU job
 
-On a trusted lab controller checkout, the operator runs `./arc setup dev-cpu --jobs 1`.
+With the same `arc-dev` fixture and a trusted controller checkout, the operator runs `./arc setup dev-cpu --jobs 1`.
 This authorizes one submission for roughly five minutes. The setup process creates
 a deadline-limited controller Job and opens a private stdin attachment. Its
 local helper needs the operator's configured kubectl context until cleanup.

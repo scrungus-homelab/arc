@@ -1,5 +1,7 @@
 # CPU worker executor review
 
+The k3s examples require the optional `arc` test chart with its own dispatcher. Production no longer installs that chart. Use an isolated test cluster with an existing `arc-controller` namespace and restricted pod security.
+
 The three-input CLI has a fixed synthetic CPU edit and an independent byte-for-byte evaluator. Run setup in a dedicated campaign home and select one executor. The selected executor, policy digest, allowance and consumption persist there.
 
 ```sh
