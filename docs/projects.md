@@ -67,3 +67,12 @@ before accepting output. After a restart reconcile the original identities and
 digests. Block on drift, unsupported versions or expiry. Independently reconstruct
 grading input from the accepted snapshot and allowed patch, then add the reviewed
 package and protected data. Never mount the worker's output volume in the grader.
+
+A mounted worker can cite a handoff file in `.arc-actions.json` alongside a
+scoped patch. For example, use `[{"kind":"cite_artifact","name":"sample.bin"}]`.
+The controller resolves the name against that worker's sealed input and checks
+its digest. A successful citation links the report to a record containing the
+attempt ID, file name, SHA-256 and byte count. Unknown names and traversal are
+invalid proposals. The dashboard serves the verified reference, implementation
+delta or evaluation record by campaign and node. It does not serve raw turn
+journals, handoff bytes or arbitrary blobs by digest through this endpoint.

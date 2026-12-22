@@ -76,6 +76,7 @@ def add(db, campaign, item, author, op=None, parent=None):
         "objective",
         "conclusion",
         "diagnostic",
+        "citation",
     ):
         raise ValueError("reserved or invalid kind")
     title = item["title"].strip()
@@ -334,13 +335,58 @@ def view(
 
 def artifact(db, campaign, key):
     row = db.execute(
-        """SELECT a.data FROM arc_artifact a JOIN arc_node n ON n.evidence=a.digest
+        """SELECT a.data,a.digest FROM arc_artifact a JOIN arc_node n ON n.evidence=a.digest
         WHERE n.campaign=%s AND n.id=%s""",
         (campaign, int(key)),
     ).fetchone()
     if not row:
         raise ValueError("missing evidence")
-    return json.loads(bytes(row["data"]))
+    raw = bytes(row["data"])
+    if digest(raw) != row["digest"]:
+        raise ValueError("evidence digest mismatch")
+    return json.loads(raw)
+
+
+def public_artifact(db, campaign, key):
+    """Return only deliberately published evidence classes to the private dashboard."""
+    n = lookup(db, campaign, int(key))
+    if n["kind"] not in ("evaluation", "implementation", "citation"):
+        raise ValueError("private evidence")
+    return artifact(db, campaign, key)
+
+
+def citation(db, w, item, report_id):
+    name = item["name"]
+    if not isinstance(name, str) or "/" in name or not name:
+        raise ValueError("expected a handoff file")
+    row = db.execute(
+        """SELECT s.attempt,f.digest,a.data FROM arc_workspace s
+        JOIN arc_workspace_file f USING(workspace) JOIN arc_artifact a USING(digest)
+        JOIN arc_work w USING(operation)
+        WHERE w.campaign=%s AND s.operation=%s AND s.role='worker' AND s.state='collected'
+        AND f.path=%s""",
+        (w["campaign"], w["operation"], "artifacts/" + name),
+    ).fetchone()
+    if not row or digest(bytes(row["data"])) != row["digest"]:
+        raise ValueError("missing handoff artifact")
+    ref = dict(
+        name=name,
+        sha256=row["digest"],
+        size=len(row["data"]),
+        attempt=str(row["attempt"]),
+    )
+    key = node(
+        db,
+        w["campaign"],
+        "citation",
+        "Handoff reference",
+        name,
+        author="controller",
+        operation=w["operation"],
+        metadata=ref,
+        evidence=store(db, encode(ref)),
+    )
+    edge(db, w["campaign"], report_id, key, "derived_from")
 
 
 def context(db, campaign, focus=None):
@@ -427,7 +473,9 @@ def capture(db, w, role, result):
     for item in proposals[:128]:
         try:
             with db.transaction():
-                if role == "mastermind" and item.get("kind") in (
+                if role == "worker" and item.get("kind") == "cite_artifact":
+                    citation(db, w, item, key)
+                elif role == "mastermind" and item.get("kind") in (
                     "upstream:defer",
                     "upstream:merge",
                     "upstream:adapt",

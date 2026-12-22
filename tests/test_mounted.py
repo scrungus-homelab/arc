@@ -79,6 +79,11 @@ class Cluster:
             }
         }
         _, _, record = live.Jobs().observe(legacy, self.sent[key])
+        if request["role"] == "worker":
+            record["value"]["actions"] = [
+                dict(kind="cite_artifact", name=n)
+                for n in ("sample.bin", "../request.json", "missing.bin")
+            ]
         if request["role"] == "mastermind":
             record["attachments"] = {
                 "sample.bin": base64.b64encode(bytes(range(256))).decode()
@@ -131,6 +136,26 @@ class Mounted(unittest.TestCase):
         self.assertEqual(self.git("show", "arc/research:lookup.txt"), "indexed")
         self.assertEqual(len(self.runtime.sent), 3)
         self.assertEqual(self.control.campaigns(self.db)[0]["spent"], 6)
+
+    def test_citations(self):
+        from arc_lab.controller import graph
+
+        for _ in range(25):
+            self.leader.tick()
+        nodes = self.db.execute(
+            "SELECT kind,id FROM arc_node WHERE kind IN ('citation','report')"
+        ).fetchall()
+        refs = [
+            graph.public_artifact(self.db, "demo", r["id"])
+            for r in nodes
+            if r["kind"] == "citation"
+        ]
+        self.assertEqual(len(refs), 1)
+        self.assertEqual(refs[0]["sha256"], ws.digest(bytes(range(256))))
+        self.assertEqual(refs[0]["size"], 256)
+        report = next(r["id"] for r in nodes if r["kind"] == "report")
+        with self.assertRaises(ValueError):
+            graph.public_artifact(self.db, "demo", report)
 
     def test_lost_integrity(self):
         self.runtime.corrupt = True

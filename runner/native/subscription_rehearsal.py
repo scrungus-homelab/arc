@@ -134,7 +134,7 @@ def run(stack, root, report, image, helper, lookup=None, worker_only=False):
         log(synthetic_producer=True)
     for role in ("worker",) if worker_only else ("mastermind", "worker"):
         task = (
-            "Use a shell command to copy sample.txt to /handoff/instructions.bin. Do nothing else."
+            "Run this single shell command exactly from /work: `cp ./sample.txt /handoff/instructions.bin`. Do not use Git or run any other commands."
             if role == "mastermind"
             else "Run this single shell command exactly from /work: `cp /input/tree/artifacts/instructions.bin ./result.txt`. Do not use Git or run any other commands."
         )

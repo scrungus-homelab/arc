@@ -141,6 +141,17 @@ zero but left no result file. Neither test passed. Admission denied the
 subsequent offline worker lookup. No delivery retry or product launch followed.
 The original admission pins were restored and the temporary claims removed.
 
+The next separately approved rehearsal passed on 22 December. The mastermind
+Job `40ed5e66` returned 22,757 input and 64 output tokens. The worker Job
+`e887f451` returned 22,754 input and 62 output tokens. Each ran one command
+with exit zero. The test verified the exact random marker in the mastermind
+attachment and the worker's changed file, a source input larger than 100 KB,
+empty Job logs and absent marker data in Job, Pod and event objects. The
+temporary claims, Jobs and transfer certificate were removed. Argo restored
+the original admission policies. This used 45,637 subscription tokens and
+neither product ledger. The synthetic request exercises the mounted transport.
+Product qualification still requires separately reviewed policies and trials.
+
 The launcher now separates the controller task from the untrusted JSON context.
 Run `runner/native/subscription_rehearsal.py` only with fresh approval, a
 disposable database and drained probe admission. Require the exact marker in
@@ -174,5 +185,38 @@ Reusing that request ID with a different payload was rejected.
 Chrome loaded two paused cards on the production route. A separate candidate
 page with synthetic data exercised resource details, opening and cancelling
 an edit, and navigation to research. No browser write reached production.
-LAN and unrelated Pod access tests and an end-to-end edit against a disposable
-deployment remain outstanding.
+Two separate unprivileged Pods in disposable namespaces received HTTP 403 from
+the ingress and a refused connection to the controller service. A direct test
+to the LAN IP from the Mac timed out before establishing a connection. This
+does not establish the result from a LAN client. LAN verification and a
+full edit against a disposable deployment remain outstanding.
+
+### Two-campaign coordinator recovery
+
+The extended `runner/native/mounted_rehearsal.py` passed in two disposable
+Kubernetes namespaces on 22 December. Each of two independent local Git
+repositories began with the same sealed fixture. After the first mastermind
+started consuming its workspace, the test closed the leader connection,
+migrated the existing schema, installed coordinator B and approved the second
+synthetic campaign. During the second worker it repeated the transition back
+to A. Six distinct Job UIDs finished, with the original A and B operation
+identities intact. Four receipts settled exactly once. Each campaign spent
+six synthetic units and added one research commit. Both main refs stayed
+unchanged. A PostgreSQL dump restored matching manifests and artifact bytes.
+After Job expiry all twelve claims were retired.
+
+The first attempt exceeded the operating system's per-variable limit during
+Git verification. Both temporary namespaces were removed. The passing run
+kept one oversized fixture and a normal second input. Both coordinators used
+the same candidate code. The two-image Argo upgrade, off-node restore and
+the lost-settlement boundary still require independent tests.
+
+### Subscription state
+
+The 192-test Linux run covered a missing login before staging, replay after a
+login change, profile locking, preflight refusal, provider errors, timeout,
+lost delivery, mounted citations and altered evidence. A launcher that detects
+a missing login before invocation writes a terminal no-start record and pauses
+the campaign. A later login cannot turn replay of that operation into a paid
+call. An ambiguous result after invocation still blocks the profile. Login
+renewal through the dashboard remains disabled.

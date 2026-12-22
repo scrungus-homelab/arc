@@ -109,8 +109,10 @@ class Session(unittest.TestCase):
         with self.assertRaises(ValueError):
             session.execute(dict(self.spec, api_key="unsupported"))
         self.ready.side_effect = RuntimeError("login_required")
-        with self.assertRaises(RuntimeError):
-            session.execute(self.spec)
+        denied = session.execute(self.spec)
+        self.assertEqual(denied["state"], "not_started")
+        self.ready.side_effect = None
+        self.assertEqual(session.execute(self.spec), denied)
         self.launch.assert_not_called()
 
     def test_output_failure_keeps_accounting(self):

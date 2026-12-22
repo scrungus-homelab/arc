@@ -36,6 +36,12 @@ class Jobs:
             role=req["role"],
             binding=hashlib.sha256(raw).hexdigest(),
         )
+        if getattr(self, "no_login", False):
+            return (
+                "completed",
+                uid,
+                dict(r, state="not_started", provider_status="login_required"),
+            )
         if req["role"] == "grade":
             r.update(verdict=self.verdict, evidence={"tested": True})
         else:
@@ -77,8 +83,9 @@ class Research(unittest.TestCase):
     def setUp(self):
         from contextlib import contextmanager
 
-        from arc_lab.controller.live import Live
         from arc_lab.controller.repository import Repository
+
+        from arc_lab.controller.live import Live
 
         base.Controller.setUp(self)
         temp = tempfile.TemporaryDirectory()
@@ -314,6 +321,21 @@ class Research(unittest.TestCase):
             (op, op),
         )
         self.assertEqual(capacity.gpu(self.db)[0]["wait_seconds"], 20)
+
+    def test_login_required_before_launch(self):
+        from arc_lab.controller import capacity
+
+        self.runtime.no_login = True
+        self.run_cycle()
+        self.assertEqual(self.work()["state"], "failed")
+        profile = capacity.profile(self.db)
+        self.assertEqual(profile["status"], "login_required")
+        self.assertIsNone(profile["verified"])
+        row = self.control.campaigns(self.db)[0]
+        self.assertEqual(
+            (row["desired"], row["spent"], row["unknowns"]), ("paused", 0, 0)
+        )
+        self.assertEqual(len(self.runtime.sent), 1)
 
     def test_missing(self):
         self.runtime.lost = True

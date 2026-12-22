@@ -2,12 +2,13 @@
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
 import time
 import urllib.request
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from unittest.mock import patch
 
@@ -155,6 +156,21 @@ def exercise(stack, root, agent, grade):
     local_api(stack, root, namespaces)
     controller.jobs.live.agent = live_jobs.Runtime(None, namespaces[0])
     controller.jobs.live.evaluator = live_jobs.Runtime(None, namespaces[1])
+    alternate = root / "alternate"
+    shutil.copytree(controller.repo_path, alternate)
+    repos = {"demo": controller.repo_path, "second": alternate}
+
+    @contextmanager
+    def local_repository(name, project):
+        from arc_lab.controller.repository import Repository
+
+        ws.require(project == "owner/" + name)
+        with tempfile.TemporaryDirectory() as path:
+            yield Repository(
+                path, str(repos[name]), dict(PATH=os.environ["PATH"], HOME=path)
+            )
+
+    controller.jobs.live.repository = local_repository
     marker = os.urandom(16).hex()
     controller.p.update(
         transport="mounted-v1", evaluator=grade, guidance=marker + "a" * 100000
@@ -162,11 +178,21 @@ def exercise(stack, root, agent, grade):
     os.environ.update(
         ARC_WORKSPACE_TRANSPORT="mounted-v1",
         ARC_WORKSPACE_STORAGE="local-path",
-        ARC_CAMPAIGNS=json.dumps({"demo": controller.p}),
+        ARC_CAMPAIGNS=json.dumps(
+            {
+                "demo": controller.p,
+                "second": dict(
+                    controller.p, repository="owner/second", guidance=marker
+                ),
+            }
+        ),
         ARC_SUBSCRIPTION_IMAGE=agent,
     )
     controller.change("pause", revision=2)
     controller.change("approve", revision=3)
+    controller.change(
+        "create", name="second", mode="subscription", package="a" * 40, model="demo"
+    )
     advance = controller.jobs.live.advance
 
     def checked(*args):
@@ -179,45 +205,82 @@ def exercise(stack, root, agent, grade):
             raise
 
     controller.jobs.live.advance = checked
-    restarted = False
+    from arc_lab.controller import storage
+
+    releases = ["B", "A"]
     last = None
-    for _ in range(150):
+    for _ in range(360):
         controller.leader.tick()
-        work = controller.work()
+        works = controller.db.execute(
+            "SELECT campaign,state,spec->>'framework' AS release FROM arc_work ORDER BY campaign"
+        ).fetchall()
         rows = controller.db.execute(
-            "SELECT role,state,job_uid FROM arc_workspace ORDER BY role"
+            "SELECT campaign,s.role,s.state,s.job_uid FROM arc_workspace s JOIN arc_work USING(operation) ORDER BY campaign,s.role"
         ).fetchall()
         if rows != last:
-            print(rows, flush=True)
+            print([(r["campaign"], r["role"], r["state"]) for r in rows], flush=True)
             last = rows
-        if not restarted and any(r["state"] == "consuming" for r in rows):
+        if any(w["state"] in ("failed", "unknown") for w in works):
+            raise RuntimeError("synthetic campaign blocked")
+        if releases and any(
+            r["state"] == "consuming"
+            and (r["campaign"], r["role"])
+            == (("demo", "mastermind") if len(releases) == 2 else ("second", "worker"))
+            for r in rows
+        ):
+            version = releases.pop(0)
             controller.db.close()
             controller.db = controller.connection()
+            storage.migrate(controller.db)
             controller.leader = controller.control.Coordinator(
-                controller.db, "B", controller.jobs
+                controller.db, version, controller.jobs
             )
-            restarted = True
-        if work and work["state"] in ("finished", "failed", "unknown"):
+            if version == "B":
+                ws.require(len(works) == 1)
+                controller.change("approve", name="second", revision=1)
+            print("Leader replacement", version, flush=True)
+        if len(works) == 2 and all(w["state"] == "finished" for w in works):
             break
         time.sleep(1)
-    if not restarted or work["state"] != "finished":
-        for ns in namespaces:
-            print(kubectl("-n", ns, "get", "pod,job").decode(), flush=True)
-    ws.require(restarted and work["state"] == "finished")
-    ws.require(controller.git("show", "arc/research:lookup.txt") == "indexed")
-    ws.require(controller.control.campaigns(controller.db)[0]["spent"] == 6)
+    ws.require(
+        not releases
+        and works
+        == [
+            dict(campaign="demo", state="finished", release="A"),
+            dict(campaign="second", state="finished", release="B"),
+        ]
+    )
+    ws.require(len(rows) == 6 and len({r["job_uid"] for r in rows}) == 6)
+    for repo in repos.values():
+
+        def git(*args):
+            return (
+                subprocess.check_output(["git", "-C", str(repo), *args])
+                .decode()
+                .strip()
+            )
+
+        ws.require(git("show", "arc/research:lookup.txt") == "indexed")
+        ws.require(git("rev-list", "--count", "main..arc/research") == "1")
+        ws.require(git("rev-parse", "main") == controller.tip)
+    ws.require(
+        [c["spent"] for c in controller.control.campaigns(controller.db)] == [6, 6]
+    )
+    ws.require(
+        controller.db.execute("SELECT count(*) n FROM arc_usage").fetchone()["n"] == 4
+    )
     for ns in namespaces:
         objects = kubectl("-n", ns, "get", "job,pod,event,pvc", "-ojson")
         ws.require(marker.encode() not in objects)
         for pod in kubectl("-n", ns, "get", "pod", "-oname").decode().split():
             ws.require(not kubectl("-n", ns, "logs", pod))
-    from arc_lab.controller import handoff, retention, storage
+    from arc_lab.controller import handoff, retention
 
     runtime = controller.jobs.live
     db = controller.db
     preview = list(retention.inventory(db, runtime))
     ws.require(
-        len(preview) == 3 and all(item["status"] == "retained" for item in preview)
+        len(preview) == 6 and all(item["status"] == "retained" for item in preview)
     )
     backup = os.getenv("ARC_TEST_DATABASE_CONTAINER")
     if backup:

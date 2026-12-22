@@ -343,7 +343,7 @@ function renderRecord(id,data,cursors=[""],visibleNodes=data.nodes) {
   if(!refs.length) add(panel,"small",n.kind==="acceptance"?"Follow the evaluation link below for the independent measurement.":"No direct attachment. Check related records for provenance.");
   for(const ref of refs) {
     const digest=typeof ref==="string"?ref:ref?.digest;
-    if(typeof digest==="string" && /^[a-f0-9]{64}$/.test(digest)) {
+    if(["evaluation","implementation","citation"].includes(n.kind) && typeof digest==="string" && /^[a-f0-9]{64}$/.test(digest)) {
       const link=add(panel,"a","Open original artifact ↗");
       link.href="/research?"+new URLSearchParams({campaign:research.campaign,artifact:id});
       link.target="_blank";

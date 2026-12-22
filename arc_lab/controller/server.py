@@ -109,7 +109,9 @@ class Handler(BaseHTTPRequestHandler):
                 }
                 with connect() as db:
                     if "artifact" in args:
-                        data = graph.artifact(db, args["campaign"], args["artifact"])
+                        data = graph.public_artifact(
+                            db, args["campaign"], args["artifact"]
+                        )
                     else:
                         data = graph.view(
                             db,

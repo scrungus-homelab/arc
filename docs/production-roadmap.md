@@ -51,7 +51,7 @@ The 171-test Linux run included dropped dispatch responses, corrupted results
 and interrupted cleanup. The GitOps admission test covered valid and forbidden
 Jobs, Pods and claims. Offline product controls rejected out-of-scope changes,
 passed the permitted field edit and returned measurement-only on the CPU smoke
-trial. The [mounted subscription qualification](controller-validation.md#mounted-subscription-qualification) failed both file checks. Deployment replacement remains open.
+trial. The [mounted subscription qualification](controller-validation.md#mounted-subscription-qualification) passed both file checks after the prompt correction. Deployment replacement remains open.
 The product adapters and GitOps changes require review and rollout.
 
 **First deliverable.** Run a synthetic mastermind, worker and evaluator in separate Jobs with a source tree larger than the current limit and a binary artifact. Restart the controller between producer exit and consumer launch. Recover the original handoff with matching hashes and no repeated turn. Search rendered and observed Job and Pod objects, events and logs for a unique test marker.
@@ -60,8 +60,13 @@ The product adapters and GitOps changes require review and rollout.
 
 - [x] Give the mastermind a read-only reviewed snapshot and a bounded writable handoff directory for instructions, datasets and supporting files. Treat its output as untrusted. After exit, validate paths, types, sizes and digests. Reject traversal, links, special files, unexpected paths and missing inputs.
 - [x] Seal the approved handoff. Mount it read-only for the worker, with separate writable scratch and output. Start with one worker. Keep the manifest reusable so future workers can share a sealed input while retaining private output directories and budgets. Parallel scheduling is deferred.
-- [ ] Let the worker return a scoped patch and artifact references. Only the controller submits Jobs, reconstructs candidates and writes Git. Keep Codex subscription access in the trusted launcher and shield the profile from model tools.
+- [x] Let the worker return a scoped patch and artifact references. Only the controller submits Jobs, reconstructs candidates and writes Git. Keep Codex subscription access in the trusted launcher and shield the profile from model tools.
 - [x] Build a fresh grade workspace from the verified base and validated patch. Mount protected benchmarks and the reviewed evaluator independently. Exclude agent scratch, credentials, Git metadata and network access. Retain the verdict and underlying measurements. A measurement alone cannot advance a branch.
+
+A real synthetic mastermind and worker used 45,637 metered subscription tokens.
+Both files matched and the logs and metadata checks passed. The offline worker
+citation tests check a valid file, traversal, missing input and denied journal
+access. See the [worker citation contract](projects.md#mounted-workspace-v1).
 
 **Pass when** a second reader sees identical sealed bytes, worker writes cannot change another role's inputs, a malicious patch cannot alter grading, and interrupted or corrupted transfers block acceptance.
 
@@ -108,9 +113,14 @@ and proposal reconciliation remain open.
 
 ### 2.2 Subscription health and recovery
 
-- [ ] Distinguish login required, provider unavailable, rate limited, expired session and unknown cost. Expose last verified health and next action. Preserve single-writer profile locking. Never fall back to API billing.
+- [x] Distinguish login required, provider unavailable, rate limited, expired session and unknown cost. Expose last verified health and next action. Preserve single-writer profile locking. Never fall back to API billing.
 - [ ] Support normal CLI renewal and operator-initiated device login through the private dashboard. Review who can initiate account changes before enabling this control. Show only short-lived verification information. Exclude credentials, codes and raw provider events from durable logs and audit records.
 - [ ] Reconcile the original operation, receipt and reservation before resuming. Only previously approved, still eligible work may continue. Preserve deliberate pauses and exhausted allowances. Keep ambiguous charges blocked until separately resolved.
+
+The [subscription state tests](controller-validation.md#subscription-state)
+passed with PostgreSQL on 22 December. Login initiation remains disabled on
+the unauthenticated private dashboard. No automatic retry of ambiguous usage
+is permitted.
 
 **Pass when** simulated expiry, interrupted login, concurrent arrivals, restart after provider completion and lost delivery cannot cause a second charge. Record a separately authorized real renewal test when available.
 
@@ -148,6 +158,13 @@ Use the existing private HTTPS route and shared controller policy checks. Build 
 - [ ] **Both products.** Follow [campaign onboarding](campaign-onboarding.md). Verify dedicated keys, package and image digests, scope, protected inputs, positive and negative controls, backups and rollback ownership. Activate reviewed evaluator packages while paused. Preserve import reports. Never recreate campaigns to clear blockers.
 - [ ] **Upgrade rehearsal.** Follow the [validation matrix](controller-validation.md) with two disposable campaigns on the production execution path. Hold one evaluation in flight and one completed turn before settlement. Upgrade A to B through Argo, verify one writer, original execution identities, single settlement and subsequent planning on B. Repeat with paused, exhausted and incompatible campaigns. Roll back to A and compare Git refs, evidence and spend. Restore separately from off-node backup.
 - [ ] **Live canaries.** Present each owner with the exact import report, objective, policy digest, models, budget, effective allowance, resource limits and proposed single trial. Obtain separate approval for each campaign. Verify actual receipts, evidence, Git state and pause at the trial limit. Obtain authorization for continuing research. Observe the next compatible upgrade under approved work.
+
+The [two-campaign coordinator test](controller-validation.md#two-campaign-coordinator-recovery)
+passed with six mounted Jobs. It exercised a change of leadership within one
+build. It does not qualify a production upgrade. Read-only import reconciliation
+matched the waived receipt to the interrupted planner and found a rejected
+worker with known usage. The missing GPU attempt still has no terminal proof.
+Detailed evidence stays in the private recovery archive. Both imports remain paused.
 
 **Pass when** each campaign has its own signed-off evidence record. Report pending approvals or failed checks individually. A healthy deployment or a successful import alone cannot close this phase.
 

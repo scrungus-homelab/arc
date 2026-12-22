@@ -594,7 +594,23 @@ def execute(spec, *, mounted_key=None):
             return saved
         if pending.exists():
             raise RuntimeError("unresolved subscription usage")
-        preflight()
+        try:
+            preflight()
+        except RuntimeError as error:
+            if str(error) != "login_required":
+                raise
+            # This exception comes before staging, pending intent and invocation.
+            # Seal it so replay of the same operation cannot become a paid turn.
+            record = dict(
+                operation=op,
+                role=spec["role"],
+                binding=key,
+                state="not_started",
+                provider_status="login_required",
+                manifest=mounted_key,
+            )
+            save(target, record)
+            return record
         files = spec["packet"]["snapshot"]["files"]
         stage(files)
         if mounted_key:
