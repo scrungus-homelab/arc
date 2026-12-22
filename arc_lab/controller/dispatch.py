@@ -50,18 +50,38 @@ def reserve(db, work, request, image):
     )
 
 
-def poll(leader, runtime, request, body, resources=None):
+def restore(db, op, role, body, uid):
+    """Recover the exact packet approved by the previous release, never a fresh prompt."""
+    recovered = handoff.recover(db, op, role, archive=True)
+    ws.require(recovered is not None)
+    row, raw, files, _ = recovered
+    key = body["metadata"]["annotations"]["arc.io/spec"]
+    ws.require(key == row["manifest"] and (not uid or uid == str(row["job_uid"])))
+    request = mounted.unpack(files)
+    ws.require(request["operation"] == str(op) and request["role"] == role)
+    return request, recovered
+
+
+def poll(leader, runtime, request, body, resources=None, *, recovered=None):
     db = leader.db
     op, role = request["operation"], request["role"]
-    row, raw, files, result = handoff.recover(db, op, role)
-    meta = ws.open_manifest(raw, row["manifest"])
-    ws.require(enabled() and mounted.unpack(files) == request)
-    ws.require(body == template(meta["image"], request, dict(row, resources=resources)))
+    row, raw, files, result = recovered or handoff.recover(db, op, role)
     key = row["manifest"]
-    if row["state"] == "collected":
-        record = json.loads(result)
+    collected = row["state"] == "collected"
+    # Expiry blocks all new use. Already verified results still need settlement.
+    meta = ws.open_manifest(raw, key, at=0 if collected else None)
+    ws.require(enabled() and mounted.unpack(files) == request)
+    ws.require(body["metadata"]["annotations"]["arc.io/spec"] == key)
+    if collected:
+        record = mounted.check_result(
+            request,
+            key,
+            dict(binding=key, result=row["result"], size=len(result)),
+            result,
+        )
         record.pop("attachments", None)
         return "completed", str(row["job_uid"]), record
+    ws.require(body == template(meta["image"], request, dict(row, resources=resources)))
     io = runtime.workspace
 
     def move(state, claims, job=None, output=None):

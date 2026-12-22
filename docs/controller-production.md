@@ -97,3 +97,18 @@ category. A past receipt cannot establish that the current login is valid.
 A missing receipt blocks the subscription even when a provider error suggests
 an expired login or rate limit. Preserve the pending operation and investigate
 its original journal before any new inference. Never use an API key as fallback.
+
+### Recovery across mounted controller versions
+
+Before changing transport, drain inline work and verify no reservations or
+dispatches remain. Keep the previous images and admission rules available for
+operations already submitted. A replacement controller opens the original
+sealed request and verifies its operation, role, manifest and recorded Job UID.
+It must never reconstruct a pending prompt from the new version's defaults.
+
+A result durably collected before interruption can settle after workspace
+expiry. ARC checks the recorded digest and result contract again. Expiry still
+prevents fresh use of the workspace. Compare the original operation's receipt,
+reservation and campaign ledger before permitting more work. A pause stays in
+force during settlement. If identity or usage cannot be verified, preserve the
+journal and block new inference pending operator reconciliation.

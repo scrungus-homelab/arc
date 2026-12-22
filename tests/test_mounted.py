@@ -137,6 +137,43 @@ class Mounted(unittest.TestCase):
         self.assertEqual(len(self.runtime.sent), 3)
         self.assertEqual(self.control.campaigns(self.db)[0]["spent"], 6)
 
+    def test_collected_before_upgrade_uses_original_prompt(self):
+        from arc_lab.controller import dispatch
+
+        original = dispatch.poll
+
+        def interrupt(*args, **kwargs):
+            outcome = original(*args, **kwargs)
+            if outcome and outcome[0] == "completed":
+                raise OSError("lost after durable collection")
+            return outcome
+
+        with patch.object(dispatch, "poll", interrupt):
+            for _ in range(14):
+                self.leader.tick()
+                if self.db.execute(
+                    "SELECT 1 FROM arc_workspace WHERE state='collected'"
+                ).fetchone():
+                    break
+        self.change("pause", revision=4)
+        self.db.close()
+        self.db = self.connection()
+        self.leader = self.control.Coordinator(self.db, "B", self.jobs)
+        with (
+            patch(
+                "arc_lab.controller.live.packet",
+                side_effect=AssertionError("prompt rebuilt"),
+            ),
+            patch("time.time", return_value=2**40),
+        ):
+            for _ in range(3):
+                self.leader.tick()
+        row = self.control.campaigns(self.db)[0]
+        self.assertEqual(
+            (row["desired"], row["spent"], row["unknowns"]), ("paused", 3, 0)
+        )
+        self.assertEqual(len(self.runtime.sent), 1)
+
     def test_citations(self):
         from arc_lab.controller import graph
 

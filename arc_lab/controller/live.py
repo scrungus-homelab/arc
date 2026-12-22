@@ -551,7 +551,11 @@ class Live:
                     ):
                         return
             else:
-                req = packet(spec, role, plan)
+                req = (
+                    None
+                    if existing and p.get("transport") == "mounted-v1"
+                    else packet(spec, role, plan)
+                )
                 runtime = self.agent
             mounted = p.get("transport") == "mounted-v1"
             if existing:
@@ -598,7 +602,12 @@ class Live:
                     (role, c["name"]),
                 )
         if mounted:
-            outcome = dispatch.poll(leader, runtime, req, body, p.get("resources"))
+            recovered = None
+            if existing:
+                req, recovered = dispatch.restore(db, op, role, body, uid)
+            outcome = dispatch.poll(
+                leader, runtime, req, body, p.get("resources"), recovered=recovered
+            )
             if outcome is None:
                 return
             state, uid, result = outcome

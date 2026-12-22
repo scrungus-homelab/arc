@@ -115,7 +115,7 @@ and proposal reconciliation remain open.
 
 - [x] Distinguish login required, provider unavailable, rate limited, expired session and unknown cost. Expose last verified health and next action. Preserve single-writer profile locking. Never fall back to API billing.
 - [ ] Support normal CLI renewal and operator-initiated device login through the private dashboard. Review who can initiate account changes before enabling this control. Show only short-lived verification information. Exclude credentials, codes and raw provider events from durable logs and audit records.
-- [ ] Reconcile the original operation, receipt and reservation before resuming. Only previously approved, still eligible work may continue. Preserve deliberate pauses and exhausted allowances. Keep ambiguous charges blocked until separately resolved.
+- [x] Reconcile the original operation, receipt and reservation before resuming. Only previously approved, still eligible work may continue. Preserve deliberate pauses and exhausted allowances. Keep ambiguous charges blocked until separately resolved.
 
 The [subscription state tests](controller-validation.md#subscription-state)
 passed with PostgreSQL on 22 December. Login initiation remains disabled on
@@ -164,7 +164,11 @@ passed with six mounted Jobs. It exercised a change of leadership within one
 build. It does not qualify a production upgrade. Read-only import reconciliation
 matched the waived receipt to the interrupted planner and found a rejected
 worker with known usage. The missing GPU attempt still has no terminal proof.
-Detailed evidence stays in the private recovery archive. Both imports remain paused.
+An isolated restore of the off-node production dump on 22 December passed
+the deployed, candidate and deployed schema scripts in sequence. Each step
+preserved both paused campaign summaries, 906 history rows, zero active work
+rows and 572 verified artifacts totaling 49,661,792 bytes. This check used no
+scheduler and did not exercise a Deployment rollback. Detailed evidence stays in the private recovery archive. Both imports remain paused.
 
 **Pass when** each campaign has its own signed-off evidence record. Report pending approvals or failed checks individually. A healthy deployment or a successful import alone cannot close this phase.
 
