@@ -1,0 +1,99 @@
+export interface Campaign {
+  name: string
+  mode: string
+  desired: string
+  activity: string
+  repository: string
+  package: string
+  revision: number
+  config: { objective: string; resources?: Record<string, unknown> }
+  blockers: string[]
+  budget: number
+  spent: number
+  ceiling: number | null
+  unknowns?: number
+  waived_unknowns?: number
+  approved?: number | null
+  eligible?: boolean
+  synthetic?: boolean
+  key_registered?: boolean
+  history_counts?: Record<string, number>
+  source_digest?: string
+  capacity?: {
+    effective: Record<string, number | string>
+    ceiling: Record<string, number | string>
+  }
+  upstream?: {
+    updated: string
+    observed: string
+    research: string
+    reviewed: string
+    integrated: string
+    action: string
+    package_changed: boolean
+  }
+  proposal?: { research: string; action: string; url?: string; created: string }
+  benchmark?: {
+    main: string
+    research: string
+    state: string
+    qualified: boolean
+    updated: string
+    evidence?: string
+  }
+}
+export interface Gpu {
+  campaign: string
+  phase: string
+  part?: string
+  wait_seconds?: number
+  observed: string
+  job_uid?: string
+  reason?: string
+  receipt?: string
+}
+export type Page = 'work' | 'audit'
+export interface Overview {
+  campaigns: Campaign[]
+  framework: string
+  fixtures: boolean
+  subscription: string
+  gpu?: Gpu[]
+  fleet?: {
+    controller_ready: boolean
+    observed: string
+    agents: number
+    token_reservation?: number
+    reserved: number
+    oldest_seconds?: number
+    unresolved: number
+  }
+  profile?: {
+    status?: string
+    action: string
+    verified?: string
+    campaign: string
+    role: string
+    state: string
+    updated: string
+    recovery?: { status?: string; allowed: boolean; observed: string }
+  }
+  work: {
+    campaign: string
+    operation: string
+    created: string
+    state: string
+    release: string
+    evidence?: string
+    agents?: Record<string, string>
+  }[]
+  audit: {
+    campaign: string
+    action: string
+    reason: string
+    created: string
+    current?: Record<string, unknown>
+    prior?: Record<string, unknown>
+  }[]
+  older?: Partial<Record<Page, string>>
+}

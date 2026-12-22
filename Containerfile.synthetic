@@ -1,4 +1,12 @@
 # Staging-only sibling of Containerfile.controller. Keep the same base and UID.
+FROM docker.io/library/node@sha256:7cc56ef285a8568121537d17b05e72128f01b89c54607b51acf084a50ef483f3 AS dashboard
+WORKDIR /build
+COPY frontend/package*.json ./
+RUN npm ci
+COPY frontend/index.html frontend/tsconfig.json frontend/svelte.config.js frontend/vite.config.ts ./
+COPY frontend/src ./src
+RUN npm run build
+
 FROM docker.io/library/python@sha256:59ce5371bb6eb927616f5882ac7a38a9230df547ef128c25f2e52327c2639fc6
 WORKDIR /app
 RUN if ! command -v git >/dev/null; then \
@@ -10,5 +18,6 @@ RUN python -m pip install --no-cache-dir -r requirements-controller.txt
 RUN useradd --uid 65532 --no-create-home --home-dir /tmp --shell /usr/sbin/nologin arc
 COPY --chown=65532:65532 arc_lab ./arc_lab
 COPY --chown=65532:65532 runner/exploration/bootstrap.py runner/exploration/campaign.py runner/exploration/benchmark.py runner/exploration/bounds.py runner/exploration/search.py ./runner/exploration/
+COPY --from=dashboard /build/dist/ ./arc_lab/controller/dist/
 USER 65532:65532
 ENTRYPOINT ["python3","-B","-m","runner.exploration.bootstrap"]
