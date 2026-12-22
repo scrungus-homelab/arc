@@ -114,8 +114,8 @@ was tested with disposable PostgreSQL and Git using
 The original Job survived a simulated lost response and leader change.
 Stale main and smoke-only results did not qualify. A simulated GitHub
 response loss yielded one draft request across retries. The dashboard
-shows the recorded outcome and evidence. Live product benchmarks, scoped
-credentials and GitHub verification remain open.
+shows the recorded outcome and evidence. The [live credential check](qualification-2026-12-22.md#draft-pr-access) passed for both products.
+Promotion benchmarks against current main and live draft creation remain open.
 
 **Pass when** disposable remotes exercise all four choices, a changed upstream invalidates stale evidence, and interrupted publication or PR creation produces no duplicate commit or proposal.
 

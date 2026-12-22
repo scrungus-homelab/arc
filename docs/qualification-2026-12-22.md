@@ -91,3 +91,17 @@ The previous, deployed and previous controller images read the same
 balances and graph data in sequence without a scheduler. This exercise
 did not roll back live Git state. The two additional recovery tests in
 `tests/test_mounted.py` cover both overrun points and duplicate rejection.
+
+## Draft PR access
+
+GitOps revision `7e84924` enabled the private GitHub App on the production
+controller without changing its release. Argo reported Synced and Healthy.
+The installation listed exactly the two enrolled repositories and granted
+pull request write and metadata read access. The controller requested
+a separate installation token for each repository, verified its scope,
+listed open pull requests and revoked both test tokens. Both campaigns
+remained paused with unchanged spend.
+
+Draft creation is an operator command. No product draft was created.
+Live creation and duplicate recovery still need a separately authorized
+test repository. Keep the installation limited to the approved products.
