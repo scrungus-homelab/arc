@@ -3,7 +3,7 @@ import { geometry, Camera, unchanged } from './geometry'
 import { gpu, type Painter } from './gpu'
 import { fallback } from './canvas'
 
-export function createRenderer(canvas: HTMLCanvasElement) {
+export function createRenderer(canvas: HTMLCanvasElement, onMode?: (mode: string) => void) {
   const camera = new Camera()
   const events = new AbortController(),
     options = { signal: events.signal }
@@ -11,7 +11,12 @@ export function createRenderer(canvas: HTMLCanvasElement) {
   let samples: Float32Array = new Float32Array()
   let painter: Painter | undefined
   let overlay: HTMLCanvasElement | undefined
-  let mode = 'unavailable'
+  let mode = 'loading'
+  function setMode(value: string) {
+    mode = value
+    canvas.dataset.renderer = value
+    onMode?.(value)
+  }
   let gl: WebGL2RenderingContext | null = null
   let disposed = false,
     paused = false,
@@ -35,7 +40,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
     painter = undefined
     // Once a context has been acquired the browser disallows switching its type.
     // Keep the original event surface in place while awaiting restoration.
-    if (gl && !overlay) {
+    if ((gl || mode === 'webgpu') && !overlay) {
       overlay = document.createElement('canvas')
       overlay.setAttribute('aria-hidden', 'true')
       overlay.style.cssText = 'position:absolute;pointer-events:none'
@@ -46,7 +51,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
       painter = fallback(ctx)
       painter.upload(samples)
     }
-    mode = ctx ? 'canvas' : 'unavailable'
+    setMode(ctx ? 'canvas' : 'unavailable')
     resize()
   }
   function setup() {
@@ -63,7 +68,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
         painter.upload(samples)
         overlay?.remove()
         overlay = undefined
-        mode = 'webgl2'
+        setMode('webgl2')
         invalidate()
         return
       }
@@ -138,16 +143,16 @@ export function createRenderer(canvas: HTMLCanvasElement) {
     }
     const target = overlay ?? canvas
     if (graph.nodes.length) camera.frame(graph, target.width, target.height, moving ? dt : 0)
-    const ch = Math.max(6, Math.round(dpr * (width < 450 ? 10 : width > 1100 ? 14 : 11)))
+    const ch = Math.max(6, Math.round(dpr * (width > 1100 ? 11 : 9)))
     try {
       painter.draw(camera, Math.round(ch * 0.61), ch)
     } catch (e) {
       console.warn('ARC graphics failure', e)
-      if (mode === 'webgl2') useCanvas()
+      if (mode === 'webgl2' || mode === 'webgpu') useCanvas()
       else {
         painter.dispose()
         painter = undefined
-        mode = 'unavailable'
+        setMode('unavailable')
       }
     }
     schedule()
@@ -244,7 +249,34 @@ export function createRenderer(canvas: HTMLCanvasElement) {
     if (visible) invalidate()
     else cancel()
   })
-  setup()
+  async function start() {
+    if (navigator.gpu && new URLSearchParams(location.search).get('renderer') === 'webgpu') {
+      try {
+        const { webgpu } = await import('./webgpu')
+        if (disposed) return
+        const next = await webgpu(canvas, () => {
+          if (!disposed) useCanvas()
+        })
+        if (disposed) {
+          next.dispose()
+          return
+        }
+        painter = next
+        setMode('webgpu')
+        painter.upload(samples)
+        invalidate()
+        return
+      } catch {
+        if (disposed) return
+        if (mode === 'webgpu') {
+          useCanvas()
+          return
+        }
+      }
+    }
+    setup()
+  }
+  void start()
   resize()
   ro.observe(canvas)
   io.observe(canvas)

@@ -7,7 +7,7 @@ export interface Painter {
   dispose(): void
 }
 
-function atlas(cw: number, ch: number) {
+export function atlas(cw: number, ch: number) {
   const sheet = document.createElement('canvas')
   sheet.width = cw * shader.alphabet.length
   sheet.height = ch
@@ -103,6 +103,9 @@ export function gpu(gl: WebGL2RenderingContext): Painter {
         if (count) gl.bufferSubData(gl.ARRAY_BUFFER, 0, data)
       },
       draw(camera, cw, ch) {
+        // Context loss can precede its DOM event by a frame. Restoration
+        // recreates the painter and uploads the retained scene.
+        if (gl.isContextLost()) return
         const width = gl.drawingBufferWidth,
           height = gl.drawingBufferHeight
         const cols = Math.ceil(width / cw),
@@ -123,7 +126,10 @@ export function gpu(gl: WebGL2RenderingContext): Painter {
           gl.bindRenderbuffer(gl.RENDERBUFFER, z)
           gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, w, h)
           gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, z)
-          if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE)
+          if (
+            gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE &&
+            !gl.isContextLost()
+          )
             throw Error('Incomplete glyph buffer')
         }
         gl.viewport(0, 0, w, h)

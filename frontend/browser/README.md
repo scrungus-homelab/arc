@@ -49,3 +49,19 @@ the production bundle. Timings are milliseconds.
 Benchmarks run separately from video recording. Repeat on the same host before
 drawing performance conclusions. The mobile screenshot uses a narrow CSS
 viewport, without device, touch or thermal emulation.
+
+## Optional hardware comparison
+
+On a Linux Vulkan test host with a hardware GPU, run the following after building.
+
+```sh
+node browser/hardware.mjs
+```
+
+This launches Playwright's Chromium headless shell with the software rasterizer
+disabled and the GPU blocklist bypassed for this loopback test only. It checks
+the selected backend, samples the same camera motions, records PNGs and
+`hardware.json`, and destroys the WebGPU device to verify fallback. Use the
+reported adapter to confirm the GPU. The WebGPU probe timestamps queue submissions
+and the WebGL2 probe timestamps composite draws. Both can hit the browser's frame
+rate cap. Neither measures actual presentation latency or available GPU headroom.

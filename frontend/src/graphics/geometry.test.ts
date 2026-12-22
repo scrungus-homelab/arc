@@ -64,3 +64,27 @@ it('fits the first branch after a singleton without losing the camera angle', ()
   }
   expect(camera.yaw).toBe(0.5)
 })
+
+it('anchors every filament at the original endpoints without introducing extra nodes', () => {
+  const g = graph()
+  const edge = g.edges[0]
+  const data = geometry({ ...g, edges: [edge] })
+  const stride = 24 * 8
+  const count = data.length - g.nodes.length * 8
+  expect(count).toBe(5 * stride)
+  for (let i = 0; i < count; i += stride) {
+    expect(Array.from(data.slice(i, i + 3))).toEqual([-2, 1, 0])
+    expect(Array.from(data.slice(i + stride - 5, i + stride - 2))).toEqual([-1, 0, 0.5])
+    for (let j = i; j < i + stride; j += 8) expect(data[j + 7]).toBe(0)
+  }
+  expect(geometry({ ...g, edges: [{ ...edge, relation: 'tests' }] }).length).toBe(
+    stride + 8 * g.nodes.length,
+  )
+})
+it('keeps vertical and self-linked geometry finite', () => {
+  const g = graph()
+  g.nodes[1].x = g.nodes[0].x
+  g.nodes[1].y = g.nodes[0].y
+  g.edges.push({ source: 17, target: 17, relation: 'refines' })
+  expect(geometry(g).every(Number.isFinite)).toBe(true)
+})

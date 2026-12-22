@@ -29,8 +29,9 @@ export function unchanged(a: Layout, b: Layout) {
 // semantic marker. Reduce curve subdivisions before sacrificing any links.
 export function geometry({ nodes, edges }: Layout) {
   const byId = new Map(nodes.map((n) => [n.id, n]))
-  const steps = edges.length < 150 ? 16 : edges.length < 1500 ? 6 : edges.length < 6000 ? 3 : 1
-  const data = new Float32Array((nodes.length + steps * edges.length) * 8)
+  const steps = edges.length < 150 ? 24 : edges.length < 750 ? 6 : edges.length < 2500 ? 2 : 1
+  const strands = steps === 24 ? 5 : 1
+  const data = new Float32Array((nodes.length + steps * strands * edges.length) * 8)
   let i = 0
   function emit(
     x: number,
@@ -58,31 +59,45 @@ export function geometry({ nodes, edges }: Layout) {
     const dx = b.x - a.x,
       dy = b.y - a.y,
       dz = b.z - a.z
-    const bend = 0.15 * Math.sin(a.id * 71 + b.id * 113)
-    let x = a.x,
-      y = a.y,
-      z = a.z
+    // A local orthonormal frame around the link keeps the helix attached
+    // under rotation. The envelope closes at both real endpoints.
+    const length = Math.hypot(dx, dy, dz) || 1
+    const planar = Math.hypot(dx, dy)
+    const nx = planar ? -dy / planar : 1,
+      ny = planar ? dx / planar : 0
+    const bx = (-ny * dz) / length,
+      by = (nx * dz) / length,
+      bz = planar / length
+    const seed = a.id * 71 + b.id * 113
     const fine = ['tests', 'supports', 'contradicts'].includes(e.relation)
-    const width = fine
-      ? 0.37
-      : steps === 16
-        ? 0.57 + Math.min(0.8, Math.log2(1 + a.degree) * 0.2)
-        : 0.38
-    for (let k = 1; k <= steps; k++) {
-      const t = k / steps,
-        s = 4 * t * (1 - t) * bend
-      const u = a.x + dx * t - dy * s,
-        v = a.y + dy * t + (dx - dz) * s,
-        w = a.z + dz * t + dy * s
-      emit(x, y, z, u, v, w, width * (1 - 0.48 * t), 0)
-      x = u
-      y = v
-      z = w
+    const bend = Math.sin(seed) * 0.2
+    const span = Math.min(length, 2.6)
+    const width = steps === 24 ? 1.03 + 0.36 * Math.log2(1 + Math.max(a.degree, b.degree)) : 0.36
+    for (let strand = 0; strand < (fine ? 1 : strands); strand++) {
+      let x = a.x,
+        y = a.y,
+        z = a.z
+      for (let k = 1; k <= steps; k++) {
+        const t = k / steps
+        const envelope = 4 * t * (1 - t) * span
+        const phase = seed + 7 * t + (Math.PI * strand) / 2
+        const twist = strand ? 0.165 : 0.035
+        const side = envelope * (bend + twist * Math.cos(phase))
+        const lift = envelope * (0.11 * Math.cos(seed) + twist * Math.sin(phase))
+        const u = a.x + dx * t + side * nx + lift * bx
+        const v = a.y + dy * t + side * ny + lift * by
+        const w = a.z + dz * t + lift * bz
+        const radius = fine ? 0.28 : strand ? 0.38 : width * (0.65 + 0.35 * t)
+        emit(x, y, z, u, v, w, radius, 0)
+        x = u
+        y = v
+        z = w
+      }
     }
   }
   for (const n of nodes) {
     const hub = n.degree >= 4
-    const r = nodes.length === 1 ? 5 : nodes.length > 500 ? 0.48 : hub ? 2.12 : 1.18
+    const r = nodes.length === 1 ? 5 : nodes.length > 500 ? 0.48 : hub ? 2.7 : n.active ? 2.1 : 1.45
     emit(n.x, n.y, n.z, n.x, n.y, n.z, r, n.active ? 3 : hub ? 2 : 1)
   }
   return data.subarray(0, i)

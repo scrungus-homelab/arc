@@ -9,6 +9,7 @@
   const motion = matchMedia('(prefers-reduced-motion: reduce)')
   let paused = $state(motion.matches)
   let full = $state(false)
+  let backend = $state('')
   let fallback = $state(false)
   let message = $state('')
   let warning = $state('')
@@ -41,7 +42,10 @@
     motion.addEventListener('change', reduce)
     document.addEventListener('fullscreenchange', change)
     try {
-      renderer = createRenderer(canvas)
+      renderer = createRenderer(canvas, (mode) => {
+        backend = mode
+        fallback = mode === 'unavailable'
+      })
       renderer.pause(paused)
     } catch {
       fallback = true
@@ -202,7 +206,13 @@
   </div>
   <footer>
     <span><b>@</b> active　# hub　o node　. : / path</span><span role="status">
-      {warning}
+      {backend === 'webgpu'
+        ? 'WebGPU · '
+        : backend === 'webgl2'
+          ? 'WebGL2 · '
+          : backend === 'canvas'
+            ? 'Canvas · '
+            : ''}{warning}
       {partial ? 'Partial graph · ' : ''}{counts ? fmt(active) + ' active' : ''}
     </span>
   </footer>

@@ -1,5 +1,5 @@
 // Atlas indices are shared with the Canvas path.
-export const alphabet = ' .:-|/\\+*o#@'
+export const alphabet = ' .:-|/\\+*o#@=~;%&X'
 
 export const branches = `#version 300 es
 layout(location=0) in vec3 start;
@@ -34,25 +34,31 @@ void main(){
  vec2 line=b.xy-a.xy;
  float t=clamp(dot(gl_FragCoord.xy-a.xy,line)/max(.00001,dot(line,line)),0.,1.);
  vec3 center=mix(a,b,t);
- float d=distance(center.xy,gl_FragCoord.xy);
- float z=center.z;
- float radius=style.x*(.72+.6*z);
- float weight=1.-smoothstep(radius-.45,radius+.78,d);
- if(weight<.045) discard;
+ vec2 offset=gl_FragCoord.xy-center.xy;
+ float d=length(offset);
+ float z=clamp(center.z,0.,1.);
+ float radius=style.x*(.66+.72*z);
+ float weight=1.-smoothstep(radius-.45,radius+.85,d);
  bool node=style.y>0.;
  bool core=node && all(equal(floor(a.xy),floor(gl_FragCoord.xy)));
+ if(weight<.055 && !core) discard;
  bool hot=style.y==3.;
+ // Curved surface normal for the shaft and rounded joint caps.
+ vec2 normal=offset/max(radius,.45);
+ float crown=sqrt(max(0.,1.-dot(normal,normal)));
+ float diffuse=max(0.,dot(vec3(normal,crown),vec3(-.48,.62,.62)));
+ float depth=.26+.82*z;
+ float light=depth*(.46+.62*diffuse+.27*pow(diffuse,6.));
  float slope=abs(line.y)/max(.0001,abs(line.x));
  float symbol=slope<.32?3.:slope>1.65?4.:line.x*line.y>0.?5.:6.;
- float light=.19+.94*z;
- if(node){
-   light*=1.3;
-   symbol=d<radius*.42?8.:d<radius*.72?7.:2.;
- }else if(weight<.6) symbol=weight<.32?1.:2.;
+ if(weight<.58) symbol=weight<.27?1.:2.;
+ else if(node || radius>1.){
+   float shade=light*weight;
+   symbol=shade>.96?16.:shade>.81?15.:shade>.68?17.:shade>.57?8.:shade>.46?7.:shade>.38?14.:2.;
+ }
  if(core)symbol=8.+style.y;
- float intensity=core?(hot?1.:.29+.79*z):light*weight;
- // Resolve overlaps once per cell. Keep all markers in front of filaments.
- gl_FragDepth=core?.9+.02*style.y+.02*z:.36*z+.38*weight+(node?.12:0.);
+ float intensity=core?(hot?1.:.48+.65*z):light*sqrt(weight);
+ gl_FragDepth=core?.9+.02*style.y+.02*z:.08+.55*z+.14*crown+.09*weight;
  record=vec4(symbol/255.,intensity,hot?1.:0.,1.);
 }`
 

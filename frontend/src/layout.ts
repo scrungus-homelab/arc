@@ -104,29 +104,20 @@ class Space {
   }
 }
 
-// +Y up. The trunk bends gently, forks inherit their parent's heading,
-// and successive siblings unfurl in a widening golden-angle spiral.
+// Fork around the incoming direction. The initial arms spread around the root,
+// with shorter steps deeper in the lineage.
 function shoot(parent: Vertex, child: Vertex, heading: number, slot: number, depth: number) {
   const jitter = noise(child.id) - 0.5
-  // Turn the second fork toward the side with more projected separation.
-  // This keeps nearly edge-on stems from hiding their immediate siblings.
-  let turn = golden * slot
-  if (depth > 1 && slot === 1) {
-    const bend = 1.3 + 0.52 * noise(parent.id)
-    const offset = (sign: number) => Math.abs(Math.cos(heading + sign * bend) - Math.cos(heading))
-    turn = offset(1) > offset(-1) ? bend : -bend
-  }
-  // A shallow spiral ramp keeps long lineages readable. Both the descent
-  // and curvature ease off with depth, so a chain widens as it grows.
-  const pitch = Math.min(1, Math.sqrt(10 / depth))
-  const angle = heading + turn + (0.58 * jitter + 0.16) * pitch
-  const spread = Math.sqrt(slot)
-  const reach = (depth === 1 ? 0.95 : 0.68) + 0.42 * spread + 0.32 * jitter
+  const turn = depth === 1 ? golden * slot : slot === 0 ? -0.98 : slot === 1 ? 1.19 : golden * slot
+  const angle = heading + turn + 0.83 * jitter
+  const reach =
+    (1.42 + 0.75 * jitter + 0.19 * Math.sqrt(slot)) * Math.max(0.5, 1.3 / Math.pow(depth, 0.15))
+  const slope = noise(child.id + 1987) * 2 - 1
   return {
     angle,
     x: parent.x + Math.cos(angle) * reach,
-    y: parent.y - pitch * (0.88 + 0.62 * jitter + 0.24 * spread),
-    z: parent.z + Math.sin(angle) * reach,
+    y: parent.y + Math.sin(angle) * reach,
+    z: parent.z + slope * reach + Math.min(0.15, 0.9 / Math.sqrt(depth)),
   }
 }
 
@@ -172,7 +163,7 @@ export function layoutGraph(graph: Graph, previous?: Layout): Layout {
       z: 0.28 * distance * Math.sin(2 * phase),
     }
     if (!saved.has(nodes[root].id)) space.place(nodes[root], start)
-    heading[root] = 0.25 + 0.6 * (noise(nodes[root].id) - 0.5)
+    heading[root] = 1.01 + 0.6 * (noise(nodes[root].id) - 0.5)
     visited[root] = 1
     queue.push(root)
     while (cursor < queue.length) {
@@ -189,7 +180,7 @@ export function layoutGraph(graph: Graph, previous?: Layout): Layout {
           space.place(child, target)
           heading[j] = target.angle
         } else {
-          heading[j] = Math.atan2(child.z - parent.z, child.x - parent.x)
+          heading[j] = Math.atan2(child.y - parent.y, child.x - parent.x)
         }
         queue.push(j)
         slot++
