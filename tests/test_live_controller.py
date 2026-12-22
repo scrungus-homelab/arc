@@ -279,7 +279,13 @@ class Research(unittest.TestCase):
             self.assertFalse(enrollment.preflight(self.db, "demo")["eligible"])
             self.assertIsNone(self.work())
 
-    def test_resource_policy(self):
+    @patch(
+        "arc_lab.controller.resources.read_quota",
+        return_value={
+            "hard": {"pods": "2", "limits.cpu": "8", "limits.memory": "16Gi"}
+        },
+    )
+    def test_resource_policy(self, quota):
         self.change("pause", revision=2)
         policy = dict(self.p, transport="mounted-v1", resources=dict(cpu_milli=500))
         with patch.dict(
@@ -295,6 +301,7 @@ class Research(unittest.TestCase):
                 "configure", revision=3, model="demo", resources={"cpu_milli": 200}
             )
             row = self.control.campaigns(self.db)[0]
+            quota.assert_called_once_with("arc-evaluation", "evaluation")
             self.assertEqual(row["capacity"]["effective"]["cpu_milli"], 200)
             self.assertEqual(row["capacity"]["ceiling"]["cpu_milli"], 500)
             self.assertIsNone(row["approved"])

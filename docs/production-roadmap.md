@@ -79,7 +79,7 @@ access. See the [worker citation contract](projects.md#mounted-workspace-v1).
 
 ### 1.4 GPU execution and resource controls
 
-- [ ] Add reviewed CPU, memory, scratch, GPU count, VRAM estimate, priority, deadline and concurrency limits to campaign policy. Validate browser and CLI requests against policy and cluster quotas. Report requested and effective values. Keep CPU-only tasks on the existing isolated path.
+- [x] Add reviewed CPU, memory, scratch, GPU count, VRAM estimate, priority, deadline and concurrency limits to campaign policy. Validate browser and CLI requests against policy and cluster quotas. Report requested and effective values. Keep CPU-only tasks on the existing isolated path.
 - [x] Have the controller request GPU experiments through GRM. Codex planning and coding use the subscription. A local model benchmark is a separate experiment. Avoid nested Job submission from worker pods.
 - [x] Use the existing managed Job contract in `gpu-batch`. Set label `gpu.homelab/managed=true`, annotations `gpu.homelab/vram-mib` and `gpu.homelab/priority`, and `spec.suspend=true`. Request one NVIDIA slot with the NVIDIA runtime, a pinned image, no service account token, no retries and bounded cleanup. Recheck the deployed contract before rollout. Current maximums are 300 seconds of execution and 3,600 seconds of cleanup TTL.
 - [ ] Scope RBAC and admission to ARC-owned workloads. Establish equivalent network and storage isolation in the shared namespace before sending project data. Only GRM may unsuspend. Reconcile GRM's permitted changes without treating them as template tampering. Record queued, running, draining and terminal states, wait time, Job UID, receipt and failure reason.
@@ -88,7 +88,7 @@ access. See the [worker citation contract](projects.md#mounted-workspace-v1).
 **Development evidence, 22 December.** The [GRM checks](controller-validation.md#grm-qualification)
 covered scheduling, cancellation and CUDA readback. The [resource controls](controller-production.md#candidate-evaluator-resource-controls)
 and redacted subscription status passed the Linux suite with PostgreSQL (180 tests).
-Live campaign GPU access remains disabled. Dynamic quota checks, browser verification,
+Live campaign GPU access remains disabled. The 193-test suite covered quota rejection and campaign edits. Live quota snapshots matched both namespaces. A browser write rehearsal,
 an isolated mounted GPU run and the restart rehearsal remain open.
 
 **Pass when** two contending synthetic requests queue and release under GRM, a queued cancellation consumes no GPU, a restart creates no duplicate, and an isolated CUDA comparison returns validated evidence. Test deadline, insufficient VRAM, missing Job and invalid priority. Verify CPU work continues while the GPU is busy.

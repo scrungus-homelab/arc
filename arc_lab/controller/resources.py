@@ -109,3 +109,78 @@ def effective(policy, request):
     priorities = ("low", "normal", "high")
     require(priorities.index(result["priority"]) <= priorities.index(cap["priority"]))
     return result
+
+
+def read_quota(namespace, name):
+    import json
+    import ssl
+    import urllib.request
+
+    from .jobs import SERVICE
+
+    try:
+        tls = ssl.create_default_context(cafile=str(SERVICE / "ca.crt"))
+        url = f"https://kubernetes.default.svc/api/v1/namespaces/{namespace}/resourcequotas/{name}"
+        req = urllib.request.Request(
+            url,
+            headers={
+                "Authorization": "Bearer " + (SERVICE / "token").read_text().strip()
+            },
+        )
+        with urllib.request.urlopen(req, context=tls, timeout=3) as r:
+            obj = json.load(r)
+        require(
+            obj["metadata"]["namespace"] == namespace
+            and obj["metadata"]["name"] == name
+        )
+        require(obj["status"]["hard"] == obj["spec"]["hard"])
+        return obj["status"]
+    except (OSError, KeyError, TypeError, ValueError) as exc:
+        raise ValueError("cluster quota unavailable or not yet reconciled") from exc
+
+
+def check_quota(limits):
+    """Check hard single-task feasibility. Transient occupancy belongs to the scheduler."""
+    import re
+    from fractions import Fraction
+
+    gpu = limits["gpu_count"]
+    ns, name = (
+        ("gpu-batch", "grm-one-worker") if gpu else ("arc-evaluation", "evaluation")
+    )
+    status = read_quota(ns, name)
+    hard = status["hard"]
+
+    def capacity(key):
+        value = re.fullmatch(
+            r"([0-9]+)(m|Ki|Mi|Gi|Ti|K|M|G|T)?", str(hard.get(key, ""))
+        )
+        if not value:
+            raise ValueError("unsupported or missing cluster quota")
+        units = {
+            None: 1,
+            "m": Fraction(1, 1000),
+            "Ki": 2**10,
+            "Mi": 2**20,
+            "Gi": 2**30,
+            "Ti": 2**40,
+            "K": 10**3,
+            "M": 10**6,
+            "G": 10**9,
+            "T": 10**12,
+        }
+        return int(value[1]) * units[value[2]]
+
+    needs = {
+        "pods": 1,
+        "limits.cpu": max(Fraction(limits["cpu_milli"], 1000), 1),
+        "limits.memory": max(limits["memory_mib"], 512) << 20,
+    }
+    if gpu:
+        needs.update({"count/jobs.batch": 1, "requests." + DEVICE: 1})
+    for key, amount in needs.items():
+        if gpu and key.startswith("limits.") and key not in hard:
+            continue
+        if capacity(key) < amount:
+            raise ValueError("cluster quota insufficient for " + key)
+    return dict(namespace=ns, name=name, hard=hard, used=status.get("used"))

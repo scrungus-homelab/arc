@@ -1,6 +1,7 @@
 import copy
 import unittest
 from importlib.util import find_spec
+from unittest.mock import patch
 
 from arc_lab.controller import resources
 
@@ -29,6 +30,31 @@ def fixture():
 
 
 class Resources(unittest.TestCase):
+    @patch("arc_lab.controller.resources.read_quota")
+    def test_quota(self, read):
+        limits = resources.reviewed({})
+        for cpu, mem in (("3999m", "16Gi"), ("8", "8191Mi"), ("8", "unknown")):
+            read.return_value = dict(
+                hard={"pods": "2", "limits.cpu": cpu, "limits.memory": mem}
+            )
+            with self.assertRaises(ValueError):
+                resources.check_quota(limits)
+        read.return_value = dict(
+            hard={
+                "pods": "2",
+                "count/jobs.batch": "50",
+                "requests.nvidia.com/gpu": "2",
+            },
+            used={"requests.nvidia.com/gpu": "2"},
+        )
+        self.assertEqual(
+            resources.check_quota(resources.reviewed(SETTINGS))["namespace"],
+            "gpu-batch",
+        )
+        read.return_value["hard"]["requests.nvidia.com/gpu"] = "0"
+        with self.assertRaises(ValueError):
+            resources.check_quota(resources.reviewed(SETTINGS))
+
     def test_overrides(self):
         cap = dict(SETTINGS, cpu_milli=1000)
         self.assertEqual(resources.effective(cap, {"cpu_milli": 250})["cpu_milli"], 250)

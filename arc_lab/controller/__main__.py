@@ -82,6 +82,7 @@ def main():
                         request=request,
                         ceiling=cap,
                         effective=resources.effective(cap, request),
+                        quota=resources.check_quota(resources.effective(cap, request)),
                     )
                 )
             )

@@ -5,7 +5,7 @@ import uuid
 
 from psycopg.types.json import Jsonb
 
-from . import graph, live
+from . import graph, live, resources
 from .storage import audit, digest, encode, store
 
 LEADER = 12401655
@@ -142,7 +142,9 @@ def change(db, data, source, fixtures=False):
                             raise ValueError("invalid resource overrides")
                         if update:
                             row["config"]["resources"] = update
-                            live.policy(row)
+                        reviewed = live.policy(row)
+                        if "resources" in reviewed:
+                            resources.check_quota(reviewed["resources"])
                 row["approved"] = None
             elif action in ("approve", "resume"):
                 if (
@@ -159,7 +161,10 @@ def change(db, data, source, fixtures=False):
                 ):
                     raise ValueError("allowance exhausted")
                 if row["mode"] == "subscription":
-                    binding = digest(encode(live.policy(row)))
+                    reviewed = live.policy(row)
+                    if "resources" in reviewed:
+                        resources.check_quota(reviewed["resources"])
+                    binding = digest(encode(reviewed))
                     previous = db.execute(
                         "SELECT approval_binding FROM arc_campaign WHERE name=%s",
                         (name,),

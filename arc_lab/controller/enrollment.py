@@ -7,7 +7,7 @@ import uuid
 
 from psycopg.types.json import Jsonb
 
-from . import graph, live, mounted, session, workspace
+from . import graph, live, mounted, resources, session, workspace
 from .repository import BRANCH, open_repository
 from .storage import audit, digest, encode
 
@@ -94,6 +94,11 @@ def preflight(db, name):
         raise ValueError("repository binding mismatch")
     if live.ready(c):
         policy = live.policy(c)
+        if "resources" in policy:
+            result.update(
+                effective=policy["resources"],
+                quota=resources.check_quota(policy["resources"]),
+            )
         previous = db.execute(
             "SELECT * FROM arc_upstream WHERE campaign=%s", (name,)
         ).fetchone()

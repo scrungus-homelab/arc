@@ -87,8 +87,10 @@ python -m arc_lab.controller resources NAME --request '{"cpu_milli":500}'
 Pause and drain before editing. The dashboard accepts a JSON object of
 overrides for CPU, memory, scratch, deadline or priority. Omitted values use
 the reviewed defaults. An edit clears approval. A new device, concurrency
-change or VRAM estimate needs a policy review. Kubernetes admission can still
-reject requests when capacity is exhausted.
+change or VRAM estimate needs a policy review. The CLI and browser use the same hard-limit check. The scheduler reads only
+the named evaluator or GRM quota. Unsupported units or stale status fail the
+check. The CLI reports observed usage separately. Kubernetes admission can
+still reject requests when capacity is exhausted.
 
 The dashboard reports the last recorded metered turn and provider error
 category. A past receipt cannot establish that the current login is valid.
