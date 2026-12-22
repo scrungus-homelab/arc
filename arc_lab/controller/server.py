@@ -1,20 +1,20 @@
 """Internal operator interface. Expose only behind a verified private network boundary."""
 
 import ipaddress
-from urllib.parse import parse_qs
-from . import graph
-import ssl
 import json
 import os
-import signal
 import re
+import signal
+import ssl
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs
 
 import psycopg
 
+from . import capacity, graph
 from .control import Coordinator, campaigns, change
 from .storage import connect, migrate
 
@@ -143,6 +143,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             with connect() as db:
                 rows = campaigns(db)
+                profile = capacity.profile(db)
+                gpu = capacity.gpu(db)
                 work = db.execute(
                     """SELECT operation,campaign,state,spec->>'framework' AS release,
                                  evidence,updated,created,job_uid,
@@ -158,6 +160,8 @@ class Handler(BaseHTTPRequestHandler):
                 200,
                 dict(
                     campaigns=rows,
+                    profile=profile,
+                    gpu=gpu,
                     work=work,
                     audit=audit,
                     framework=self.server.release,

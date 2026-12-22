@@ -91,29 +91,7 @@ def offline_template(*args, **kwargs):
     return body
 
 
-def exercise(stack, root, agent, grade):
-    certificates(root)
-    controller = Research()
-    controller.setUp()
-    stack.callback(controller.doCleanups)
-    namespaces = [stack.enter_context(environment()) for _ in range(2)]
-    for ns in namespaces:
-        folder = root / "arc-transfer"
-        kubectl(
-            "-n",
-            ns,
-            "create",
-            "secret",
-            "generic",
-            "arc-transfer-tls",
-            *[
-                "--from-file=" + str(folder / f)
-                for f in ("ca.crt", "tls.crt", "tls.key")
-            ],
-        )
-    stack.enter_context(patch.object(transfer, "CERTS", root / "arc-scheduler"))
-    for module in (live, dispatch):
-        stack.enter_context(patch.object(module, "template", offline_template))
+def local_api(stack, root, namespaces):
     server = subprocess.Popen(
         ["kubectl", "proxy", "--address=127.0.0.1", "--port=0"],
         stdout=subprocess.PIPE,
@@ -149,6 +127,32 @@ def exercise(stack, root, agent, grade):
     for module in (jobs, volumes):
         stack.enter_context(patch.object(module, "SERVICE", root))
     stack.enter_context(patch.object(urllib.request, "urlopen", proxy))
+
+
+def exercise(stack, root, agent, grade):
+    certificates(root)
+    controller = Research()
+    controller.setUp()
+    stack.callback(controller.doCleanups)
+    namespaces = [stack.enter_context(environment()) for _ in range(2)]
+    for ns in namespaces:
+        folder = root / "arc-transfer"
+        kubectl(
+            "-n",
+            ns,
+            "create",
+            "secret",
+            "generic",
+            "arc-transfer-tls",
+            *[
+                "--from-file=" + str(folder / f)
+                for f in ("ca.crt", "tls.crt", "tls.key")
+            ],
+        )
+    stack.enter_context(patch.object(transfer, "CERTS", root / "arc-scheduler"))
+    for module in (live, dispatch):
+        stack.enter_context(patch.object(module, "template", offline_template))
+    local_api(stack, root, namespaces)
     controller.jobs.live.agent = live_jobs.Runtime(None, namespaces[0])
     controller.jobs.live.evaluator = live_jobs.Runtime(None, namespaces[1])
     marker = os.urandom(16).hex()
@@ -207,42 +211,85 @@ def exercise(stack, root, agent, grade):
         ws.require(marker.encode() not in objects)
         for pod in kubectl("-n", ns, "get", "pod", "-oname").decode().split():
             ws.require(not kubectl("-n", ns, "logs", pod))
-    from arc_lab.controller import retention,handoff,storage
-    runtime=controller.jobs.live
-    db=controller.db
-    preview=list(retention.inventory(db,runtime))
-    ws.require(len(preview)==3 and all(item["status"]=="retained" for item in preview))
-    backup=os.getenv("ARC_TEST_DATABASE_CONTAINER")
+    from arc_lab.controller import handoff, retention, storage
+
+    runtime = controller.jobs.live
+    db = controller.db
+    preview = list(retention.inventory(db, runtime))
+    ws.require(
+        len(preview) == 3 and all(item["status"] == "retained" for item in preview)
+    )
+    backup = os.getenv("ARC_TEST_DATABASE_CONTAINER")
     if backup:
         ws.require(backup.startswith("arc-test-"))
-        command=["podman","exec","-i",backup]
-        snapshot=subprocess.check_output(command+["pg_dump","-U","postgres","-Fc","-n",controller.schema,"postgres"])
-        subprocess.run(command+["createdb","-U","postgres","restored"],check=True)
-        subprocess.run(command+["pg_restore","-U","postgres","-e","-d","restored"],input=snapshot,check=True)
-        with patch.dict(os.environ,PGDATABASE="restored"),storage.connect() as restored:
-            restored.execute("SET search_path TO "+controller.schema)
-            ws.require(retention.report(db)==retention.report(restored))
+        command = ["podman", "exec", "-i", backup]
+        snapshot = subprocess.check_output(
+            command
+            + ["pg_dump", "-U", "postgres", "-Fc", "-n", controller.schema, "postgres"]
+        )
+        subprocess.run(command + ["createdb", "-U", "postgres", "restored"], check=True)
+        subprocess.run(
+            command + ["pg_restore", "-U", "postgres", "-e", "-d", "restored"],
+            input=snapshot,
+            check=True,
+        )
+        with (
+            patch.dict(os.environ, PGDATABASE="restored"),
+            storage.connect() as restored,
+        ):
+            restored.execute("SET search_path TO " + controller.schema)
+            ws.require(retention.report(db) == retention.report(restored))
             for row in retention.candidates(db):
-                args=(row["operation"],row["role"])
-                ws.require(handoff.recover(restored,*args)==handoff.recover(db,*args))
-        print("Archive restored with matching bytes",flush=True)
+                args = (row["operation"], row["role"])
+                ws.require(
+                    handoff.recover(restored, *args) == handoff.recover(db, *args)
+                )
+        print("Archive restored with matching bytes", flush=True)
     # Simulate the normal Job TTL elapsing. The PVC protection controller can
     # retain a claim until all terminal pods referencing it have been removed.
     for ns in namespaces:
-        jobs=json.loads(kubectl("-n",ns,"get","jobs","-ojson"))["items"]
+        jobs = json.loads(kubectl("-n", ns, "get", "jobs", "-ojson"))["items"]
         for job in jobs:
-            name=job["metadata"]["name"]
-            ws.require(name.startswith(("arc-prepare-","arc-collect-","arc-mastermind-","arc-worker-","arc-grade-")))
-            kubectl("-n",ns,"wait","--for=condition=Complete","job/"+name,"--timeout=45s")
-            kubectl("-n",ns,"patch","job",name,"--type=merge","-p",'{"spec":{"ttlSecondsAfterFinished":1}}')
-        kubectl("-n",ns,"wait","--for=delete","pod","--all","--timeout=60s")
-    with patch("time.time",return_value=2**40):
+            name = job["metadata"]["name"]
+            ws.require(
+                name.startswith(
+                    (
+                        "arc-prepare-",
+                        "arc-collect-",
+                        "arc-mastermind-",
+                        "arc-worker-",
+                        "arc-grade-",
+                    )
+                )
+            )
+            kubectl(
+                "-n",
+                ns,
+                "wait",
+                "--for=condition=Complete",
+                "job/" + name,
+                "--timeout=45s",
+            )
+            kubectl(
+                "-n",
+                ns,
+                "patch",
+                "job",
+                name,
+                "--type=merge",
+                "-p",
+                '{"spec":{"ttlSecondsAfterFinished":1}}',
+            )
+        kubectl("-n", ns, "wait", "--for=delete", "pod", "--all", "--timeout=60s")
+    with patch("time.time", return_value=2**40):
         for _ in range(35):
-            list(retention.inventory(db,runtime,apply=True))
+            list(retention.inventory(db, runtime, apply=True))
             if not retention.candidates(db):
                 break
             time.sleep(1)
-    ws.require(not retention.candidates(db) and not list(retention.inventory(db,runtime)))
+    ws.require(
+        not retention.candidates(db) and not list(retention.inventory(db, runtime))
+    )
     print("Mounted transport and claim retirement passed", flush=True)
 
 

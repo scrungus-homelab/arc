@@ -5,7 +5,7 @@ import uuid
 
 from psycopg.types.json import Jsonb
 
-from . import live, graph
+from . import graph, live
 from .storage import audit, digest, encode, store
 
 LEADER = 12401655
@@ -17,13 +17,23 @@ MAX = 2**53 - 1
 def campaigns(db):
     rows = db.execute(f"SELECT {VISIBLE} FROM arc_campaign ORDER BY name").fetchall()
     demos = {
-        r["campaign"] for r in db.execute("""SELECT DISTINCT campaign FROM arc_usage
+        r["campaign"]
+        for r in db.execute("""SELECT DISTINCT campaign FROM arc_usage
             WHERE receipt->>'synthetic'='true'""")
     }
     for row in rows:
         row["synthetic"] = row["name"] in demos
         if row["mode"] == "subscription":
             row["eligible"] = live.ready(row)
+            try:
+                policy = live.policy(row)
+                if "resource_ceiling" in policy:
+                    row["capacity"] = dict(
+                        ceiling=policy["resource_ceiling"],
+                        effective=policy["resources"],
+                    )
+            except (ValueError, TypeError, KeyError):
+                pass
             row["key_registered"] = live.registration(row["name"], row["repository"])
     return rows
 
@@ -60,6 +70,8 @@ def change(db, data, source, fixtures=False):
         row = db.execute(
             f"SELECT {VISIBLE} FROM arc_campaign WHERE name=%s FOR UPDATE", (name,)
         ).fetchone()
+        if "resources" in data and action != "configure":
+            raise ValueError("configure resources only after enrollment")
         if action == "create":
             if row:
                 raise ValueError("campaign exists")
@@ -106,7 +118,17 @@ def change(db, data, source, fixtures=False):
                         raise ValueError("budget below known usage")
                     row["budget"] = amount(data)
                 else:
+                    previous = row["config"].get("resources", {})
                     row["config"] = config(data)
+                    if "resources" in data or previous:
+                        update = data.get("resources", previous)
+                        if row["mode"] != "subscription" or not isinstance(
+                            update, dict
+                        ):
+                            raise ValueError("invalid resource overrides")
+                        if update:
+                            row["config"]["resources"] = update
+                            live.policy(row)
                 row["approved"] = None
             elif action in ("approve", "resume"):
                 if (

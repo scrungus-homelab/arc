@@ -5,7 +5,7 @@ import json
 import re
 import urllib.request
 
-from . import session
+from . import resources, session
 from .jobs import SERVICE, AgentJobs
 from .native import matches
 from .storage import digest, encode
@@ -104,7 +104,7 @@ def template(image, request, workspace=None):
         if role == "mastermind":
             pod["volumes"].append(dict(name="handoff", emptyDir=dict(sizeLimit="4Mi")))
             c["volumeMounts"].append(dict(name="handoff", mountPath="/handoff"))
-    return dict(
+    job = dict(
         apiVersion="batch/v1",
         kind="Job",
         metadata=dict(
@@ -118,6 +118,9 @@ def template(image, request, workspace=None):
             template=dict(metadata=dict(labels={"app": "arc-" + prefix}), spec=pod),
         ),
     )
+    if workspace and role == "grade" and workspace.get("resources"):
+        return resources.configure(job, workspace["resources"])
+    return job
 
 
 class Runtime(AgentJobs):
@@ -150,7 +153,18 @@ class Runtime(AgentJobs):
 
     def observe(self, body, uid):
         job = self.request("/" + body["metadata"]["name"])
-        if not matches(job, body):
+        self.observation = None
+        if self.namespace == "gpu-batch":
+            reason = next(
+                (
+                    c.get("reason")
+                    for c in (job or {}).get("status", {}).get("conditions", [])
+                    if c.get("type") == "Failed" and c.get("status") == "True"
+                ),
+                None,
+            )
+            self.observation = (resources.phase(job), reason)
+        if not matches(job, resources.expected(body, job)):
             return "unknown", uid, None
         observed = job["metadata"]["uid"]
         if uid and observed != uid:

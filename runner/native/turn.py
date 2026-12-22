@@ -16,7 +16,10 @@ def main():
             key = sys.argv[2]
             spec = mounted.read(key, ("mastermind", "worker"))
             session.ENV["HTTPS_PROXY"] = "http://arc-provider:3128"
-            record = session.execute(spec, mounted_key=key)
+            if "journal" in spec:
+                record = session.journal_read(spec)
+            else:
+                record = session.execute(spec, mounted_key=key)
             Path("/dev/termination-log").write_bytes(mounted.write(key, record))
         return
     spec = session.unpack(base64.b64decode(sys.argv[1], validate=True))

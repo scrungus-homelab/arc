@@ -51,7 +51,7 @@ The 171-test Linux run included dropped dispatch responses, corrupted results
 and interrupted cleanup. The GitOps admission test covered valid and forbidden
 Jobs, Pods and claims. Offline product controls rejected out-of-scope changes,
 passed the permitted field edit and returned measurement-only on the CPU smoke
-trial. A real native subscription turn and Deployment replacement remain open.
+trial. The [mounted subscription qualification](controller-validation.md#mounted-subscription-qualification) failed both file checks. Deployment replacement remains open.
 The product adapters and GitOps changes require review and rollout.
 
 **First deliverable.** Run a synthetic mastermind, worker and evaluator in separate Jobs with a source tree larger than the current limit and a binary artifact. Restart the controller between producer exit and consumer launch. Recover the original handoff with matching hashes and no repeated turn. Search rendered and observed Job and Pod objects, events and logs for a unique test marker.
@@ -75,10 +75,16 @@ The product adapters and GitOps changes require review and rollout.
 ### 1.4 GPU execution and resource controls
 
 - [ ] Add reviewed CPU, memory, scratch, GPU count, VRAM estimate, priority, deadline and concurrency limits to campaign policy. Validate browser and CLI requests against policy and cluster quotas. Report requested and effective values. Keep CPU-only tasks on the existing isolated path.
-- [ ] Have the controller request GPU experiments through GRM. Codex planning and coding use the subscription. A local model benchmark is a separate experiment. Avoid nested Job submission from worker pods.
-- [ ] Use the existing managed Job contract in `gpu-batch`. Set label `gpu.homelab/managed=true`, annotations `gpu.homelab/vram-mib` and `gpu.homelab/priority`, and `spec.suspend=true`. Request one NVIDIA slot with the NVIDIA runtime, a pinned image, no service account token, no retries and bounded cleanup. Recheck the deployed contract before rollout. Current maximums are 300 seconds of execution and 3,600 seconds of cleanup TTL.
+- [x] Have the controller request GPU experiments through GRM. Codex planning and coding use the subscription. A local model benchmark is a separate experiment. Avoid nested Job submission from worker pods.
+- [x] Use the existing managed Job contract in `gpu-batch`. Set label `gpu.homelab/managed=true`, annotations `gpu.homelab/vram-mib` and `gpu.homelab/priority`, and `spec.suspend=true`. Request one NVIDIA slot with the NVIDIA runtime, a pinned image, no service account token, no retries and bounded cleanup. Recheck the deployed contract before rollout. Current maximums are 300 seconds of execution and 3,600 seconds of cleanup TTL.
 - [ ] Scope RBAC and admission to ARC-owned workloads. Establish equivalent network and storage isolation in the shared namespace before sending project data. Only GRM may unsuspend. Reconcile GRM's permitted changes without treating them as template tampering. Record queued, running, draining and terminal states, wait time, Job UID, receipt and failure reason.
 - [ ] For work longer than the deadline, validate resumable chunks with preserved seeds and evidence, or obtain a reviewed GRM policy change. Reject unsupported workloads explicitly. Start with one ARC GPU experiment at a time.
+
+**Development evidence, 22 December.** The [GRM checks](controller-validation.md#grm-qualification)
+covered scheduling, cancellation and CUDA readback. The [resource controls](controller-production.md#candidate-evaluator-resource-controls)
+and redacted subscription status passed the Linux suite with PostgreSQL (180 tests).
+Live campaign GPU access remains disabled. Dynamic quota checks, browser verification,
+an isolated mounted GPU run and the restart rehearsal remain open.
 
 **Pass when** two contending synthetic requests queue and release under GRM, a queued cancellation consumes no GPU, a restart creates no duplicate, and an isolated CUDA comparison returns validated evidence. Test deadline, insufficient VRAM, missing Job and invalid priority. Verify CPU work continues while the GPU is busy.
 

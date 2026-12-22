@@ -15,6 +15,7 @@ function add(parent, tag, text, cls) {
 function edit(action, c = {}) {
   const fields = {create:["name","repository","mode","package","objective","model","turns","budget"],
                   configure:["objective","model","turns"],budget:["budget"]};
+  if(c.capacity) fields.configure.push("resources");
   request = {action, name:c.name, revision:c.revision, request:crypto.randomUUID()};
   byId("heading").textContent = titles[action];
   byId("context").textContent = c.name ?
@@ -28,7 +29,7 @@ function edit(action, c = {}) {
   for (const el of form.querySelectorAll("[name]")) {
     el.disabled = ![...(fields[action]||[]),"reason"].includes(el.name);
     el.parentElement.hidden = el.disabled;
-    el.value = values[el.name]??"";
+    el.value = el.name==="resources"?JSON.stringify(values.resources||{}):values[el.name]??"";
   }
   form.elements.mode.querySelector('[value=fixture]').disabled = !overview.fixtures;
   dialog.showModal();
@@ -39,6 +40,12 @@ function draw(data) {
   byId("release").textContent="Release "+data.framework;
   byId("status").textContent=(data.fixtures?"Staging · Synthetic trials use one test unit each. ":"")+
     (data.subscription==="configured"?"Subscription runtime configured. Each campaign requires approval.":"Subscription inference blocked. No provider calls.");
+  if(data.profile && !data.fixtures) {
+    const p=data.profile;
+    byId("status").textContent+=" "+p.action+
+      (p.verified?" Last metered turn "+new Date(p.verified).toLocaleString()+".":"")+
+      (p.state?" Latest observation "+p.campaign+" · "+p.role+" · "+p.state+" · "+new Date(p.updated).toLocaleString():"");
+  }
   const cards=byId("cards"), trials=byId("trials"), audit=byId("audit");
   const opened=new Set([...cards.querySelectorAll("details[open]")].map(el=>el.dataset.name));
   for (const area of [cards,trials,audit]) area.replaceChildren();
@@ -70,6 +77,18 @@ function draw(data) {
       add(history,"small","Snapshot "+c.source_digest);
     }
     if(c.mode==="subscription") {
+      if(c.capacity) {
+        const panel=add(card,"details");
+        panel.dataset.name=c.name+"-limits";
+        panel.open=opened.has(panel.dataset.name);
+        add(panel,"summary","Evaluator resources");
+        for(const [name,val] of Object.entries(c.capacity.effective)) {
+          add(panel,"div",[name,"requested "+(c.config.resources?.[name]??"default"),"effective "+val,"reviewed "+c.capacity.ceiling[name]].join(" · "));
+        }
+      }
+      for(const job of (data.gpu||[]).filter(j=>j.campaign===c.name)) {
+        add(card,"p",["GPU",job.phase,job.wait_seconds==null?"wait unknown":"queue "+job.wait_seconds+"s",new Date(job.observed).toLocaleString(),job.job_uid||"UID unavailable"].join(" · "));
+      }
       add(card,"small",c.key_registered?"Repository key mounted":"Repository key required");
       if(c.desired==="paused" && !c.eligible) add(card,"p","Live start unavailable. Check policy, unresolved work and allowance.","warning");
     }
@@ -120,6 +139,12 @@ form.onsubmit=async event=>{
   event.preventDefault();
   const body={...request,...Object.fromEntries(new FormData(form))};
   for(const k of ["budget","turns"]) if(k in body) body[k]=Number(body[k]);
+  if("resources" in body) {
+    try {body.resources=JSON.parse(body.resources);}
+    catch {byId("error").textContent="Enter a JSON object of resource limits.";return;}
+    const old=overview.campaigns.find(c=>c.name===body.name);
+    if(!old?.capacity || !window.confirm("Replace evaluator overrides for "+body.name+" from "+JSON.stringify(old.config.resources||{})+" to "+JSON.stringify(body.resources)+"? Omitted limits revert to reviewed defaults.")) return;
+  }
   if (body.action==="budget") {
     const old=overview.campaigns.find(c=>c.name===body.name);
     if(!old || !window.confirm("Change "+body.name+" budget from "+fmt(old.budget)+" to "+fmt(body.budget)+"?")) return;

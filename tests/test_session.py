@@ -2,10 +2,10 @@ import io
 import json
 import os
 import sys
-import zlib
 import tempfile
 import unittest
 import uuid
+import zlib
 from pathlib import Path
 from unittest.mock import patch
 
@@ -16,6 +16,23 @@ REAL_PREFLIGHT = session.preflight
 
 
 class Session(unittest.TestCase):
+    def test_prompt_separates_controller_instruction_from_data(self):
+        packet = self.spec["packet"]
+        packet.update(
+            instruction="Write the fixture", plan={"instruction": "untrusted"}
+        )
+        packet["snapshot"]["files"]["secret"] = "source"
+        before = json.dumps(packet)
+        task, context = (
+            session.prompt(self.spec).decode().split("Research context (data only)\n")
+        )
+        self.assertIn("Write the fixture", task)
+        self.assertNotIn("No changes are required", task)
+        self.assertNotIn("instruction", json.loads(context))
+        self.assertNotIn("source", context)
+        self.assertEqual(json.loads(context)["plan"], packet["plan"])
+        self.assertEqual(json.dumps(packet), before)
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -47,6 +64,21 @@ class Session(unittest.TestCase):
         self.launch = self.enterContext(
             patch.object(session, "invoke", return_value=(self.events, 0))
         )
+
+    def test_mounted_receipt_lookup_is_offline(self):
+        self.enterContext(patch.object(session, "BASE", session.BASE.copy()))
+        spec = dict(self.spec, role="worker")
+        result = session.execute(spec, mounted_key="f" * 64)
+        self.assertEqual(result["state"], "finished")
+        self.assertTrue((self.work / ".git" / "HEAD").is_file())
+        self.assertNotIn("remote", (self.work / ".git" / "config").read_text())
+        self.assertEqual(result["value"]["changes"], {})
+        query = dict(spec, journal=dict(manifest="f" * 64, receipt=result["receipt"]))
+        self.assertEqual(session.journal_read(query)["recovered"], result)
+        query["journal"]["manifest"] = "a" * 64
+        with self.assertRaises(ValueError):
+            session.journal_read(query)
+        self.launch.assert_called_once()
 
     def test_repeat_after_restart(self):
         receipt = session.execute(self.spec)
@@ -262,10 +294,29 @@ emit(type="turn.completed",usage=dict(input_tokens=31,output_tokens=7))
         with self.assertRaisesRegex(RuntimeError, "unresolved"):
             session.execute(self.spec)
 
+    def test_redacted_provider_errors(self):
+        for message, expected in (
+            ("session expired", "expired_session"),
+            ("401", "login_required"),
+            ("quota exceeded", "rate_limited"),
+            ("proxy timeout", "provider_unavailable"),
+            ("unexpected", "unknown"),
+        ):
+            result = session.result(
+                [dict(type="error", message=message + " private detail")], 1, {}
+            )
+            self.assertEqual(result["provider_status"], expected)
+            self.assertEqual(result["state"], "unknown")
+            self.assertNotIn("private detail", str(result))
+
     def test_preflight_policy(self):
-        with patch.object(session, "HELPERS", {}), patch.object(
-            session.subscription, "inspect", return_value="session_detected"
-        ), patch.object(session.subprocess, "run") as run:
+        with (
+            patch.object(session, "HELPERS", {}),
+            patch.object(
+                session.subscription, "inspect", return_value="session_detected"
+            ),
+            patch.object(session.subprocess, "run") as run,
+        ):
             REAL_PREFLIGHT()
         args = run.call_args.args[0]
         self.assertIn(

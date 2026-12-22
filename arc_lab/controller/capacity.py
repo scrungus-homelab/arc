@@ -1,0 +1,57 @@
+"""Read-only operational evidence. Do not send private turn payloads to the browser."""
+
+ACTIONS = {
+    "login_required": "Verify the dedicated ChatGPT login.",
+    "expired_session": "Renew the dedicated ChatGPT session.",
+    "rate_limited": "Wait for the subscription limit to reset.",
+    "provider_unavailable": "Check the provider proxy and connectivity.",
+    "unverified": "No verified subscription turn is recorded.",
+    "unknown": "Verify the original receipt before retrying.",
+    "verified": "Last metered turn recorded.",
+}
+
+
+def profile(db):
+    # Only an actual metered turn can establish prior provider availability.
+    row = db.execute("""SELECT t.state,t.role,w.campaign,t.updated,
+                t.receipt->>'provider_status' AS hint,
+                (SELECT max(updated) FROM arc_turn WHERE slot='subscription'
+                  AND state IN ('finished','failed') AND receipt ? 'receipt'
+                  AND coalesce(receipt->>'synthetic','false')='false') AS verified
+              FROM arc_turn t JOIN arc_work w USING(operation)
+              WHERE t.slot='subscription' AND coalesce(t.receipt->>'synthetic','false')='false'
+              ORDER BY (t.state IN ('unknown','dispatching','submitted')) DESC,t.updated DESC LIMIT 1""").fetchone()
+    if not row:
+        return dict(status="unverified", action=ACTIONS["unverified"], verified=None)
+    hint = row.pop("hint")
+    status = "verified" if row["verified"] else "unverified"
+    if row["state"] == "unknown":
+        status = (
+            hint
+            if hint
+            in (
+                "login_required",
+                "expired_session",
+                "rate_limited",
+                "provider_unavailable",
+            )
+            else "unknown"
+        )
+    action = ACTIONS[status]
+    if row["state"] == "unknown":
+        action += " Cost unresolved. Keep the profile blocked and reconcile the original receipt."
+    return dict(row, status=status, action=action)
+
+
+def gpu(db):
+    return db.execute("""WITH timeline AS (
+        SELECT operation,phase,observed,job_uid,
+          min(observed) FILTER (WHERE phase='queued') OVER w AS queued,
+          min(observed) FILTER (WHERE phase<>'queued') OVER w AS released,
+          row_number() OVER (PARTITION BY operation ORDER BY observed DESC) AS rank
+        FROM arc_gpu_event WINDOW w AS (PARTITION BY operation)
+    )
+    SELECT campaign,phase,observed,timeline.job_uid,operation,
+      extract(epoch FROM (coalesce(released,now())-queued))::int AS wait_seconds
+    FROM timeline JOIN arc_work USING(operation)
+    WHERE rank=1 ORDER BY observed DESC LIMIT 20""").fetchall()

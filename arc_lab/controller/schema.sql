@@ -217,3 +217,12 @@ CREATE OR REPLACE VIEW arc_workspace_inventory AS
         'evidence'::text
  FROM arc_workspace s JOIN arc_work w USING(operation)
  JOIN arc_artifact a ON a.digest IN (s.manifest,s.result);
+
+CREATE TABLE IF NOT EXISTS arc_gpu_event (
+    operation uuid NOT NULL REFERENCES arc_work,
+    phase text NOT NULL,
+    job_uid text,
+    reason text,
+    observed timestamptz NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY (operation,phase)
+);

@@ -47,12 +47,45 @@ def main():
     bind.add_argument("--revision", required=True, type=int)
     for key in ("package", "evidence", "reason"):
         bind.add_argument("--" + key, required=True)
+    capacity = commands.add_parser(
+        "resources",
+        help="Validate proposed evaluator limits without changing the campaign",
+    )
+    capacity.add_argument("name")
+    capacity.add_argument("--request", type=json.loads)
     args = cli.parse_args()
     if args.command == "serve":
         from .server import serve
 
         return serve()
     with connect() as db:
+        if args.command == "resources":
+            from . import live, resources
+
+            row = db.execute(
+                "SELECT * FROM arc_campaign WHERE name=%s", (args.name,)
+            ).fetchone()
+            if not row:
+                raise ValueError("unknown campaign")
+            policy = live.policy(row)
+            if "resource_ceiling" not in policy:
+                raise ValueError("no reviewed resource limits")
+            cap = policy["resource_ceiling"]
+            request = (
+                args.request
+                if args.request is not None
+                else row["config"].get("resources", {})
+            )
+            print(
+                json.dumps(
+                    dict(
+                        request=request,
+                        ceiling=cap,
+                        effective=resources.effective(cap, request),
+                    )
+                )
+            )
+            return
         if args.command == "workspaces":
             from . import retention
             from .jobs import Kubernetes

@@ -43,16 +43,20 @@ def reserve(db, work, request, image):
         limit=spec["live"].get("workspace_bytes", mounted.MAX_INPUT),
     )
     key = handoff.allocate(db, identity, mounted.pack(request, attachments))
-    return dict(workspace=identity["workspace"], manifest=key)
+    return dict(
+        workspace=identity["workspace"],
+        manifest=key,
+        resources=spec["live"].get("resources"),
+    )
 
 
-def poll(leader, runtime, request, body):
+def poll(leader, runtime, request, body, resources=None):
     db = leader.db
     op, role = request["operation"], request["role"]
     row, raw, files, result = handoff.recover(db, op, role)
     meta = ws.open_manifest(raw, row["manifest"])
     ws.require(enabled() and mounted.unpack(files) == request)
-    ws.require(body == template(meta["image"], request, row))
+    ws.require(body == template(meta["image"], request, dict(row, resources=resources)))
     key = row["manifest"]
     if row["state"] == "collected":
         record = json.loads(result)
@@ -96,6 +100,15 @@ def poll(leader, runtime, request, body):
     else:
         ws.require(row["state"] == "consuming")
     state, observed, header = runtime.observe(body, uid)
+    if body["metadata"].get("namespace") == "gpu-batch" and runtime.observation:
+        phase, reason = runtime.observation
+        with db.transaction():
+            leader.fence()
+            db.execute(
+                """INSERT INTO arc_gpu_event(operation,phase,job_uid,reason)
+                        VALUES (%s,%s,%s,%s) ON CONFLICT DO NOTHING""",
+                (op, phase, observed or uid, reason),
+            )
     if state == "unknown" or not observed or uid and uid != observed:
         return "unknown", uid, None
     if row["state"] == "sealed":

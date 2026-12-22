@@ -63,3 +63,35 @@ Adding `--apply` retires only expired verified copies of terminal work.
 Repeat to reconcile asynchronous storage deletion. Never remove protection
 finalizers. The evidence index counts logical references, including shared
 bytes. Database evidence remains available after claim deletion.
+
+### Candidate evaluator resource controls
+
+These controls require the mounted controller and admission changes. Production
+still runs the earlier controller. A campaign policy can include `resources`
+with `cpu_milli` (50–4000), `memory_mib` (96–8192), `scratch_mib` (16–8192
+per scratch volume), `deadline` (1–7200 seconds) and `concurrency` (1).
+CPU defaults are 4000, 8192, 8192, 7200 and 1 respectively. GPU grading
+requires `gpu_count` of 1, a reviewed `vram_mib` estimate of 1–10746, a
+deadline of at most 300 seconds and a priority of low, normal or high.
+Longer GPU work is rejected. Only the controller submits experiments.
+Do not enable `grmEnabled` until the shared namespace, scheduler permissions,
+transfer identity and network isolation have been qualified. GRM releases the
+suspended Job. The launcher and worker never receive Kubernetes credentials.
+
+Inspect a proposed override without saving it in the controller environment.
+
+```sh
+python -m arc_lab.controller resources NAME --request '{"cpu_milli":500}'
+```
+
+Pause and drain before editing. The dashboard accepts a JSON object of
+overrides for CPU, memory, scratch, deadline or priority. Omitted values use
+the reviewed defaults. An edit clears approval. A new device, concurrency
+change or VRAM estimate needs a policy review. Kubernetes admission can still
+reject requests when capacity is exhausted.
+
+The dashboard reports the last recorded metered turn and provider error
+category. A past receipt cannot establish that the current login is valid.
+A missing receipt blocks the subscription even when a provider error suggests
+an expired login or rate limit. Preserve the pending operation and investigate
+its original journal before any new inference. Never use an API key as fallback.

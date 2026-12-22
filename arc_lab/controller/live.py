@@ -9,7 +9,7 @@ from pathlib import Path
 from psycopg.types.json import Jsonb
 
 from ..role_profiles import selection
-from . import dispatch, graph, recall
+from . import dispatch, graph, recall, resources
 from .live_jobs import Runtime, template
 from .repository import BRANCH, open_repository, validate_changes
 from .storage import digest, encode, store
@@ -59,6 +59,18 @@ def policy(row):
         or row["config"]["turns"] > p["turns"]
     ):
         raise ValueError("campaign differs from reviewed policy")
+    override = row["config"].get("resources", {})
+    if override and "resources" not in p:
+        raise ValueError("review evaluator resource policy first")
+    if "resources" in p:
+        if p.get("transport") != "mounted-v1":
+            raise ValueError("resource policy requires mounted transport")
+        limits = resources.effective(p["resources"], override)
+        p = dict(
+            p, resources=limits, resource_ceiling=resources.reviewed(p["resources"])
+        )
+        if limits["gpu_count"] and os.getenv("ARC_GRM_ENABLED") != "1":
+            raise ValueError("GPU isolation has not been enabled")
     selection("mastermind", p["model"], p["effort"])
     return dict(p, image=image)
 
@@ -308,6 +320,7 @@ class Live:
     def __init__(self, tls):
         self.agent = Runtime(tls, "arc-inference")
         self.evaluator = Runtime(tls, "arc-evaluation")
+        self.gpu = Runtime(tls, "gpu-batch")
 
     def snapshot(self, db, w, c):
         p = w["spec"]["live"]
@@ -447,7 +460,18 @@ class Live:
                     changes=changes,
                     criteria=p.get("criteria", {}),
                 )
-                runtime = self.evaluator
+                gpu = p.get("resources", {}).get("gpu_count") == 1
+                runtime = self.gpu if gpu else self.evaluator
+                if gpu:
+                    if os.getenv("ARC_GRM_ENABLED") != "1":
+                        return block(db, w, "GPU dispatch disabled", bool(existing))
+                    if (
+                        not existing
+                        and db.execute("""SELECT 1 FROM arc_work w JOIN arc_review r USING(operation)
+                       WHERE w.spec->'live'->'resources'->>'gpu_count'='1' AND w.state
+                       IN ('dispatching','submitted','unknown') LIMIT 1""").fetchone()
+                    ):
+                        return
             else:
                 req = packet(spec, role, plan)
                 runtime = self.agent
@@ -496,7 +520,7 @@ class Live:
                     (role, c["name"]),
                 )
         if mounted:
-            outcome = dispatch.poll(leader, runtime, req, body)
+            outcome = dispatch.poll(leader, runtime, req, body, p.get("resources"))
             if outcome is None:
                 return
             state, uid, result = outcome

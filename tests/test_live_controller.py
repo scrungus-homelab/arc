@@ -67,9 +67,11 @@ class Research(unittest.TestCase):
     change = base.Controller.change
 
     def setUp(self):
-        from arc_lab.controller.live import Live
-        from arc_lab.controller.repository import Repository
         from contextlib import contextmanager
+
+        from arc_lab.controller.repository import Repository
+
+        from arc_lab.controller.live import Live
 
         base.Controller.setUp(self)
         temp = tempfile.TemporaryDirectory()
@@ -152,6 +154,49 @@ class Research(unittest.TestCase):
         self.assertEqual(self.git("show", "main:lookup.txt"), "linear")
         self.assertEqual(self.control.campaigns(self.db)[0]["spent"], 6)
 
+    def test_resource_policy(self):
+        self.change("pause", revision=2)
+        policy = dict(self.p, transport="mounted-v1", resources=dict(cpu_milli=500))
+        with patch.dict(
+            os.environ,
+            ARC_CAMPAIGNS=json.dumps({"demo": policy}),
+            ARC_WORKSPACE_TRANSPORT="mounted-v1",
+        ):
+            with self.assertRaises(ValueError):
+                self.change(
+                    "configure", revision=3, model="demo", resources={"cpu_milli": 501}
+                )
+            self.change(
+                "configure", revision=3, model="demo", resources={"cpu_milli": 200}
+            )
+            row = self.control.campaigns(self.db)[0]
+            self.assertEqual(row["capacity"]["effective"]["cpu_milli"], 200)
+            self.assertEqual(row["capacity"]["ceiling"]["cpu_milli"], 500)
+            self.assertIsNone(row["approved"])
+            self.assertEqual(row["desired"], "paused")
+
+    def test_capacity(self):
+        from arc_lab.controller import capacity
+
+        self.assertEqual(capacity.profile(self.db)["status"], "unverified")
+        self.runtime.lost = True
+        self.run_cycle()
+        self.assertEqual(capacity.profile(self.db)["status"], "unknown")
+        self.db.execute(
+            """UPDATE arc_turn SET receipt='{"provider_status":"rate_limited","private":"secret"}'"""
+        )
+        status = capacity.profile(self.db)
+        self.assertEqual(status["status"], "rate_limited")
+        self.assertNotIn("secret", str(status))
+        self.assertIn("blocked", status["action"])
+        op = self.work()["operation"]
+        self.db.execute(
+            """INSERT INTO arc_gpu_event(operation,phase,observed)
+            VALUES (%s,'queued',now()-interval '20 seconds'),(%s,'running',now())""",
+            (op, op),
+        )
+        self.assertEqual(capacity.gpu(self.db)[0]["wait_seconds"], 20)
+
     def test_missing(self):
         self.runtime.lost = True
         self.run_cycle()
@@ -193,6 +238,7 @@ class Research(unittest.TestCase):
     def test_reviewed_package_binding(self):
         from types import SimpleNamespace
         from unittest.mock import MagicMock
+
         from arc_lab.controller import enrollment
 
         self.change("pause", revision=2)
@@ -206,9 +252,10 @@ class Research(unittest.TestCase):
         repo = MagicMock()
         repo.git.return_value = b'{"api":1,"name":"demo","evaluator":"demo@1"}'
         refs = dict(repository="owner/demo", research=self.tip)
-        with patch.object(enrollment, "verify", return_value=refs), patch.object(
-            enrollment, "open_repository"
-        ) as opened:
+        with (
+            patch.object(enrollment, "verify", return_value=refs),
+            patch.object(enrollment, "open_repository") as opened,
+        ):
             opened.return_value.__enter__.return_value = repo
             self.assertEqual(enrollment.bind_package(self.db, args)["revision"], 4)
             with self.assertRaises(ValueError):

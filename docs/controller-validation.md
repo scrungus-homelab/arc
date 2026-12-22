@@ -130,3 +130,32 @@ a loopback API proxy and fresh test certificates. It replaces the coordinator
 connection while a Job is in flight. It does not restart the production
 Deployment or use its service account. Run the separate GitOps admission
 suite against disposable bindings before any rollout.
+
+### Mounted subscription qualification
+
+Two synthetic calls on 22 December produced usage receipts. Mastermind Job
+`fe4fcc74` used 23,060 input and 143 output tokens. Its shell exited 128
+and the attachment was missing. A worker with an independent synthetic input,
+Job `95bdb02f`, used 23,049 input and 169 output tokens. Its shell exited
+zero but left no result file. Neither test passed. Admission denied the
+subsequent offline worker lookup. No delivery retry or product launch followed.
+The original admission pins were restored and the temporary claims removed.
+
+The launcher now separates the controller task from the untrusted JSON context.
+Run `runner/native/subscription_rehearsal.py` only with fresh approval, a
+disposable database and drained probe admission. Require the exact marker in
+both the attachment and the final changed file. Check both token receipts,
+the empty Job logs and absence of marker data in Kubernetes metadata. Stop at
+the first failed role. Store only the redacted report outside the checkout.
+
+### GRM qualification
+
+The server dry run in `runner/native/grm_check.py` admitted the managed
+template and rejected initial release, excessive VRAM and an excessive deadline.
+A separately authorized CUDA readback using `runner/native/grm_rehearsal.py`
+on 22 December recorded Jobs `9f60f933` and `dccb52d1` completing in order.
+The second queued while the first was active. Each verified 67,108,864 bytes.
+Queued Job `fd92d64e` was cancelled without a Pod. This tested GRM with a
+public fixture. The ARC evaluator path still needs a mounted GPU comparison,
+a restart during queueing, simultaneous CPU progress and isolation checks.
+Do not enable product GPU dispatch on the strength of this test alone.

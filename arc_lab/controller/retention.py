@@ -1,5 +1,6 @@
 """Report workspace storage and retire only verified, idle claim copies."""
 
+import os
 import time
 
 from . import handoff
@@ -14,7 +15,8 @@ def report(db):
 
 def candidates(db):
     return db.execute("""SELECT s.workspace,s.operation,s.role,s.state,s.claim_uid,s.output_uid,
-        s.job_uid,s.manifest,w.campaign,w.state AS work_state
+        s.job_uid,s.manifest,w.campaign,w.state AS work_state,
+        (s.role='grade' AND w.spec->'live'->'resources'->>'gpu_count'='1') AS gpu
         FROM arc_workspace s JOIN arc_work w USING(operation)
         WHERE s.state <> 'removed' ORDER BY s.workspace""").fetchall()
 
@@ -74,6 +76,8 @@ def retire(db, row, io):
         move("cleaning")
     if io.busy(row):
         return
+    if row.get("gpu"):
+        io.release_helpers(row)
     removed = True
     for prefix, field in (("w-", "claim_uid"), ("o-", "output_uid")):
         path = "/" + prefix + str(row["workspace"])
@@ -104,6 +108,8 @@ def inventory(db, live, apply=False):
     known = set()
     for row in rows:
         io = (live.evaluator if row["role"] == "grade" else live.agent).workspace
+        if row.get("gpu"):
+            io = live.gpu.workspace
         key = str(row["workspace"])
         known.add((io.runtime.namespace, key))
         status = disposition(db, row, io)
@@ -112,7 +118,9 @@ def inventory(db, live, apply=False):
         )
         if apply and status == "expired":
             retire(db, row, io)
-    for rt in (live.agent, live.evaluator):
+    for rt in [live.agent, live.evaluator] + (
+        [live.gpu] if os.getenv("ARC_GRM_ENABLED") == "1" else []
+    ):
         for claim in rt.workspace.api("?labelSelector=arc.io%2Fworkspace")["items"]:
             wid = claim["metadata"]["labels"]["arc.io/workspace"]
             if (rt.namespace, wid) not in known:

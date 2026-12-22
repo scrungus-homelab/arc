@@ -73,6 +73,7 @@
 <label>Model<input name="model" list="models" required></label>
 <datalist id="models"><option value="subscription-default">Subscription default</option><option value="fixture">CPU only</option><option value="native-sandbox">Offline mastermind and worker</option></datalist>
 <label>Trials per approval<input name="turns" type="number" min="1" max="9007199254740991" required></label>
+<label>Evaluator overrides (JSON, use {} for reviewed defaults)<textarea name="resources" maxlength="500"></textarea></label>
 <label>Token budget<input name="budget" type="number" min="0" required></label>
 <label>Reason<input name="reason" required maxlength="500"></label>
 <p role="alert" id="error"></p>

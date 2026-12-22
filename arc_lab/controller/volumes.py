@@ -79,9 +79,9 @@ class Volumes:
     def __init__(self, runtime):
         self.runtime = runtime
 
-    def api(self, path, method="GET", body=None):
+    def api(self, path, method="GET", body=None, resource="persistentvolumeclaims"):
         url = (
-            f"https://kubernetes.default.svc/api/v1/namespaces/{self.runtime.namespace}/persistentvolumeclaims"
+            f"https://kubernetes.default.svc/api/v1/namespaces/{self.runtime.namespace}/{resource}"
             + path
         )
         req = urllib.request.Request(
@@ -142,29 +142,55 @@ class Volumes:
     def step(self, row, action, payload):
         rt = self.runtime
         expected = helper(os.environ["ARC_TRANSFER_IMAGE"], row, action)
-        job = rt.request("/" + expected["metadata"]["name"])
-        if not job:
-            if payload != b"stored":
-                rt.request(body=expected)
-            return None
-        require(matches(job, expected))
-        status = job.get("status", {})
-        require(not status.get("failed"))
-        if status.get("succeeded") == 1:
-            require(action == "prepare")
-            return True
-        pods = rt.pods(job["metadata"]["uid"])
-        if not pods:
-            return None
-        require(len(pods) == 1)
-        pod = pods[0]
-        require(
-            any(
-                o.get("controller") and o["uid"] == job["metadata"]["uid"]
-                for o in pod["metadata"]["ownerReferences"]
+        if rt.namespace == "gpu-batch":
+            # GRM reserves all batch Jobs for one-GPU work. The transfer is
+            # deliberately CPU-only and uses a bounded standalone Pod.
+            pod_spec = expected["spec"]["template"]["spec"]
+            pod_spec["activeDeadlineSeconds"] = 300
+            name = expected["metadata"]["name"]
+            desired = dict(
+                apiVersion="v1",
+                kind="Pod",
+                metadata=dict(
+                    name=name, labels={"app": "arc-transfer", "arc.io/owned": "true"}
+                ),
+                spec=pod_spec,
             )
-        )
-        require(matches(pod["spec"], expected["spec"]["template"]["spec"]))
+            pod = rt.request("/" + name, pods=True)
+            if not pod:
+                if payload != b"stored":
+                    rt.request(body=desired, pods=True)
+                return None
+            require(matches(pod, desired))
+            phase = pod.get("status", {}).get("phase")
+            require(phase != "Failed")
+            if phase == "Succeeded":
+                require(action == "prepare")
+                return True
+        else:
+            job = rt.request("/" + expected["metadata"]["name"])
+            if not job:
+                if payload != b"stored":
+                    rt.request(body=expected)
+                return None
+            require(matches(job, expected))
+            status = job.get("status", {})
+            require(not status.get("failed"))
+            if status.get("succeeded") == 1:
+                require(action == "prepare")
+                return True
+            pods = rt.pods(job["metadata"]["uid"])
+            if not pods:
+                return None
+            require(len(pods) == 1)
+            pod = pods[0]
+            require(
+                any(
+                    o.get("controller") and o["uid"] == job["metadata"]["uid"]
+                    for o in pod["metadata"]["ownerReferences"]
+                )
+            )
+            require(matches(pod["spec"], expected["spec"]["template"]["spec"]))
         if pod.get("status", {}).get("phase") != "Running":
             return None
         reply = transfer.exchange(
@@ -188,6 +214,28 @@ class Volumes:
             self.step(row, "collect", b"stored")
         except (OSError, ValueError):
             pass
+
+    def release_helpers(self, row):
+        for action in ("prepare", "collect"):
+            name = "arc-" + action + "-" + str(row["workspace"])
+            pod = self.runtime.request("/" + name, pods=True)
+            if pod:
+                require(pod["status"]["phase"] in ("Succeeded", "Failed"))
+                require(pod["metadata"]["labels"].get("arc.io/owned") == "true")
+                require(
+                    pod["spec"]["containers"][0].get("args")
+                    == [action, str(row["workspace"]), row["manifest"]]
+                )
+                self.api(
+                    "/" + name,
+                    "DELETE",
+                    dict(
+                        kind="DeleteOptions",
+                        apiVersion="v1",
+                        preconditions=dict(uid=pod["metadata"]["uid"]),
+                    ),
+                    resource="pods",
+                )
 
     def busy(self, row):
         names = {prefix + str(row["workspace"]) for prefix in ("w-", "o-")}
