@@ -242,3 +242,23 @@ audit history, replay, conflicting request IDs, a stale revision, two foreign
 origins, reload persistence and research navigation. The client stops the
 fixture at the end. The server times out after 150 seconds. Reconciliation of
 a live product or an actual release change remains outside this test.
+
+### Separate revision recovery
+
+The process rehearsal ran on 22 December with controller trees `e843605`
+and `a1d13bd`. A stopped after durable worker collection, with only the
+mastermind receipt settled. B migrated the schema, recovered that worker,
+graded the original revision and admitted the second fixture. A took back
+leadership during the second worker. All six Jobs, four settlements, two
+research commits, restored bytes and twelve retired claims matched expectations.
+
+To reproduce, stage the two trusted controller trees in fresh directories.
+Place their exact Git SHAs in REVISION at each root. Use the current test
+harness with the B tree and set ARC_REHEARSAL_PREVIOUS to the A tree.
+Set ARC_TEST_DATABASE_CONTAINER to the temporary PostgreSQL container
+named with the arc-test- prefix. Run the mounted coordinator rehearsal above.
+The coordinator imports are verified against each selected tree. With no
+previous tree the harness uses the current checkout for both roles. This
+uses local controller processes, Kubernetes execution and simulated inference.
+It leaves Deployment replacement, Argo rollback and a separate off-node
+restore to be tested.

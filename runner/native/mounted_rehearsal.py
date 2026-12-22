@@ -193,24 +193,57 @@ def exercise(stack, root, agent, grade):
     controller.change(
         "create", name="second", mode="subscription", package="a" * 40, model="demo"
     )
-    advance = controller.jobs.live.advance
-
-    def checked(*args):
-        try:
-            return advance(*args)
-        except (ValueError, TypeError, KeyError):
-            import traceback
-
-            traceback.print_exc()
-            raise
-
-    controller.jobs.live.advance = checked
     from arc_lab.controller import storage
 
-    releases = ["B", "A"]
+    previous = os.getenv("ARC_REHEARSAL_PREVIOUS")
+    current = Path(__file__).resolve().parents[2]
+    trees = [Path(previous).resolve() if previous else current, current]
+    releases = [
+        (tree / "REVISION").read_text().strip() if previous else label
+        for tree, label in zip(trees, ("A", "B"))
+    ]
+    ws.require(releases[0] != releases[1])
+    controller.db.close()
+    controller.db = controller.connection()
+    child = None
+
+    def stop():
+        if child:
+            child.stdin.close()
+            ws.require(child.wait(timeout=30) == 0)
+            child.stdout.close()
+
+    stack.callback(stop)
+
+    def start(index, interrupt=False):
+        nonlocal child
+        stop()
+        child = subprocess.Popen(
+            [sys.executable, str(Path(__file__).with_name("rehearse_process.py"))],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+        config = dict(
+            tree=str(trees[index]),
+            root=str(root),
+            schema=controller.schema,
+            repos={k: str(v) for k, v in repos.items()},
+            namespaces=namespaces,
+            release=releases[index],
+            interrupt=interrupt,
+        )
+        child.stdin.write(json.dumps(config) + "\n")
+        print("Coordinator", releases[index], flush=True)
+
+    start(0, True)
+    phase = 0
     last = None
     for _ in range(360):
-        controller.leader.tick()
+        child.stdin.write("tick\n")
+        child.stdin.flush()
+        response = child.stdout.readline().strip()
+        ws.require(response in ("ok", "interrupted"))
         works = controller.db.execute(
             "SELECT campaign,state,spec->>'framework' AS release FROM arc_work ORDER BY campaign"
         ).fetchall()
@@ -222,32 +255,37 @@ def exercise(stack, root, agent, grade):
             last = rows
         if any(w["state"] in ("failed", "unknown") for w in works):
             raise RuntimeError("synthetic campaign blocked")
-        if releases and any(
+        if response == "interrupted":
+            ws.require(phase == 0 and len(works) == 1)
+            ws.require(
+                controller.db.execute("SELECT count(*) AS n FROM arc_usage").fetchone()[
+                    "n"
+                ]
+                == 1
+            )
+            ws.require(
+                any(r["state"] == "collected" and r["role"] == "worker" for r in rows)
+            )
+            start(1)
+            controller.change("approve", name="second", revision=1)
+            phase = 1
+        elif phase == 1 and any(
             r["state"] == "consuming"
-            and (r["campaign"], r["role"])
-            == (("demo", "mastermind") if len(releases) == 2 else ("second", "worker"))
+            and r["campaign"] == "second"
+            and r["role"] == "worker"
             for r in rows
         ):
-            version = releases.pop(0)
-            controller.db.close()
-            controller.db = controller.connection()
-            storage.migrate(controller.db)
-            controller.leader = controller.control.Coordinator(
-                controller.db, version, controller.jobs
-            )
-            if version == "B":
-                ws.require(len(works) == 1)
-                controller.change("approve", name="second", revision=1)
-            print("Leader replacement", version, flush=True)
+            start(0)
+            phase = 2
         if len(works) == 2 and all(w["state"] == "finished" for w in works):
             break
         time.sleep(1)
     ws.require(
-        not releases
+        phase == 2
         and works
         == [
-            dict(campaign="demo", state="finished", release="A"),
-            dict(campaign="second", state="finished", release="B"),
+            dict(campaign="demo", state="finished", release=releases[0]),
+            dict(campaign="second", state="finished", release=releases[1]),
         ]
     )
     ws.require(len(rows) == 6 and len({r["job_uid"] for r in rows}) == 6)
