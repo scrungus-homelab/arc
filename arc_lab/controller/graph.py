@@ -263,7 +263,7 @@ def view(
     frontier_offset=0,
 ):
     c = db.execute(
-        "SELECT config,budget,spent,ceiling FROM arc_campaign WHERE name=%s",
+        "SELECT config,budget,spent,ceiling,unknowns FROM arc_campaign WHERE name=%s",
         (campaign,),
     ).fetchone()
     if not c:
@@ -314,6 +314,36 @@ def view(
     ).fetchone()
     extra = {}
     if dashboard:
+        # Turn settlement timestamps are reliable only for native work.
+        # Count each receipt once regardless of the number of graph nodes.
+        extra["week"] = db.execute(
+            """WITH days AS (
+                 SELECT (now() AT TIME ZONE 'UTC')::date - i AS day
+                 FROM generate_series(0,6) i
+               ), usage AS (
+                 SELECT (t.updated AT TIME ZONE 'UTC')::date AS day,
+                   sum(u.tokens)::bigint AS tokens,
+                   count(*) FILTER (WHERE t.state='unknown') AS unresolved,
+                   count(u.tokens) AS receipts
+                 FROM arc_turn t JOIN arc_work w USING(operation)
+                 LEFT JOIN arc_usage u ON u.campaign=w.campaign
+                   AND u.operation=t.operation::text||':'||t.role
+                 WHERE w.campaign=%s AND t.updated>=now()-interval '7 days'
+                 GROUP BY 1
+               ), progress AS (
+                 SELECT (created AT TIME ZONE 'UTC')::date AS day,
+                   count(*) FILTER (WHERE kind='evaluation') AS evaluations,
+                   count(*) FILTER (WHERE kind='acceptance') AS accepted
+                 FROM arc_node WHERE campaign=%s AND created>=now()-interval '7 days'
+                 GROUP BY 1
+               )
+               SELECT day::text, coalesce(tokens,0) AS tokens,
+                 coalesce(receipts,0) AS receipts, coalesce(unresolved,0) AS unresolved,
+                 coalesce(evaluations,0) AS evaluations, coalesce(accepted,0) AS accepted
+               FROM days LEFT JOIN usage USING(day) LEFT JOIN progress USING(day)
+               ORDER BY day""",
+            (campaign, campaign),
+        ).fetchall()
         # Keep published artifacts reachable across search and page boundaries.
         operations = list({row["operation"] for row in rows if row["operation"]})
         if operations:
@@ -330,7 +360,8 @@ def view(
                 )
             for row in rows:
                 row["trial_evidence"] = [
-                    ref for ref in related.get(row["operation"], [])
+                    ref
+                    for ref in related.get(row["operation"], [])
                     if ref["id"] != row["id"]
                 ]
         extra["growth"] = db.execute(
@@ -363,6 +394,7 @@ def view(
             budget=c["budget"],
             ceiling=c["ceiling"],
             synthetic=bool(synthetic),
+            unknown_charges=c["unknowns"],
             **compute,
         ),
     )

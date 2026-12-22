@@ -154,8 +154,10 @@ Use the existing private HTTPS route and shared controller policy checks. Build 
 | 3.6 Usage and capacity | See token trends, reservations, unknown charges, effective ceilings, GPU estimates, GRM queue state and resource use. |
 | 3.7 Controls | Create and configure paused campaigns, adjust approved resources and budgets, approve first runs, pause, resume, stop, request recovery of a failed session and review unresolved work. |
 
-- [ ] Implement 3.1–3.7 with paginated APIs, accessible navigation and links from findings to evidence. Show before and after values for sensitive changes. Enforce revision checks, idempotency, origin checks and audit reasons. Never expose secrets or claim individual attribution under network-only access.
+- [x] Implement 3.1–3.7 with paginated APIs, accessible navigation and links from findings to evidence. Show before and after values for sensitive changes. Enforce revision checks, idempotency, origin checks and audit reasons. Never expose secrets or claim individual attribution under network-only access.
 - [ ] Test from a tailnet browser, LAN client and unrelated pod. Exercise stale edits, duplicate submissions, cross-origin writes, unsafe downloads, restart persistence and unavailable dependencies.
+
+The [operator handoff](controller-validation.md#operator-handoff-on-22-december) covers dashboard evidence and separate remaining network checks.
 
 **Pass when** an operator can explain a campaign's last week of progress, verify a result, identify a blocker and safely resolve an authorized action without querying PostgreSQL.
 

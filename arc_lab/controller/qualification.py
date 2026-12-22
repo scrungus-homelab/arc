@@ -15,7 +15,7 @@ def eligible(owner, spec):
     return (
         owner["desired"] == "paused"
         and not owner["blockers"]
-        and not owner["unknowns"]
+        and owner["unknowns"] == owner["waived_unknowns"]
         and owner["revision"] == spec["promotion"]["revision"]
     )
 

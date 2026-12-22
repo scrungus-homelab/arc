@@ -39,3 +39,13 @@ Open [the local dashboard](http://127.0.0.1:8765/) on the machine running ARC. S
 - **CPU profile requires Linux and Git** — verify the shell is inside Linux and Git is on your path.
 - **Environment needs operator setup** — check that `ARC_HOME` still points at the directory used during setup.
 - **Operator job allowance exhausted** — ARC charges a job before dispatch. Inspect the existing campaign first. For a fresh experiment, choose a new empty state directory and run setup there. Repeating setup in the original directory preserves the consumed allowance.
+
+## Try a project evaluator
+
+From the root of your Git checkout, run the bundled example.
+
+```bash
+python3 examples/onboard.py
+```
+
+It registers a temporary project and checks two answers against a pinned evaluator. Expect one passing receipt for 42 and one failing receipt for 41. The example reads both receipts back and removes the temporary state on exit. It leaves your lookup campaign untouched.

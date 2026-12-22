@@ -111,8 +111,11 @@ journal and block new inference pending operator reconciliation.
 ### Session recovery
 
 Leave routine session renewal to Codex. There is no timer that spends tokens
-to test a login. The dashboard offers **Refresh existing session** only after
-a failed turn reports expired credentials or missing login with known accounting.
+to test a login. After a settled turn reports expired credentials,
+the leader silently queues one refresh for that observation. A restart
+recovers its original Job. The dashboard offers **Refresh existing session**
+for a failed login check or after that automatic attempt is unavailable
+and its cooldown has elapsed.
 An unresolved charge takes priority. Investigate the original operation first.
 
 The button submits the observation timestamp and a unique request ID.
@@ -159,3 +162,25 @@ workspace and event keys. Never collapse multiple parts into one legacy row.
 Use the batch-aware controller for archive and retention work on these
 records. No product policy has enabled batching. Qualify the selected
 evaluator and its actual GPU deadline before activation.
+
+### Reviewing historical allowances
+
+Use `review-allowance` only for an owner-authorized change to the general
+ceiling of a paused, unused import with exactly one documented waiver. Supply
+the campaign name and `--source`, `--revision`, `--spent`, `--operation`,
+`--ceiling`, `--evidence` and `--reason`. Check the archived waiver, repair
+restrictions, original totals and new cumulative ceiling with the owner first.
+The evidence argument is the SHA-256 of the private decision record.
+
+The command compares the frozen report with the source digest, the ledger
+with known spend, and the indexed waiver with the original SQLite row. It
+requires the exact operation and original campaign. The original unknown
+receipt and its null charge remain visible. A later unknown blocks work.
+The new ceiling cannot exceed the original or current budget. This operation
+does not remove blockers, change the original report or grant permission to
+start. Inspect the audit entry and recheck each finding independently.
+
+The Research page groups metered controller turns, unknown charges,
+evaluations and accepted commits by UTC date for seven days, including
+today. The series uses settlement timestamps. Lifetime usage includes the
+frozen import. An empty daily series cannot establish historical zero spend.

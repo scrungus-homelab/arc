@@ -109,7 +109,7 @@ def poll(leader, runtime, request, body, resources=None, *, recovered=None):
         with db.transaction():
             leader.fence()
             owner = db.execute(
-                """SELECT c.desired,c.revision,c.blockers,c.unknowns,w.spec FROM arc_work w JOIN arc_campaign c
+                """SELECT c.desired,c.revision,c.blockers,c.unknowns,c.waived_unknowns,w.spec FROM arc_work w JOIN arc_campaign c
                              ON w.campaign=c.name WHERE w.operation=%s FOR UPDATE""",
                 (op,),
             ).fetchone()

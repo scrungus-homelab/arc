@@ -168,6 +168,19 @@ class Research(unittest.TestCase):
         self.assertEqual(self.git("show", "main:lookup.txt"), "linear")
         self.assertEqual(self.control.campaigns(self.db)[0]["spent"], 6)
 
+    def test_week_uses_receipts_not_search_matches(self):
+        from arc_lab.controller import graph
+
+        self.run_cycle()
+        week = graph.view(self.db, "demo", q="nohits")["week"]
+        self.assertEqual(len(week), 7)
+        self.assertEqual(sum(d["tokens"] for d in week), 6)
+        self.assertEqual(sum(d["receipts"] for d in week), 2)
+        self.assertEqual(sum(d["accepted"] for d in week), 1)
+        self.assertEqual(sum(d["evaluations"] for d in week), 1)
+        self.assertEqual(sum(d["unresolved"] for d in week), 0)
+        self.assertNotIn("week", graph.view(self.db, "demo", dashboard=False))
+
     def move_main(self, content):
         (self.repo_path / "lookup.txt").write_text(content)
         self.git(
@@ -375,6 +388,53 @@ class Research(unittest.TestCase):
                 ],
                 0,
             )
+
+    def test_expired_session_renews_once_before_manual_recovery(self):
+        from arc_lab.controller import capacity, recovery
+
+        self.runtime.no_login = True
+        self.run_cycle()
+        self.db.execute("""UPDATE arc_turn SET receipt=jsonb_set(receipt,
+             '{provider_status}','"expired_session"') WHERE state='failed'""")
+        with patch.dict(os.environ, ARC_WORKSPACE_TRANSPORT="mounted-v1"):
+            profile = capacity.profile(self.db)
+            self.assertEqual(profile["status"], "expired_session")
+            self.assertFalse(recovery.view(self.db, profile)["allowed"])
+            self.leader.tick()
+            record = self.db.execute("SELECT * FROM arc_refresh").fetchone()
+            self.assertEqual(record["source"], "automatic")
+            with patch.object(self.runtime, "dispatch", return_value="first") as sent:
+                self.leader.tick()
+                self.db.close()
+                self.db = self.connection()
+                self.leader = self.control.Coordinator(self.db, "next", self.jobs)
+                key = record["job"]["metadata"]["annotations"]["arc.io/spec"]
+                with patch.object(
+                    self.runtime,
+                    "observe",
+                    return_value=(
+                        "completed",
+                        "first",
+                        dict(binding=key, status="unavailable"),
+                    ),
+                ):
+                    self.leader.tick()
+                self.assertFalse(recovery.view(self.db, profile)["allowed"])
+                self.db.execute(
+                    "UPDATE arc_refresh SET updated=now()-interval '6 minutes'"
+                )
+                self.leader.tick()
+                self.assertTrue(recovery.view(self.db, profile)["allowed"])
+                sent.assert_called_once()
+                self.assertEqual(
+                    self.db.execute("SELECT count(*) AS n FROM arc_refresh").fetchone()[
+                        "n"
+                    ],
+                    1,
+                )
+                self.assertEqual(
+                    self.control.campaigns(self.db)[0]["desired"], "paused"
+                )
 
     def test_refresh_request_is_fenced(self):
         from uuid import uuid4

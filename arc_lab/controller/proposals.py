@@ -1,5 +1,8 @@
 """Operator-only draft publication. No scheduler or web request can invoke this."""
 
+import base64
+import subprocess
+import time
 import http.client
 import json
 import os
@@ -12,32 +15,91 @@ from . import enrollment
 from .storage import audit, encode
 
 
+def api(token, path, data=None):
+    conn = http.client.HTTPSConnection("api.github.com", timeout=30)
+    try:
+        conn.request(
+            "POST" if data else "GET",
+            path,
+            body=encode(data) if data else None,
+            headers={
+                "Authorization": "Bearer " + token,
+                "User-Agent": "arc-controller",
+                "Content-Type": "application/json",
+            },
+        )
+        response = conn.getresponse()
+        if response.status != (201 if data else 200):
+            raise ValueError("GitHub proposal response requires reconciliation")
+        return json.loads(response.read(2 << 20))
+    finally:
+        conn.close()
+
+
+def app_token(root, repository):
+    """Request a short-lived installation token for this product only."""
+
+    def segment(data):
+        return base64.urlsafe_b64encode(data).rstrip(b"=")
+
+    app_id = int((root / "app-id").read_text().strip())
+    now = int(time.time())
+    claims = dict(iat=now - 60, exp=now + 480, iss=str(app_id))
+    payload = (
+        segment(encode(dict(alg="RS256", typ="JWT"))) + b"." + segment(encode(claims))
+    )
+    signature = subprocess.run(
+        ["/usr/bin/openssl", "dgst", "-sha256", "-sign", str(root / "app.pem")],
+        input=payload,
+        capture_output=True,
+        check=True,
+        timeout=5,
+    ).stdout
+    jwt = (payload + b"." + segment(signature)).decode()
+    owner, repo = repository.split("/")
+    installation = api(jwt, "/repos/" + repository + "/installation")
+    if (
+        installation["app_id"] != app_id
+        or installation["account"]["login"] != owner
+        or installation["repository_selection"] != "selected"
+        or installation.get("suspended_at")
+        or type(installation["id"]) is not int
+    ):
+        raise ValueError("expected a scoped GitHub App installation")
+    result = api(
+        jwt,
+        f"/app/installations/{installation['id']}/access_tokens",
+        dict(repositories=[repo], permissions=dict(pull_requests="write")),
+    )
+    permissions = result["permissions"]
+    if (
+        [r["full_name"] for r in result["repositories"]] != [repository]
+        or permissions.get("pull_requests") != "write"
+        or permissions.get("metadata", "read") != "read"
+        or permissions.keys() - {"pull_requests", "metadata"}
+    ):
+        raise ValueError("unexpected installation token scope")
+    return result["token"]
+
+
 class Pulls:
     def __init__(self, name, repository):
         self.repo = repository
-        self.token = (Path("/proposal-keys") / name / "token").read_text().strip()
-        if not re.fullmatch(r"[A-Za-z0-9_.-]+", self.token):
+        root = Path("/proposal-keys") / name
+        if (root / "app-id").is_file():
+            self.token = app_token(root, repository)
+        else:
+            self.token = (root / "token").read_text().strip()
+        if (
+            not self.token
+            or not self.token.isascii()
+            or not self.token.isprintable()
+            or " " in self.token
+        ):
             raise ValueError("missing proposal credential")
 
     def call(self, query="", data=None):
-        conn = http.client.HTTPSConnection("api.github.com", timeout=30)
-        try:
-            conn.request(
-                "POST" if data else "GET",
-                "/repos/" + self.repo + "/pulls" + query,
-                body=encode(data) if data else None,
-                headers={
-                    "Authorization": "Bearer " + self.token,
-                    "User-Agent": "arc-controller",
-                    "Content-Type": "application/json",
-                },
-            )
-            response = conn.getresponse()
-            if response.status != (201 if data else 200):
-                raise ValueError("GitHub proposal response requires reconciliation")
-            return json.loads(response.read(2 << 20))
-        finally:
-            conn.close()
+        return api(self.token, "/repos/" + self.repo + "/pulls" + query, data)
 
 
 def verify_pr(pr, check, body):

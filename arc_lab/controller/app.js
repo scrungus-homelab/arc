@@ -100,14 +100,14 @@ function draw(data) {
     (data.subscription==="configured"?"Subscription runtime configured. Each campaign requires approval.":"Subscription inference blocked. No provider calls.");
   if(data.profile && !data.fixtures) {
     const p=data.profile;
-    byId("status").textContent+=" "+(p.recovery?.status==="account_detected"?"Last recorded turn needed authentication.":p.action)+
+    byId("status").textContent+=" "+(p.recovery?.status?"Last recorded turn needed authentication.":p.action)+
       (p.verified?" Last metered turn "+new Date(p.verified).toLocaleString()+".":"")+
       (p.state?" Latest observation "+p.campaign+" · "+p.role+" · "+p.state+" · "+new Date(p.updated).toLocaleString():"");
   }
   const recovery=byId("recovery"), auth=data.profile?.recovery;
   recovery.replaceChildren();
   if(auth) {
-    const messages={queued:"Session refresh queued.",submitted:"Checking existing subscription.",
+    const messages={renewing:"Renewing the existing subscription.",queued:"Session refresh queued.",submitted:"Checking existing subscription.",
       account_detected:"Codex detected the account after the refresh request. No turn was retried.",
       login_required:"The existing session needs a new sign-in. Contact the cluster operator.",
       unavailable:"Session refresh could not be verified.",blocked:"Check the subscription journal before retrying."};
@@ -165,7 +165,7 @@ function draw(data) {
     const limit=Math.min(c.ceiling??c.budget,c.budget);
     const meter=add(card,"progress"); meter.max=limit||1; meter.value=c.spent;
     add(card,"p",fmt(c.spent)+" / "+fmt(c.budget)+(c.mode==="fixture"||c.synthetic?" test units":" tokens"));
-    if (c.ceiling!==null || c.unknowns) add(card,"small","Effective limit "+fmt(limit)+" · "+c.unknowns+" unknown receipts");
+    if (c.ceiling!==null || c.unknowns) add(card,"small","Effective limit "+fmt(limit)+" · "+c.unknowns+" unknown receipts · "+fmt(c.waived_unknowns||0)+" historical waivers");
     if(c.history_counts) {
       const history=add(card,"details");
       history.dataset.name=c.name;
@@ -383,7 +383,7 @@ async function loadResearch(q="",cursors=[""],node=null,message="",back=false) {
       if(data.objective) show("objective",data.objective);
       show("abstract",describe(data.summary||""));
       byId("digest").hidden=!data.summary;
-      renderHistory(data.usage||{},data.growth||[]);
+      renderHistory(data.usage||{},data.growth||[],data.week||[]);
       options("phase",data.frontier.map(n=>n.status),"All states");
       options("kind",data.nodes.map(n=>n.kind),"All kinds on page");
       renderFrontier();
@@ -705,7 +705,7 @@ function performanceLabel(row) {
       .slice(0,2).map(([k,v])=>k+" "+fmt(v)).join(" · ");
   } catch {return "";}
 }
-function renderHistory(usage,rows) {
+function renderHistory(usage,rows,week) {
   const units=usage.synthetic===true?"test units":"tokens";
   const total=n=>Number.isFinite(n)?fmt(n):"Unknown";
   const cpu=n=>duration(n==null?null:n/1e6);
@@ -720,10 +720,36 @@ function renderHistory(usage,rows) {
        usage.ceiling!=null?"Ceiling "+total(usage.ceiling):"");
   tile("CPU time",cpu(usage.cpu_ns),total(usage.cpu_samples)+" samples");
   tile("Wall time",duration(usage.wall_ms));
-  const missing=Object.entries(usage).filter(([k])=>/missing|unknown/.test(k));
+  const missing=Object.entries(usage).filter(([,value])=>value!==0).filter(([k])=>/missing|unknown/.test(k));
   if(missing.length) tile("Missing data",missing.map(([k,v])=>k.replaceAll("_"," ")+" "+total(v)).join(" · "));
   const root=byId("history");
   root.replaceChildren();
+  if(week?.length && usage.synthetic!==true) {
+    const panel=add(root,"details");
+    const sum=key=>week.reduce((n,r)=>n+r[key],0);
+    add(panel,"summary","7 days · "+total(sum("tokens"))+" metered tokens · "+
+      total(sum("evaluations"))+" evaluations · "+total(sum("accepted"))+" accepted");
+    add(panel,"small","Controller records only. Today is partial. Imported charges are included in the lifetime total above.");
+    const wrapper=add(panel,"div",undefined,"scroll");
+    wrapper.tabIndex=0;
+    const table=add(wrapper,"table");
+    add(table,"caption","Daily research activity in UTC");
+    const header=add(add(table,"thead"),"tr");
+    for(const label of ["Date","Metered tokens","Receipts","Unknown charges","Evaluations","Accepted"])
+      add(header,"th",label).scope="col";
+    const body=add(table,"tbody");
+    const max=Math.max(1,...week.map(r=>r.tokens));
+    for(const d of week) {
+      const row=add(body,"tr");
+      add(row,"th",d.day).scope="row";
+      const cell=add(row,"td",total(d.tokens));
+      const bar=add(cell,"meter");
+      bar.max=max;
+      bar.value=d.tokens;
+      bar.setAttribute("aria-hidden","true");
+      for(const key of ["receipts","unresolved","evaluations","accepted"]) add(row,"td",total(d[key]));
+    }
+  }
   if(!rows.length) {
     add(root,"small","No progress history available.");
     return;

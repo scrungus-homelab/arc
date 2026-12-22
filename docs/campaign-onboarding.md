@@ -2,6 +2,27 @@
 
 Start here when adding a product to the shared controller. The controller owns scheduling, accounting and Git publication. Each product owns its research policy and evaluator. Keep the campaign paused until its owner approves the exact first live trial.
 
+## Rehearse without a product or a subscription
+
+From the root of a clean ARC Git checkout with Git and Python 3.11 or newer, run
+`python3 examples/onboard.py`. This [local exercise](../examples/onboard.py)
+creates a disposable product, pins its evaluator, grades two commits, reads
+both receipts back and removes the temporary state. Expect one `passed` and
+one `failed` receipt and an overall exit code of zero.
+
+For a [controller rehearsal](../runner/exploration/README.md), use a Linux
+controller environment with `requirements-controller.txt` installed and libpq
+pointing to disposable PostgreSQL with permission to create schemas. Confirm
+the database is disposable before setting the test flag. From the ARC root run
+
+```sh
+ARC_TEST_POSTGRES=1 python3 -m unittest discover -s tests -p test_exploration.py -v
+```
+
+Expect all five tests to pass with zero skips. This exercises planning,
+rejection, recovery and accepted Git publication against an isolated fixture.
+No production credentials, external repositories or real inference are used.
+
 ## 1. Identify ownership and freeze existing work
 
 Record the campaign slug, product owner/repository, objective, model and effort, approved editable files, benchmark, acceptance thresholds, safety checks, resource needs, token allowance, outstanding work and rollout owner. Use one writer per repository. Find the actual running launcher and database before migrating. Freeze the old writer, preserve Git objects, LFS payloads, raw measurements, SQLite journals and receipts, and take a consistent backup. Compare local, remote and ledger tips. Record unknown usage and missing Jobs without retrying them.

@@ -157,10 +157,15 @@ def explore(db, directory):
 def bootstrap(db):
     # Caller owns a dedicated session and closes it immediately after return.
     with db.transaction():
-        if not db.execute(
+        # A client disconnect can precede backend rollback and lock release.
+        # Wait briefly for that teardown, but never run alongside a live writer.
+        until = time.monotonic() + 2
+        while not db.execute(
             "SELECT pg_try_advisory_xact_lock(%s) AS held", (control.LEADER,)
         ).fetchone()["held"]:
-            raise RuntimeError("controller is active")
+            if time.monotonic() >= until:
+                raise RuntimeError("controller is active")
+            time.sleep(0.05)
         db.execute("SET LOCAL search_path TO public")
         if db.execute(
             "SELECT to_regclass('public.arc_campaign') AS relation"

@@ -82,7 +82,7 @@ def ready(row):
         p = policy(row)
         return (
             not row["blockers"]
-            and not row["unknowns"]
+            and row["unknowns"] == row.get("waived_unknowns", 0)
             and remaining(row) >= 2 * p["reserve"]
         )
     except (KeyError, TypeError, ValueError):

@@ -10,7 +10,7 @@ from .storage import audit, digest, encode, store
 
 LEADER = 12401655
 VISIBLE = """name,repository,package,mode,desired,activity,config,blockers,revision,
-             approved,budget,ceiling,spent,unknowns,source_digest,updated,last_turn,report->'counts' AS history_counts"""
+             approved,budget,ceiling,spent,unknowns,waived_unknowns,source_digest,updated,last_turn,report->'counts' AS history_counts"""
 MAX = 2**53 - 1
 
 
@@ -166,7 +166,7 @@ def change(db, data, source, fixtures=False):
                 if (
                     desired != "paused"
                     or row["blockers"]
-                    or row["unknowns"]
+                    or row["unknowns"] != row["waived_unknowns"]
                     or active(db, name)
                     or (row["mode"] == "fixture" and not fixtures)
                     or (row["mode"] == "subscription" and not live.ready(row))
@@ -314,7 +314,7 @@ class Coordinator:
                 return
             row = self.db.execute(
                 """SELECT * FROM arc_campaign c WHERE desired='running'
-                AND ((mode='fixture' AND %s) OR (mode='subscription' AND %s)) AND blockers='[]' AND unknowns=0 AND approved IS NOT NULL
+                AND ((mode='fixture' AND %s) OR (mode='subscription' AND %s)) AND blockers='[]' AND unknowns=waived_unknowns AND approved IS NOT NULL
                 AND spent<least(budget,ceiling)
                 AND NOT EXISTS (SELECT 1 FROM arc_work w WHERE w.campaign=c.name
                     AND (NOT w.evaluating OR w.state='unknown') AND w.state NOT IN ('finished','failed'))

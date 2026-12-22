@@ -128,3 +128,6 @@ button:disabled{opacity:.5;cursor:default;background:white;color:#536a6d}
 
 .review-links{display:flex;flex-wrap:wrap;gap:10px 16px;margin:12px 0}
 .review-links a{font-size:.9rem;text-underline-offset:3px}
+
+#history meter{display:block;width:100%;height:12px}
+#history caption{text-align:left;padding:10px 0;font-weight:600}

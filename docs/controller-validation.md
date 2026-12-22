@@ -387,3 +387,29 @@ seed receipts and attempts to publish a passing batch were rejected.
 The live mounted CUDA check covered one Job. These additional recovery
 and partition tests used injected observations. Neither product is qualified
 for GPU dispatch by these results.
+
+### Operator handoff on 22 December
+
+An independent reviewer used the [onboarding exercises](campaign-onboarding.md#rehearse-without-a-product-or-a-subscription)
+on Linux with Python 3.14.4 and isolated PostgreSQL 16.13. Local project
+registration verified a passing receipt and a failing receipt. The controller
+exercise passed five tests with no skips. A separate interrupted bootstrap
+exposed a race between client disconnect and PostgreSQL lock release.
+The bounded lock wait passed all three tests in
+`runner.exploration.test_bootstrap`, including refusal of an active writer.
+
+The Chrome fixture verified all seven daily rows, receipt downloads,
+pagination, keyboard focus, quota enforcement, stale edits, duplicate
+submissions, cooldown and cross-origin rejection. The synthetic leader
+tests simulate settled expiry, one silent renewal and recovery of its Job
+after restart. They leave a deliberate pause intact. The production account
+probe established detection after an explicit renewal request. Natural
+expiry and the separate physical LAN client check still need observation.
+
+The production CPU qualification used the framework at `c5440cb`.
+One evaluator rejected the out-of-scope edit and passed its approved field
+checks and lookup benchmark. The other rejected an invalid scale and
+returned measurement-only evidence for its smoke comparison. The four
+Job UIDs, package pins, images and receipt hashes are in the private
+activation record. Neither campaign started. These controls do not establish
+a performance gain or authorize a change to a product branch.

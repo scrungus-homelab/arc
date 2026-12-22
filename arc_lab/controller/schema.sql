@@ -27,6 +27,10 @@ CREATE TABLE IF NOT EXISTS arc_campaign (
     updated timestamptz NOT NULL DEFAULT now(),
     CHECK (desired <> 'running' OR approved IS NOT NULL)
 );
+-- Imported unknowns stay visible. A reviewed historical exception cannot
+-- apply to a later charge, which increments unknowns independently.
+ALTER TABLE arc_campaign ADD COLUMN IF NOT EXISTS waived_unknowns integer
+    NOT NULL DEFAULT 0 CHECK (waived_unknowns >= 0 AND waived_unknowns <= unknowns);
 CREATE TABLE IF NOT EXISTS arc_artifact (
     digest text PRIMARY KEY CHECK (length(digest)=64),
     data bytea NOT NULL
