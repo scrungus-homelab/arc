@@ -82,8 +82,12 @@ approved file. Main stayed unchanged. ARC cleared approval and paused.
 
 The paired CPU trial consumed 82,964 planning tokens. ARC blocked the
 worker because the remaining 77,036 would not cover the 80,000 reservation.
-The preview recovered the original investigation and rolled back. Both
-remote refs were unchanged. No historical GPU work was replayed.
+After a rollback preview, the owner approved a reduced reservation for
+that same investigation. The worker consumed 106,250 tokens and returned a
+single-file patch. Both receipts matched the ledger. ARC blocked dispatch
+at 189,214 tokens against 160,000. The operator retained the 29,214 overrun
+and submitted only the approved CPU comparison from the saved patch.
+No historical GPU work or subscription turns were replayed.
 
 The pre-grading dump restored in isolation with 585 verified artifacts,
 906 history rows, three matching receipts and both campaigns paused.

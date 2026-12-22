@@ -191,7 +191,7 @@ frozen import. An empty daily series cannot establish historical zero spend.
 A finished turn can exceed its reservation. Keep the receipt and actual
 charge. Inspect the original approval and back up the database before
 recovery. Never retry the turn. Leave unresolved usage, failed provider
-calls, changed refs and exhausted allowances blocked.
+calls and changed refs blocked. An exhausted allowance blocks inference.
 
 For one mounted trial on the original release, preview the next step
 inside the controller with the reviewed policy digest and investigation ID.
@@ -205,7 +205,13 @@ python -m arc_lab.controller.saved_plan "$campaign" --revision "$revision" \
 The preview rolls back. After confirming authorization, repeat with
 `--apply`. A positive reservation dispatches the original plan to one
 worker. Obtain approval for the changed reservation first. Zero permits
-only grading an already returned patch within the approved total.
+only grading an already returned patch. When actual usage exceeded the
+effective allowance, supply `--acknowledge-overrun N` on preview and apply,
+where N is the exact excess in tokens. Use this only for already approved
+evaluation and publication. Both receipts must be settled. If the original
+planner also exceeded its reservation, the worker allowance must match the
+audited recovery and have fit the balance before dispatch. The extra usage
+stays charged. This action grants no new tokens or inference attempts.
 The command checks mounted results against their Job identities and
 charges, locks the campaign and work, and records the transition in the
 audit log. Confirm the same operation completes and pauses. Verify the

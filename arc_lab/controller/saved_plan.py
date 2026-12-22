@@ -56,6 +56,33 @@ def resume(db, args):
         require(w and c and w["state"] == "failed" and not w["evidence"])
         spec = w["spec"]
         p = live.policy(c)
+        prior = spec.get("resumed_plan")
+        reserve = spec["live"]["reserve"]
+        overrun = max(0, -live.remaining(c))
+        require(args.acknowledge_overrun == overrun)
+        if prior is not None:
+            require(grading and 0 < reserve <= p["reserve"])
+            audit = db.execute(
+                """SELECT changes FROM arc_audit WHERE request=%s AND campaign=%s
+                AND action='resume-plan'""",
+                ("resume-plan/" + op, name),
+            ).fetchone()
+            require(
+                audit
+                and audit["changes"]
+                == dict(
+                    role="mastermind",
+                    operation=op,
+                    node=args.node,
+                    policy=args.policy,
+                    revision=args.revision - 2,
+                    receipt=prior["receipt"],
+                    before=dict(desired="paused", reserve=p["reserve"]),
+                    after=dict(desired="running", reserve=reserve),
+                )
+            )
+        else:
+            require(reserve == p["reserve"])
         require(
             c["revision"] == args.revision
             and c["desired"] == "paused"
@@ -63,7 +90,7 @@ def resume(db, args):
             and c["approved"] == spec["revision"]
             and c["unknowns"] == c["waived_unknowns"]
             and c["blockers"] == [op + " " + role + " failed or exceeded reservation"]
-            and p == spec["live"]
+            and dict(p, reserve=reserve) == spec["live"]
             and spec["config"] == c["config"]
             and spec["config"]["turns"] == 1
             and spec["framework"] == os.environ["ARC_RELEASE"]
@@ -76,7 +103,7 @@ def resume(db, args):
             and refs["repository"] == c["repository"]
             and refs["research"] == spec["snapshot"]["base"]
             and refs["main"] == spec["snapshot"]["main"]
-            and 0 <= args.reserve <= min(p["reserve"], live.remaining(c))
+            and (grading or 0 < args.reserve <= min(p["reserve"], live.remaining(c)))
             and 1 <= len(args.reason.strip()) <= 500
         )
         require(
@@ -97,11 +124,20 @@ def resume(db, args):
         verified_turns = {t["role"]: verified(db, name, op, t) for t in turns}
         tokens, receipt = verified_turns[role]
         require(
-            tokens > p["reserve"]
+            tokens > reserve
             and c["spent"] >= sum(x[0] for x in verified_turns.values())
         )
         if grading:
-            require(verified_turns["mastermind"][0] <= p["reserve"])
+            planner, original = verified_turns["mastermind"]
+            if prior is None:
+                require(planner <= p["reserve"])
+            else:
+                require(
+                    planner > p["reserve"]
+                    and prior
+                    == dict(original_reserve=p["reserve"], receipt=original["receipt"])
+                    and reserve <= live.remaining(c) + tokens
+                )
             report = db.execute(
                 """SELECT id FROM arc_node WHERE campaign=%s AND operation=%s
                AND kind='report' AND author='worker'""",
@@ -150,7 +186,7 @@ def resume(db, args):
         )
         storage.audit(
             db,
-            "resume-plan/" + op,
+            ("resume-grade/" if grading else "resume-plan/") + op,
             name,
             "resume-plan",
             "operator",
@@ -162,7 +198,8 @@ def resume(db, args):
                 policy=args.policy,
                 revision=args.revision,
                 receipt=receipt["receipt"],
-                before=dict(desired="paused", reserve=p["reserve"]),
+                before=dict(desired="paused", reserve=reserve),
+                **({"overrun": overrun} if overrun else {}),
                 after=dict(desired="running", reserve=args.reserve),
             ),
         )
@@ -177,6 +214,7 @@ def main():
         action="store_true",
         help="Commit the audited transition. Default rolls back.",
     )
+    parser.add_argument("--acknowledge-overrun", type=int, default=0)
     for key in ("revision", "node", "reserve"):
         parser.add_argument("--" + key, required=True, type=int)
     for key in ("operation", "policy", "reason"):

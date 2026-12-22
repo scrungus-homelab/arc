@@ -384,7 +384,7 @@ class Mounted(unittest.TestCase):
         self.assertIsNone(result["receipt"])
         self.assertEqual(self.git("show", "arc/research:lookup.txt"), "linear")
 
-    def saved(self, role):
+    def saved(self, role, both=False):
         from argparse import Namespace
         from arc_lab.controller import saved_plan
 
@@ -403,6 +403,7 @@ class Mounted(unittest.TestCase):
             revision=c["revision"],
             node=node,
             reserve=4 if role == "mastermind" else 0,
+            acknowledge_overrun=0,
             reason="test",
         )
         refs = dict(main=self.tip, research=self.tip, repository="owner/demo")
@@ -435,12 +436,38 @@ class Mounted(unittest.TestCase):
             saved_plan.resume(self.db, args)
             with self.assertRaises(ValueError):
                 saved_plan.resume(self.db, args)
+            if both:
+                self.runtime.overspent = "worker"
+                for _ in range(20):
+                    self.leader.tick()
+                c = self.db.execute("select * from arc_campaign").fetchone()
+                self.assertEqual(
+                    (c["desired"], c["spent"], len(self.runtime.sent)),
+                    ("paused", 12, 2),
+                )
+                args.revision = c["revision"]
+                args.reserve = 0
+                with self.assertRaises(ValueError):
+                    saved_plan.resume(self.db, args)
+                args.acknowledge_overrun = 2
+                with self.db.transaction(force_rollback=True):
+                    self.db.execute("delete from arc_audit where action='resume-plan'")
+                    with self.assertRaises(ValueError):
+                        saved_plan.resume(self.db, args)
+                saved_plan.resume(self.db, args)
         for _ in range(20):
             self.leader.tick()
         self.assertEqual(self.work()["state"], "finished")
         self.assertEqual(len(self.runtime.sent), 3)
         c = self.db.execute("select * from arc_campaign").fetchone()
-        self.assertEqual((c["desired"], c["spent"], c["approved"]), ("paused", 9, None))
+        self.assertEqual(c["budget"], 10)
+        self.assertEqual(
+            (c["desired"], c["spent"], c["approved"]),
+            ("paused", 12 if both else 9, None),
+        )
+
+    def test_saved_double_overrun(self):
+        self.saved("mastermind", both=True)
 
     def test_saved_plan(self):
         self.saved("mastermind")
