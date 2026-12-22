@@ -88,6 +88,59 @@ class ResearchTests(unittest.TestCase):
         self.assertEqual(self.git("show", "main:src/lib.rs"), "upstream")
         self.assertEqual(self.project.poll()["history"][0]["action"], "upstream:delegate")
 
+    def test_delegation_cannot_restore_deleted_file(self):
+        self.worker()
+        self.git("rm", "-q", "src/lib.rs")
+        self.git("-c", "user.name=test", "-c", "user.email=test@localhost",
+                 "commit", "-qm", "remove file")
+        view = self.project.offer(True)
+        self.assertEqual(view["conflicts"], ["src/lib.rs"])
+        self.assertNotIn("upstream:delegate", view["actions"])
+        with self.assertRaisesRegex(ValueError, "outside conflict scope"):
+            self.project.act(view, "upstream:adapt", "restore",
+                             replacement={"src/lib.rs": b"restored"})
+        self.grade.assert_not_called()
+
+    def test_delegate_only_complete_approved_conflict_set(self):
+        paths = ("src/lib.rs", "src/helper.rs")
+        self.commit("base helper", paths[1])
+        self.project.act(self.project.offer(), "upstream:merge", "include helper")
+        self.store.admit("pair", list(paths), "a"*64)
+        self.store.finish("pair", dict.fromkeys(paths, b"research\n"),
+                          lambda *_: (True, "b"*64))
+        for path in paths:
+            self.commit("upstream", path)
+        view = self.project.offer(True)
+        self.assertCountEqual(view["conflicts"], paths)
+        self.assertNotIn("upstream:delegate", view["actions"])
+        tip = self.git("rev-parse", BRANCH)
+        self.grade.reset_mock()
+
+        def submit(files):
+            return self.project.act(view, "upstream:adapt", "combine", replacement=files)
+
+        pair = dict(zip(paths, (b"combined\n", b"helper\n")))
+        with self.assertRaises(ValueError):
+            submit(pair)
+        self.project.delegate_paths = frozenset(paths)
+        view = self.project.offer(True)
+        self.assertIn("upstream:delegate", view["actions"])
+        for invalid in ({}, {paths[0]: b"partial"}, {**pair, ".arc/config": b"x"},
+                        dict.fromkeys(paths, b"x"*131073),
+                        {**pair, paths[1]: b"bad\0"}, {**pair, paths[1]: b"<<<<<<< HEAD"}):
+            with self.assertRaises(ValueError):
+                submit(invalid)
+        self.grade.assert_not_called()
+        self.grade.return_value = {"passed": False}
+        self.assertEqual(submit(pair)["outcome"], "failed")
+        self.assertEqual(self.git("rev-parse", BRANCH), tip)
+        self.assertEqual(self.project.poll()["history"][0]["outcome"], "failed")
+        self.grade.return_value = {"passed": True}
+        self.assertEqual(submit(pair)["outcome"], "accepted")
+        for path, content in pair.items():
+            self.assertEqual(self.git("show", BRANCH + ":" + path), content.decode().strip())
+            self.assertEqual(self.git("show", "main:" + path), "upstream")
+
     def test_worker_publication_and_proposal_retry(self):
         candidate = self.worker()["candidate"]
         self.open_store()
