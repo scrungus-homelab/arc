@@ -239,6 +239,19 @@ emit(type="turn.completed",usage=dict(input_tokens=31,output_tokens=7))
             session.read_events(io.BytesIO(raw + session.encode(self.events[2])))
         )
 
+    def test_partial_workspace_is_only_failed_evidence(self):
+        def fail(spec):
+            (self.work / "trial.py").write_text("incomplete")
+            (self.work / session.ACTIONS).write_text('[{"kind":"evaluation"}]')
+            return self.events, 1
+
+        self.launch.side_effect = fail
+        result = session.execute(self.spec)
+        self.assertEqual(result["state"], "failed")
+        self.assertEqual(result["value"]["changes"], {"trial.py": "incomplete"})
+        self.assertEqual(result["value"]["actions"], [])
+        self.assertEqual(result["input_tokens"], 30)
+
     def test_timeout_keeps_pending(self):
         self.spec["timeout"] = 1
         with patch.object(

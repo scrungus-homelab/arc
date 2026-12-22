@@ -8,6 +8,7 @@ import base64
 import hashlib
 import json
 import sys
+import zlib
 from pathlib import Path
 
 # The evaluator image, never the request, defines all acceptable outputs.
@@ -22,6 +23,13 @@ FIXTURES = (
 
 
 def grade(raw):
+    if len(raw) > 90000:
+        raise ValueError("oversized argument")
+    if not raw.startswith(b"{"):
+        decoder = zlib.decompressobj()
+        raw = decoder.decompress(raw, (12 << 20) + 1)
+        if not decoder.eof or decoder.unused_data or len(raw) > 12 << 20:
+            raise ValueError("invalid compressed grade request")
     req = json.loads(raw)
     if (
         json.dumps(req, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()

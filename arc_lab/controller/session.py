@@ -503,6 +503,18 @@ def execute(spec):
         record = dict(
             operation=op, role=spec["role"], binding=key, **result(events, code, files)
         )
+        if record["state"] != "finished":
+            # A partial workspace is diagnostic evidence only. It never reaches grading.
+            try:
+                partial = collect(files, "")
+                if partial["changes"]:
+                    record["value"] = dict(
+                        report="Incomplete investigation",
+                        changes=partial["changes"],
+                        actions=[],
+                    )
+            except (OSError, ValueError, TypeError, RecursionError, OverflowError):
+                pass
         after = resource.getrusage(resource.RUSAGE_CHILDREN)
         record["cpu_ns"] = max(
             0,

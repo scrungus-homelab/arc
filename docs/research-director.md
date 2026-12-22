@@ -89,7 +89,7 @@ An explicit `replicates` ID permits intentional repetition of a prior question.
 The fingerprint normalizes case and whitespace, without inferring semantic
 equivalence. `exhaust` with a target and reason in `body` retires a queued
 direction. `conclude` with a body recommends stopping and closes this allowance.
-The director can propose multiple directions per invocation. Priority and queue
+Use a `combine` array of implementation IDs to join disjoint changes against the same base. Conflicts create a constraint and retain both parents. The director can propose multiple directions per invocation. Priority and queue
 age break ties without an imposed exploration ratio. Worker proposals join
 the same queue. Recording a proposal cannot mark it verified.
 
@@ -115,8 +115,7 @@ call based solely on absence of its Job.
 
 The campaign timeout defaults to 300 seconds and can be reviewed up to one
 day. Kubernetes bounds an encoded request to 120,000 characters. Agent input
-supports compression, with a 12 MiB decompression ceiling. The grader still
-uses a single uncompressed argument. Large projections must be narrowed
+supports compression, with a 12 MiB decompression ceiling. Both the grader and agent must decode a single bounded argument. Large projections must be narrowed
 before enrollment. Agent output is limited to 2 MiB and 128 coordination
 proposals are applied per transaction. The original receipt preserves the
 batch. The last 64 tool records include bounded output excerpts. A digest in

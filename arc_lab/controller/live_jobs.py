@@ -22,7 +22,7 @@ def template(image, request):
     ):
         raise ValueError("unapproved image")
     raw = encode(request)
-    argument = session.request_bytes(raw) if agent else raw
+    argument = session.request_bytes(raw)
     if agent and (
         type(request["timeout"]) is not int
         or not 1 <= request["timeout"] <= session.MAX_TIMEOUT

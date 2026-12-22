@@ -1,4 +1,5 @@
 import hashlib
+import zlib
 import json
 import os
 from pathlib import Path
@@ -200,6 +201,9 @@ class Validation(unittest.TestCase):
             criteria={},
         )
         self.assertEqual(GRADE(encode(req))["verdict"], "passed")
+        self.assertEqual(GRADE(zlib.compress(encode(req))), GRADE(encode(req)))
+        with self.assertRaises(ValueError):
+            GRADE(zlib.compress(encode(req)) + b"trailing")
         self.assertEqual(GRADE(encode(dict(req, changes={})))["verdict"], "failed")
         for modified in (
             dict(role="worker"),
