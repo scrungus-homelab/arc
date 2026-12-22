@@ -268,3 +268,16 @@ seeds in reverse order. It verified pairing by seed, a numeric delta and the
 SHA-256 of the downloaded canonical JSON. The research queue now includes a
 revision for each editable direction. The PostgreSQL test exercises a stale
 pause after reprioritization and requires the new revision before editing.
+
+### Image and inventory checks
+
+Built the controller from Git archives of e843605 and 89c1633. Each ran the
+migration entrypoint with a read-only root and no network using a shared
+temporary PostgreSQL socket. The A → B → A migrations succeeded. The Linux
+CPU setup and lookup job passed. This is a schema smoke check. The running
+production Deployment was unchanged.
+
+The host's own LAN interface received 403 over the private ingress. The
+tailnet browser read the production dashboard. A separate physical LAN
+client has not been verified. Recheck ingress source-address preservation
+on rollout.

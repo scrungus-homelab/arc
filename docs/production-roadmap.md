@@ -172,7 +172,18 @@ Detailed evidence stays in the private recovery archive. Both imports remain pau
 
 **2026-12-22 cleanup record.** The roadmap is on main. Closed review branches and duplicate local checkouts were archived. The two open reviews and the synthetic installation remain active. An isolated staging restore reproduced both imports, 906 history rows and 572 artifact checksums. The hibernated staging database and its three namespaces were then retired. The four standalone test namespaces and their admission policies were retired after archiving completed runs. Optional test charts now own their submitter permissions. Production retains only its scheduler identity for dispatch. Upgrade, rollback and product canaries remain open. Preserve the recovery archives through qualification.
 
-- [ ] Inventory launchers, scripts, branches, credentials, namespaces, volumes and old execution paths. Verify ownership and replacement coverage. Keep recovery assets until the controller upgrade, rollback, restore and relevant product canary pass.
-- [ ] Retire superseded writers and redundant paths in reversible steps. Check staging retention before removing hibernated storage. Preserve unrelated projects and historical evidence. Obtain approval before irreversible deletion.
+**Inventory recheck, 22 December.** One canonical framework checkout remains.
+The two open reviews and separately pinned synthetic installation are retained.
+There are no matching host services, user services, or persistent Podman
+containers on the execution host. The production controller has the two
+dedicated repository mounts. The profile claim is in inference. Production
+and synthetic database claims remain separate. No test namespace or disposable
+database remains. The private checksums verified 16 legacy assets, six staging
+assets and six repository archives. The inline reader and optional test charts
+stay available for rollback until mounted qualification. No additional writers
+or volumes were retired during this verification.
+
+- [x] Inventory launchers, scripts, branches, credentials, namespaces, volumes and old execution paths. Verify ownership and replacement coverage. Keep recovery assets until the controller upgrade, rollback, restore and relevant product canary pass.
+- [x] Retire superseded writers and redundant paths in reversible steps. Check staging retention before removing hibernated storage. Preserve unrelated projects and historical evidence. Obtain approval before irreversible deletion.
 - [ ] Update the project API, onboarding runbook, operator guide, release checklist, GitOps documentation and agent instructions. Verify intended changes are merged, account for remaining branches and local edits, and record tested rollback pins.
 - [ ] Publish a redacted sign-off with repository SHAs, running digests, test evidence, backup and restore results, outstanding risks and ownership. Confirm that another agent can onboard a synthetic campaign from the runbook alone.
