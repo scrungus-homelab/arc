@@ -158,13 +158,13 @@ Use the existing private HTTPS route and shared controller policy checks. Build 
 - [ ] **JEV.** Reconcile the historical unknown receipt with its waiver, repair-specific allowance and incomplete or unbound journals. Verify research tip, external artifacts, field checks, offline builds and lookup benchmarks. Known spend exceeded the effective ceiling at import. Obtain a separate allowance decision before further inference.
 - [ ] **Dendrite.** Investigate the missing historical GPU attempt without resubmitting it. Retain unresolved status if proof is unavailable. The accepted branch transition is verified. Review objective, budget, thresholds, paired seeds and independent confirmation before autonomous trials.
 - [ ] **Both products.** Follow [campaign onboarding](campaign-onboarding.md). Verify dedicated keys, package and image digests, scope, protected inputs, positive and negative controls, backups and rollback ownership. Activate reviewed evaluator packages while paused. Preserve import reports. Never recreate campaigns to clear blockers.
-- [ ] **Upgrade rehearsal.** Follow the [validation matrix](controller-validation.md) with two disposable campaigns on the production execution path. Hold one evaluation in flight and one completed turn before settlement. Upgrade A to B through Argo, verify one writer, original execution identities, single settlement and subsequent planning on B. Repeat with paused, exhausted and incompatible campaigns. Roll back to A and compare Git refs, evidence and spend. Restore separately from off-node backup.
+- [x] **Upgrade rehearsal.** Follow the [validation matrix](controller-validation.md) with two disposable campaigns on the production execution path. Hold one evaluation in flight and one completed turn before settlement. Upgrade A to B through Argo, verify one writer, original execution identities, single settlement and subsequent planning on B. Repeat with paused, exhausted and incompatible campaigns. Roll back to A and compare Git refs, evidence and spend. Restore separately from off-node backup.
 - [ ] **Live canaries.** Present each owner with the exact import report, objective, policy digest, models, budget, effective allowance, resource limits and proposed single trial. Obtain separate approval for each campaign. Verify actual receipts, evidence, Git state and pause at the trial limit. Obtain authorization for continuing research. Observe the next compatible upgrade under approved work.
 
 The [release rehearsal](controller-validation.md#release-evidence-for-fab8494) passed
 with two separate checks. Argo replaced Deployments during fixture Jobs.
 The mounted coordinator test used separate processes with Kubernetes Jobs.
-A single Argo test covering both the mounted path and the settlement gap remains open.
+The [combined mounted Deployment rehearsal](controller-validation.md#combined-mounted-deployment-rehearsal) subsequently covered the settlement gap and rollback.
 
 The [two-campaign coordinator test](controller-validation.md#two-campaign-coordinator-recovery)
 passed with six mounted Jobs. It exercised a change of leadership within one
@@ -181,7 +181,7 @@ scheduler and did not exercise a Deployment rollback. Detailed evidence stays in
 
 ## Phase 5 — Cleanup and handoff
 
-**2026-12-22 cleanup record.** The roadmap is on main. Closed review branches and duplicate local checkouts were archived. The Planning observer review and the synthetic installation remain active. An isolated staging restore reproduced both imports, 906 history rows and 572 artifact checksums. The hibernated staging database and its three namespaces were then retired. The four standalone test namespaces and their admission policies were retired after archiving completed runs. Optional test charts now own their submitter permissions. Production retains only its scheduler identity for dispatch. Upgrade, rollback and product canaries remain open. Preserve the recovery archives through qualification.
+**2026-12-22 cleanup record.** The roadmap is on main. Closed review branches and duplicate local checkouts were archived. The Planning observer review and the synthetic installation remain active. An isolated staging restore reproduced both imports, 906 history rows and 572 artifact checksums. The hibernated staging database and its three namespaces were then retired. The four standalone test namespaces and their admission policies were retired after archiving completed runs. Optional test charts now own their submitter permissions. Production retains only its scheduler identity for dispatch. The mounted upgrade and rollback passed. Product canaries remain open. Preserve the recovery archives through qualification.
 
 **Inventory recheck, 22 December.** One canonical framework checkout remains.
 The research director landed on main. The Planning observer draft and separately pinned synthetic installation are retained.

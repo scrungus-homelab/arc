@@ -25,6 +25,45 @@ assert(/^http:\/\/127\.0\.0\.1:\d+$/.test(origin));
     const recover=button("Refresh existing session");
     await p.locator("#fleet").getByText("Agent turns").waitFor();
     assert.equal(await recover.count(),0);
+    const trials=p.locator("#trials tr"), history=p.locator("#audit > *");
+    assert.equal(await trials.count(),50);
+    assert.equal(await history.count(),20);
+    const older=async(id)=>p.locator("#"+id+"Pages").getByRole("button",{name:"Older"}).click();
+    await older("work");
+    await p.waitForFunction(()=>document.querySelectorAll("#trials tr").length===1);
+    await older("audit");
+    await p.waitForFunction(()=>document.querySelectorAll("#audit > *").length===4);
+    assert.equal(await trials.count(),1);
+    await p.locator("#workPages").getByText("Newer").click();
+    await p.waitForFunction(()=>document.querySelectorAll("#trials tr").length===50);
+    const newest=await read();
+    const oldest=await (await p.request.get(api+"?work="+newest.older.work)).json();
+    assert.equal(new Set([...newest.work,...oldest.work].map(w=>w.operation)).size,51);
+    for(const query of ["work=bad","audit=-1","audit=2&audit=3","audit=9999999999999999999"])
+      assert.equal((await p.request.get(api+"?"+query)).status(),400);
+    assert.equal((await p.request.get(origin+"/receipts/"+"a".repeat(64))).status(),404);
+    assert.equal((await p.request.get(origin+"/research?campaign=other&artifact=1")).status(),400);
+    const git=p.locator('[data-name="demo-git"]');
+    await git.locator("summary").click();
+    const branch=git.getByRole("link",{name:/Research branch/});
+    assert.equal(await branch.getAttribute("href"),"https://github.com/owner/demo/tree/arc/research");
+    assert.equal(await branch.getAttribute("rel"),"noopener noreferrer");
+    await branch.focus();
+    await p.evaluate(()=>refresh());
+    assert(await branch.evaluate(el=>el===document.activeElement));
+    const review=await p.evaluate(()=>{
+      const panel=document.createElement("div");
+      const upstream={integrated:"1".repeat(40),observed:"2".repeat(40),research:"3".repeat(40),package_changed:true};
+      const links=repository=>{
+        panel.replaceChildren();
+        gitReview(panel,{repository,upstream},new Set());
+        return [...panel.querySelectorAll("a")].map(a=>a.href);
+      };
+      return [links("owner/demo"),links("owner/.."),links("owner/demo?x")];
+    });
+    assert.equal(review[0][0],"https://github.com/owner/demo/compare/"+"1".repeat(40)+"..."+"2".repeat(40));
+    assert.equal(review[0][1],"https://github.com/owner/demo/compare/"+"2".repeat(40)+"..."+"3".repeat(40));
+    assert.deepEqual(review.slice(1),[[],[]]);
     const edit=async(value)=>{
       await button("Configure").click();
       await p.locator("[name=resources]").fill(JSON.stringify({cpu_milli:value}));

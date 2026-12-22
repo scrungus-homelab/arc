@@ -38,6 +38,44 @@ class Graph(unittest.TestCase):
             "test",
         )
 
+    def test_import_without_objective(self):
+        self.db.execute("UPDATE arc_campaign SET config='{}' WHERE name='demo'")
+        page = self.graph.view(self.db, "demo")
+        self.assertIsNone(page["objective"])
+        self.assertEqual(page["nodes"], [])
+
+    def test_trial_evidence_survives_filtering_without_private_receipts(self):
+        from arc_lab.controller import storage
+
+        op = uuid.uuid4()
+        self.db.execute(
+            "INSERT INTO arc_work(operation,campaign,generation,spec,state) VALUES (%s,'demo',1,'{}','finished')",
+            (op,),
+        )
+        key = storage.store(self.db, b'{"measured":true}')
+        for kind in ("evaluation", "decision", "finding"):
+            ref = self.graph.node(
+                self.db,
+                "demo",
+                kind,
+                kind,
+                "",
+                author="evaluator",
+                operation=op,
+                evidence=key,
+            )
+            if kind == "evaluation":
+                evaluation = ref
+        page = self.graph.view(self.db, "demo", q="finding", limit=1)
+        self.assertEqual(
+            page["nodes"][0]["trial_evidence"],
+            [{"id": evaluation, "kind": "evaluation"}],
+        )
+        with self.assertRaises(ValueError):
+            self.graph.public_artifact(self.db, "other", evaluation)
+        with self.assertRaises(ValueError):
+            self.graph.public_artifact(self.db, "demo", ref)
+
     def test_idempotent_operator_commands(self):
         request = str(uuid.uuid4())
         item = self.command("investigation", request=request)

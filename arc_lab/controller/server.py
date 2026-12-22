@@ -55,6 +55,43 @@ class PrivateHTTPS(ThreadingHTTPServer):
         super().process_request_thread(tls, client_address)
 
 
+def history(db, query):
+    """Stable cursors use immutable trial creation order and audit sequence."""
+    args = parse_qs(query, keep_blank_values=True, max_num_fields=2)
+    if not args.keys() <= {"work", "audit"} or any(len(v) != 1 for v in args.values()):
+        raise ValueError("unexpected history parameters")
+    work_id = args.get("work", [None])[0]
+    audit_id = args.get("audit", [None])[0]
+    if work_id is not None and not re.fullmatch(
+        "[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}", work_id
+    ):
+        raise ValueError("invalid operation")
+    if audit_id is not None and not re.fullmatch("[1-9][0-9]{0,18}", audit_id):
+        raise ValueError("invalid audit sequence")
+    work = db.execute(
+        """SELECT operation,campaign,state,spec->>'framework' AS release,
+                  evidence,updated,created,job_uid,
+                  (SELECT jsonb_object_agg(t.role,t.state)
+                   FROM arc_turn t WHERE t.operation=w.operation) AS agents
+           FROM arc_work w WHERE %s::uuid IS NULL OR
+               (created,operation)<(SELECT created,operation FROM arc_work WHERE operation=%s::uuid)
+           ORDER BY created DESC,operation DESC LIMIT 51""",
+        (work_id, work_id),
+    ).fetchall()
+    audit = db.execute(
+        """SELECT id::text AS cursor,campaign,action,reason,created,
+                  changes->'before' AS prior,changes->'after' AS current
+           FROM arc_audit WHERE %s::bigint IS NULL OR id<%s::bigint
+           ORDER BY id DESC LIMIT 21""",
+        (audit_id, audit_id),
+    ).fetchall()
+    older = dict(
+        work=str(work[49]["operation"]) if len(work) > 50 else None,
+        audit=audit[19]["cursor"] if len(audit) > 20 else None,
+    )
+    return work[:50], audit[:20], older
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -151,18 +188,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not self.server.fixtures:
                     profile["recovery"] = recovery.view(db, profile)
                 gpu = capacity.gpu(db)
-                work = db.execute(
-                    """SELECT operation,campaign,state,spec->>'framework' AS release,
-                                 evidence,updated,created,job_uid,
-                                 (SELECT jsonb_object_agg(t.role,t.state)
-                                  FROM arc_turn t WHERE t.operation=w.operation) AS agents
-                                 FROM arc_work w ORDER BY updated DESC LIMIT 50"""
-                ).fetchall()
-                audit = db.execute(
-                    """SELECT campaign,action,reason,created,
-                        changes->'before' AS prior,changes->'after' AS current FROM arc_audit
-                                 ORDER BY id DESC LIMIT 20"""
-                ).fetchall()
+                work, audit, older = history(db, self.path.partition("?")[2])
             self.send(
                 200,
                 dict(
@@ -172,6 +198,7 @@ class Handler(BaseHTTPRequestHandler):
                     gpu=gpu,
                     work=work,
                     audit=audit,
+                    older=older,
                     framework=self.server.release,
                     fixtures=self.server.fixtures,
                     subscription=(
@@ -182,6 +209,8 @@ class Handler(BaseHTTPRequestHandler):
                     sandbox=bool(os.getenv("ARC_SANDBOX_IMAGE")),
                 ),
             )
+        except (ValueError, psycopg.DataError):
+            self.send(400, {"error": "invalid history cursor"})
         except psycopg.Error:
             self.send(503, {"error": "state unavailable"})
 

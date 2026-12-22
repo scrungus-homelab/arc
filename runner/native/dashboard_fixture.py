@@ -26,6 +26,12 @@ def main(port):
     try:
         fixture.setUp()
         fixture.change("pause", revision=2)
+        fixture.db.execute("""INSERT INTO arc_work(operation,campaign,generation,spec,state)
+            SELECT gen_random_uuid(),'demo',1,'{"framework":"fixture"}','finished'
+            FROM generate_series(1,51)""")
+        fixture.db.execute("""INSERT INTO arc_audit(request,campaign,action,source,reason,changes)
+            SELECT gen_random_uuid()::text,'demo','pause','test','history '||n,'{}'
+            FROM generate_series(1,21) n""")
         from arc_lab.controller import graph
 
         sample = dict(

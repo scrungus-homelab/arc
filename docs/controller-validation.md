@@ -346,5 +346,29 @@ Two rehearsals covered different failure boundaries.
   single settlement, original identities, archive restoration and retirement
   of the twelve claims. It did not run the coordinator inside an Argo Deployment.
 
-The combined mounted Deployment rehearsal, independent onboarding review
-and owner-approved product canaries remain open.
+The subsequent combined test follows. Independent onboarding review and
+owner-approved product canaries remain open.
+
+## Combined mounted Deployment rehearsal
+
+On 22 December 2026 Argo replaced the actual controller container from
+2e1aa8e to fab8494 and back in isolated namespaces. The harness used the
+shipped Coordinator, PostgreSQL, mounted transfer, a deterministic
+credential-free agent, a sealed lookup grader and local Git remotes.
+The deployment repository contains the runbook under
+`tests/mounted-upgrade`. Treat it as a disposable test only.
+
+The first replacement occurred while alpha's grader was running and beta's
+worker result had been collected without settlement. Generation two settled
+beta once and preserved the original alpha Job. It then admitted gamma.
+Argo rolled back while gamma was grading. Generation three settled the
+original operation. The advisory lock had one holder at each transition.
+Paused, exhausted and incompatible controls incurred no spend.
+
+The verifier matched nine distinct role Job UIDs to the persisted rows,
+eighteen transfer helpers, six single-charge synthetic receipts and three
+research commits. Each original main ref stayed unchanged. Restoring the
+off-node backup into a network-isolated PostgreSQL instance matched the live
+operations, manifests, results, usage and evidence. All 36 artifact hashes
+and three restored Git object stores passed verification. The temporary
+Application, namespaces and all twenty volumes were reclaimed.

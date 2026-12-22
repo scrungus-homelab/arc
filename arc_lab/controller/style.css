@@ -125,3 +125,6 @@ button:disabled{opacity:.5;cursor:default;background:white;color:#536a6d}
 #fleet b{font-size:20px;font-variant-numeric:tabular-nums}
 #audit pre{white-space:pre-wrap;overflow-wrap:anywhere}
 #audit summary{cursor:pointer}
+
+.review-links{display:flex;flex-wrap:wrap;gap:10px 16px;margin:12px 0}
+.review-links a{font-size:.9rem;text-underline-offset:3px}

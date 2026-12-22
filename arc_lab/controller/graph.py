@@ -314,6 +314,25 @@ def view(
     ).fetchone()
     extra = {}
     if dashboard:
+        # Keep published artifacts reachable across search and page boundaries.
+        operations = list({row["operation"] for row in rows if row["operation"]})
+        if operations:
+            related = {}
+            for ref in db.execute(
+                """SELECT id,operation,kind FROM arc_node
+                   WHERE campaign=%s AND operation=ANY(%s)
+                   AND kind IN ('evaluation','implementation','citation')
+                   AND evidence IS NOT NULL ORDER BY id""",
+                (campaign, operations),
+            ):
+                related.setdefault(ref["operation"], []).append(
+                    {"id": ref["id"], "kind": ref["kind"]}
+                )
+            for row in rows:
+                row["trial_evidence"] = [
+                    ref for ref in related.get(row["operation"], [])
+                    if ref["id"] != row["id"]
+                ]
         extra["growth"] = db.execute(
             """SELECT n.id,n.kind,n.created,n.title,n.status,
             CASE WHEN n.kind IN ('evaluation','acceptance') THEN left(n.body,4096) END AS body,
@@ -338,7 +357,7 @@ def view(
         frontier_next=int(frontier_offset) + 100 if len(frontier) > 100 else None,
         next=rows[limit - 1]["id"] if more else None,
         summary=summary["body"] if summary else "",
-        objective=c["config"]["objective"],
+        objective=c["config"].get("objective"),
         usage=dict(
             tokens=c["spent"],
             budget=c["budget"],

@@ -13,16 +13,19 @@
 <section id="fleet" aria-label="Controller health and capacity"></section>
 <label id="filters" hidden><input type="checkbox" id="include"> Show completed rehearsals</label>
 <div id="cards"></div>
-<h2>Recent trials</h2>
+<h2>Trials</h2>
 <div class="scroll"><table><thead><tr><th>Campaign</th><th>Operation</th><th>State</th><th>Release</th><th>Evidence digest</th></tr></thead><tbody id="trials"></tbody></table></div>
+<nav id="workPages" aria-label="Trial pages"></nav>
 <h2>Operator history</h2>
 <div id="audit"></div>
+<nav id="auditPages" aria-label="Operator history pages"></nav>
 </div>
 <section id="research" hidden>
 <div class="bar"><button id="back">← Campaigns</button><button id="reload">Refresh research</button></div>
 <small class="eyebrow">Research workspace</small>
 <h1 id="campaign"></h1>
 <p id="objective"></p>
+<details id="imported" hidden></details>
 <nav id="contribute" aria-label="Operator input"></nav>
 <p role="status" id="notice"></p>
 <div id="usage"></div>

@@ -34,6 +34,45 @@ function edit(action, c = {}) {
   form.elements.mode.querySelector('[value=fixture]').disabled = !overview.fixtures;
   dialog.showModal();
 }
+function gitReview(card,c,opened) {
+  const panel=add(card,"details");
+  panel.dataset.name=c.name+"-git";
+  panel.open=opened.has(panel.dataset.name);
+  const u=c.upstream;
+  const sha=value=>typeof value==="string" && /^[0-9a-f]{40}$/.test(value);
+  const validRepo=typeof c.repository==="string" &&
+    /^[a-zA-Z0-9_-]+\/[a-zA-Z0-9_.-]+$/.test(c.repository) &&
+    ![".",".."].includes(c.repository.split("/")[1]);
+  const links=add(panel,"div",undefined,"review-links");
+  function link(label,path) {
+    if(!validRepo) return;
+    const a=add(links,"a",label+" ↗");
+    a.href="https://github.com/"+c.repository+"/"+path;
+    a.target="_blank";
+    a.rel="noopener noreferrer";
+    a.referrerPolicy="no-referrer";
+  }
+  const summary=add(panel,"summary",!u?"Git review · no upstream check recorded":
+    u.observed===u.integrated?"Git review · main integrated at last check":"Git review · pending changes on main");
+  panel.prepend(summary);
+  if(u) {
+    add(panel,"small","Last check "+new Date(u.updated).toLocaleString());
+    for(const [key,label] of [["observed","Main"],["research","Research"],["reviewed","Reviewed"],
+                               ["integrated","Integrated"],["action","Decision"]])
+      add(panel,"div",label+" · "+(u[key]||"none"));
+    if(u.package_changed) add(panel,"p","Upstream package changed. Activation requires independent review.","warning");
+    if(sha(u.integrated) && sha(u.observed) && u.integrated!==u.observed)
+      link("Incoming changes", "compare/"+u.integrated+"..."+u.observed);
+    if(sha(u.observed) && sha(u.research) && u.observed!==u.research)
+      link("Research changes", "compare/"+u.observed+"..."+u.research);
+  } else {
+    add(panel,"small","Branch links show live GitHub state. ARC checks upstream on resume and before planning.");
+  }
+  if(sha(c.package)) link("Bound package","tree/"+c.package+"/.arc");
+  link("Research branch","tree/arc/research");
+  link("Open drafts in repository","pulls?q=is%3Apr+is%3Aopen+draft%3Atrue");
+  panel.append(links);
+}
 function draw(data) {
   overview=data;
   for(const item of byId("models").options) item.disabled=(item.value!=="subscription-default" && !data.fixtures);
@@ -83,6 +122,9 @@ function draw(data) {
     metric("Unresolved trials",fmt(f.unresolved),"Since migration");
   }
   const cards=byId("cards"), trials=byId("trials"), audit=byId("audit");
+  const focused=cards.contains(document.activeElement)?document.activeElement:null;
+  const focusPanel=focused?.closest("details")?.dataset.name;
+  const focusCard=focused?.closest("article")?.dataset.campaign;
   const opened=new Set([...cards.querySelectorAll("details[open]")].map(el=>el.dataset.name));
   for (const area of [cards,trials,audit]) area.replaceChildren();
   if (!data.campaigns.length) add(cards,"article","No campaigns registered.");
@@ -94,6 +136,7 @@ function draw(data) {
     if(complete(c) && !byId("include").checked) continue;
     visible.add(c.name);
     const card=add(cards,"article"), bar=add(card,"div",undefined,"bar");
+    card.dataset.campaign=c.name;
     add(bar,"h2",c.name);
     const state=c.blockers.length?"blocked":c.activity;
     add(bar,"strong",state).dataset.state=state;
@@ -113,16 +156,7 @@ function draw(data) {
       add(history,"small","Snapshot "+c.source_digest);
     }
     if(c.mode==="subscription") {
-      if(c.upstream) {
-        const git=add(card,"details");
-        git.dataset.name=c.name+"-git";
-        git.open=opened.has(git.dataset.name);
-        const u=c.upstream;
-        add(git,"summary",u.observed===u.integrated?"Main integrated at last check":"Pending changes on main");
-        for(const field of ["observed","reviewed","integrated","research","action"]) add(git,"div",field+" · "+(u[field]||"none"));
-        if(u.package_changed) add(git,"p","Upstream package changed. Activation requires independent review.","warning");
-        add(git,"small","Last check "+new Date(u.updated).toLocaleString());
-      }
+      gitReview(card,c,opened);
       if(c.capacity) {
         const panel=add(card,"details");
         panel.dataset.name=c.name+"-limits";
@@ -144,6 +178,13 @@ function draw(data) {
     if(c.desired==="paused" && !c.blockers.length && ((c.mode==="fixture" && data.fixtures) || c.eligible))
       actions.unshift(c.approved?"resume":"approve");
     for(const action of actions) add(nav,"button",titles[action]).onclick=()=>edit(action,c);
+  }
+  if(focusCard && !dialog.open) {
+    const card=[...cards.children].find(el=>el.dataset.campaign===focusCard);
+    const control=card && [...card.querySelectorAll("button,a,summary")].find(el=>
+      el.tagName===focused.tagName && el.textContent===focused.textContent &&
+      el.closest("details")?.dataset.name===focusPanel && el.href===focused.href);
+    control?.focus({preventScroll:true});
   }
   for(const w of data.work) {
     if(!visible.has(w.campaign)) continue;
@@ -173,13 +214,32 @@ function draw(data) {
       add(item,"pre",field+" · "+(before===undefined?"unset":JSON.stringify(before))+" → "+JSON.stringify(value),"prose");
     }
   }
+  for(const name of ["work","audit"]) historyNav(name,data.older?.[name]);
   if(!data.audit.length) add(audit,"p","No actions yet.");
+}
+const historyPages={work:[],audit:[]};
+function historyNav(name,next) {
+  const nav=byId(name+"Pages"), pages=historyPages[name];
+  const focus=nav.contains(document.activeElement)?document.activeElement.textContent:null;
+  nav.replaceChildren();
+  if(!pages.length && !next) return;
+  const back=add(nav,"button","Newer");
+  back.disabled=!pages.length;
+  back.onclick=()=>{pages.pop();refresh();};
+  const page=add(nav,"span","Page "+(pages.length+1));
+  page.tabIndex=-1;
+  const forward=add(nav,"button","Older");
+  forward.disabled=!next;
+  forward.onclick=()=>{pages.push(next);refresh();};
+  if(focus) ([back,forward].find(b=>b.textContent===focus && !b.disabled)||page).focus({preventScroll:true});
 }
 let refreshIndex=0;
 async function refresh() {
   const index=++refreshIndex;
   try {
-    const r=await fetch("/api");
+    const params=new URLSearchParams();
+    for(const [name,pages] of Object.entries(historyPages)) if(pages.length) params.set(name,pages.at(-1));
+    const r=await fetch(params.size?"/api?"+params:"/api");
     if(!r.ok) throw Error();
     const data=await r.json();
     if(index===refreshIndex) draw(data);
@@ -217,6 +277,7 @@ form.onsubmit=async event=>{
   try {
     const r=await fetch("/api",{method:"POST", headers:{"Content-Type":"application/json","X-ARC-Control":"1"},body:JSON.stringify(body)});
     if(!r.ok) throw Error((await r.json()).error||"Request denied");
+    historyPages.audit.length=0;
     await refresh();
     dialog.close();
   } catch(e) {byId("error").textContent=e.message;}
@@ -247,7 +308,16 @@ function openResearch(c) {
   byId("overview").hidden=true;
   byId("research").hidden=false;
   show("campaign",c.name);
-  show("objective",c.config.objective);
+  show("objective",c.config.objective||"Objective pending review");
+  const imported=byId("imported");
+  imported.replaceChildren();
+  imported.hidden=!c.history_counts;
+  if(c.history_counts) {
+    add(imported,"summary","Imported history by category");
+    add(imported,"p","These counts describe the original import. The graph below contains records created by the shared controller.");
+    for(const [kind,count] of Object.entries(c.history_counts)) add(imported,"div",kind+" · "+fmt(count));
+    add(imported,"small","Import fingerprint · "+c.source_digest);
+  }
   for(const id of ["timeline","record","abstract","usage","history","atlas","loaded","frontier","pages"]) show(id,"");
   byId("digest").hidden=true;
   byId("digest").open=false;
@@ -408,6 +478,12 @@ function renderRecord(id,data,cursors=[""],visibleNodes=data.nodes) {
       download.download=digest+".json";
     }
     add(panel,"pre",describe(ref),"prose");
+  }
+  if(n.trial_evidence?.length) {
+    const group=add(panel,"nav");
+    group.setAttribute("aria-label","Evidence from the same trial");
+    for(const ref of n.trial_evidence)
+      add(group,"button","View "+ref.kind+" #"+ref.id).onclick=()=>inspect(ref.id);
   }
   if(n.metadata && Object.keys(n.metadata).length) {
     const details=add(panel,"details");

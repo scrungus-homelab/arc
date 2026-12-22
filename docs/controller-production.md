@@ -131,3 +131,19 @@ paused until their existing approval and allowance checks pass. Drain
 `queued` and `submitted` refresh records before rolling back to a version
 without this table. The approved existing-session refresh on 22 December returned account detection
 with empty logs. Recovery from an actual expired session remains unverified.
+
+### Inspecting research
+
+The Research page shows import counts separately from the controller graph.
+An unconfigured import has no reviewed objective and can have an empty graph.
+Do not infer that its original records are missing. A finding can link to
+the same trial's evaluation, implementation and citations even when the
+records are on different pages. Related evidence alone does not establish
+that a finding was confirmed.
+
+Git review links to the last observed comparisons when available. The
+research branch and open draft searches show current GitHub state and
+require the operator's GitHub access. Open drafts include all repository
+drafts. Following a link never approves, publishes or integrates changes.
+Trials are ordered by creation time and operation ID. Trial and operator
+history use independent cursors.
