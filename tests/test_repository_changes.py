@@ -1,0 +1,215 @@
+import hashlib
+import json
+import os
+from pathlib import Path
+import runpy
+import subprocess
+import tempfile
+import unittest
+
+from arc_lab.controller.repository import BRANCH, Repository, validate_changes
+
+STAMP = "2026-01-01T12:00:00+00:00"
+SCOPE = ["lookup.txt", "src/"]
+BASE = {"lookup.txt": "linear\n", "src/scan.txt": "scan\n"}
+DELTA = {"lookup.txt": "indexed\n", "src/scan.txt": None, "src/index.txt": "index\n"}
+GRADE = runpy.run_path(
+    str(Path(__file__).resolve().parents[1] / "runner/native/grade-example.py")
+)["grade"]
+
+
+def encode(request):
+    return json.dumps(request, sort_keys=True, separators=(",", ":")).encode()
+
+
+class RepositoryChanges(unittest.TestCase):
+    def setUp(self):
+        temp = self.enterContext(tempfile.TemporaryDirectory())
+        self.remote = Path(temp, "product")
+        self.remote.mkdir()
+        self.git("init", "-q", "-b", "main")
+        (self.remote / "src").mkdir()
+        for path, content in {
+            **BASE,
+            "protected": "sealed",
+            "src-other": "private",
+        }.items():
+            (self.remote / path).write_text(content)
+        (self.remote / "link").symlink_to("protected")
+        self.git("add", ".")
+        self.git(
+            "-c", "user.name=T", "-c", "user.email=t@localhost", "commit", "-qm", "base"
+        )
+        self.base = self.git("rev-parse", "HEAD")
+        self.git("branch", "arc/research")
+        self.repo = self.open_repo()
+
+    def git(self, *args):
+        return (
+            subprocess.check_output(["git", "-C", self.remote, *args]).decode().strip()
+        )
+
+    def open_repo(self):
+        root = self.enterContext(tempfile.TemporaryDirectory())
+        return Repository(
+            root, str(self.remote), dict(PATH=os.environ["PATH"], HOME=root)
+        )
+
+    def test_independent_grade_and_reconstruct(self):
+        snap = self.repo.snapshot(self.base, SCOPE)
+        self.assertEqual(snap["files"], BASE)
+        request = encode(
+            dict(
+                operation="op",
+                role="grade",
+                package="a" * 40,
+                base=self.base,
+                files=snap["files"],
+                changes=DELTA,
+                paths=SCOPE,
+                criteria={},
+            )
+        )
+        result = GRADE(request)
+        self.assertEqual(result["binding"], hashlib.sha256(request).hexdigest())
+        self.assertEqual(result["verdict"], "passed")
+        tree = validate_changes(snap["files"], DELTA, SCOPE)
+        self.assertEqual(snap["files"], BASE)
+        commit = self.repo.commit_changes(self.base, DELTA, "op", STAMP)
+        retry = self.open_repo()
+        self.assertEqual(
+            commit,
+            retry.commit_changes(
+                self.base, dict(reversed(list(DELTA.items()))), "op", STAMP
+            ),
+        )
+        self.assertEqual(
+            retry.git("rev-parse", commit + "^").decode().strip(), self.base
+        )
+        self.assertEqual(retry.git("show", commit + ":protected"), b"sealed")
+        self.assertEqual(self.git("rev-parse", BRANCH), self.base)
+        self.assertEqual(retry.publish(self.base, commit), commit)
+        self.assertEqual(self.repo.snapshot(commit, SCOPE)["files"], tree)
+        self.assertEqual(self.git("rev-parse", "main"), self.base)
+        with self.assertRaises(ValueError):
+            self.repo.snapshot(self.base, SCOPE)
+
+    def test_legacy_commit_and_new_directory(self):
+        commit = self.repo.commit(self.base, "lookup.txt", "indexed\n", "op", STAMP)
+        self.assertEqual(self.repo.git("show", commit + ":lookup.txt"), b"indexed\n")
+        changes = {"new/deep/file": "α\n", "src/empty": ""}
+        self.assertEqual(validate_changes({}, changes, ["new/", "src/"]), changes)
+        second = self.repo.commit_changes(self.base, changes, "op2", STAMP)
+        self.assertEqual(self.repo.git("show", second + ":lookup.txt"), b"linear\n")
+        self.assertEqual(
+            self.repo.git("show", second + ":new/deep/file"), "α\n".encode()
+        )
+
+    def test_upstream_directory_cannot_expand_reviewed_file(self):
+        path = self.remote / "lookup.txt"
+        path.unlink()
+        path.mkdir()
+        (path / "private").write_text("outside the scope")
+        self.git("add", ".")
+        self.git(
+            "-c", "user.name=T", "-c", "user.email=t@localhost", "commit", "-qm", "move"
+        )
+        with self.assertRaises(ValueError):
+            self.repo.snapshot(self.base, ["lookup.txt"])
+
+    def test_recursive_scope_fails_closed(self):
+        self.git("switch", "-q", "arc/research")
+        for kind in ("link", "binary", "hidden", "executable"):
+            with self.subTest(kind=kind):
+                path = self.remote / "src" / (".hidden" if kind == "hidden" else kind)
+                if kind == "link":
+                    path.symlink_to("../protected")
+                else:
+                    path.write_bytes(b"text" if kind != "binary" else b"x\0y")
+                    if kind == "executable":
+                        path.chmod(0o755)
+                self.git("add", ".")
+                self.git(
+                    "-c",
+                    "user.name=T",
+                    "-c",
+                    "user.email=t@localhost",
+                    "commit",
+                    "-qm",
+                    kind,
+                )
+                tip = self.git("rev-parse", "HEAD")
+                with self.assertRaises(ValueError):
+                    self.repo.snapshot(tip, ["src/"])
+                path.unlink()
+
+    def test_invalid_git_paths(self):
+        for path in ("link", "link/", "src", "link/new", "protected/new", ".arc/"):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                self.repo.snapshot(self.base, [path])
+        for changes in (
+            {},
+            {"link": "x"},
+            {"link/new": "x"},
+            {"src": "replace directory"},
+            {"protected/new": "x"},
+            {"missing": None},
+        ):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                self.repo.commit_changes(self.base, changes, "op", STAMP)
+
+
+class Validation(unittest.TestCase):
+    def test_scope(self):
+        self.assertEqual(validate_changes(BASE, {}, SCOPE), BASE)
+        for path in (
+            "src",
+            "src-other/x",
+            "lookup.txt/b",
+            "src/../x",
+            "src/.git/x",
+            "src//x",
+            "/src/x",
+            "src/a\x00",
+            "src/a\\b",
+            "src/*",
+            "src/.arc/project.py",
+        ):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                validate_changes(BASE, {path: "x"}, SCOPE)
+        for delta in (
+            {"src/a": None},
+            {"src/a": False},
+            {"src/a": "a\0b"},
+            {"src/a": "a", "src/a/b": "b"},
+        ):
+            with self.subTest(delta=delta), self.assertRaises(ValueError):
+                validate_changes(BASE, delta, SCOPE)
+        with self.assertRaises(ValueError):
+            validate_changes({"protected": "secret"}, {"protected": None}, SCOPE)
+
+    def test_sealed_evaluator(self):
+        req = dict(
+            operation="op",
+            role="grade",
+            package="a" * 40,
+            base="b" * 40,
+            files={"lookup.txt": "linear\n"},
+            changes={"lookup.txt": "indexed\n"},
+            paths=["lookup.txt"],
+            criteria={},
+        )
+        self.assertEqual(GRADE(encode(req))["verdict"], "passed")
+        self.assertEqual(GRADE(encode(dict(req, changes={})))["verdict"], "failed")
+        for modified in (
+            dict(role="worker"),
+            dict(files={"lookup.txt": "indexed\n"}),
+            dict(criteria={"pass": True}),
+            dict(paths=["lookup.txt", "other"]),
+            dict(changes={**req["changes"], ".arc/project.py": "pass"}),
+            dict(patch={"find": "x"}),
+        ):
+            with self.subTest(modified=modified), self.assertRaises(ValueError):
+                GRADE(encode({**req, **modified}))
+        with self.assertRaises(ValueError):
+            GRADE(b'{"role":"worker",' + encode(req)[1:])

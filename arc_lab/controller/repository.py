@@ -1,6 +1,5 @@
 """Bare Git operations. No checkout, hooks, submodules or product code on the controller."""
 
-import os
 import re
 import subprocess
 import tempfile
@@ -10,9 +9,82 @@ from pathlib import Path
 BRANCH = "refs/heads/arc/research"
 
 
+# Bound the full materialized tree before reading Git blobs into controller memory.
+MAX_BYTES = 8 << 20
+MAX_FILES = 4096
+
+
+def _path(path):
+    if (
+        not isinstance(path, str)
+        or not re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_./-]{0,199}", path)
+        or path.count("/") >= 64
+        or any(part.startswith(".") or not part for part in path.split("/"))
+    ):
+        raise ValueError("invalid editable path")
+    return path
+
+
+def _scope(paths):
+    if not isinstance(paths, (list, tuple)) or not paths:
+        raise ValueError("missing editable paths")
+    exact, prefixes = set(), set()
+    for path in paths:
+        if isinstance(path, str) and path.endswith("/"):
+            prefixes.add(_path(path[:-1]) + "/")
+        else:
+            exact.add(_path(path))
+    return exact, tuple(sorted(prefixes))
+
+
+def _parents(path):
+    while "/" in path:
+        path = path.rsplit("/", 1)[0]
+        yield path
+
+
+def _check_tree(files, exact, prefixes):
+    if not isinstance(files, dict) or len(files) > MAX_FILES:
+        raise ValueError("invalid file map")
+    total = 0
+    for path, value in files.items():
+        if _path(path) not in exact and not path.startswith(prefixes):
+            raise ValueError("outside reviewed paths")
+        if any(parent in files for parent in _parents(path)):
+            raise ValueError("file and directory conflict")
+        if not isinstance(value, str) or "\0" in value:
+            raise ValueError("expected text")
+        total += len(value.encode())
+        if total > MAX_BYTES:
+            raise ValueError("oversize source")
+
+
+def validate_changes(files, changes, paths):
+    """Apply a delta to the accepted snapshot, returning a fresh candidate map."""
+    exact, prefixes = _scope(paths)
+    _check_tree(files, exact, prefixes)
+    if not isinstance(changes, dict) or len(changes) > 2 * MAX_FILES:
+        raise ValueError("invalid changes")
+    # Never replace a file with a directory (or vice versa) implicitly.
+    if any(parent in changes for path in changes for parent in _parents(_path(path))):
+        raise ValueError("conflicting change targets")
+    candidate = files.copy()
+    for path, value in changes.items():
+        if value is None:
+            if path not in files:
+                raise ValueError("missing deletion target")
+            del candidate[path]
+        else:
+            if value == files.get(path):
+                raise ValueError("redundant change")
+            candidate[path] = value
+    _check_tree(candidate, exact, prefixes)
+    return candidate
+
+
 class Repository:
     def __init__(self, root, remote, env):
-        self.root, self.remote, self.env = root, remote, env
+        self.root, self.remote, self.env = root, remote, env.copy()
         self.git("init", "--bare", "-q")
 
     def git(self, *args, data=None):
@@ -34,25 +106,73 @@ class Repository:
             for sha, ref in (line.split() for line in output.decode().splitlines())
         }
 
+    def _files(self, base, paths):
+        exact, prefixes = _scope(paths)
+        selected = sorted(exact | {p[:-1] for p in prefixes})
+        # ls-tree silently treats a child of a symlink or a blob as missing.
+        # Check each ancestor explicitly before permitting creation below it.
+        parents = {name for path in selected for name in _parents(path)}
+        for depth in sorted({name.count("/") for name in parents}):
+            level = sorted(name for name in parents if name.count("/") == depth)
+            entries = self.git("ls-tree", "-z", base, "--", *level)
+            if any(
+                not row.startswith(b"040000 tree ")
+                for row in entries.split(b"\0")
+                if row
+            ):
+                raise ValueError("invalid editable parent")
+        entries = self.git("ls-tree", "-rlz", base, "--", *selected)
+        blobs = {}
+        total = 0
+        for row in entries.split(b"\0"):
+            if not row:
+                continue
+            meta, name = row.split(b"\t", 1)
+            mode, kind, oid, size = meta.split()
+            path = _path(name.decode())
+            if mode != b"100644" or kind != b"blob" or path in blobs:
+                raise ValueError("invalid editable entry")
+            if path not in exact and not path.startswith(prefixes):
+                raise ValueError("reviewed path type mismatch")
+            total += int(size)
+            if total > MAX_BYTES or len(blobs) >= MAX_FILES:
+                raise ValueError("oversize source")
+            blobs[path] = (oid, int(size))
+        files = {}
+        if blobs:
+            payload = b"".join(oid + b"\n" for oid, _ in blobs.values())
+            data = self.git("cat-file", "--batch", data=payload)
+            pos = 0
+            for path, (oid, size) in blobs.items():
+                header = oid + b" blob " + str(size).encode() + b"\n"
+                if not data.startswith(header, pos):
+                    raise ValueError("unexpected Git blob")
+                pos += len(header)
+                files[path] = data[pos : pos + size].decode()
+                pos += size + 1
+        _check_tree(files, exact, prefixes)
+        return files
+
     def snapshot(self, base, paths):
         heads = self.heads()
-        if heads.get(BRANCH) != base:
+        if heads.get(BRANCH) != base or not base:
             raise ValueError("research branch moved")
         main = heads["refs/heads/main"]
         self.git("fetch", "--no-tags", "--depth=1", self.remote, base, main)
-        files = {}
-        for path in paths:
-            if (
-                not re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_./-]{0,199}", path)
-                or any(part.startswith(".") or not part for part in path.split("/"))
-                or not self.git("ls-tree", base, "--", path).startswith(b"100644 blob ")
-            ):
-                raise ValueError("invalid editable path")
-            if int(self.git("cat-file", "-s", base + ":" + path)) > 50000:
-                raise ValueError("oversize source")
-            files[path] = self.git("show", base + ":" + path).decode()
+        files = self._files(base, paths)
+        # An exact file on research may have become a directory on main.
+        # Git's recursive diff would otherwise disclose unreviewed descendants.
+        if main != base:
+            self._files(main, paths)
         diff = self.git(
-            "diff", "--no-ext-diff", "--no-textconv", base, main, "--", *paths
+            "diff",
+            "--no-renames",
+            "--no-ext-diff",
+            "--no-textconv",
+            base,
+            main,
+            "--",
+            *paths,
         )
         return dict(
             base=base,
@@ -63,25 +183,64 @@ class Repository:
         )
 
     def commit(self, base, path, content, op, timestamp):
+        return self.commit_changes(base, {path: content}, op, timestamp)
+
+    def commit_changes(self, base, changes, operation, stamp):
+        """Reconstruct a validated delta in a fresh index, without moving any ref.
+
+        The caller must validate against campaign paths before grading and publication.
+        A new repository instance is used for publication recovery.
+        """
+        if not isinstance(base, str) or not re.fullmatch("[0-9a-f]{40}", base):
+            raise ValueError("invalid base")
+        if not isinstance(changes, dict) or not changes or len(changes) > 2 * MAX_FILES:
+            raise ValueError("invalid or empty changes")
+        paths = sorted(_path(path) for path in changes)
         self.git("fetch", "--depth=1", "--no-tags", self.remote, base)
+        original = self._files(base, paths)
+        expected = validate_changes(original, changes, paths)
         self.git("read-tree", base)
-        blob = (
-            self.git("hash-object", "-w", "--stdin", data=content.encode())
-            .decode()
-            .strip()
-        )
-        self.git("update-index", "--cacheinfo", "100644", blob, path)
+        entries = []
+        for path in paths:
+            content = changes[path]
+            if content is None:
+                mode, oid = b"0", b"0" * 40
+            else:
+                mode = b"100644"
+                oid = self.git(
+                    "hash-object", "-w", "--stdin", data=content.encode()
+                ).strip()
+            entries.append(mode + b" " + oid + b"\t" + path.encode() + b"\0")
+        self.git("update-index", "-z", "--index-info", data=b"".join(entries))
         tree = self.git("write-tree").decode().strip()
+        # Confirm Git did not drop a target or replace any unrelated index entry.
+        delta = self.git(
+            "diff-tree",
+            "--no-commit-id",
+            "--no-renames",
+            "--name-only",
+            "-r",
+            "-z",
+            base,
+            tree,
+        )
+        if (
+            set(delta.split(b"\0")[:-1]) != {path.encode() for path in paths}
+            or self._files(tree, paths) != expected
+        ):
+            raise ValueError("candidate tree differs from graded changes")
         for prefix in ("GIT_AUTHOR_", "GIT_COMMITTER_"):
             self.env.update(
                 {
                     prefix + "NAME": "ARC",
                     prefix + "EMAIL": "arc@localhost",
-                    prefix + "DATE": timestamp,
+                    prefix + "DATE": stamp,
                 }
             )
         return (
-            self.git("commit-tree", tree, "-p", base, "-m", "ARC trial " + op)
+            self.git(
+                "commit-tree", tree, "-p", base, "-m", "ARC trial " + str(operation)
+            )
             .decode()
             .strip()
         )
