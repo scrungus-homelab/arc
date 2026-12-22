@@ -27,7 +27,9 @@ def disposition(db, row, io):
         "failed",
     ):
         return "unresolved"
-    recovered = handoff.recover(db, row["operation"], row["role"], archive=True)
+    recovered = handoff.recover(
+        db, row["operation"], row["role"], key=row["manifest"], archive=True
+    )
     current, raw, _, result = recovered
     ws.require(
         result

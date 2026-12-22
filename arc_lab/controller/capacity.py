@@ -47,13 +47,17 @@ def profile(db):
 
 def gpu(db):
     return db.execute("""WITH timeline AS (
-        SELECT operation,phase,observed,job_uid,
+        SELECT operation,part,phase,observed,job_uid,
+          CASE WHEN reason IN ('DeadlineExceeded','BackoffLimitExceeded','FailedCreate',
+               'TemplateMismatch','IdentityMismatch','PodFailurePolicy','Evicted') THEN reason
+               WHEN reason IS NOT NULL THEN 'Other' END AS reason,
           min(observed) FILTER (WHERE phase='queued') OVER w AS queued,
           min(observed) FILTER (WHERE phase<>'queued') OVER w AS released,
-          row_number() OVER (PARTITION BY operation ORDER BY observed DESC) AS rank
-        FROM arc_gpu_event WINDOW w AS (PARTITION BY operation)
+          row_number() OVER (PARTITION BY operation,part ORDER BY observed DESC) AS rank
+        FROM arc_gpu_event WINDOW w AS (PARTITION BY operation,part)
     )
-    SELECT campaign,phase,observed,timeline.job_uid,operation,
+    SELECT campaign,part,phase,observed,timeline.job_uid,operation,reason,
+      CASE WHEN state='finished' THEN evidence END AS receipt,
       extract(epoch FROM (coalesce(released,now())-queued))::int AS wait_seconds
     FROM timeline JOIN arc_work USING(operation)
     WHERE rank=1 ORDER BY observed DESC LIMIT 20""").fetchall()

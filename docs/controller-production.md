@@ -147,3 +147,15 @@ require the operator's GitHub access. Open drafts include all repository
 drafts. Following a link never approves, publishes or integrates changes.
 Trials are ordered by creation time and operation ID. Trial and operator
 history use independent cursors.
+
+### Batch recovery and rollback
+
+See the [independent seed contract](projects.md#independent-gpu-seed-batches).
+Trials without batches use workspace part zero. Batch-enabled operations
+require director version two. A pre-batch controller refuses an in-flight
+version-two reservation at startup. Before rollback drain active batches,
+pause affected campaigns and remove their batch policies. Keep the new
+workspace and event keys. Never collapse multiple parts into one legacy row.
+Use the batch-aware controller for archive and retention work on these
+records. No product policy has enabled batching. Qualify the selected
+evaluator and its actual GPU deadline before activation.

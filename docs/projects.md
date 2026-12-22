@@ -88,3 +88,29 @@ setup. Children inherit it. Missing libraries or unsupported kernels must
 fail closed. Do not pass open network descriptors to the process. Keep
 namespace egress restrictions, credential isolation and read-only inputs.
 Test both positive and negative controls in each pinned product image.
+
+### Independent GPU seed batches
+
+An opt-in mounted GPU policy can declare `seed_batches: [[7, 42], [97]]`.
+Use two to sixteen nonempty lists of up to 64 distinct unsigned 32-bit seeds
+each. No seed may repeat across batches. Disable evaluation overlap. Each
+Job must independently fit the reviewed GRM deadline (at most 300 seconds),
+including startup. Stateful training across Jobs is unsupported. Leave this
+field absent for ordinary grading and for projects without a qualified batch
+evaluator.
+
+The grade packet includes `seed_batch` with one-based `part`, `total`,
+ordered `seeds` and a `plan` digest binding the original request and all
+partitions. Return `measured` with an exact copy of `seed_batch` under
+`evidence` and a `measurements` array containing one object per requested
+seed in order. Each entry requires the integer `seed` and at least one
+additional field. Use `baseline` and `candidate` for paired comparisons.
+Evidence is bounded to 512 KiB per batch. Results are measurement-only and
+cannot publish a research commit.
+
+Each batch has its own workspace, immutable manifest, Job UID and result
+digest. ARC rechecks the committed prefix before preparing the next batch.
+Only the controller authorizes the next Job. Recovery continues from the
+stored batch after replacement. A missing Job, changed seed, bad receipt or
+uncertain result requires review. A pause stops further batches after the
+current measurement. It does not grant permission to replay any measurement.

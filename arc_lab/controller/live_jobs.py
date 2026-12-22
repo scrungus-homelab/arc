@@ -118,6 +118,8 @@ def template(image, request, workspace=None):
             template=dict(metadata=dict(labels={"app": "arc-" + prefix}), spec=pod),
         ),
     )
+    if workspace and role == "grade" and "seed_batch" in request:
+        job["metadata"]["name"] = "arc-grade-" + str(workspace["workspace"])
     if workspace and role == "grade" and workspace.get("resources"):
         return resources.configure(job, workspace["resources"])
     return job
@@ -165,9 +167,13 @@ class Runtime(AgentJobs):
             )
             self.observation = (resources.phase(job), reason)
         if not matches(job, resources.expected(body, job)):
+            if self.namespace == "gpu-batch" and job:
+                self.observation = ("unverified", "TemplateMismatch")
             return "unknown", uid, None
         observed = job["metadata"]["uid"]
         if uid and observed != uid:
+            if self.namespace == "gpu-batch":
+                self.observation = ("unverified", "IdentityMismatch")
             return "unknown", uid, None
         conditions = {
             item["type"]

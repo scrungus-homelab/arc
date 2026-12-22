@@ -372,3 +372,18 @@ off-node backup into a network-isolated PostgreSQL instance matched the live
 operations, manifests, results, usage and evidence. All 36 artifact hashes
 and three restored Git object stores passed verification. The temporary
 Application, namespaces and all twenty volumes were reclaimed.
+
+### GPU restart checks
+
+PostgreSQL tests replaced the coordinator while a simulated GPU Job was
+queued. Its original UID survived release, draining and terminal observation.
+The success case retained its receipt. A deadline failure recorded the reason
+and left Git unchanged. A separate two-part test replaced the coordinator
+after storing the first result and allocating the second workspace. It
+verified seed order, distinct UIDs, no additional model turns, separate
+queue histories and measurement-only settlement. Malformed plans, altered
+seed receipts and attempts to publish a passing batch were rejected.
+
+The live mounted CUDA check covered one Job. These additional recovery
+and partition tests used injected observations. Neither product is qualified
+for GPU dispatch by these results.

@@ -79,6 +79,16 @@ class Cluster:
             }
         }
         _, _, record = live.Jobs().observe(legacy, self.sent[key])
+        if "seed_batch" in request:
+            record.update(
+                verdict="measured",
+                evidence=dict(
+                    seed_batch=request["seed_batch"],
+                    measurements=[
+                        dict(seed=i, value=1) for i in request["seed_batch"]["seeds"]
+                    ],
+                ),
+            )
         if request["role"] == "worker":
             record["value"]["actions"] = [
                 dict(kind="cite_artifact", name=n)
@@ -120,6 +130,128 @@ class Mounted(unittest.TestCase):
         self.change("pause", revision=2)
         self.change("approve", revision=3)
         self.runtime = self.jobs.live.agent = self.jobs.live.evaluator = Cluster()
+
+    def test_resume_seed_batches(self):
+        from arc_lab.controller import capacity, storage
+
+        self.change("pause", revision=4)
+        self.p.update(
+            resources=dict(gpu_count=1, deadline=240, vram_mib=512),
+            seed_batches=[[7, 42], [97]],
+        )
+        self.jobs.live.gpu = self.runtime
+        self.runtime.observation = ("complete", None)
+        with (
+            patch.dict(
+                os.environ,
+                ARC_CAMPAIGNS=json.dumps({"demo": self.p}),
+                ARC_GRM_ENABLED="1",
+            ),
+            patch("arc_lab.controller.resources.check_quota"),
+        ):
+            self.change("approve", revision=5)
+            for _ in range(32):
+                self.leader.tick()
+                if self.db.execute(
+                    "select 1 from arc_workspace where part=2"
+                ).fetchone():
+                    break
+            self.assertTrue(
+                self.db.execute("select 1 from arc_workspace where part=2").fetchone()
+            )
+            self.assertEqual(len(self.runtime.sent), 3)
+            self.db.close()
+            self.db = self.connection()
+            storage.migrate(self.db)
+            self.leader = self.control.Coordinator(self.db, "B", self.jobs)
+            for _ in range(15):
+                self.leader.tick()
+            self.assertEqual(self.work()["state"], "finished")
+            self.assertEqual(len(self.runtime.sent), 4)
+            self.assertEqual(self.git("show", "arc/research:lookup.txt"), "linear")
+            self.assertEqual(self.control.campaigns(self.db)[0]["spent"], 6)
+            result = self.db.execute("select result from arc_review").fetchone()[
+                "result"
+            ]
+            self.assertEqual(result["verdict"], "measured")
+            parts = result["evidence"]["batches"]
+            self.assertEqual(
+                [part["evidence"]["seed_batch"]["seeds"] for part in parts],
+                self.p["seed_batches"],
+            )
+            self.assertEqual(len({part["job_uid"] for part in parts}), 2)
+            self.assertEqual({item["part"] for item in capacity.gpu(self.db)}, {1, 2})
+
+    def gpu_run(self, terminal):
+        from arc_lab.controller import capacity
+
+        self.change("pause", revision=4)
+        self.p["resources"] = dict(gpu_count=1, deadline=120, vram_mib=512)
+        self.jobs.live.gpu = self.runtime
+        self.runtime.lost = False
+        original = self.runtime.observe
+        phases = iter(["queued", "running", "draining", terminal])
+
+        def observe(body, uid):
+            if body["metadata"].get("namespace") != "gpu-batch":
+                return original(body, uid)
+            self.assertTrue(body["spec"]["suspend"])
+            phase = next(phases)
+            key = body["metadata"]["annotations"]["arc.io/spec"]
+            self.assertEqual(uid, self.runtime.sent[key])
+            self.runtime.observation = (
+                phase,
+                "DeadlineExceeded" if phase == "failed" else None,
+            )
+            if phase == "complete":
+                return original(body, uid)
+            return ("unknown" if phase == "failed" else "submitted"), uid, None
+
+        self.runtime.observe = observe
+        with (
+            patch.dict(
+                os.environ,
+                ARC_CAMPAIGNS=json.dumps({"demo": self.p}),
+                ARC_GRM_ENABLED="1",
+            ),
+            patch("arc_lab.controller.resources.check_quota"),
+        ):
+            self.change("approve", revision=5)
+            restarted = False
+            for _ in range(40):
+                self.leader.tick()
+                if not restarted and capacity.gpu(self.db):
+                    self.assertEqual(capacity.gpu(self.db)[0]["phase"], "queued")
+                    self.db.close()
+                    self.db = self.connection()
+                    self.leader = self.control.Coordinator(
+                        self.db, "replacement", self.jobs
+                    )
+                    restarted = True
+            self.assertTrue(restarted)
+            self.assertEqual(len(self.runtime.sent), 3)
+            history = self.db.execute(
+                "select phase,job_uid from arc_gpu_event order by observed"
+            ).fetchall()
+            self.assertEqual(
+                [r["phase"] for r in history],
+                ["queued", "running", "draining", terminal],
+            )
+            self.assertEqual(len({r["job_uid"] for r in history}), 1)
+            self.assertEqual(self.control.campaigns(self.db)[0]["spent"], 6)
+            return capacity.gpu(self.db)[0]
+
+    def test_gpu_restart_while_queued(self):
+        result = self.gpu_run("complete")
+        self.assertEqual(self.work()["state"], "finished")
+        self.assertEqual(result["receipt"], self.work()["evidence"])
+        self.assertIsNotNone(result["wait_seconds"])
+
+    def test_gpu_deadline_after_restart(self):
+        result = self.gpu_run("failed")
+        self.assertEqual(result["reason"], "DeadlineExceeded")
+        self.assertIsNone(result["receipt"])
+        self.assertEqual(self.git("show", "arc/research:lookup.txt"), "linear")
 
     def test_recover(self):
         for i in range(25):

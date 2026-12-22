@@ -350,7 +350,7 @@ class Coordinator:
                 spec.pop("cost")
                 spec.pop("executor")
                 spec["live"] = live.policy(row)
-                spec["director_version"] = 1
+                spec["director_version"] = 2 if "seed_batches" in spec["live"] else 1
             elif row["config"]["model"] == "native-sandbox":
                 agent = getattr(self.backend, "agent", None)
                 if agent is None:

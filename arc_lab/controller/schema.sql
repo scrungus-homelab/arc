@@ -251,3 +251,18 @@ CREATE TABLE IF NOT EXISTS arc_refresh (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS arc_refresh_active ON arc_refresh ((true))
     WHERE status IN ('queued','submitted');
+
+-- Part zero preserves the original one-workspace-per-role protocol.
+ALTER TABLE arc_workspace ADD COLUMN IF NOT EXISTS part integer NOT NULL DEFAULT 0
+  CHECK (part BETWEEN 0 AND 16 AND (part=0 OR role='grade'));
+CREATE UNIQUE INDEX IF NOT EXISTS arc_workspace_part ON arc_workspace(operation,role,part);
+ALTER TABLE arc_workspace DROP CONSTRAINT IF EXISTS arc_workspace_operation_role_key;
+ALTER TABLE arc_gpu_event ADD COLUMN IF NOT EXISTS part integer NOT NULL DEFAULT 0;
+DO $$
+BEGIN
+  IF EXISTS (SELECT FROM pg_constraint WHERE conrelid='arc_gpu_event'::regclass
+             AND conname='arc_gpu_event_pkey' AND cardinality(conkey)=2) THEN
+    ALTER TABLE arc_gpu_event DROP CONSTRAINT arc_gpu_event_pkey,
+        ADD PRIMARY KEY(operation,part,phase);
+  END IF;
+END $$;

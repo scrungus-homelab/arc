@@ -27,7 +27,7 @@ def record(db, workspace, state):
     )
 
 
-def allocate(db, identity, files):
+def allocate(db, identity, files, *, part=0):
     raw = seal(identity, files)
     m = open_manifest(raw, digest(raw))
     with db.transaction():
@@ -41,8 +41,8 @@ def allocate(db, identity, files):
             and work["state"] in ("reserved", "dispatching", "submitted")
         )
         existing = db.execute(
-            "SELECT manifest FROM arc_workspace WHERE operation=%s AND role=%s",
-            (m["operation"], m["role"]),
+            "SELECT manifest FROM arc_workspace WHERE operation=%s AND role=%s AND part=%s",
+            (m["operation"], m["role"], part),
         ).fetchone()
         if existing:
             require(existing["manifest"] == digest(raw))
@@ -65,9 +65,17 @@ def allocate(db, identity, files):
             )
         key = storage.store(db, raw)
         db.execute(
-            """INSERT INTO arc_workspace(workspace,attempt,operation,role,parent,manifest,state)
-                      VALUES (%s,%s,%s,%s,%s,%s,'allocated')""",
-            (m["workspace"], m["attempt"], m["operation"], m["role"], m["parent"], key),
+            """INSERT INTO arc_workspace(workspace,attempt,operation,role,parent,manifest,state,part)
+                      VALUES (%s,%s,%s,%s,%s,%s,'allocated',%s)""",
+            (
+                m["workspace"],
+                m["attempt"],
+                m["operation"],
+                m["role"],
+                m["parent"],
+                key,
+                part,
+            ),
         )
         for item in m["files"]:
             name = item["path"]
@@ -80,12 +88,12 @@ def allocate(db, identity, files):
         return key
 
 
-def recover(db, operation, role, *, archive=False):
+def recover(db, operation, role, *, archive=False, key=None):
     with db.transaction():
         row = db.execute(
             """SELECT s.*,w.campaign FROM arc_workspace s JOIN arc_work w USING(operation)
-               WHERE operation=%s AND role=%s FOR UPDATE OF s""",
-            (operation, role),
+               WHERE operation=%s AND role=%s AND (CASE WHEN %s::text IS NULL THEN part=0 ELSE manifest=%s END) FOR UPDATE OF s""",
+            (operation, role, key, key),
         ).fetchone()
         if not row:
             return None
@@ -109,7 +117,9 @@ def advance(
 ):
     """Compare live UIDs with the original binding, including on idempotent retries."""
     with db.transaction():
-        recovered = recover(db, operation, role, archive=state in ("cleaning","removed"))
+        recovered = recover(
+            db, operation, role, key=key, archive=state in ("cleaning", "removed")
+        )
         require(recovered is not None)
         row, _, _, previous = recovered
         require(key == row["manifest"] and state in STATES[1:])

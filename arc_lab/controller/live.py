@@ -10,7 +10,7 @@ from pathlib import Path
 from psycopg.types.json import Jsonb
 
 from ..role_profiles import selection
-from . import dispatch, graph, recall, resources
+from . import batches, dispatch, graph, recall, resources
 from .live_jobs import Runtime, template
 from .repository import BRANCH, open_repository, validate_changes
 from .storage import digest, encode, store
@@ -72,6 +72,7 @@ def policy(row):
         )
         if limits["gpu_count"] and os.getenv("ARC_GRM_ENABLED") != "1":
             raise ValueError("GPU isolation has not been enabled")
+    batches.validate(p)
     selection("mastermind", p["model"], p["effort"])
     return dict(p, image=image)
 
@@ -538,6 +539,8 @@ class Live:
                     changes=changes,
                     criteria=p.get("criteria", {}),
                 )
+                if "seed_batches" in p:
+                    req = batches.request(req, p["seed_batches"], 0)
                 gpu = p.get("resources", {}).get("gpu_count") == 1
                 runtime = self.gpu if gpu else self.evaluator
                 if gpu:
@@ -676,6 +679,32 @@ class Live:
                     or not result.get("evidence")
                 ):
                     return block(db, w, "unverified evaluation", True)
+                if "seed_batches" in p:
+                    next_request, result = batches.accept(
+                        db, req, p["seed_batches"], result
+                    )
+                    if next_request:
+                        if c["desired"] != "running":
+                            return finish(
+                                db,
+                                w,
+                                c,
+                                dict(
+                                    head=spec["snapshot"]["base"],
+                                    plan=spec["plan"],
+                                    incomplete=True,
+                                    completed_batches=req["seed_batch"]["part"],
+                                ),
+                            )
+                        workspace = dispatch.reserve(
+                            db, w, next_request, p["evaluator"]
+                        )
+                        next_job = template(p["evaluator"], next_request, workspace)
+                        db.execute(
+                            "UPDATE arc_review SET request=%s,job_uid=NULL WHERE operation=%s",
+                            (Jsonb(next_job), op),
+                        )
+                        return
                 db.execute(
                     "UPDATE arc_review SET result=%s,job_uid=%s WHERE operation=%s",
                     (Jsonb(result), uid, op),

@@ -167,7 +167,9 @@ function draw(data) {
         }
       }
       for(const job of (data.gpu||[]).filter(j=>j.campaign===c.name)) {
-        add(card,"p",["GPU",job.phase,job.wait_seconds==null?"wait unknown":"queue "+job.wait_seconds+"s",new Date(job.observed).toLocaleString(),job.job_uid||"UID unavailable"].join(" · "));
+        const entry=add(card,"p",[job.part?"GPU batch "+job.part:"GPU",job.phase,job.wait_seconds==null?"wait unknown":"queue "+job.wait_seconds+"s",new Date(job.observed).toLocaleString(),job.job_uid||"UID unavailable"].join(" · "));
+        if(job.reason) add(entry,"small","Reason · "+job.reason);
+        if(/^[0-9a-f]{64}$/.test(job.receipt)) add(entry,"a","Trial receipt").href="/receipts/"+job.receipt;
       }
       add(card,"small",c.key_registered?"Repository key mounted":"Repository key required");
       if(c.desired==="paused" && !c.eligible) add(card,"p","Live start unavailable. Check policy, unresolved work and allowance.","warning");
@@ -621,7 +623,10 @@ function duration(ms) {
 function compareMeasurements(panel,n) {
   let evidence;
   try {evidence=JSON.parse(n.body);} catch {add(panel,"pre",n.body,"prose");return;}
-  const reports=Array.isArray(evidence?.measurements)?evidence.measurements:[evidence];
+  const batches=evidence?.profile==="batched-measurement" && Array.isArray(evidence.batches);
+  const reports=batches?evidence.batches.flatMap(b=>Array.isArray(b?.evidence?.measurements)?
+    b.evidence.measurements.map(m=>({...m,profile:"GPU batch "+b.part})) : []):
+    Array.isArray(evidence?.measurements)?evidence.measurements:[evidence];
   const rows=[];
   function pairs(a,b,path,seed,label,depth=0) {
     if(depth>8 || rows.length>=1000) return;

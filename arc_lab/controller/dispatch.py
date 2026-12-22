@@ -42,7 +42,8 @@ def reserve(db, work, request, image):
         expires=int(time.time()) + spec["live"].get("workspace_seconds", 172800),
         limit=spec["live"].get("workspace_bytes", mounted.MAX_INPUT),
     )
-    key = handoff.allocate(db, identity, mounted.pack(request, attachments))
+    part = request.get("seed_batch", {}).get("part", 0) if role == "grade" else 0
+    key = handoff.allocate(db, identity, mounted.pack(request, attachments), part=part)
     return dict(
         workspace=identity["workspace"],
         manifest=key,
@@ -52,10 +53,10 @@ def reserve(db, work, request, image):
 
 def restore(db, op, role, body, uid):
     """Recover the exact packet approved by the previous release, never a fresh prompt."""
-    recovered = handoff.recover(db, op, role, archive=True)
+    key = body["metadata"]["annotations"]["arc.io/spec"]
+    recovered = handoff.recover(db, op, role, archive=True, key=key)
     ws.require(recovered is not None)
     row, raw, files, _ = recovered
-    key = body["metadata"]["annotations"]["arc.io/spec"]
     ws.require(key == row["manifest"] and (not uid or uid == str(row["job_uid"])))
     request = mounted.unpack(files)
     ws.require(request["operation"] == str(op) and request["role"] == role)
@@ -65,7 +66,9 @@ def restore(db, op, role, body, uid):
 def poll(leader, runtime, request, body, resources=None, *, recovered=None):
     db = leader.db
     op, role = request["operation"], request["role"]
-    row, raw, files, result = recovered or handoff.recover(db, op, role)
+    row, raw, files, result = recovered or handoff.recover(
+        db, op, role, key=body["metadata"]["annotations"]["arc.io/spec"]
+    )
     key = row["manifest"]
     collected = row["state"] == "collected"
     # Expiry blocks all new use. Already verified results still need settlement.
@@ -125,9 +128,9 @@ def poll(leader, runtime, request, body, resources=None, *, recovered=None):
         with db.transaction():
             leader.fence()
             db.execute(
-                """INSERT INTO arc_gpu_event(operation,phase,job_uid,reason)
-                        VALUES (%s,%s,%s,%s) ON CONFLICT DO NOTHING""",
-                (op, phase, observed or uid, reason),
+                """INSERT INTO arc_gpu_event(operation,phase,job_uid,reason,part)
+                        VALUES (%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING""",
+                (op, phase, observed or uid, reason, row["part"]),
             )
     if state == "unknown" or not observed or uid and uid != observed:
         return "unknown", uid, None
