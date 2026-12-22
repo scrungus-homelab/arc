@@ -17,12 +17,12 @@ An operator can enroll a project, review its constraints, approve a bounded tria
 
 | Owner | Responsibilities |
 | --- | --- |
-| ARC | Controller, PostgreSQL migrations, workspace protocol, Git decisions, Job clients, receipts, dashboard, tests and release automation |
+| ARC | Controller, PostgreSQL migrations, workspace protocol, Git decisions, Job clients, receipts, dashboard, tests and release verification |
 | Product repositories | Reviewed `.arc/` packages, task grammar, project instructions, datasets, evaluator images, benchmarks, acceptance criteria and import adapters |
 | Homelab GitOps | Storage, service accounts, admission, isolation, quotas, image pins, private routing and Argo CD configuration |
 | GRM | GPU capacity, contention, priority, release of suspended Jobs and supported checkpoint operations |
 
-Keep project names and machine-specific defaults out of ARC code. Use synthetic fixtures in ARC tests. Begin dashboard read views and historical reconciliation alongside phase 1. Gate GPU and Git publication on verified workspace isolation. Test automatic rollout against disposable state before allowing it to update production. Complete phase 4 separately for each campaign.
+Keep project names and machine-specific defaults out of ARC code. Use synthetic fixtures in ARC tests. Begin dashboard read views and historical reconciliation alongside phase 1. Gate GPU and Git publication on verified workspace isolation. Rehearse manual promotion and automatic Argo reconciliation against disposable state before production. Complete phase 4 separately for each campaign.
 
 For every checkbox, record the reviewed changes, test command or Job ID, expected and actual outcome, evidence location and unresolved risks. Keep private evidence outside Git. Update this document and the relevant operator guide in the same change as the feature. A skipped test leaves its gate open.
 
@@ -114,7 +114,7 @@ and proposal reconciliation remain open.
 ### 2.2 Subscription health and recovery
 
 - [x] Distinguish login required, provider unavailable, rate limited, expired session and unknown cost. Expose last verified health and next action. Preserve single-writer profile locking. Never fall back to API billing.
-- [ ] Support normal CLI renewal and operator-initiated device login through the private dashboard. Review who can initiate account changes before enabling this control. Show only short-lived verification information. Exclude credentials, codes and raw provider events from durable logs and audit records.
+- [ ] Let Codex renew the existing session silently. Show manual refresh only after a recorded authentication failure with settled usage. Keep account pairing outside the browser. Verify recovery against the real provider separately. Exclude credentials, codes and raw provider events from durable logs and audit records.
 - [x] Reconcile the original operation, receipt and reservation before resuming. Only previously approved, still eligible work may continue. Preserve deliberate pauses and exhausted allowances. Keep ambiguous charges blocked until separately resolved.
 
 The [subscription state tests](controller-validation.md#subscription-state)
@@ -124,13 +124,16 @@ is permitted.
 
 **Pass when** simulated expiry, interrupted login, concurrent arrivals, restart after provider completion and lost delivery cannot cause a second charge. Record a separately authorized real renewal test when available.
 
-### 2.3 Automatic framework delivery
+### 2.3 Manual framework delivery
 
-- [ ] On a trusted ARC main change, run Linux and PostgreSQL tests, build affected images, publish immutable digests and update the matching release SHA and digest in the GitOps repository. Restrict publishing credentials to the trusted pipeline. Prevent concurrent builds from promoting older revisions over newer ones.
-- [ ] Render and dry-run manifests, verify schema compatibility and rehearse the update before enabling automatic production promotion. Let Argo CD reconcile the GitOps commit. Check the running release, dashboard, database, campaign state and pending operations. Preserve approved package pins and budgets.
+The operator chose manual builds and GitOps promotion on 22 December.
+Only reconciliation of the merged deployment configuration is automatic.
+
+- [ ] Select the current trusted ARC main commit, run Linux and PostgreSQL tests, build affected images manually and publish immutable digests. Review the release SHA and digest changes against the current GitOps head. Refuse stale builds.
+- [ ] Render and dry-run manifests, verify schema compatibility and rehearse the update before manually promoting to production. Let Argo CD reconcile the GitOps commit. Check the running release, dashboard, database, campaign state and pending operations. Preserve approved package pins and budgets.
 - [ ] On failure, stop promotion and restore the previous compatible digest. Drain agent turns before replacing an admission pin unless both versions can coexist safely. Document recovery for incompatible migrations.
 
-**Pass when** a framework change reaches a disposable deployment without manual image editing, a failing build leaves the old release serving and the phase 4 rollback rehearsal succeeds.
+**Pass when** a framework change reaches a disposable deployment from reviewed digest pins, a failing build leaves the old release serving and the phase 4 rollback rehearsal succeeds.
 
 ## Phase 3 — Dashboard at arc.lab
 
@@ -144,7 +147,7 @@ Use the existing private HTTPS route and shared controller policy checks. Build 
 | 3.4 Experiments | Compare baseline and candidate results by metric, seed, evaluator and environment. Separate smoke results from promotion evidence. Browse and download permitted artifacts with integrity metadata. |
 | 3.5 Git | Inspect branch divergence, diffs, deferred changes, package review status and draft PRs. |
 | 3.6 Usage and capacity | See token trends, reservations, unknown charges, effective ceilings, GPU estimates, GRM queue state and resource use. |
-| 3.7 Controls | Create and configure paused campaigns, adjust approved resources and budgets, approve first runs, pause, resume, stop, recover authentication and review unresolved work. |
+| 3.7 Controls | Create and configure paused campaigns, adjust approved resources and budgets, approve first runs, pause, resume, stop, request recovery of a failed session and review unresolved work. |
 
 - [ ] Implement 3.1–3.7 with paginated APIs, accessible navigation and links from findings to evidence. Show before and after values for sensitive changes. Enforce revision checks, idempotency, origin checks and audit reasons. Never expose secrets or claim individual attribution under network-only access.
 - [ ] Test from a tailnet browser, LAN client and unrelated pod. Exercise stale edits, duplicate submissions, cross-origin writes, unsafe downloads, restart persistence and unavailable dependencies.

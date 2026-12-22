@@ -492,6 +492,12 @@ class Coordinator:
             )
 
     def tick(self):
+        from . import recovery
+
+        try:
+            recovering = recovery.tick(self)
+        except OSError:
+            recovering = True
         outstanding = self.db.execute(
             """SELECT operation FROM arc_work WHERE state IN
                                      ('reserved','dispatching','submitted') ORDER BY created"""
@@ -502,4 +508,5 @@ class Coordinator:
             except OSError:
                 # Transport unavailable. A later observation must resolve delivery.
                 continue
-        self.reserve()
+        if not recovering:
+            self.reserve()

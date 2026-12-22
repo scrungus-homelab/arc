@@ -58,9 +58,29 @@ def main(port):
             db.execute("SET search_path TO " + fixture.schema)
             return db
 
+        observed = fixture.db.execute("SELECT now() AS stamp").fetchone()["stamp"]
+
+        def session_view(db):
+            if (
+                db.execute(
+                    "SELECT revision FROM arc_campaign WHERE name='demo'"
+                ).fetchone()["revision"]
+                <= 3
+            ):
+                return dict(status="verified", action="Offline fixture")
+            return dict(
+                status="expired_session",
+                action="Offline expiry",
+                state="failed",
+                campaign="demo",
+                role="worker",
+                updated=observed,
+            )
+
         quota = {"hard": {"limits.cpu": "8", "limits.memory": "16Gi", "pods": "2"}}
         with (
             patch.object(server, "connect", connection),
+            patch.object(server.capacity, "profile", session_view),
             patch("arc_lab.controller.resources.read_quota", return_value=quota),
             ThreadingHTTPServer(("127.0.0.1", port), server.Handler) as http,
         ):

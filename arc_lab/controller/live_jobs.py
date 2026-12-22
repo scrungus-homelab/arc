@@ -239,3 +239,16 @@ class Runtime(AgentJobs):
         except (ValueError, TypeError):
             pass
         return "unknown", observed, None
+
+
+def refresh_job(image, operation):
+    job = template(image, dict(role="worker", operation=operation, timeout=60))
+    key = digest(encode(["refresh-v1", operation, image]))
+    job["metadata"]["name"] = "arc-refresh-" + operation
+    job["metadata"]["annotations"]["arc.io/spec"] = key
+    job["spec"]["activeDeadlineSeconds"] = 120
+    c = job["spec"]["template"]["spec"]["containers"][0]
+    c["args"] = ["refresh-v1", key]
+    for k in ("procMount", "seccompProfile", "appArmorProfile"):
+        del c["securityContext"][k]
+    return job

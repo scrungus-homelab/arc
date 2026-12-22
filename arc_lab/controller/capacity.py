@@ -25,8 +25,8 @@ def profile(db):
         return dict(status="unverified", action=ACTIONS["unverified"], verified=None)
     hint = row.pop("hint")
     status = "verified" if row["verified"] else "unverified"
-    if row["state"] == "failed" and hint == "login_required":
-        status = "login_required"
+    if row["state"] == "failed" and hint in ("login_required", "expired_session"):
+        status = hint
     if row["state"] == "unknown":
         status = (
             hint

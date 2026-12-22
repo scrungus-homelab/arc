@@ -112,3 +112,26 @@ prevents fresh use of the workspace. Compare the original operation's receipt,
 reservation and campaign ledger before permitting more work. A pause stays in
 force during settlement. If identity or usage cannot be verified, preserve the
 journal and block new inference pending operator reconciliation.
+
+### Session recovery in the mounted candidate
+
+Leave routine session renewal to Codex. There is no timer that spends tokens
+to test a login. The dashboard offers **Refresh existing session** only after
+a failed turn reports expired credentials or missing login with known accounting.
+An unresolved charge takes priority. Investigate the original operation first.
+
+The button submits the observation timestamp and a unique request ID.
+The leader records the request in `arc_refresh` before submitting one pinned
+Job with no product mounts. The existing profile lock protects the CLI.
+The runtime checks local login and, if present, asks the Codex app server for
+`account/read` with `refreshToken` enabled. It never starts a conversation,
+pairs a new account or returns account details. Detection after this request
+does not prove token rotation or inference availability.
+
+After a lost response, observe the recorded Job. Repeated requests for that
+observation are suppressed while pending, after account detection or when
+re-enrollment is necessary. An unavailable result allows a manual retry after
+five minutes. A pending journal requires operator review. Keep campaigns
+paused until their existing approval and allowance checks pass. Drain
+`queued` and `submitted` refresh records before rolling back to a version
+without this table. Real subscription renewal remains unqualified.

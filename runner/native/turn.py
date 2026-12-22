@@ -9,6 +9,12 @@ from arc_lab.controller import session
 
 
 def main():
+    if len(sys.argv) == 3 and sys.argv[1] == "refresh-v1":
+        from arc_lab.controller import renew
+
+        session.ENV["HTTPS_PROXY"] = "http://arc-provider:3128"
+        Path("/dev/termination-log").write_bytes(renew.report(sys.argv[2]))
+        return
     if len(sys.argv) == 3 and sys.argv[1] == "mounted-v1":
         from arc_lab.controller import mounted
 

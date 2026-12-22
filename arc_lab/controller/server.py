@@ -14,7 +14,7 @@ from urllib.parse import parse_qs
 
 import psycopg
 
-from . import capacity, graph
+from . import capacity, graph, recovery
 from .control import Coordinator, campaigns, change
 from .storage import connect, digest, encode, migrate
 
@@ -148,6 +148,8 @@ class Handler(BaseHTTPRequestHandler):
                 fleet = capacity.fleet(db)
                 fleet["controller_ready"] = time.monotonic() - self.server.tick < 30
                 profile = capacity.profile(db)
+                if not self.server.fixtures:
+                    profile["recovery"] = recovery.view(db, profile)
                 gpu = capacity.gpu(db)
                 work = db.execute(
                     """SELECT operation,campaign,state,spec->>'framework' AS release,
@@ -186,7 +188,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if (
             not self.allowed()
-            or self.path not in ("/api", "/research")
+            or self.path not in ("/api", "/research", "/refresh")
             or self.headers.get_all("Origin")
             != [self.server.origin.split("://")[0] + "://" + self.headers["Host"]]
             or self.headers.get("Content-Type") != "application/json"
@@ -199,7 +201,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(413, {})
             data = json.loads(self.rfile.read(size))
             with connect() as db:
-                if self.path == "/research":
+                if self.path == "/refresh":
+                    if self.server.fixtures or not isinstance(data, dict):
+                        return self.send(403, {})
+                    result = recovery.request(db, data, self.client_address[0])
+                elif self.path == "/research":
                     result = graph.command(db, data, self.client_address[0])
                 else:
                     result = change(

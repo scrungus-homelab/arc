@@ -239,3 +239,15 @@ CREATE TABLE IF NOT EXISTS arc_upstream (
 );
 
 ALTER TABLE arc_frontier ADD COLUMN IF NOT EXISTS revision bigint NOT NULL DEFAULT 1;
+
+CREATE TABLE IF NOT EXISTS arc_refresh (
+    request uuid PRIMARY KEY,
+    observed timestamptz NOT NULL,
+    source text NOT NULL,
+    job jsonb NOT NULL,
+    uid text,
+    status text NOT NULL,
+    updated timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS arc_refresh_active ON arc_refresh ((true))
+    WHERE status IN ('queued','submitted');

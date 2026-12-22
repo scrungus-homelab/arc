@@ -562,6 +562,13 @@ class Live:
                 body = existing["request"] if review else existing["spec"]
                 uid = existing["job_uid"]
             else:
+                if (
+                    role != "grade"
+                    and db.execute(
+                        "SELECT 1 FROM arc_refresh WHERE status IN ('queued','submitted')"
+                    ).fetchone()
+                ):
+                    return
                 uid = None
                 image = p["evaluator"] if role == "grade" else p["image"]
                 if mounted:

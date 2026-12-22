@@ -42,9 +42,30 @@ function draw(data) {
     (data.subscription==="configured"?"Subscription runtime configured. Each campaign requires approval.":"Subscription inference blocked. No provider calls.");
   if(data.profile && !data.fixtures) {
     const p=data.profile;
-    byId("status").textContent+=" "+p.action+
+    byId("status").textContent+=" "+(p.recovery?.status==="account_detected"?"Last recorded turn needed authentication.":p.action)+
       (p.verified?" Last metered turn "+new Date(p.verified).toLocaleString()+".":"")+
       (p.state?" Latest observation "+p.campaign+" · "+p.role+" · "+p.state+" · "+new Date(p.updated).toLocaleString():"");
+  }
+  const recovery=byId("recovery"), auth=data.profile?.recovery;
+  recovery.replaceChildren();
+  if(auth) {
+    const messages={queued:"Session refresh queued.",submitted:"Checking existing subscription.",
+      account_detected:"Codex detected the account after the refresh request. No turn was retried.",
+      login_required:"The existing session needs a new sign-in. Contact the cluster operator.",
+      unavailable:"Session refresh could not be verified.",blocked:"Check the subscription journal before retrying."};
+    if(auth.status) add(recovery,"p",messages[auth.status]);
+    if(auth.allowed) {
+      const button=add(recovery,"button","Refresh existing session");
+      button.onclick=async()=>{
+        button.disabled=true;
+        try {
+          const r=await fetch("/refresh",{method:"POST",headers:{"Content-Type":"application/json","X-ARC-Control":"1"},
+            body:JSON.stringify({request:crypto.randomUUID(),observed:auth.observed})});
+          if(!r.ok) throw Error();
+        } catch { byId("notice").textContent="Refresh request could not be confirmed. Check current status."; }
+        await refresh();
+      };
+    }
   }
   const fleet=byId("fleet");
   fleet.replaceChildren();
@@ -167,6 +188,7 @@ async function refresh() {
     byId("fleet").replaceChildren();
     byId("status").textContent="Controller unavailable. Displayed data may be stale.";
     overview=null;
+    byId("recovery").replaceChildren();
     for(const button of byId("cards").querySelectorAll("nav button")) button.disabled=true;
   }
 }
