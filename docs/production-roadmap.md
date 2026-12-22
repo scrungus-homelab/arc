@@ -1,6 +1,8 @@
 # ARC production roadmap
 
-**Status — in progress, 22 December 2026.** Production uses mounted workspaces. The CPU and GPU synthetic checks passed. Both product campaigns remain paused. This is the implementation backlog following the [single-controller rollout](controller-plan.md). The [operations guide](controller-production.md) describes what runs today. This plan grants no permission to start a campaign, spend tokens, change an allowance, publish a product change or interrupt the shared host.
+**Status — in progress, 22 December 2026.** Production uses mounted workspaces. The CPU and GPU synthetic checks passed. Each product has approval for one trial followed by a pause. See the [qualification record](qualification-2026-12-22.md). This is the implementation backlog following the [single-controller rollout](controller-plan.md). The [operations guide](controller-production.md) describes what runs today. This plan grants no permission to start a campaign, spend tokens, change an allowance, publish a product change or interrupt the shared host.
+
+See the [dated qualification record](qualification-2026-12-22.md) for release pins, approved controls, rollback ownership and remaining checks.
 
 ## What success looks like
 
@@ -10,7 +12,7 @@ An operator can enroll a project, review its constraints, approve a bounded tria
 
 - One production controller runs in Kubernetes with PostgreSQL, a private dashboard, dedicated product deploy keys and a subscription-backed Codex runtime. Argo CD applies pinned GitOps changes. Trusted builds publish release events. Homelab Actions updates changed digest pins.
 - JEV and Dendrite have already been imported paused. Both have an accepted research branch. Preserve their existing identities, original package pins, evidence and ledgers. Neither has an approved active production policy. Planning stays outside scope.
-- A two-turn synthetic subscription trial exercised planning, editing, grading and disposable Git publication. Separate checks exercised both product evaluators, synthetic upgrades and database restoration. Neither product has run an autonomous production trial.
+- A two-turn synthetic subscription trial exercised planning, editing, grading and disposable Git publication. Separate checks exercised both product evaluators, synthetic upgrades and database restoration. At import neither product had run an autonomous production trial.
 - The first implementation still embeds source in Job arguments, limits input to 90,000 bytes and uses a small termination message for results. Agent and evaluator resources are fixed. Product GPU diagnostics used a separate submission path.
 
 ### Ownership and sequencing
@@ -163,9 +165,9 @@ The [operator handoff](controller-validation.md#operator-handoff-on-22-december)
 
 ## Phase 4 — Production qualification
 
-- [ ] **JEV.** Reconcile the historical unknown receipt with its waiver, repair-specific allowance and incomplete or unbound journals. Verify research tip, external artifacts, field checks, offline builds and lookup benchmarks. Known spend exceeded the effective ceiling at import. Obtain a separate allowance decision before further inference.
-- [ ] **Dendrite.** Investigate the missing historical GPU attempt without resubmitting it. Retain unresolved status if proof is unavailable. The accepted branch transition is verified. Review objective, budget, thresholds, paired seeds and independent confirmation before autonomous trials.
-- [ ] **Both products.** Follow [campaign onboarding](campaign-onboarding.md). Verify dedicated keys, package and image digests, scope, protected inputs, positive and negative controls, backups and rollback ownership. Activate reviewed evaluator packages while paused. Preserve import reports. Never recreate campaigns to clear blockers.
+- [x] **JEV.** Reconcile the historical unknown receipt with its waiver, repair-specific allowance and incomplete or unbound journals. Verify research tip, external artifacts, field checks, offline builds and lookup benchmarks. Known spend exceeded the effective ceiling at import. Obtain a separate allowance decision before further inference.
+- [x] **Dendrite.** Investigate the missing historical GPU attempt without resubmitting it. Retain unresolved status if proof is unavailable. The accepted branch transition is verified. Review objective, budget, thresholds, paired seeds and independent confirmation before autonomous trials.
+- [x] **Both products.** Follow [campaign onboarding](campaign-onboarding.md). Verify dedicated keys, package and image digests, scope, protected inputs, positive and negative controls, backups and rollback ownership. Activate reviewed evaluator packages while paused. Preserve import reports. Never recreate campaigns to clear blockers.
 - [x] **Upgrade rehearsal.** Follow the [validation matrix](controller-validation.md) with two disposable campaigns on the production execution path. Hold one evaluation in flight and one completed turn before settlement. Upgrade A to B through Argo, verify one writer, original execution identities, single settlement and subsequent planning on B. Repeat with paused, exhausted and incompatible campaigns. Roll back to A and compare Git refs, evidence and spend. Restore separately from off-node backup.
 - [ ] **Live canaries.** Present each owner with the exact import report, objective, policy digest, models, budget, effective allowance, resource limits and proposed single trial. Obtain separate approval for each campaign. Verify actual receipts, evidence, Git state and pause at the trial limit. Obtain authorization for continuing research. Observe the next compatible upgrade under approved work.
 
@@ -183,7 +185,7 @@ An isolated restore of the off-node production dump on 22 December passed
 the deployed, candidate and deployed schema scripts in sequence. Each step
 preserved both paused campaign summaries, 906 history rows, zero active work
 rows and 572 verified artifacts totaling 49,661,792 bytes. This check used no
-scheduler and did not exercise a Deployment rollback. Detailed evidence stays in the private recovery archive. Both imports remain paused.
+scheduler and did not exercise a Deployment rollback. Detailed evidence stays in the private recovery archive. Both imports were paused during this rehearsal.
 
 **Pass when** each campaign has its own signed-off evidence record. Report pending approvals or failed checks individually. A healthy deployment or a successful import alone cannot close this phase.
 
@@ -205,4 +207,4 @@ or volumes were retired during this verification.
 - [x] Inventory launchers, scripts, branches, credentials, namespaces, volumes and old execution paths. Verify ownership and replacement coverage. Keep recovery assets until the controller upgrade, rollback, restore and relevant product canary pass.
 - [x] Retire superseded writers and redundant paths in reversible steps. Check staging retention before removing hibernated storage. Preserve unrelated projects and historical evidence. Obtain approval before irreversible deletion.
 - [x] Update the project API, onboarding runbook, operator guide, release checklist, GitOps documentation and agent instructions. Verify intended changes are merged, account for remaining branches and local edits, and record tested rollback pins.
-- [ ] Publish a redacted sign-off with repository SHAs, running digests, test evidence, backup and restore results, outstanding risks and ownership. Confirm that another agent can onboard a synthetic campaign from the runbook alone.
+- [x] Publish a redacted sign-off with repository SHAs, running digests, test evidence, backup and restore results, outstanding risks and ownership. Confirm that another agent can onboard a synthetic campaign from the runbook alone.

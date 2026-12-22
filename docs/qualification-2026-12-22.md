@@ -1,0 +1,93 @@
+# ARC release qualification, 22 December 2026
+
+## Scope and ownership
+
+The controller release passed deployment and offline recovery checks. Each
+product owner approved exactly one trial and a pause. Continued research,
+draft PRs and product main changes require separate decisions. Operators own
+recovery, access restrictions, registry publication and GitOps rollback.
+Product owners own package pins, benchmark criteria, trial limits and evidence
+review. The [roadmap](production-roadmap.md) tracks open checks.
+
+| Component | Verified revision or SHA-256 |
+| --- | --- |
+| ARC | `266241a9229b521fb494ceb385e62858f8cfdbb7` |
+| GitOps release | `a968c005d269cab765fef7edb2648957feb1e83b` |
+| GitOps policy binding | `4bb3968c0da8e1880c15807f210075ce5c9d1503` |
+| controller | `sha256:eb05572163a04e888a7fde7c8f8e882839ff83c6359c380b23d4e72c43fc6232` |
+| subscription | `sha256:255325605fc80349fd2ed772739f7a07bf6eefa29772616dfac6eba60b6aa67a` |
+| transfer | `sha256:2388f0faf51b840cf259281f9bf2ac6bdb19b2e9932d6ad1f7213c51f75874e7` |
+| Field evaluator package | `ca3a33dab1f55e9bf41916b7858136ca7815737d` |
+| Field evaluator image | `sha256:96de6f0dde13f0cba85ebf84545049a8a22838e7a363dbc064af5bc6cc12a936` |
+| Paired evaluator package | `66c9ad91a84da1cf4191af07dac704f0db23c104` |
+| Paired evaluator image | `sha256:439b648cf008fbca80ea2b953c83b90274f0eb7ffbaf9da61d10f8f0cadc3bb9` |
+
+The [image workflow](https://github.com/scrungus/homelab/actions/runs/51159553822)
+and [policy workflow](https://github.com/scrungus/homelab/actions/runs/51159777786)
+succeeded. The controller image matched the live Pod. Argo reported Synced
+and Healthy. The two role images are the pins for newly admitted Jobs.
+Product branches and configuration are intentionally separate from ARC.
+
+## Checks and limitations
+
+- Linux and PostgreSQL 16 passed 221 tests. The bootstrap suite separately
+  passed three tests, including interrupted initialization. See the
+  [independent onboarding report](controller-validation.md#operator-handoff-on-22-december).
+- Before admission, both dedicated keys read the expected main and accepted
+  refs. Two CPU Jobs per product ran in isolated evaluation Pods. Job IDs
+  `be236748` and `4b1696b9` rejected the unauthorized edit and passed the
+  field checks respectively. The latter rebuilt offline and ran 30 lookup
+  processes per arm. Jobs `a5e804a5` and `7c8b4210` rejected an invalid
+  scale and returned a smoke measurement respectively. All evaluator logs
+  were empty. The four input and four output claims were retired.
+- The field campaign retained its historical waived null receipt, the
+  repair-specific grant and the reviewed unbound journals. Known spending
+  was unchanged when the owner approved a separate ceiling. All 49 reports,
+  21 blobs and 433 loop events resolved by hash.
+- A prior GPU attempt has no terminal record. The product owner accepted
+  retention without replay. The new CPU comparison separates calibration,
+  development and confirmation seeds. The exploratory limits derive from
+  three baseline seeds. Logging emitted empty-slice warnings and the probe
+  summaries were finite. Reassess thresholds before expanding the study.
+- Two off-node PostgreSQL dumps, before and after enrollment, restored
+  in isolation. Running the previous, candidate and previous schema and
+  read APIs preserved both campaign summaries, 906 history entries and
+  all 572 artifacts totaling 49,661,792 bytes. No scheduler ran on either
+  restore. The [mounted rehearsal](controller-validation.md#combined-mounted-deployment-rehearsal)
+  separately covered in-flight replacement and rollback.
+- Chrome read both campaigns through the private route. A client bound to the
+  host's Wi-Fi address received 403 for reads and writes to the Ethernet
+  address, including requests with a forged forwarding header. A Mac on
+  another LAN timed out. A separate device on the ingress subnet remains
+  unverified. Retain network restrictions and operator-only credential setup.
+
+Preserve private import reports, signed-off policy digests, Job identities,
+backup hashes and receipt bodies outside Git. Drain incompatible work before
+restoring prior pins. The previous controller at `c5440cb` blocks all unknown
+charges including waived history. Keep campaigns paused on rollback. Retain
+the current database and evidence unless a coordinated restoration is
+necessary. Reconcile any later Git publication and charges before resuming.
+
+## First live trials
+
+The field trial consumed 60,217 planning tokens and 95,405 worker tokens.
+The worker exceeded its 80,000 reservation. Its receipt brought known
+spend to 8,831,775 against an 8,836,153 ceiling. After a rollback preview,
+the operator submitted the saved patch for grading without further inference.
+Job UID prefix `b7a615e1` returned a pass. Before the patch both blank
+inputs were accepted. Afterwards both were rejected and both normal
+values remained accepted. The evidence checksum verified. The remote
+research tip advanced by exactly one child with a one-line change to the
+approved file. Main stayed unchanged. ARC cleared approval and paused.
+
+The paired CPU trial consumed 82,964 planning tokens. ARC blocked the
+worker because the remaining 77,036 would not cover the 80,000 reservation.
+The preview recovered the original investigation and rolled back. Both
+remote refs were unchanged. No historical GPU work was replayed.
+
+The pre-grading dump restored in isolation with 585 verified artifacts,
+906 history rows, three matching receipts and both campaigns paused.
+The previous, deployed and previous controller images read the same
+balances and graph data in sequence without a scheduler. This exercise
+did not roll back live Git state. The two additional recovery tests in
+`tests/test_mounted.py` cover both overrun points and duplicate rejection.

@@ -19,7 +19,7 @@ The subscription Job uses the dedicated login, a pinned CLI and a file lock. Nat
 - An approved two-turn synthetic trial in a separate schema completed in Kubernetes with 22,693 reported tokens, one isolated evaluation and a disposable research branch update. An earlier attempt without a verifiable receipt remains permanently unknown. Operator approval released that synthetic reservation. No product ledger was charged.
 - The production import reconciled two paused histories, 906 historical rows and 572 artifact checksums. A production dump restored into an isolated database with the same counts and balances.
 - Product evaluator checks ran separately with fixed edits, without campaign inference. A positive CLI edit passed, a paired smoke measurement stayed measurement-only and both graders rejected out-of-scope edits.
-- Provider renewal through expiry and the first live product cycles remain unverified. Do not infer eligibility from a healthy deployment. A login failure must block the affected work. No API fallback is configured.
+- Provider renewal through actual expiry remains unverified. See the [single-trial record](qualification-2026-12-22.md) for product results. Do not infer eligibility from a healthy deployment. A login failure must block the affected work. No API fallback is configured.
 - The subscription CLI can exceed its per-turn reservation. Receipts settle actual spend. An unknown receipt is never zero. Back up the profile separately from the database using protected operator storage. Never place login data in repository files or dashboard evidence.
 - Retain release, policy, database, Git refs and evidence together. Back up after each review and release. Verify restores outside the live namespace. The staging database was retired after a verified restore. Keep the archived dump offline and never attach a second scheduler to restored state.
 
@@ -28,8 +28,8 @@ The subscription Job uses the dedicated login, a pinned CLI and a file lock. Nat
 Production uses [mounted workspaces](projects.md#mounted-workspace-v1).
 The controller sends a manifest digest to each role. Source and artifacts
 travel over authenticated transfer to separate input and output volumes.
-Keep legacy inline images out of mounted campaigns. Product dispatch remains
-paused pending package review, budget decisions and individual approval.
+Keep legacy inline images out of mounted campaigns. Each product received individual approval for one trial only.
+Further dispatch requires fresh approval.
 
 ### Enabling mounted transport
 
@@ -184,3 +184,29 @@ The Research page groups metered controller turns, unknown charges,
 evaluations and accepted commits by UTC date for seven days, including
 today. The series uses settlement timestamps. Lifetime usage includes the
 frozen import. An empty daily series cannot establish historical zero spend.
+
+
+### Settled reservation overruns
+
+A finished turn can exceed its reservation. Keep the receipt and actual
+charge. Inspect the original approval and back up the database before
+recovery. Never retry the turn. Leave unresolved usage, failed provider
+calls, changed refs and exhausted allowances blocked.
+
+For one mounted trial on the original release, preview the next step
+inside the controller with the reviewed policy digest and investigation ID.
+
+```sh
+python -m arc_lab.controller.saved_plan "$campaign" --revision "$revision" \
+  --operation "$operation" --policy "$digest" --node "$investigation" \
+  --reserve "$tokens" --reason "$reason"
+```
+
+The preview rolls back. After confirming authorization, repeat with
+`--apply`. A positive reservation dispatches the original plan to one
+worker. Obtain approval for the changed reservation first. Zero permits
+only grading an already returned patch within the approved total.
+The command checks mounted results against their Job identities and
+charges, locks the campaign and work, and records the transition in the
+audit log. Confirm the same operation completes and pauses. Verify the
+evidence and both remote refs. A further overrun requires separate review.

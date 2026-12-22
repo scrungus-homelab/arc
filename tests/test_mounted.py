@@ -96,6 +96,8 @@ class Cluster:
                     ],
                 ),
             )
+        if request["role"] == getattr(self, "overspent", None):
+            record["input_tokens"] = 5
         if request["role"] == "worker":
             record["value"]["actions"] = [
                 dict(kind="cite_artifact", name=n)
@@ -381,6 +383,70 @@ class Mounted(unittest.TestCase):
         self.assertEqual(result["reason"], "DeadlineExceeded")
         self.assertIsNone(result["receipt"])
         self.assertEqual(self.git("show", "arc/research:lookup.txt"), "linear")
+
+    def saved(self, role):
+        from argparse import Namespace
+        from arc_lab.controller import saved_plan
+
+        self.runtime.lost = False
+        self.runtime.overspent = role
+        for _ in range(20):
+            self.leader.tick()
+        w = self.work()
+        self.assertEqual(w["state"], "failed")
+        c = self.db.execute("select * from arc_campaign").fetchone()
+        node = self.db.execute("select id from arc_frontier").fetchone()["id"]
+        args = Namespace(
+            name="demo",
+            operation=str(w["operation"]),
+            policy=c["approval_binding"],
+            revision=c["revision"],
+            node=node,
+            reserve=4 if role == "mastermind" else 0,
+            reason="test",
+        )
+        refs = dict(main=self.tip, research=self.tip, repository="owner/demo")
+        with (
+            patch.object(saved_plan.enrollment, "verify", return_value=refs),
+            patch.dict(os.environ, ARC_RELEASE=w["spec"]["framework"]),
+        ):
+            for bad in [
+                dict(revision=1),
+                dict(node=node + 1),
+                dict(reserve=5),
+                dict(policy="stale"),
+            ]:
+                with self.assertRaises(ValueError):
+                    saved_plan.resume(self.db, Namespace(**(vars(args) | bad)))
+            refs["main"] = "f" * 40
+            with self.assertRaises(ValueError):
+                saved_plan.resume(self.db, args)
+            refs["main"] = self.tip
+            with self.db.transaction(force_rollback=True):
+                self.db.execute(
+                    "DELETE FROM arc_usage WHERE operation=%s",
+                    (args.operation + ":" + role,),
+                )
+                with self.assertRaises(ValueError):
+                    saved_plan.resume(self.db, args)
+            with self.db.transaction(force_rollback=True):
+                saved_plan.resume(self.db, args)
+            self.assertEqual(self.work()["state"], "failed")
+            saved_plan.resume(self.db, args)
+            with self.assertRaises(ValueError):
+                saved_plan.resume(self.db, args)
+        for _ in range(20):
+            self.leader.tick()
+        self.assertEqual(self.work()["state"], "finished")
+        self.assertEqual(len(self.runtime.sent), 3)
+        c = self.db.execute("select * from arc_campaign").fetchone()
+        self.assertEqual((c["desired"], c["spent"], c["approved"]), ("paused", 9, None))
+
+    def test_saved_plan(self):
+        self.saved("mastermind")
+
+    def test_saved_patch(self):
+        self.saved("worker")
 
     def test_recover(self):
         for i in range(25):
