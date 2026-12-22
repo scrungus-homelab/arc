@@ -5,7 +5,7 @@ import uuid
 
 from psycopg.types.json import Jsonb
 
-from . import live
+from . import live, graph
 from .storage import audit, digest, encode, store
 
 LEADER = 12401655
@@ -16,7 +16,12 @@ MAX = 2**53 - 1
 
 def campaigns(db):
     rows = db.execute(f"SELECT {VISIBLE} FROM arc_campaign ORDER BY name").fetchall()
+    demos = {
+        r["campaign"] for r in db.execute("""SELECT DISTINCT campaign FROM arc_usage
+            WHERE receipt->>'synthetic'='true'""")
+    }
     for row in rows:
+        row["synthetic"] = row["name"] in demos
         if row["mode"] == "subscription":
             row["eligible"] = live.ready(row)
             row["key_registered"] = live.registration(row["name"], row["repository"])
@@ -30,8 +35,8 @@ def config(data):
     if not isinstance(model, str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,80}", model):
         raise ValueError("invalid model")
     limit = data.get("turns", 1)
-    if type(limit) is not int or not 1 <= limit <= 100:
-        raise ValueError("choose 1 to 100 trials")
+    if type(limit) is not int or not 1 <= limit <= MAX:
+        raise ValueError("choose a positive trial allowance")
     return dict(objective=objective, model=model, turns=limit)
 
 
@@ -140,6 +145,17 @@ def change(db, data, source, fixtures=False):
                     row["approved"] = row["revision"]
                 elif row["approved"] is None:
                     raise ValueError("explicit approval required")
+                if row["mode"] == "subscription":
+                    # Explicit resume is an event even before the first dispatch.
+                    graph.node(
+                        db,
+                        name,
+                        "control",
+                        action,
+                        reason,
+                        author="operator",
+                        confidence="guidance",
+                    )
                 desired = "running"
             elif action in ("pause", "stop"):
                 desired = "paused" if action == "pause" else "stopped"
@@ -207,10 +223,8 @@ class Coordinator:
             backend,
             capacity,
         )
-        self.generation = db.execute(
-            """UPDATE arc_version SET generation=generation+1
-                                      RETURNING generation"""
-        ).fetchone()["generation"]
+        self.generation = db.execute("""UPDATE arc_version SET generation=generation+1
+                                      RETURNING generation""").fetchone()["generation"]
 
     def fence(self):
         row = self.db.execute(
@@ -223,10 +237,10 @@ class Coordinator:
         with self.db.transaction():
             self.fence()
             if (
-                self.db.execute(
-                    """SELECT count(*) AS n FROM arc_work WHERE state IN
-                                ('reserved','dispatching','submitted')"""
-                ).fetchone()["n"]
+                self.db.execute("""SELECT count(*) AS n FROM arc_work WHERE state IN
+                                ('reserved','dispatching','submitted')""").fetchone()[
+                    "n"
+                ]
                 >= self.capacity
             ):
                 return
@@ -235,7 +249,21 @@ class Coordinator:
                 AND ((mode='fixture' AND %s) OR (mode='subscription' AND %s)) AND blockers='[]' AND unknowns=0 AND approved IS NOT NULL
                 AND spent<least(budget,ceiling)
                 AND NOT EXISTS (SELECT 1 FROM arc_work w WHERE w.campaign=c.name
-                    AND w.state NOT IN ('finished','failed'))
+                    AND (NOT w.evaluating OR w.state='unknown') AND w.state NOT IN ('finished','failed'))
+                AND (mode='fixture' OR (
+                    NOT EXISTS (SELECT FROM arc_cursor x WHERE x.campaign=c.name AND x.approval=c.approved
+                       AND NOT EXISTS (SELECT FROM arc_node n WHERE n.campaign=c.name AND n.id>x.seen
+                            AND (n.author<>'mastermind' OR n.kind='recall')))
+                    AND NOT EXISTS (SELECT FROM arc_work w WHERE w.campaign=c.name
+                        AND w.evaluating AND w.state='submitted'
+                        AND (least(c.budget,c.ceiling)-c.spent < 2*(w.spec->'live'->>'reserve')::numeric
+                         OR EXISTS (SELECT FROM arc_work closed WHERE closed.campaign=c.name
+                            AND closed.spec->>'revision'=c.approved::text AND closed.spec->>'concluded'='true')))
+                    AND (SELECT count(*) FROM arc_work w WHERE w.campaign=c.name
+                       AND w.spec->>'revision'=c.approved::text AND w.state<>'failed') < (config->>'turns')::bigint
+                    AND NOT EXISTS (SELECT FROM arc_review r JOIN arc_work w USING(operation)
+                       WHERE w.campaign=c.name AND r.publishing AND w.state<>'finished')
+                ))
                 ORDER BY last_turn NULLS FIRST,name LIMIT 1 FOR UPDATE""",
                 (
                     getattr(self.backend, "fixtures", True),
@@ -265,9 +293,12 @@ class Coordinator:
                         (row["name"],),
                     )
                     return
+                if not graph.wake(self.db, row):
+                    return
                 spec.pop("cost")
                 spec.pop("executor")
                 spec["live"] = live.policy(row)
+                spec["director_version"] = 1
             elif row["config"]["model"] == "native-sandbox":
                 agent = getattr(self.backend, "agent", None)
                 if agent is None:

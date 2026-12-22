@@ -1,6 +1,8 @@
 """Internal operator interface. Expose only behind a verified private network boundary."""
 
 import ipaddress
+from urllib.parse import parse_qs
+from . import graph
 import ssl
 import json
 import os
@@ -97,6 +99,31 @@ class Handler(BaseHTTPRequestHandler):
         if path in STATIC:
             p = Path(__file__).with_name(STATIC[path])
             return self.send(200, p.read_bytes(), TYPES[p.suffix[1:]])
+        if path == "/research":
+            try:
+                args = {
+                    k: v[0]
+                    for k, v in parse_qs(
+                        self.path.partition("?")[2], max_num_fields=8
+                    ).items()
+                }
+                with connect() as db:
+                    if "artifact" in args:
+                        data = graph.artifact(db, args["campaign"], args["artifact"])
+                    else:
+                        data = graph.view(
+                            db,
+                            args["campaign"],
+                            args.get("q", ""),
+                            args.get("node"),
+                            args.get("before"),
+                            frontier_offset=args.get("frontier_offset", 0),
+                        )
+                return self.send(200, data)
+            except (ValueError, KeyError, TypeError, psycopg.DataError):
+                return self.send(400, {"error": "invalid research query"})
+            except psycopg.Error:
+                return self.send(503, {"error": "state unavailable"})
         match = re.fullmatch("/receipts/([a-f0-9]{64})", path)
         if match:
             with connect() as db:
@@ -149,7 +176,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if (
             not self.allowed()
-            or self.path != "/api"
+            or self.path not in ("/api", "/research")
             or self.headers.get_all("Origin")
             != [self.server.origin.split("://")[0] + "://" + self.headers["Host"]]
             or self.headers.get("Content-Type") != "application/json"
@@ -158,11 +185,16 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(403, {})
         try:
             size = int(self.headers.get("Content-Length", "0"))
-            if not 0 < size <= 8192:
+            if not 0 < size <= (262144 if self.path == "/research" else 8192):
                 return self.send(413, {})
             data = json.loads(self.rfile.read(size))
             with connect() as db:
-                result = change(db, data, self.client_address[0], self.server.fixtures)
+                if self.path == "/research":
+                    result = graph.command(db, data, self.client_address[0])
+                else:
+                    result = change(
+                        db, data, self.client_address[0], self.server.fixtures
+                    )
             self.send(200, result)
         except (
             KeyError,

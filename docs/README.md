@@ -15,6 +15,8 @@ For Kubernetes research campaigns, follow the [campaign onboarding runbook](camp
 
 ## Kubernetes controller
 
+- [Research director](research-director.md) describes the feature branch, evidence model, staging rehearsal and rollout gates.
+
 - [Production operations](controller-production.md) covers release promotion, execution, verification and outstanding gates.
 
 - [Controller delivery plan](controller-plan.md) describes the target architecture, rollout sequence and campaign cutover.

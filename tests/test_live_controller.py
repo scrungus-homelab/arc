@@ -40,9 +40,14 @@ class Jobs:
             r.update(verdict=self.verdict, evidence={"tested": True})
         else:
             value = (
-                dict(path="lookup.txt", task="edit", upstream="defer")
+                dict(
+                    report="try indexing",
+                    actions=[
+                        dict(kind="investigation", title="index", body="try indexing")
+                    ],
+                )
                 if req["role"] == "mastermind"
-                else dict(find="linear", replace="indexed")
+                else dict(report="indexed", changes={"lookup.txt": "indexed\n"})
             )
             r.update(
                 value=value,
@@ -160,6 +165,16 @@ class Research(unittest.TestCase):
         self.assertEqual(self.work()["state"], "finished")
         self.assertEqual(self.git("rev-parse", "arc/research"), self.tip)
 
+    def test_resume_without_first_dispatch_is_a_wakeup(self):
+        op = self.leader.reserve()
+        self.change("pause", revision=2)
+        self.leader.reconcile(op)
+        self.assertEqual(self.work()["state"], "failed")
+        self.change("resume", revision=3)
+        self.run_cycle()
+        self.assertEqual(self.control.campaigns(self.db)[0]["spent"], 6)
+        self.assertEqual(len(self.runtime.sent), 3)
+
     def test_policy_change(self):
         os.environ["ARC_CAMPAIGNS"] = "{}"
         self.run_cycle()
@@ -201,3 +216,46 @@ class Research(unittest.TestCase):
         row = self.control.campaigns(self.db)[0]
         self.assertIsNone(row["approved"])
         self.assertEqual(row["desired"], "paused")
+
+    def overlapping(self, budget, turns):
+        self.p.update(overlap_evaluation=True, budget=budget, turns=turns)
+        os.environ["ARC_CAMPAIGNS"] = json.dumps({"demo": self.p})
+        self.change("pause", revision=2)
+        self.change(
+            "configure", revision=3, model="demo", objective="test", turns=turns
+        )
+        self.change("budget", revision=4, budget=budget)
+        self.change("approve", revision=5)
+        self.jobs.live.evaluator = Jobs()
+        self.jobs.live.evaluator.pending = True
+
+    def test_budget_does_not_cancel_approved_pending_grade(self):
+        self.overlapping(10, 2)
+        self.run_cycle()
+        self.assertEqual(self.control.campaigns(self.db)[0]["desired"], "running")
+        self.assertEqual(len(self.runtime.sent), 2)
+        self.jobs.live.evaluator.pending = False
+        self.run_cycle()
+        self.assertEqual(self.git("show", "arc/research:lookup.txt"), "indexed")
+        self.assertEqual(self.control.campaigns(self.db)[0]["desired"], "paused")
+
+    def test_no_self_wakeup_while_empty_frontier_awaits_grade(self):
+        self.overlapping(100, 10)
+        for _ in range(30):
+            self.leader.tick()
+        # First director + worker, then one decision coalescing their findings.
+        # That decision proposes the same task, already claimed and pending.
+        self.assertEqual(len(self.runtime.sent), 3)
+        self.assertEqual(len(self.jobs.live.evaluator.sent), 1)
+        self.assertEqual(self.control.campaigns(self.db)[0]["spent"], 9)
+
+    def test_pre_upgrade_migration_refuses_legacy_inflight_work(self):
+        from arc_lab.controller import storage
+
+        op = self.leader.reserve()
+        self.db.execute(
+            "UPDATE arc_work SET spec=spec-'director_version' WHERE operation=%s", (op,)
+        )
+        with self.assertRaisesRegex(ValueError, "drain legacy"):
+            storage.migrate(self.db)
+        self.assertEqual(self.work()["state"], "reserved")

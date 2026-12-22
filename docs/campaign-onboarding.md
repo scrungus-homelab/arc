@@ -52,9 +52,9 @@ Before creation, expect `registered=false` and both remote commits. Check the va
 
 ## 3. Build a protected evaluator
 
-Build from the reviewed package and sealed baseline. Pin the evaluator image by digest. The grade Job uses one base64 argument containing canonical JSON. Its fields are operation, role (grade), package, base, files, path, patch and criteria. The patch specifies find and replace for a single unique substring. Restrict the accepted grammar and verify the original files against sealed inputs. Do not execute arbitrary worker commands, tests or grader modifications.
+Build from the reviewed package and sealed baseline. Pin the evaluator image by digest. The grade Job uses one base64 argument containing canonical JSON, zlib-compressed for inputs larger than 90,000 bytes. Limit decoded output to 12 MiB and reject trailing data. Its fields are operation, role (grade), package, base, files, paths, changes and criteria on the research director branch. Files is the approved source projection. Paths are reviewed exact files or directory prefixes ending in a slash. Changes maps paths to full UTF-8 text or null for deletion. Pin the matching evaluator and agent versions together. Restrict the accepted grammar and verify the original files against sealed inputs. Do not execute arbitrary worker commands, tests or grader modifications.
 
-Write a JSON object under 3,800 bytes to /dev/termination-log containing operation, role, binding (SHA-256 of the decoded argument), verdict and nonempty evidence. Only passed allows publication. Use measured for smoke comparisons. Keep evidence self-contained or persist referenced artifacts independently. The current evaluator has no network or credentials, four CPU cores, 8 GiB RAM and a two-hour deadline. A GPU-dependent project needs a separately reviewed executor before enrollment.
+Write a JSON object under 3,800 bytes to /dev/termination-log containing operation, role, binding (SHA-256 of uncompressed canonical JSON), verdict and nonempty evidence. Only passed allows publication. Use measured for smoke comparisons. Keep evidence self-contained or persist referenced artifacts independently. The current evaluator has no network or credentials, four CPU cores, 8 GiB RAM and a two-hour deadline. A GPU-dependent project needs a separately reviewed executor before enrollment.
 
 See [the example evaluator](../runner/native/grade-example.py) and [Job renderer](../arc_lab/controller/live_jobs.py). Run the actual image in the isolated evaluation namespace with positive, negative and measurement controls. Save image, baseline, package, Job UID, input digest and results. Do not substitute a synthetic evaluator for a product.
 
@@ -69,7 +69,9 @@ campaigns:
     package: "<reviewed 40-character product SHA>"
     base: "<verified 40-character research SHA>"
     evaluator: "registry.lab/arc/evaluator@sha256:<64 hexadecimal digits>"
-    paths: [src/lookup.py]
+    paths: [src/lookup.py, experiments/]
+    timeout: 300
+    overlap_evaluation: false
     guidance: "Limit changes to the reviewed lookup implementation."
     criteria: {}
     objective: "Improve exact lookup throughput while preserving results"

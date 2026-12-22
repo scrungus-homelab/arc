@@ -1,4 +1,8 @@
+import io
 import json
+import os
+import sys
+import zlib
 import tempfile
 import unittest
 import uuid
@@ -7,21 +11,42 @@ from unittest.mock import patch
 
 from arc_lab.controller import session
 
+REAL_INVOKE = session.invoke
+REAL_PREFLIGHT = session.preflight
+
 
 class Session(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.spec = dict(operation=str(uuid.uuid4()), role="mastermind", model="test",
-                         effort="low", packet={"objective":"fixture"}, timeout=20)
+        self.spec = dict(
+            operation=str(uuid.uuid4()),
+            role="mastermind",
+            model="test",
+            effort="low",
+            packet={"objective": "fixture", "snapshot": {"files": {}}},
+            timeout=20,
+        )
         self.events = [
             dict(type="thread.started", thread_id="private"),
             dict(type="turn.started"),
-            dict(type="item.completed", item=dict(type="agent_message", text='{"direction":"lower"}')),
-            dict(type="turn.completed", usage=dict(input_tokens=30, output_tokens=4))]
+            dict(
+                type="item.completed",
+                item=dict(type="agent_message", text='{"direction":"lower"}'),
+            ),
+            dict(type="turn.completed", usage=dict(input_tokens=30, output_tokens=4)),
+        ]
         self.enterContext(patch.object(session, "PROFILE", Path(tmp.name) / "private"))
+        self.work = Path(tmp.name) / "work"
+        self.work.mkdir()
+        self.enterContext(patch.object(session, "WORK", self.work))
+        self.enterContext(
+            patch.dict(session.ENV, TMPDIR=str(self.work.parent / "scratch"))
+        )
         self.ready = self.enterContext(patch.object(session, "preflight"))
-        self.launch = self.enterContext(patch.object(session, "invoke", return_value=(self.events, 0)))
+        self.launch = self.enterContext(
+            patch.object(session, "invoke", return_value=(self.events, 0))
+        )
 
     def test_repeat_after_restart(self):
         receipt = session.execute(self.spec)
@@ -57,7 +82,7 @@ class Session(unittest.TestCase):
         self.launch.assert_not_called()
 
     def test_output_failure_keeps_accounting(self):
-        self.events[2]["item"]["text"] = "not structured"
+        self.events[2]["item"]["text"] = ""
         failed = session.execute(self.spec)
         self.assertEqual(failed["state"], "failed")
         self.assertEqual(failed["input_tokens"], 30)
@@ -68,5 +93,187 @@ class Session(unittest.TestCase):
             with self.assertRaises(BlockingIOError):
                 session.execute(dict(spec, role="worker"))
             return self.events, 0
+
         self.launch.side_effect = nested
         self.assertEqual(session.execute(self.spec)["state"], "finished")
+
+    def test_prose_without_patch(self):
+        self.events[2]["item"]["text"] = "No evidence of an improvement."
+        self.spec["packet"]["snapshot"]["files"] = {"notes.md": "original\r\n"}
+        result = session.execute(self.spec)
+        self.assertEqual(
+            result["value"],
+            dict(report="No evidence of an improvement.", changes={}, actions=[]),
+        )
+
+    def test_subprocess_multiple_changes_and_tools(self):
+        self.spec.update(role="worker", timeout=600)
+        files = {"lib/a.py": "v=1\n", "remove.me": "", "keep": "unchanged"}
+        self.spec["packet"].update(
+            snapshot=dict(files=files), context="earlier measurement", plan="compare"
+        )
+        cli = self.work.parent / "fixture.py"
+        cli.write_text("""
+import sys, json, subprocess
+from pathlib import Path
+def emit(**event):
+    print(json.dumps(event))
+assert "--json" in sys.argv
+prompt = sys.stdin.read()
+assert "earlier measurement" in prompt and "v=1" not in prompt
+emit(type="thread.started",thread_id="synthetic")
+emit(type="turn.started")
+assert Path("lib/a.py").read_text()=="v=1\\n"
+Path("lib/a.py").write_text("v=2\\n")
+Path("test.py").write_text("from lib.a import v\\nassert v==2\\n")
+subprocess.run([sys.executable, "test.py"],check=True)
+Path("remove.me").unlink()
+Path(".arc-actions.json").write_text('[{"kind":"investigate"}]')
+for i in range(100):
+    emit(type="item.completed",item=dict(type="command_execution",exit_code=0,aggregated_output="x"*8000))
+emit(type="item.completed",item=dict(type="agent_message",text="Test passed. Needs replication."))
+emit(type="turn.completed",usage=dict(input_tokens=31,output_tokens=7))
+""")
+        with patch.object(session, "BASE", [sys.executable, str(cli)]):
+            self.launch.side_effect = REAL_INVOKE
+            result = session.execute(self.spec)
+        self.assertEqual(result["input_tokens"], 31)
+        self.assertEqual(result["output_tokens"], 7)
+        self.assertEqual(result["state"], "finished")
+        self.assertEqual(
+            result["value"],
+            dict(
+                report="Test passed. Needs replication.",
+                changes={
+                    "lib/a.py": "v=2\n",
+                    "test.py": "from lib.a import v\nassert v==2\n",
+                    "remove.me": None,
+                },
+                actions=[{"kind": "investigate"}],
+            ),
+        )
+        self.assertEqual(len(result["log"]), 64)
+        self.assertEqual(len(result["log"][0]["output"]), 512)
+        message, frame = session.delivery(result)
+        self.assertLess(len(message), 3800)
+        self.assertEqual(
+            session.recover(json.loads(message), frame)["value"], result["value"]
+        )
+        with self.assertRaises(ValueError):
+            session.recover(json.loads(message), frame[4:])
+
+    def test_unsafe_input(self):
+        for name in (
+            "../x",
+            "/tmp/x",
+            "x//y",
+            ".git/config",
+            ".codex/config.toml",
+            ".arc-actions.json",
+            "a/./b",
+            ".arc/project.py",
+        ):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                session.stage({name: "x"})
+
+    def test_unsafe_outputs_keep_receipts(self):
+        output = self.work / "out"
+        for create in (
+            lambda: output.symlink_to(self.work.parent),
+            lambda: os.mkfifo(output),
+            lambda: output.write_bytes(b"\xff"),
+            lambda: output.write_bytes(b"\0"),
+        ):
+            create()
+            result = session.result(self.events, 0, {})
+            self.assertEqual(result["state"], "failed")
+            self.assertEqual(result["output_tokens"], 4)
+            output.unlink()
+        for text in ("{}", "[42]", '[{"x":NaN}]', '[{"x":"\\u0000"}]'):
+            (self.work / session.ACTIONS).write_text(text)
+            self.assertEqual(session.result(self.events, 0, {})["state"], "failed")
+
+    def test_duplicate_usage_and_failure_log(self):
+        events = self.events + [
+            dict(type="turn.completed", usage=dict(input_tokens=0, output_tokens=15))
+        ]
+        self.assertEqual(session.result(events, 0, {})["state"], "unknown")
+        self.events.insert(
+            2,
+            dict(
+                type="item.completed",
+                item=dict(
+                    type="command_execution", exit_code=1, aggregated_output="failed"
+                ),
+            ),
+        )
+        parsed = session.read_events(
+            io.BytesIO(b"".join(session.encode(e) + b"\n" for e in self.events))
+        )
+        failed = session.result(parsed, 1, {})
+        self.assertEqual(failed["state"], "failed")
+        self.assertEqual(failed["log"][0]["output"], "failed")
+        self.assertEqual(failed["input_tokens"], 30)
+
+    def test_request_limits(self):
+        spec = dict(self.spec, packet={"snapshot": {"files": {"a": "abc" * 80000}}})
+        raw = session.encode(spec)
+        self.assertEqual(session.unpack(session.request_bytes(raw)), spec)
+        with self.assertRaises(ValueError):
+            session.unpack(zlib.compress(b"x" * (session.MAX_REQUEST + 1)))
+        with self.assertRaises(ValueError):
+            session.unpack(zlib.compress(raw) + b"garbage")
+        with self.assertRaises(ValueError):
+            session.request_bytes(os.urandom(91000))
+
+    def test_tool_only_turn_keeps_failed_usage(self):
+        self.events[2]["item"] = dict(
+            type="command_execution", exit_code=1, aggregated_output="failure\x00"
+        )
+        raw = b"".join(session.encode(e) + b"\n" for e in self.events)
+        result = session.result(session.read_events(io.BytesIO(raw)), 0, {})
+        self.assertEqual(result["state"], "failed")
+        self.assertNotIn("\x00", result["log"][0]["output"])
+        self.assertEqual(result["output_tokens"], 4)
+        self.assertFalse(
+            session.read_events(io.BytesIO(raw + session.encode(self.events[2])))
+        )
+
+    def test_partial_workspace_is_only_failed_evidence(self):
+        def fail(spec):
+            (self.work / "trial.py").write_text("incomplete")
+            (self.work / session.ACTIONS).write_text('[{"kind":"evaluation"}]')
+            return self.events, 1
+
+        self.launch.side_effect = fail
+        result = session.execute(self.spec)
+        self.assertEqual(result["state"], "failed")
+        self.assertEqual(result["value"]["changes"], {"trial.py": "incomplete"})
+        self.assertEqual(result["value"]["actions"], [])
+        self.assertEqual(result["input_tokens"], 30)
+
+    def test_timeout_keeps_pending(self):
+        self.spec["timeout"] = 1
+        with patch.object(
+            session, "BASE", [sys.executable, "-c", "import time; time.sleep(60)"]
+        ):
+            self.launch.side_effect = REAL_INVOKE
+            self.assertEqual(session.execute(self.spec)["state"], "unknown")
+        with self.assertRaisesRegex(RuntimeError, "unresolved"):
+            session.execute(self.spec)
+
+    def test_preflight_policy(self):
+        with patch.object(session, "HELPERS", {}), patch.object(
+            session.subscription, "inspect", return_value="session_detected"
+        ), patch.object(session.subprocess, "run") as run:
+            REAL_PREFLIGHT()
+        args = run.call_args.args[0]
+        self.assertIn(
+            'permissions.arc.filesystem={"/profile"="deny","/work"="write","/tmp/arc"="write"}',
+            args,
+        )
+        self.assertIn('default_permissions="arc"', args)
+        self.assertIn("test ! -x /profile/turns", args[-1])
+        self.assertIn("test ! -w /dev/termination-log", args[-1])
+        self.assertIn("socket.AF_INET", args[-1])
+        self.assertNotIn("OPENAI_API_KEY", run.call_args.kwargs["env"])

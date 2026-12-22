@@ -1,0 +1,562 @@
+"""Campaign-scoped research ledger. Call writers inside the campaign transaction."""
+
+import json
+import re
+import uuid
+
+from psycopg.types.json import Jsonb
+
+from . import recall
+from .storage import audit, digest, encode, store
+
+
+def node(
+    db,
+    campaign,
+    kind,
+    title,
+    body,
+    *,
+    author,
+    operation=None,
+    confidence="interpretation",
+    status="recorded",
+    evidence=None,
+    metadata=None
+):
+    return db.execute(
+        """INSERT INTO arc_node(campaign,kind,title,body,author,operation,confidence,status,evidence,metadata)
+           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
+        (
+            campaign,
+            kind,
+            title,
+            body,
+            author,
+            operation,
+            confidence,
+            status,
+            evidence,
+            Jsonb(metadata or {}),
+        ),
+    ).fetchone()["id"]
+
+
+def edge(db, campaign, source, target, relation):
+    if not isinstance(relation, str) or not re.fullmatch("[a-z][a-z_]{0,47}", relation):
+        raise ValueError("invalid relation")
+    db.execute(
+        """INSERT INTO arc_edge VALUES (%s,%s,%s,%s)
+                  ON CONFLICT DO NOTHING""",
+        (campaign, source, target, relation),
+    )
+
+
+def lookup(db, campaign, key):
+    if type(key) is not int or not 0 < key < 2**63:
+        raise ValueError("invalid node id")
+    item = db.execute(
+        "SELECT * FROM arc_node WHERE campaign=%s AND id=%s", (campaign, key)
+    ).fetchone()
+    if item is None:
+        raise ValueError("unknown node")
+    return item
+
+
+def add(db, campaign, item, author, op=None, parent=None):
+    """Only proposals enter here. Reserved assertions have separate trusted paths."""
+    kind = item["kind"]
+    if not re.fullmatch("[a-z][a-z_]{0,47}", kind) or kind in (
+        "evaluation",
+        "implementation",
+        "acceptance",
+        "receipt",
+        "control",
+        "report",
+        "objective",
+        "conclusion",
+        "diagnostic",
+    ):
+        raise ValueError("reserved or invalid kind")
+    title = item["title"].strip()
+    body = item.get("body", "").strip()
+    if not title or len(title) > 300 or len(body) > 64000:
+        raise ValueError("invalid research text")
+    meta = {}
+    for field in ("lineage", "replicates"):
+        if item.get(field) is not None:
+            target = lookup(db, campaign, item[field])
+            if field == "lineage" and target["kind"] != "implementation":
+                raise ValueError("not an implementation")
+            if field == "replicates" and target["kind"] != "investigation":
+                raise ValueError("not an investigation")
+            meta[field] = target["id"]
+    if kind == "investigation":
+        parents = item.get("combine", [])
+        if not isinstance(parents, list) or len(parents) > 16:
+            raise ValueError("invalid lineage list")
+        if parents:
+            for key in parents:
+                if lookup(db, campaign, key)["kind"] != "implementation":
+                    raise ValueError("expected an implementation")
+            meta["combine"] = sorted(set(parents))
+        priority = item.get("priority", 0)
+        if type(priority) is not int or abs(priority) > 1000:
+            raise ValueError("priority must be between -1000 and 1000")
+        normalized = " ".join((title + " " + body).casefold().split())
+        fingerprint = digest(
+            encode(
+                [
+                    normalized,
+                    meta,
+                    str(op or uuid.uuid4()) if "replicates" in meta else None,
+                ]
+            )
+        )
+        existing = db.execute(
+            "SELECT id FROM arc_frontier WHERE campaign=%s AND fingerprint=%s",
+            (campaign, fingerprint),
+        ).fetchone()
+        if existing:
+            return existing["id"]
+    confidence = (
+        "guidance"
+        if author == "operator"
+        else (
+            "speculation"
+            if kind in ("hypothesis", "question", "investigation")
+            else "interpretation"
+        )
+    )
+    key = node(
+        db,
+        campaign,
+        kind,
+        title,
+        body,
+        author=author,
+        operation=op,
+        confidence=confidence,
+        status="open" if kind in ("hypothesis", "question") else "recorded",
+        metadata=meta,
+    )
+    if kind == "investigation":
+        db.execute(
+            """INSERT INTO arc_frontier(campaign,id,status,priority,reason,fingerprint)
+                   VALUES (%s,%s,'queued',%s,%s,%s)""",
+            (
+                campaign,
+                key,
+                priority,
+                str(item.get("reason") or body)[:4000],
+                fingerprint,
+            ),
+        )
+    if parent:
+        edge(db, campaign, key, parent, "derived_from")
+    for field, target in meta.items():
+        if field == "combine":
+            for implementation in target:
+                edge(db, campaign, key, implementation, "combines")
+            continue
+        edge(
+            db,
+            campaign,
+            key,
+            target,
+            "continues" if field == "lineage" else "reproduces",
+        )
+    for link in item.get("links", []):
+        edge(
+            db,
+            campaign,
+            key,
+            lookup(db, campaign, link["target"])["id"],
+            link["relation"],
+        )
+    return key
+
+
+def command(db, data, source):
+    campaign = data["campaign"]
+    action = data["action"]
+    request = str(uuid.UUID(data["request"]))
+    with db.transaction():
+        if not db.execute(
+            "SELECT name FROM arc_campaign WHERE name=%s FOR UPDATE", (campaign,)
+        ).fetchone():
+            raise ValueError("unknown campaign")
+        old = db.execute(
+            "SELECT campaign,changes FROM arc_audit WHERE request=%s", (request,)
+        ).fetchone()
+        if old:
+            if old["campaign"] != campaign or old["changes"].get("input") != data:
+                raise ValueError("request already used")
+            return old["changes"]["result"]
+        reason = data.get("body", "").strip() or action
+        if action in ("guidance", "hypothesis", "investigation"):
+            key = add(db, campaign, dict(data, kind=action), "operator")
+        elif action in ("pause", "resume", "prioritize"):
+            key = int(data["node"])
+            status = {"pause": "paused", "resume": "queued"}.get(action)
+            priority = int(data["priority"]) if action == "prioritize" else None
+            if priority is not None and abs(priority) > 1000:
+                raise ValueError("priority must be between -1000 and 1000")
+            if not db.execute(
+                """UPDATE arc_frontier SET status=coalesce(%s,status),
+                priority=coalesce(%s,priority), reason=%s WHERE campaign=%s AND id=%s
+                AND status IN ('paused','queued') RETURNING id""",
+                (status, priority, reason, campaign, key),
+            ).fetchone():
+                raise ValueError("select a queued or paused direction")
+            event = node(
+                db,
+                campaign,
+                "control",
+                action,
+                reason,
+                author="operator",
+                confidence="guidance",
+            )
+            edge(db, campaign, event, key, "controls")
+        else:
+            raise ValueError("invalid research action")
+        result = {"id": key}
+        audit(
+            db,
+            request,
+            campaign,
+            action,
+            source,
+            reason,
+            dict(input=data, result=result),
+        )
+        return result
+
+
+def view(
+    db,
+    campaign,
+    q="",
+    node=None,
+    before=None,
+    limit=50,
+    *,
+    dashboard=True,
+    frontier_offset=0
+):
+    c = db.execute(
+        "SELECT config,budget,spent,ceiling FROM arc_campaign WHERE name=%s",
+        (campaign,),
+    ).fetchone()
+    if not c:
+        raise ValueError("unknown campaign")
+    where = "campaign=%s"
+    args = [campaign]
+    if before:
+        where += " AND id<%s"
+        args.append(int(before))
+    if q:
+        where += " AND to_tsvector('simple',title || ' ' || body) @@ plainto_tsquery('simple',%s)"
+        args.append(q[:500])
+    if node:
+        key = int(node)
+        lookup(db, campaign, key)
+        where += """ AND id IN (SELECT target FROM arc_edge WHERE campaign=%s AND source=%s
+            UNION SELECT source FROM arc_edge WHERE campaign=%s AND target=%s UNION SELECT %s)"""
+        args.extend([campaign, key, campaign, key, key])
+    rows = db.execute(
+        "SELECT * FROM arc_node WHERE " + where + " ORDER BY id DESC LIMIT %s",
+        (*args, limit + 1),
+    ).fetchall()
+    more = len(rows) > limit
+    rows = rows[:limit]
+    if node and not any(x["id"] == key for x in rows):
+        rows.append(lookup(db, campaign, key))
+    ids = [n["id"] for n in rows]
+    edges = db.execute(
+        """SELECT source,target,relation FROM arc_edge WHERE campaign=%s
+        AND source=ANY(%s) AND target=ANY(%s)""",
+        (campaign, ids, ids),
+    ).fetchall()
+    frontier = db.execute(
+        """SELECT f.id,n.title,n.body,f.status,f.priority,f.reason,f.operation
+        FROM arc_frontier f JOIN arc_node n USING(campaign,id) WHERE f.campaign=%s
+        ORDER BY (f.status='active') DESC,(f.status='queued') DESC,f.priority DESC,f.id DESC LIMIT 101 OFFSET %s""",
+        (campaign, int(frontier_offset)),
+    ).fetchall()
+    summary = db.execute(
+        "SELECT body FROM arc_node WHERE campaign=%s AND kind='summary' ORDER BY id DESC LIMIT 1",
+        (campaign,),
+    ).fetchone()
+    compute = db.execute(
+        """SELECT sum(cpu_ns)::bigint AS cpu_ns,sum(wall_ms)::bigint AS wall_ms,
+        count(*) FILTER(WHERE cpu_ns IS NOT NULL) AS cpu_samples FROM arc_compute
+        JOIN arc_work USING(operation) WHERE campaign=%s""",
+        (campaign,),
+    ).fetchone()
+    extra = {}
+    if dashboard:
+        extra["growth"] = db.execute(
+            """SELECT n.id,n.kind,n.created,n.title,n.status,
+            CASE WHEN n.kind IN ('evaluation','acceptance') THEN left(n.body,4096) END AS body,
+            n.metadata || jsonb_strip_nulls(jsonb_build_object('tokens',u.tokens,'cpu_ns',a.cpu_ns,'wall_ms',a.wall_ms)) AS metadata
+            FROM arc_node n LEFT JOIN arc_compute a ON a.operation=n.operation AND
+             a.role=CASE WHEN n.kind='evaluation' THEN 'grade' ELSE n.author END
+            LEFT JOIN arc_usage u ON u.campaign=n.campaign AND u.operation=n.operation::text||':'||n.author
+            WHERE n.campaign=%s AND (n.kind IN ('evaluation','acceptance','report')
+              OR (n.kind='decision' AND n.author='mastermind' AND n.evidence IS NOT NULL))
+            ORDER BY n.id DESC LIMIT 100""",
+            (campaign,),
+        ).fetchall()
+    synthetic = db.execute(
+        "SELECT 1 FROM arc_usage WHERE campaign=%s AND receipt->>'synthetic'='true' LIMIT 1",
+        (campaign,),
+    ).fetchone()
+    return dict(
+        **extra,
+        nodes=rows,
+        edges=edges,
+        frontier=frontier[:100],
+        frontier_next=int(frontier_offset) + 100 if len(frontier) > 100 else None,
+        next=rows[limit - 1]["id"] if more else None,
+        summary=summary["body"] if summary else "",
+        objective=c["config"]["objective"],
+        usage=dict(
+            tokens=c["spent"],
+            budget=c["budget"],
+            ceiling=c["ceiling"],
+            synthetic=bool(synthetic),
+            **compute,
+        ),
+    )
+
+
+def artifact(db, campaign, key):
+    row = db.execute(
+        """SELECT a.data FROM arc_artifact a JOIN arc_node n ON n.evidence=a.digest
+        WHERE n.campaign=%s AND n.id=%s""",
+        (campaign, int(key)),
+    ).fetchone()
+    if not row:
+        raise ValueError("missing evidence")
+    return json.loads(bytes(row["data"]))
+
+
+def context(db, campaign, focus=None):
+    """Bound recent state; include relevant older records even outside this window."""
+    page = view(db, campaign, limit=24, dashboard=False)
+    if focus:
+        near = view(db, campaign, node=focus, limit=16, dashboard=False)
+        known = {n["id"] for n in page["nodes"]}
+        page["nodes"].extend(n for n in near["nodes"] if n["id"] not in known)
+        page["edges"].extend(near["edges"])
+    for row in page["nodes"]:
+        row["body"] = (
+            "" if row["kind"] in ("evaluation", "diagnostic") else row["body"][:1200]
+        )
+        row["metadata"] = {
+            k: v
+            for k, v in row["metadata"].items()
+            if k in ("lineage", "verdict", "head")
+        }
+    page["frontier"] = [
+        {k: v for k, v in f.items() if k not in ("body", "reason")}
+        for f in page["frontier"][:20]
+    ]
+    page["summary"] = page["summary"][:2500]
+    batch = db.execute(
+        "SELECT through,content FROM arc_digest WHERE campaign=%s ORDER BY through DESC LIMIT 1",
+        (campaign,),
+    ).fetchone()
+    if batch:
+        page["consolidated"] = [
+            {k: v for k, v in n.items() if k in ("id", "kind", "title", "confidence")}
+            for n in batch["content"]["sources"]
+        ]
+    asks = db.execute(
+        """SELECT metadata FROM arc_node WHERE campaign=%s AND kind='recall'
+        AND id>coalesce((SELECT max(id) FROM arc_node WHERE campaign=%s AND kind='decision' AND author='mastermind'
+        AND id<(SELECT coalesce(max(id),0) FROM arc_node WHERE campaign=%s AND kind='decision' AND author='mastermind')),0)
+        ORDER BY id DESC LIMIT 8""",
+        (campaign, campaign, campaign),
+    ).fetchall()
+    if asks:
+        page["recall"] = recall.expand(db, campaign, [a["metadata"] for a in asks])
+    return json.loads(json.dumps(page, default=str))
+
+
+def capture(db, w, role, result):
+    """Retain the full receipt even for failed research or malformed coordination."""
+    op = w["operation"]
+    campaign = w["campaign"]
+    value = result.get("value") or {}
+    if not isinstance(value, dict):
+        value = {}
+    report = value.get("report")
+    key = node(
+        db,
+        campaign,
+        "decision" if role == "mastermind" else "report",
+        role + " " + result.get("state", "unknown"),
+        report if isinstance(report, str) else "",
+        operation=op,
+        author=role,
+        status=result.get("state", "unknown"),
+        evidence=store(db, encode(result)),
+    )
+    plan = w["spec"].get("plan")
+    if plan:
+        edge(db, campaign, key, plan["id"], "investigates")
+    if result.get("state") != "finished":
+        return key
+    proposals = value.get("actions") or []
+    if not isinstance(proposals, list):
+        proposals = [None]
+    if len(proposals) > 128:
+        node(
+            db,
+            campaign,
+            "diagnostic",
+            "Proposal batch exceeds transaction limit",
+            "Only the first 128 proposals were applied. Remaining proposals are in the receipt.",
+            author="controller",
+            operation=op,
+            evidence=store(db, encode(result)),
+        )
+    for item in proposals[:128]:
+        try:
+            with db.transaction():
+                if role == "mastermind" and item.get("kind") == "conclude":
+                    end = node(
+                        db,
+                        campaign,
+                        "conclusion",
+                        "Director recommends stopping",
+                        item["body"].strip(),
+                        author=role,
+                        operation=op,
+                    )
+                    edge(db, campaign, end, key, "derived_from")
+                elif item.get("kind") == "recall":
+                    ref = node(
+                        db,
+                        campaign,
+                        "recall",
+                        "Requested historical context",
+                        "",
+                        author=role,
+                        operation=op,
+                        metadata=item,
+                    )
+                    edge(db, campaign, ref, key, "motivated_by")
+                elif role == "mastermind" and item.get("kind") == "exhaust":
+                    if not isinstance(item["body"], str) or not item["body"].strip():
+                        raise ValueError("expected reason")
+                    target = lookup(db, campaign, item["target"])
+                    if not db.execute(
+                        """UPDATE arc_frontier SET status='exhausted',reason=%s
+                        WHERE id=%s AND status='queued' RETURNING id""",
+                        (item["body"], target["id"]),
+                    ).fetchone():
+                        raise ValueError("not queued")
+                    edge(db, campaign, key, target["id"], "exhausts")
+                else:
+                    add(db, campaign, item, role, op, key)
+        except (KeyError, ValueError, TypeError, AttributeError):
+            node(
+                db,
+                campaign,
+                "diagnostic",
+                "Invalid coordination proposal",
+                "See the original turn receipt.",
+                author="controller",
+                operation=op,
+                evidence=store(db, encode(item)),
+            )
+    after = db.execute(
+        "SELECT coalesce(max(through),0) AS n FROM arc_digest WHERE campaign=%s",
+        (campaign,),
+    ).fetchone()["n"]
+    batch = recall.consolidate(db, campaign, after)
+    if batch:
+        db.execute(
+            "INSERT INTO arc_digest VALUES (%s,%s,%s)",
+            (campaign, batch["through"], Jsonb(batch)),
+        )
+    return key
+
+
+def select(db, campaign, operation):
+    row = db.execute(
+        """SELECT f.id,n.title,n.body,n.metadata,f.reason,f.priority
+        FROM arc_frontier f JOIN arc_node n USING(campaign,id)
+        WHERE f.campaign=%s AND f.status='queued' AND NOT EXISTS (
+            SELECT 1 FROM arc_edge e JOIN arc_frontier d ON d.id=e.target
+            WHERE e.source=f.id AND e.relation='depends_on' AND d.status<>'completed')
+        ORDER BY f.priority DESC,f.id LIMIT 1 FOR UPDATE OF f""",
+        (campaign,),
+    ).fetchone()
+    if row:
+        db.execute(
+            "UPDATE arc_frontier SET operation=%s,status='active' WHERE id=%s",
+            (operation, row["id"]),
+        )
+    return row
+
+
+def wake(db, c):
+    """Consume all prior events atomically with the durable operation reservation."""
+    name = c["name"]
+    latest = db.execute(
+        """SELECT coalesce(max(id),0) AS id FROM arc_node WHERE campaign=%s
+           AND (author<>'mastermind' OR kind='recall')""",
+        (name,),
+    ).fetchone()["id"]
+    return db.execute(
+        """INSERT INTO arc_cursor(campaign,seen,approval) VALUES (%s,%s,%s)
+        ON CONFLICT(campaign) DO UPDATE SET seen=excluded.seen,approval=excluded.approval
+        WHERE arc_cursor.seen<excluded.seen OR arc_cursor.approval<>excluded.approval
+        RETURNING seen""",
+        (name, latest, c["approved"]),
+    ).fetchone()
+
+
+def complete(db, w, report):
+    campaign = w["campaign"]
+    op = w["operation"]
+    plan = w["spec"].get("plan")
+    if not plan or report.get("conflict"):
+        return
+    db.execute("UPDATE arc_frontier SET status='completed' WHERE operation=%s", (op,))
+    evaluation = report.get("evaluation")
+    if evaluation:
+        verdict = evaluation["verdict"]
+        impl = w["spec"]["implementation"]
+        key = node(
+            db,
+            campaign,
+            "evaluation",
+            "Independent evaluation: " + verdict,
+            json.dumps(evaluation["evidence"], default=str),
+            author="evaluator",
+            operation=op,
+            evidence=store(db, encode(evaluation)),
+            status=verdict,
+            confidence="verified" if verdict == "passed" else "measured",
+            metadata=dict(verdict=verdict, head=report["head"]),
+        )
+        edge(db, campaign, key, impl, "tests")
+        if not report.get("stale") and report["head"] != w["spec"]["snapshot"]["base"]:
+            accepted = node(
+                db,
+                campaign,
+                "acceptance",
+                "Accepted research revision",
+                report["head"],
+                author="controller",
+                operation=op,
+                status="accepted",
+                confidence="publication",
+            )
+            edge(db, campaign, accepted, key, "derived_from")

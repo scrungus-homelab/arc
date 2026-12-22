@@ -76,8 +76,11 @@ CREATE TABLE IF NOT EXISTS arc_work (
     created timestamptz NOT NULL DEFAULT now(),
     updated timestamptz NOT NULL DEFAULT now()
 );
-CREATE UNIQUE INDEX IF NOT EXISTS arc_active ON arc_work(campaign)
-    WHERE state IN ('reserved','dispatching','submitted','unknown');
+-- Release the planning lane only after an independently admitted Job has a UID.
+ALTER TABLE arc_work ADD COLUMN IF NOT EXISTS evaluating boolean NOT NULL DEFAULT false;
+CREATE UNIQUE INDEX IF NOT EXISTS arc_planning_lane ON arc_work(campaign)
+    WHERE NOT evaluating AND state IN ('reserved','dispatching','submitted','unknown');
+DROP INDEX IF EXISTS arc_active;
 
 -- The reservation survives session loss. Uncertain delivery holds the slot.
 CREATE TABLE IF NOT EXISTS arc_turn (
@@ -145,3 +148,58 @@ CREATE TABLE IF NOT EXISTS arc_workspace_file (
     digest text NOT NULL REFERENCES arc_artifact,
     PRIMARY KEY(workspace,path)
 );
+
+-- Append-only research records. Only queue projections and cursors change.
+CREATE TABLE IF NOT EXISTS arc_node (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    campaign text NOT NULL REFERENCES arc_campaign,
+    operation uuid REFERENCES arc_work,
+    kind text NOT NULL, title text NOT NULL, body text NOT NULL,
+    status text NOT NULL, confidence text NOT NULL, author text NOT NULL,
+    evidence text REFERENCES arc_artifact,
+    metadata jsonb NOT NULL DEFAULT '{}',
+    created timestamptz NOT NULL DEFAULT clock_timestamp(),
+    UNIQUE (campaign,id),
+    CHECK (confidence NOT IN ('verified','measured') OR
+           (author='evaluator' AND evidence IS NOT NULL AND operation IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS arc_recent ON arc_node(campaign,kind,id DESC);
+CREATE INDEX IF NOT EXISTS arc_operation_nodes ON arc_node(operation);
+CREATE INDEX IF NOT EXISTS arc_search ON arc_node USING gin
+    (to_tsvector('simple',title || ' ' || body));
+CREATE TABLE IF NOT EXISTS arc_edge (
+    campaign text NOT NULL,
+    source bigint NOT NULL, target bigint NOT NULL, relation text NOT NULL,
+    PRIMARY KEY (campaign,source,target,relation),
+    FOREIGN KEY (campaign,source) REFERENCES arc_node(campaign,id),
+    FOREIGN KEY (campaign,target) REFERENCES arc_node(campaign,id),
+    CHECK (source <> target)
+);
+CREATE INDEX IF NOT EXISTS arc_reverse ON arc_edge(campaign,target);
+CREATE TABLE IF NOT EXISTS arc_frontier (
+    campaign text NOT NULL, id bigint PRIMARY KEY,
+    status text NOT NULL CHECK(status IN ('queued','active','paused','completed','exhausted','failed')),
+    priority integer NOT NULL, reason text NOT NULL, fingerprint text NOT NULL,
+    operation uuid UNIQUE REFERENCES arc_work,
+    FOREIGN KEY (campaign,id) REFERENCES arc_node(campaign,id),
+    UNIQUE (campaign,fingerprint)
+);
+CREATE INDEX IF NOT EXISTS arc_queue ON arc_frontier(campaign,status,priority DESC,id);
+CREATE TABLE IF NOT EXISTS arc_cursor (
+    campaign text PRIMARY KEY REFERENCES arc_campaign,
+    seen bigint NOT NULL DEFAULT 0,
+    approval bigint NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS arc_digest (
+    campaign text REFERENCES arc_campaign NOT NULL,
+    through bigint NOT NULL, content jsonb NOT NULL,
+    PRIMARY KEY(campaign,through)
+);
+CREATE TABLE IF NOT EXISTS arc_compute (
+    operation uuid REFERENCES arc_work NOT NULL, role text NOT NULL,
+    cpu_ns bigint CHECK(cpu_ns>=0), wall_ms bigint CHECK(wall_ms>=0),
+    PRIMARY KEY(operation,role)
+);
+CREATE INDEX IF NOT EXISTS arc_synthetic_usage ON arc_usage(campaign)
+    WHERE receipt->>'synthetic'='true';

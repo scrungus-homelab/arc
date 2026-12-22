@@ -59,7 +59,7 @@ function draw(data) {
     for (const msg of c.blockers) add(card,"p",msg,"warning");
     const limit=Math.min(c.ceiling??c.budget,c.budget);
     const meter=add(card,"progress"); meter.max=limit||1; meter.value=c.spent;
-    add(card,"p",fmt(c.spent)+" / "+fmt(c.budget)+(c.mode==="fixture"?" test units":" tokens"));
+    add(card,"p",fmt(c.spent)+" / "+fmt(c.budget)+(c.mode==="fixture"||c.synthetic?" test units":" tokens"));
     if (c.ceiling!==null || c.unknowns) add(card,"small","Effective limit "+fmt(limit)+" · "+c.unknowns+" unknown receipts");
     if(c.history_counts) {
       const history=add(card,"details");
@@ -74,6 +74,7 @@ function draw(data) {
       if(c.desired==="paused" && !c.eligible) add(card,"p","Live start unavailable. Check policy, unresolved work and allowance.","warning");
     }
     const nav=add(card,"nav");
+    add(nav,"button","Research").onclick=()=>openResearch(c);
     const actions=c.desired==="running"?["pause","stop"]:c.desired==="stopped"?[]:["configure","budget","stop"];
     if(c.desired==="paused" && !c.blockers.length && ((c.mode==="fixture" && data.fixtures) || c.eligible))
       actions.unshift(c.approved?"resume":"approve");
@@ -134,3 +135,502 @@ form.onsubmit=async event=>{
 };
 refresh();
 setInterval(()=>{if(!dialog.open) refresh();},5000);
+
+// Research reads are explicit snapshots. Ignore late responses after navigation.
+const actions={guidance:"Give guidance",hypothesis:"Add hypothesis",investigation:"Queue investigation",
+               prioritize:"Set priority",pause:"Pause direction",resume:"Resume direction"};
+const proposal=byId("proposal"), lookup=byId("lookup");
+const show=(id,value)=>{byId(id).textContent=value;};
+const describe=value=>typeof value==="object"?JSON.stringify(value,null,2):String(value);
+const key=id=>String(id);
+let research, pending;
+function notice(message,failed=false) {
+  show("notice",message);
+  byId("notice").classList.toggle("failed",failed);
+}
+function options(id,values,label) {
+  const select=byId(id);
+  select.replaceChildren(new Option(label,""));
+  for(const value of [...new Set(values.filter(Boolean))].sort()) select.add(new Option(value,value));
+}
+function openResearch(c) {
+  research={campaign:c.name,q:"",cursors:[""],nodes:[],frontier:[],read:0};
+  byId("overview").hidden=true;
+  byId("research").hidden=false;
+  show("campaign",c.name);
+  show("objective",c.config.objective);
+  for(const id of ["timeline","record","abstract","usage","history","atlas","loaded","frontier","pages"]) show(id,"");
+  byId("digest").hidden=true;
+  byId("digest").open=false;
+  byId("more").hidden=true;
+  lookup.reset();
+  options("phase",[],"All states");
+  options("kind",[],"All kinds on page");
+  renderTimeline();
+  window.scrollTo(0,0);
+  loadResearch();
+}
+byId("back").onclick=()=>{
+  research=null;
+  byId("research").hidden=true;
+  byId("overview").hidden=false;
+  window.scrollTo(0,0);
+};
+async function loadResearch(q="",cursors=[""],node=null,message="",back=false) {
+  const state=research, read=++state.read;
+  const params=new URLSearchParams({campaign:state.campaign});
+  if(node!=null) params.set("node",node);
+  if(q) params.set("q",q);
+  if(cursors.at(-1)!=="") params.set("before",cursors.at(-1));
+  notice(message+"Loading research…");
+  try {
+    const response=await fetch("/research?"+params);
+    if(!response.ok) throw Error("Research unavailable ("+response.status+").");
+    const data=await response.json();
+    if(research!==state || state.read!==read) return;
+    if(node!=null) {
+      if(!data.nodes.some(n=>key(n.id)===key(node))) throw Error("Record unavailable.");
+      if(back) state.trail.pop();
+      else if(state.selected!=null && key(node)!==key(state.selected)) {
+        state.trail.push(state.selected);
+      }
+      renderRecord(node,data,cursors);
+      byId("record").focus();
+    } else {
+      Object.assign(state,{q,cursors,nodes:data.nodes,edges:data.edges,next:data.next,
+                           frontier:data.frontier,offset:data.frontier_next,loading:false,snapshot:read});
+      lookup.elements.q.value=q;
+      if(data.objective) show("objective",data.objective);
+      show("abstract",describe(data.summary||""));
+      byId("digest").hidden=!data.summary;
+      renderHistory(data.usage||{},data.growth||[]);
+      options("phase",data.frontier.map(n=>n.status),"All states");
+      options("kind",data.nodes.map(n=>n.kind),"All kinds on page");
+      renderFrontier();
+      renderTimeline();
+    }
+    notice(message+"Snapshot at "+new Date().toLocaleTimeString());
+  } catch(error) {
+    if(research===state && read===state.read) notice(message+error.message+" Displayed data may be stale.",true);
+  }
+}
+lookup.onsubmit=e=>{e.preventDefault();loadResearch(lookup.elements.q.value.trim());};
+byId("clear").onclick=()=>loadResearch();
+byId("reload").onclick=()=>loadResearch(research.q);
+byId("older").onclick=()=>loadResearch(research.q,[...research.cursors,research.next]);
+byId("newer").onclick=()=>loadResearch(research.q,research.cursors.slice(0,-1));
+byId("phase").onchange=()=>renderFrontier();
+byId("kind").onchange=()=>{research.read++;notice("");renderTimeline();};
+
+function pager(parent,items,start,size,render) {
+  if(items.length<=size) return;
+  const bar=add(parent,"div",undefined,"pager");
+  const prev=add(bar,"button","Previous");
+  prev.disabled=start===0;
+  prev.onclick=()=>render(start-size);
+  add(bar,"small",(start+1)+"–"+Math.min(items.length,start+size)+" of "+items.length);
+  const next=add(bar,"button","Next");
+  next.disabled=start+size>=items.length;
+  next.onclick=()=>render(start+size);
+}
+function renderFrontier(start=0) {
+  const phase=byId("phase").value;
+  const items=research.frontier.filter(n=>!phase||n.status===phase);
+  show("frontier",items.length?"":"No investigations here.");
+  research.start=start;
+  show("pages","");
+  byId("more").hidden=research.offset==null;
+  byId("more").disabled=!!research.loading;
+  show("loaded",research.frontier.length+" loaded · "+items.length+" matching");
+  pager(byId("pages"),items,start,6,renderFrontier);
+  for(const item of items.slice(start,start+6)) {
+    const card=add(byId("frontier"),"article");
+    add(card,"small",item.status+" · Priority "+(item.priority??"unset"));
+    add(card,"b",item.title);
+    if(item.reason) {
+      const why=add(card,"details");
+      add(why,"summary","Priority rationale");
+      add(why,"p",item.reason);
+    }
+    const nav=add(card,"nav");
+    add(nav,"button","Inspect").onclick=()=>inspect(item.id);
+    if(["queued","paused"].includes(item.status)) {
+      for(const action of ["prioritize",item.status==="paused"?"resume":"pause"])
+        add(nav,"button",actions[action]).onclick=()=>propose(action,item);
+    }
+  }
+}
+function renderTimeline() {
+  research.trail=[];
+  research.selected=null;
+  const kind=byId("kind").value;
+  const nodes=research.nodes.filter(n=>!kind||n.kind===kind);
+  show("timeline",nodes.length?"":"No records on this page.");
+  byId("timeline").scrollTop=0;
+  byId("newer").disabled=research.cursors.length===1;
+  byId("older").disabled=research.next==null||research.next==="";
+  show("page","Page "+research.cursors.length);
+  for(const n of nodes) {
+    const button=add(byId("timeline"),"button");
+    button.dataset.node=n.id;
+    add(button,"small",[n.kind,n.status,n.created&&new Date(n.created).toLocaleDateString()].filter(Boolean).join(" · "));
+    add(button,"span",n.title);
+    button.title=n.title;
+    button.onclick=()=>inspect(n.id);
+  }
+  if(nodes.length) renderRecord(nodes[0].id,research,[""],nodes);
+  else {
+    show("record","Try another search or clear the filters.");
+    show("atlas","No records on this page.");
+  }
+}
+function inspect(id) {
+  loadResearch("",[""],id);
+}
+function renderRecord(id,data,cursors=[""],visibleNodes=data.nodes) {
+  const nodes=new Map(data.nodes.map(n=>[key(n.id),n]));
+  const current=key(id), n=nodes.get(current), panel=byId("record");
+  for(const button of byId("timeline").children)
+    button.setAttribute("aria-current",String(button.dataset.node===current));
+  research.selected=id;
+  renderMap(visibleNodes,data.edges,id);
+  panel.replaceChildren();
+  if(research.trail.length) {
+    add(panel,"button","← Previous record").onclick=()=>loadResearch("",[""],research.trail.at(-1),"",true);
+  }
+  add(panel,"small",[n.kind,n.status,n.created&&new Date(n.created).toLocaleString()].filter(Boolean).join(" · "));
+  add(panel,"h2",n.title);
+  add(panel,"small",["#"+id,n.author,"Confidence · "+(n.confidence??"Unspecified")].filter(Boolean).join(" · "));
+  if(n.operation) add(panel,"small","Operation · "+n.operation);
+  if(n.body) add(panel,"div",n.body,"prose");
+  add(panel,"h3","Evidence");
+  const refs=Array.isArray(n.evidence)?n.evidence:n.evidence?[n.evidence]:[];
+  if(!refs.length) add(panel,"small",n.kind==="acceptance"?"Follow the evaluation link below for the independent measurement.":"No direct attachment. Check related records for provenance.");
+  for(const ref of refs) {
+    const digest=typeof ref==="string"?ref:ref?.digest;
+    if(typeof digest==="string" && /^[a-f0-9]{64}$/.test(digest)) {
+      const link=add(panel,"a","Open original artifact ↗");
+      link.href="/research?"+new URLSearchParams({campaign:research.campaign,artifact:id});
+      link.target="_blank";
+      link.rel="noopener";
+    }
+    add(panel,"pre",describe(ref),"prose");
+  }
+  if(n.metadata && Object.keys(n.metadata).length) {
+    const details=add(panel,"details");
+    add(details,"summary","Metadata & artifacts");
+    details.ontoggle=()=>{
+      if(details.open && details.children.length===1) add(details,"pre",describe(n.metadata),"prose");
+    };
+  }
+  const edges=data.edges.filter(e=>key(e.source)===current||key(e.target)===current);
+  add(panel,"h3","Relationships on this page · "+edges.length);
+  if(data===research) {
+    add(panel,"button","Explore neighborhood").onclick=()=>inspect(id);
+  } else if(data.next!=null || cursors.length>1) {
+    const navigation=add(panel,"nav");
+    if(cursors.length>1) add(navigation,"button","Newer connections").onclick=()=>
+      loadResearch("",cursors.slice(0,-1),id);
+    if(data.next!=null) add(navigation,"button","Older connections").onclick=()=>
+      loadResearch("",[...cursors,data.next],id);
+  }
+  if(!edges.length) {
+    if(data!==research) add(panel,"small","No connected records returned.");
+    return;
+  }
+  const graph=add(panel,"div");
+  function drawEdges(start=0) {
+    graph.replaceChildren();
+    const net=add(graph,"div",undefined,"network");
+    const incoming=add(net,"div");
+    add(net,"div",n.title,"hub");
+    const outgoing=add(net,"div");
+    for(const edge of edges.slice(start,start+10)) {
+      const out=key(edge.source)===current;
+      const other=out?edge.target:edge.source;
+      const title=nodes.get(key(other))?.title||"Record "+other;
+      const button=add(out?outgoing:incoming,"button",undefined,"neighbor");
+      button.classList.toggle("conflict",/contradict|reject|supersed/i.test(edge.relation));
+      add(button,"b",(out?"To · ":"From · ")+edge.relation);
+      add(button,"span",title);
+      button.title=out?n.title+" → "+edge.relation+" → "+title:title+" → "+edge.relation+" → "+n.title;
+      button.onclick=()=>inspect(other);
+    }
+    pager(graph,edges,start,10,drawEdges);
+  }
+  drawEdges();
+}
+
+for(const action of ["guidance","hypothesis","investigation"])
+  add(byId("contribute"),"button",actions[action]).onclick=()=>propose(action);
+function propose(action,item) {
+  pending={campaign:research.campaign,action,node:item?.id??null};
+  proposal.reset();
+  show("intent",actions[action]);
+  show("target",[research.campaign,item?.title].filter(Boolean).join(" · "));
+  show("denied","");
+  const {title,priority}=proposal.elements;
+  title.parentElement.hidden=!!item;
+  title.disabled=!!item;
+  priority.disabled=!["prioritize","investigation"].includes(action);
+  priority.parentElement.hidden=priority.disabled;
+  priority.value=item?.priority??0;
+  byId("body-caption").textContent=item?"Reason":"Details";
+  byId("input").showModal();
+}
+byId("dismiss").onclick=()=>byId("input").close();
+byId("input").oncancel=e=>{if(byId("submit").disabled) e.preventDefault();};
+proposal.onsubmit=async event=>{
+  event.preventDefault();
+  if(byId("submit").disabled) return;
+  const fields=proposal.elements;
+  const payload={campaign:pending.campaign,action:pending.action,node:pending.node,
+                 title:fields.title.value.trim(),body:fields.body.value.trim(),
+                 priority:fields.priority.valueAsNumber};
+  if(!payload.body || (!fields.title.disabled && !payload.title)) {
+    show("denied","Complete all visible fields.");
+    return;
+  }
+  // Reuse the same operation identity on an ambiguous network failure.
+  const signature=JSON.stringify(payload);
+  if(signature!==pending.signature) {
+    pending.signature=signature;
+    pending.request=crypto.randomUUID();
+  }
+  payload.request=pending.request;
+  byId("submit").disabled=byId("dismiss").disabled=true;
+  show("denied","");
+  try {
+    const response=await fetch("/research",{method:"POST",
+      headers:{"Content-Type":"application/json","X-ARC-Control":"1"},body:JSON.stringify(payload)});
+    if(!response.ok) throw Error((await response.json()).error||"Request denied");
+    byId("input").close();
+    loadResearch("",[""],null,"Saved. ");
+  } catch(error) {show("denied",error.message);}
+  finally {byId("submit").disabled=byId("dismiss").disabled=false;}
+};
+
+byId("more").onclick=async()=>{
+  const state=research, {snapshot,offset,campaign}=state;
+  if(state.loading || offset==null) return;
+  state.loading=true;
+  byId("more").disabled=true;
+  const active=()=>state===research && snapshot===state.snapshot;
+  try {
+    const r=await fetch("/research?"+new URLSearchParams({campaign,frontier_offset:offset}));
+    if(!r.ok) throw Error();
+    const data=await r.json();
+    if(!active()) return;
+    const phase=byId("phase").value;
+    const matching=()=>state.frontier.filter(n=>!phase||phase===n.status).length;
+    const before=matching();
+    // Priority may change between requests. Keep each investigation selectable once.
+    const items=new Map(state.frontier.map(n=>[key(n.id),n]));
+    for(const n of data.frontier) items.set(key(n.id),n);
+    state.frontier=[...items.values()];
+    state.offset=data.frontier_next;
+    options("phase",[phase,...state.frontier.map(n=>n.status)],"All states");
+    byId("phase").value=phase;
+    const count=matching();
+    const start=count>before?Math.floor(before/6)*6:Math.min(state.start,Math.floor(Math.max(0,count-1)/6)*6);
+    renderFrontier(start);
+    if(count>before) byId("frontier").children[before-start].querySelector("button").focus();
+  } catch {
+    if(active()) show("loaded","Could not load more investigations. Try again.");
+  } finally {
+    if(active()) state.loading=byId("more").disabled=false;
+  }
+};
+
+function duration(ms) {
+  if(!Number.isFinite(ms)) return "Unknown";
+  if(ms<1 && ms>0) return fmt(ms*1000)+" µs";
+  if(ms<1000) return fmt(ms)+" ms";
+  if(ms<60000) return fmt(ms/1000)+" s";
+  return Math.floor(ms/60000)+" min "+fmt(ms%60000/1000)+" s";
+}
+function performanceLabel(row) {
+  if(row.kind==="acceptance") return row.body?.slice(0,12);
+  if(row.kind!=="evaluation") return "";
+  try {
+    const metrics=JSON.parse(row.body);
+    const baseline=metrics.incumbent??metrics.baseline;
+    if(Number.isFinite(baseline)&&Number.isFinite(metrics.candidate))
+      return "Reference "+fmt(baseline)+" → candidate "+fmt(metrics.candidate);
+    return Object.entries(metrics).filter(([,v])=>Number.isFinite(v))
+      .slice(0,2).map(([k,v])=>k+" "+fmt(v)).join(" · ");
+  } catch {return "";}
+}
+function renderHistory(usage,rows) {
+  const units=usage.synthetic===true?"test units":"tokens";
+  const total=n=>Number.isFinite(n)?fmt(n):"Unknown";
+  const cpu=n=>duration(n==null?null:n/1e6);
+  show("usage","");
+  function tile(label,value,detail) {
+    const el=add(byId("usage"),"div");
+    add(el,"small",label);
+    add(el,"b",value);
+    if(detail) add(el,"small",detail);
+  }
+  tile(usage.synthetic===true?"Synthetic · test units":"Tokens",total(usage.tokens)+" / "+total(usage.budget),
+       usage.ceiling!=null?"Ceiling "+total(usage.ceiling):"");
+  tile("CPU time",cpu(usage.cpu_ns),total(usage.cpu_samples)+" samples");
+  tile("Wall time",duration(usage.wall_ms));
+  const missing=Object.entries(usage).filter(([k])=>/missing|unknown/.test(k));
+  if(missing.length) tile("Missing data",missing.map(([k,v])=>k.replaceAll("_"," ")+" "+total(v)).join(" · "));
+  const root=byId("history");
+  root.replaceChildren();
+  if(!rows.length) {
+    add(root,"small","No progress history available.");
+    return;
+  }
+  const counts=kind=>rows.filter(r=>r.kind===kind).length;
+  add(root,"small","Latest "+rows.length+" events · "+counts("evaluation")+" evaluations · "+
+    counts("acceptance")+" accepted "+(counts("acceptance")===1?"revision":"revisions"));
+  const runs=rows.filter(r=>r.kind!=="acceptance");
+  const agents=runs.filter(r=>r.kind==="report"||r.kind==="decision");
+  if(runs.length) add(root,"small","Missing in this history · "+
+    runs.filter(r=>r.metadata?.cpu_ns==null).length+" CPU times · "+
+    runs.filter(r=>r.metadata?.wall_ms==null).length+" wall times · "+
+    agents.filter(r=>r.metadata?.tokens==null).length+" missing "+units+" records");
+  const filter=add(root,"select");
+  filter.setAttribute("aria-label","History events");
+  filter.add(new Option("All events",""));
+  filter.add(new Option("Performance & acceptance","performance"));
+  filter.add(new Option("Reports & decisions","agents"));
+  const list=add(root,"div");
+  function page(start=0) {
+    list.replaceChildren();
+    const items=rows.filter(r=>!filter.value ||
+      (filter.value==="performance")===["evaluation","acceptance"].includes(r.kind));
+    if(!items.length) add(list,"small","No matching events.");
+    for(const r of items.slice(start,start+5)) {
+      const m=r.metadata||{}, button=add(list,"button",undefined,"event");
+      const when=add(button,"span");
+      add(when,"b",r.kind);
+      add(when,"small",new Date(r.created).toLocaleString(undefined,{dateStyle:"short",timeStyle:"short"}));
+      const info=add(button,"span");
+      add(info,"b",r.title);
+      add(info,"small",[m.verdict||r.status,performanceLabel(r)].filter(Boolean).join(" · "));
+      const cost=[];
+      if(m.tokens!=null) cost.push(fmt(m.tokens)+" "+units);
+      if(m.cpu_ns!=null) cost.push(cpu(m.cpu_ns)+" CPU");
+      if(m.wall_ms!=null) cost.push(duration(m.wall_ms)+" wall");
+      add(button,"small",cost.join(" · ")||(r.kind==="acceptance"?"":"Usage unavailable"));
+      button.onclick=()=>inspect(r.id);
+    }
+    pager(list,items,start,5,page);
+  }
+  filter.onchange=()=>page();
+  page();
+}
+
+// Keep labels at a readable physical size even in narrow viewports.
+function svg(parent,tag,attrs={},text) {
+  const el=document.createElementNS("http://www.w3.org/2000/svg",tag);
+  for(const [name,value] of Object.entries(attrs)) el.setAttribute(name,value);
+  if(text!=null) el.textContent=text;
+  parent.append(el);
+  return el;
+}
+function renderMap(nodes,relations,id) {
+  const root=byId("atlas"), current=key(id);
+  root.replaceChildren();
+  const records=new Map(nodes.map(n=>[key(n.id),n]));
+  const focus=records.get(current);
+  const edges=relations.filter(e=>records.has(key(e.source))&&records.has(key(e.target)));
+  const neighbors=new Set();
+  for(const e of edges) {
+    if(key(e.source)===current) neighbors.add(key(e.target));
+    if(key(e.target)===current) neighbors.add(key(e.source));
+  }
+  const others=nodes.filter(n=>key(n.id)!==current)
+    .sort((a,b)=>Number(neighbors.has(key(b.id)))-Number(neighbors.has(key(a.id))));
+  const chart=add(root,"div");
+  const caption=add(root,"div",undefined,"bar");
+  const preview=add(caption,"span");
+  preview.setAttribute("aria-live","polite");
+  const open=add(caption,"button","Inspect record");
+  let selected;
+  open.onclick=()=>inspect(selected.id);
+  const controls=add(root,"div");
+  function draw(start) {
+    chart.replaceChildren();
+    controls.replaceChildren();
+    const width=Math.max(260,chart.clientWidth), compact=width<580;
+    // Pin the inspected record across pages so high-degree nodes retain their links.
+    const size=compact?5:9;
+    if(start==null) start=Math.floor(Math.max(0,others.indexOf(selected))/size)*size;
+    const subset=[focus,...others.slice(start,start+size)];
+    const box=Math.min(300,Math.floor(width*(compact ? .36 : .32)));
+    const points=new Map();
+    subset.forEach((n,i)=>points.set(key(n.id),{
+      x:i%2?width-box-5:5,y:6+Math.floor(i/2)*67,right:i%2
+    }));
+    const visible=edges.filter(e=>points.has(key(e.source))&&points.has(key(e.target)));
+    add(chart,"small",nodes.length+" records on this page · "+visible.length+" links in view · Dashed lines indicate conflict or replacement");
+    const net=svg(chart,"svg",{width:"100%",height:Math.ceil(subset.length/2)*67,
+      role:"group","aria-label":"Evidence links. Select a record to highlight its relationships."});
+    const marker=svg(svg(net,"defs"),"marker",{id:"arrow",markerWidth:7,markerHeight:7,refX:6,refY:3,orient:"auto",markerUnits:"userSpaceOnUse"});
+    svg(marker,"path",{d:"M0 0L6 3L0 6Z",fill:"#456566"});
+    const links=visible.map(e=>{
+      const a=points.get(key(e.source)),b=points.get(key(e.target));
+      const x=p=>p.right?p.x:p.x+box;
+      const bend=a.right===b.right?(a.right?-1:1)*Math.min(width*.17,40+Math.abs(a.y-b.y)/3):0;
+      const center=bend?x(a)+bend:width/2;
+      const path=svg(net,"path",{d:"M"+x(a)+" "+(a.y+19)+" C"+center+" "+(a.y+19)+" "+
+        center+" "+(b.y+34)+" "+x(b)+" "+(b.y+34),"marker-end":"url(#arrow)",
+        class:/contradict|reject|supersed/i.test(e.relation)?"conflict":""});
+      svg(path,"title",{},records.get(key(e.source)).title+" → "+e.relation+" → "+records.get(key(e.target)).title);
+      return {path,e};
+    });
+    function select(n) {
+      selected=n;
+      const relations=[];
+      for(const {path,e} of links) {
+        const out=key(e.source)===key(n.id), incoming=key(e.target)===key(n.id);
+        path.classList.toggle("lit",out||incoming);
+        if(out||incoming) relations.push(out?e.relation+" → #"+e.target:"#"+e.source+" → "+e.relation);
+      }
+      for(const g of net.querySelectorAll("g")) g.setAttribute("aria-pressed",String(g.dataset.id===key(n.id)));
+      preview.replaceChildren();
+      add(preview,"b","#"+n.id+" · "+n.title);
+      add(preview,"small",relations.join("   ·   ")||"No links in view");
+    }
+    for(const n of subset) {
+      const p=points.get(key(n.id));
+      const g=svg(net,"g",{transform:"translate("+p.x+" "+p.y+")",role:"button",tabindex:0,
+        "aria-label":n.kind+" #"+n.id+" "+n.title,"data-id":n.id});
+      svg(g,"title",{},n.title);
+      svg(g,"rect",{width:box,height:52,rx:9});
+      for(const [y,label] of [[20,"#"+n.id+" · "+n.kind],[39,n.title]]) {
+        const chars=Array.from(label.slice(0,120));
+        const el=svg(g,"text",{x:10,y},chars.join(""));
+        if(el.getComputedTextLength()>box-20) {
+          let lo=0, hi=chars.length;
+          while(hi-lo>1) {
+            const mid=Math.floor((lo+hi)/2);
+            if(el.getSubStringLength(0,mid)<box-34) lo=mid;
+            else hi=mid;
+          }
+          el.textContent=chars.slice(0,lo).join("")+"…";
+        }
+      }
+      g.onclick=()=>select(n);
+      g.onkeydown=e=>{
+        if(e.key==="Enter"||e.key===" ") {e.preventDefault();select(n);}
+      };
+    }
+    select(subset.includes(selected)?selected:subset[0]);
+    if(others.length>size) add(controls,"small","Record #"+id+" stays visible as you page through other records.");
+    pager(controls,others,start,size,draw);
+  }
+  research.drawMap=draw;
+  draw();
+}
+let mapWidth=0;
+new ResizeObserver(([entry])=>{
+  const width=entry.contentRect.width;
+  if(width!==mapWidth && width && research?.selected!=null) research.drawMap();
+  mapWidth=width;
+}).observe(byId("atlas"));

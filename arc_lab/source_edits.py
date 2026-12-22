@@ -42,7 +42,7 @@ def packet(context):
     instructions = context["instructions"].split(").", 1)[1]
     return dict(context, instructions=(
         "Return a JSON object with result containing either path and edits or only reason (a nonempty explanation up to 4096 UTF-8 bytes). Each edit has old and new strings. "
-        "Use 1 to 8 disjoint exact anchors, each unique in the original source. Include only changed "
+        "Use one or more disjoint exact anchors, each unique in the original source. Include only changed "
         "regions and enough surrounding text to identify each location. No prose or full-file echo. "
         "The controller applies these edits to this pinned source and runs the registered evaluator. "
         "The final JSON must fit 16384 UTF-8 bytes. " + instructions))
@@ -54,8 +54,11 @@ def apply(context, answer):
     if answer["path"] != context["path"]:
         raise Rejected("outside_path")
     edits = answer["edits"]
-    if not isinstance(edits, list) or not 1 <= len(edits) <= 8:
+    if not isinstance(edits, list) or not edits:
         raise Rejected("edit_count")
+    # Bound direct callers too. Even {"old":"","new":""} needs 19 bytes.
+    if len(edits) > MAX_ENVELOPE // 19:
+        raise Rejected("envelope_size")
     source = context["source"]
     spans = []
     for edit in edits:
