@@ -24,16 +24,26 @@
 <nav id="contribute" aria-label="Operator input"></nav>
 <p role="status" id="notice"></p>
 <div id="usage"></div>
+<details id="growth" open>
+<summary>Progress &amp; usage history</summary>
+<div id="history"></div>
+</details>
 <details id="digest"><summary>Campaign summary</summary><div id="abstract" class="prose"></div></details>
 <div class="bar"><h2>Investigation frontier</h2>
 <select id="phase" aria-label="Investigation status"></select></div>
 <div id="frontier"></div>
 <div id="pages"></div>
+<button id="more" hidden>Load more investigations</button>
+<small id="loaded" role="status"></small>
 <h2>Knowledge graph</h2>
 <form id="lookup">
 <input type="search" name="q" maxlength="500" placeholder="Search campaign history" aria-label="Search campaign history">
 <button>Search</button><button type="button" id="clear">Clear</button>
 </form>
+<details id="map" open>
+<summary>Evidence network</summary>
+<div id="atlas"></div>
+</details>
 <div class="explorer">
 <section aria-label="Research timeline">
 <select id="kind" aria-label="Filter this page by kind"></select>

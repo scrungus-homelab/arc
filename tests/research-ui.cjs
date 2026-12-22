@@ -14,6 +14,12 @@ const nodes=[
   {id:2,title:"Negative result",kind:"observation",confidence:"measured",evidence:[receipt],
     metadata:{report:"kept"},operation:"op-2"},
 ];
+const growth=[
+  {kind:"acceptance",id:2,title:"Accepted revision",body:"a".repeat(40)},
+  {kind:"evaluation",id:2,title:"Independent evaluation",body:'{"incumbent":1416,"candidate":125}',metadata:{verdict:"passed",cpu_ns:500000000,wall_ms:1234}},
+  {kind:"evaluation",id:1,title:"Negative result",body:'{"truncated":',metadata:{verdict:"failed"}},
+  ...Array.from({length:4},(_,i)=>({kind:i%2?"decision":"report",id:1,title:"<img src=x>",metadata:{tokens:i}}))
+].map(row=>({created:"2026-01-01T12:00:00Z",status:"finished",...row}));
 const frontier=Array.from({length:100},(_,i)=>({id:i+1,status:i?"queued":"paused",priority:i,
   title:"Test "+i,reason:"Novelty"}));
 const edges=Array.from({length:21},(_,i)=>({source:i+2,target:1,relation:"contradicts"}));
@@ -43,8 +49,14 @@ test("research graph, isolation, pagination and authenticated operator actions",
     }
     const query=Object.fromEntries(searchParams);
     reads.push(query);
-    const data={objective:query.campaign+" objective",usage:{tokens:10,cpu_seconds:4},summary:"Summary",
-      nodes:query.before?[nodes[1]]:nodes,frontier,edges,next:query.before?null:"a+b&c"};
+    const data={objective:query.campaign+" objective",usage:{
+      tokens:10,budget:20,synthetic:query.campaign==="Alpha",cpu_ns:4000000000,wall_ms:null,cpu_samples:2,missing_cpu:3},
+      growth:query.campaign==="Alpha"?growth:undefined,summary:"Summary",
+      nodes:query.before?[nodes[1]]:nodes,edges,
+      frontier:query.frontier_offset?[frontier[0],{id:101,status:"paused",title:"Later trial"}]:frontier,
+      frontier_next:query.frontier_offset?null:100,next:query.before?null:"a+b&c"};
+    if(query.campaign==="Beta") data.nodes=nodes.concat(Array.from({length:11},(_,i)=>({
+      id:i+3,kind:"report",title:"Report "+i+" long title ".repeat(20)})));
     if(query.q==="slow") {delayed=()=>json(data);return;}
     return json(data);
   });
@@ -60,6 +72,25 @@ test("research graph, isolation, pagination and authenticated operator actions",
   assert.equal(await content("#record .prose"),"<img src=x>");
   assert.equal(await page.$$eval(".neighbor",els=>els.length),10);
   assert.equal(await page.$$eval("#frontier article",els=>els.length),6);
+  assert.match(await content("#usage"),/Synthetic · test units/);
+  assert.match(await content("#usage"),/4 s.*2 samples.*Unknown.*missing cpu 3/);
+  assert.match(await content("#history"),/passed.*candidate 125.*500 ms CPU.*1.234 s wall/);
+  assert.match(await content("#history"),/0 test units/);
+  assert.match(await content("#history"),/5 CPU times/);
+  assert.equal(await page.$("#history img"),null);
+  await click("#history .pager button:last-child");
+  assert.match(await content("#history"),/3 test units/);
+  await page.select("#history select","performance");
+  assert.equal((await page.$$("#history .event")).length,3);
+  await click("#history .event");
+  await wait("#record a");
+  await click("#record > button");
+  await wait("#atlas path.conflict.lit");
+  await click('#atlas g[data-id="2"]');
+  assert.match(await content("#atlas .bar"),/Negative result.*contradicts/);
+  await page.$eval('#atlas g[data-id="1"]',el=>el.focus());
+  await page.keyboard.press("Enter");
+  await wait('#atlas g[data-id="1"][aria-pressed="true"]');
   await click("#record .pager button:last-child");
   assert.match(await content("#record .pager"),/11–20/);
   await click("#record .pager button");
@@ -86,6 +117,13 @@ test("research graph, isolation, pagination and authenticated operator actions",
   assert.equal(await content("#record h2"),"Negative result");
   await page.select("#phase","paused");
   assert.equal(await page.$$eval("#frontier article",els=>els.length),1);
+  await click("#more");
+  await page.waitForFunction(()=>document.querySelector("#loaded").textContent.includes("101 loaded"));
+  assert.equal(reads.at(-1).frontier_offset,"100");
+  assert.equal(await page.$eval("#phase",el=>el.value),"paused");
+  assert.equal((await page.$$("#frontier article")).length,2);
+  assert.match(await content("#frontier"),/Later trial/);
+  assert.equal(await page.$eval("#more",el=>el.hidden),true);
   for(const [i,action] of ["guidance","hypothesis","investigation","prioritize","resume","pause"].entries()) {
     const selector=i<3?"#contribute button:nth-child("+(i+1)+")":
       "#frontier article:nth-child("+(i===5?2:1)+") button:nth-child("+(i===3?2:3)+")";
@@ -113,8 +151,15 @@ test("research graph, isolation, pagination and authenticated operator actions",
     assert.ok(post.request);
   }
   assert.deepEqual(posts[0],posts[1]);
+  await click('#atlas g[data-id="2"]');
   await page.setViewport({width:375,height:760});
+  await page.waitForFunction(()=>document.querySelector("#atlas rect").getBoundingClientRect().width<130);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  assert.match(await content("#atlas .bar"),/Negative result/);
+  await click('#atlas g[data-id="2"]');
+  await click("#atlas .bar button");
+  await wait("#record a");
+  assert.equal(reads.at(-1).node,"2");
   await page.type("#lookup input","slow");
   await click("#lookup button");
   await click("#back");
@@ -123,5 +168,16 @@ test("research graph, isolation, pagination and authenticated operator actions",
   await delayed();
   await page.waitForNetworkIdle();
   assert.equal(await content("#objective"),"Beta objective");
+  assert.match(await content("#usage"),/Tokens/);
+  assert.doesNotMatch(await content("#usage"),/test units|synthetic/i);
+  assert.match(await content("#history"),/No progress history/);
+  await click("#atlas .pager button:last-child");
+  assert.equal((await page.$$("#atlas path.lit")).length,5);
+  await click('#atlas g[data-id="8"]');
+  assert.match(await content("#atlas .bar"),/Report 5.*contradicts/);
+  await click("#map summary");
+  await click("#map summary");
+  await wait('#atlas g[data-id="8"]');
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   assert.deepEqual(errors,[]);
 });

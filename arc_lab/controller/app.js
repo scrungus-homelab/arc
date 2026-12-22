@@ -159,9 +159,10 @@ function openResearch(c) {
   byId("research").hidden=false;
   show("campaign",c.name);
   show("objective",c.config.objective);
-  for(const id of ["timeline","record","abstract","usage","frontier","pages"]) show(id,"");
+  for(const id of ["timeline","record","abstract","usage","history","atlas","loaded","frontier","pages"]) show(id,"");
   byId("digest").hidden=true;
   byId("digest").open=false;
+  byId("more").hidden=true;
   lookup.reset();
   options("phase",[],"All states");
   options("kind",[],"All kinds on page");
@@ -197,17 +198,12 @@ async function loadResearch(q="",cursors=[""],node=null,message="",back=false) {
       byId("record").focus();
     } else {
       Object.assign(state,{q,cursors,nodes:data.nodes,edges:data.edges,next:data.next,
-                           frontier:data.frontier});
+                           frontier:data.frontier,offset:data.frontier_next,loading:false,snapshot:read});
       lookup.elements.q.value=q;
       if(data.objective) show("objective",data.objective);
       show("abstract",describe(data.summary||""));
       byId("digest").hidden=!data.summary;
-      show("usage","");
-      for(const [label,value] of Object.entries(data.usage||{})) {
-        const tile=add(byId("usage"),"div");
-        add(tile,"small",label.replaceAll("_"," "));
-        add(tile,"b",value==null?"Unknown":typeof value==="number"?fmt(value):describe(value));
-      }
+      renderHistory(data.usage||{},data.growth||[]);
       options("phase",data.frontier.map(n=>n.status),"All states");
       options("kind",data.nodes.map(n=>n.kind),"All kinds on page");
       renderFrontier();
@@ -241,7 +237,11 @@ function renderFrontier(start=0) {
   const phase=byId("phase").value;
   const items=research.frontier.filter(n=>!phase||n.status===phase);
   show("frontier",items.length?"":"No investigations here.");
-  show("pages",research.frontier.length>=100?"Showing the first 100 investigations. Filters apply to this set.":"");
+  research.start=start;
+  show("pages","");
+  byId("more").hidden=research.offset==null;
+  byId("more").disabled=!!research.loading;
+  show("loaded",research.frontier.length+" loaded · "+items.length+" matching");
   pager(byId("pages"),items,start,6,renderFrontier);
   for(const item of items.slice(start,start+6)) {
     const card=add(byId("frontier"),"article");
@@ -278,18 +278,22 @@ function renderTimeline() {
     button.title=n.title;
     button.onclick=()=>inspect(n.id);
   }
-  if(nodes.length) renderRecord(nodes[0].id,research);
-  else show("record","Try another search or clear the filters.");
+  if(nodes.length) renderRecord(nodes[0].id,research,[""],nodes);
+  else {
+    show("record","Try another search or clear the filters.");
+    show("atlas","No records on this page.");
+  }
 }
 function inspect(id) {
   loadResearch("",[""],id);
 }
-function renderRecord(id,data,cursors=[""]) {
+function renderRecord(id,data,cursors=[""],visibleNodes=data.nodes) {
   const nodes=new Map(data.nodes.map(n=>[key(n.id),n]));
   const current=key(id), n=nodes.get(current), panel=byId("record");
   for(const button of byId("timeline").children)
     button.setAttribute("aria-current",String(button.dataset.node===current));
   research.selected=id;
+  renderMap(visibleNodes,data.edges,id);
   panel.replaceChildren();
   if(research.trail.length) {
     add(panel,"button","← Previous record").onclick=()=>loadResearch("",[""],research.trail.at(-1),"",true);
@@ -405,3 +409,228 @@ proposal.onsubmit=async event=>{
   } catch(error) {show("denied",error.message);}
   finally {byId("submit").disabled=byId("dismiss").disabled=false;}
 };
+
+byId("more").onclick=async()=>{
+  const state=research, {snapshot,offset,campaign}=state;
+  if(state.loading || offset==null) return;
+  state.loading=true;
+  byId("more").disabled=true;
+  const active=()=>state===research && snapshot===state.snapshot;
+  try {
+    const r=await fetch("/research?"+new URLSearchParams({campaign,frontier_offset:offset}));
+    if(!r.ok) throw Error();
+    const data=await r.json();
+    if(!active()) return;
+    const phase=byId("phase").value;
+    const matching=()=>state.frontier.filter(n=>!phase||phase===n.status).length;
+    const before=matching();
+    // Priority may change between requests. Keep each investigation selectable once.
+    const items=new Map(state.frontier.map(n=>[key(n.id),n]));
+    for(const n of data.frontier) items.set(key(n.id),n);
+    state.frontier=[...items.values()];
+    state.offset=data.frontier_next;
+    options("phase",[phase,...state.frontier.map(n=>n.status)],"All states");
+    byId("phase").value=phase;
+    const count=matching();
+    const start=count>before?Math.floor(before/6)*6:Math.min(state.start,Math.floor(Math.max(0,count-1)/6)*6);
+    renderFrontier(start);
+    if(count>before) byId("frontier").children[before-start].querySelector("button").focus();
+  } catch {
+    if(active()) show("loaded","Could not load more investigations. Try again.");
+  } finally {
+    if(active()) state.loading=byId("more").disabled=false;
+  }
+};
+
+function duration(ms) {
+  if(!Number.isFinite(ms)) return "Unknown";
+  if(ms<1 && ms>0) return fmt(ms*1000)+" µs";
+  if(ms<1000) return fmt(ms)+" ms";
+  if(ms<60000) return fmt(ms/1000)+" s";
+  return Math.floor(ms/60000)+" min "+fmt(ms%60000/1000)+" s";
+}
+function performanceLabel(row) {
+  if(row.kind==="acceptance") return row.body?.slice(0,12);
+  if(row.kind!=="evaluation") return "";
+  try {
+    const metrics=JSON.parse(row.body);
+    const baseline=metrics.incumbent??metrics.baseline;
+    if(Number.isFinite(baseline)&&Number.isFinite(metrics.candidate))
+      return "Reference "+fmt(baseline)+" → candidate "+fmt(metrics.candidate);
+    return Object.entries(metrics).filter(([,v])=>Number.isFinite(v))
+      .slice(0,2).map(([k,v])=>k+" "+fmt(v)).join(" · ");
+  } catch {return "";}
+}
+function renderHistory(usage,rows) {
+  const units=usage.synthetic===true?"test units":"tokens";
+  const total=n=>Number.isFinite(n)?fmt(n):"Unknown";
+  const cpu=n=>duration(n==null?null:n/1e6);
+  show("usage","");
+  function tile(label,value,detail) {
+    const el=add(byId("usage"),"div");
+    add(el,"small",label);
+    add(el,"b",value);
+    if(detail) add(el,"small",detail);
+  }
+  tile(usage.synthetic===true?"Synthetic · test units":"Tokens",total(usage.tokens)+" / "+total(usage.budget),
+       usage.ceiling!=null?"Ceiling "+total(usage.ceiling):"");
+  tile("CPU time",cpu(usage.cpu_ns),total(usage.cpu_samples)+" samples");
+  tile("Wall time",duration(usage.wall_ms));
+  const missing=Object.entries(usage).filter(([k])=>/missing|unknown/.test(k));
+  if(missing.length) tile("Missing data",missing.map(([k,v])=>k.replaceAll("_"," ")+" "+total(v)).join(" · "));
+  const root=byId("history");
+  root.replaceChildren();
+  if(!rows.length) {
+    add(root,"small","No progress history available.");
+    return;
+  }
+  const counts=kind=>rows.filter(r=>r.kind===kind).length;
+  add(root,"small","Latest "+rows.length+" events · "+counts("evaluation")+" evaluations · "+
+    counts("acceptance")+" accepted revisions");
+  const runs=rows.filter(r=>r.kind!=="acceptance");
+  const agents=runs.filter(r=>r.kind==="report"||r.kind==="decision");
+  if(runs.length) add(root,"small","Missing in this history · "+
+    runs.filter(r=>r.metadata?.cpu_ns==null).length+" CPU times · "+
+    runs.filter(r=>r.metadata?.wall_ms==null).length+" wall times · "+
+    agents.filter(r=>r.metadata?.tokens==null).length+" agent "+units+" counts");
+  const filter=add(root,"select");
+  filter.setAttribute("aria-label","History events");
+  filter.add(new Option("All events",""));
+  filter.add(new Option("Performance & acceptance","performance"));
+  filter.add(new Option("Reports & decisions","agents"));
+  const list=add(root,"div");
+  function page(start=0) {
+    list.replaceChildren();
+    const items=rows.filter(r=>!filter.value ||
+      (filter.value==="performance")===["evaluation","acceptance"].includes(r.kind));
+    if(!items.length) add(list,"small","No matching events.");
+    for(const r of items.slice(start,start+5)) {
+      const m=r.metadata||{}, button=add(list,"button",undefined,"event");
+      const when=add(button,"span");
+      add(when,"b",r.kind);
+      add(when,"small",new Date(r.created).toLocaleString(undefined,{dateStyle:"short",timeStyle:"short"}));
+      const info=add(button,"span");
+      add(info,"b",r.title);
+      add(info,"small",[m.verdict||r.status,performanceLabel(r)].filter(Boolean).join(" · "));
+      const cost=[];
+      if(m.tokens!=null) cost.push(fmt(m.tokens)+" "+units);
+      if(m.cpu_ns!=null) cost.push(cpu(m.cpu_ns)+" CPU");
+      if(m.wall_ms!=null) cost.push(duration(m.wall_ms)+" wall");
+      add(button,"small",cost.join(" · ")||(r.kind==="acceptance"?"":"Usage unavailable"));
+      button.onclick=()=>inspect(r.id);
+    }
+    pager(list,items,start,5,page);
+  }
+  filter.onchange=()=>page();
+  page();
+}
+
+// Keep labels at a readable physical size even in narrow viewports.
+function svg(parent,tag,attrs={},text) {
+  const el=document.createElementNS("http://www.w3.org/2000/svg",tag);
+  for(const [name,value] of Object.entries(attrs)) el.setAttribute(name,value);
+  if(text!=null) el.textContent=text;
+  parent.append(el);
+  return el;
+}
+function renderMap(nodes,relations,id) {
+  const root=byId("atlas"), current=key(id);
+  root.replaceChildren();
+  const records=new Map(nodes.map(n=>[key(n.id),n]));
+  const focus=records.get(current);
+  const edges=relations.filter(e=>records.has(key(e.source))&&records.has(key(e.target)));
+  const neighbors=new Set();
+  for(const e of edges) {
+    if(key(e.source)===current) neighbors.add(key(e.target));
+    if(key(e.target)===current) neighbors.add(key(e.source));
+  }
+  const others=nodes.filter(n=>key(n.id)!==current)
+    .sort((a,b)=>Number(neighbors.has(key(b.id)))-Number(neighbors.has(key(a.id))));
+  const chart=add(root,"div");
+  const caption=add(root,"div",undefined,"bar");
+  const preview=add(caption,"span");
+  preview.setAttribute("aria-live","polite");
+  const open=add(caption,"button","Inspect record");
+  let selected;
+  open.onclick=()=>inspect(selected.id);
+  const controls=add(root,"div");
+  function draw(start) {
+    chart.replaceChildren();
+    controls.replaceChildren();
+    const width=Math.max(260,chart.clientWidth), compact=width<580;
+    // Pin the inspected record across pages so high-degree nodes retain their links.
+    const size=compact?5:9;
+    if(start==null) start=Math.floor(Math.max(0,others.indexOf(selected))/size)*size;
+    const subset=[focus,...others.slice(start,start+size)];
+    const box=Math.min(300,Math.floor(width*(compact ? .36 : .32)));
+    const points=new Map();
+    subset.forEach((n,i)=>points.set(key(n.id),{
+      x:i%2?width-box-5:5,y:6+Math.floor(i/2)*67,right:i%2
+    }));
+    const visible=edges.filter(e=>points.has(key(e.source))&&points.has(key(e.target)));
+    add(chart,"small",nodes.length+" records on this page · "+visible.length+" links in view · Dashed lines indicate conflict or replacement");
+    const net=svg(chart,"svg",{width:"100%",height:Math.ceil(subset.length/2)*67,
+      role:"group","aria-label":"Evidence links. Select a record to highlight its relationships."});
+    const marker=svg(svg(net,"defs"),"marker",{id:"arrow",markerWidth:7,markerHeight:7,refX:6,refY:3,orient:"auto",markerUnits:"userSpaceOnUse"});
+    svg(marker,"path",{d:"M0 0L6 3L0 6Z",fill:"#456566"});
+    const links=visible.map(e=>{
+      const a=points.get(key(e.source)),b=points.get(key(e.target));
+      const x=p=>p.right?p.x:p.x+box;
+      const bend=a.right===b.right?(a.right?-1:1)*Math.min(width*.17,40+Math.abs(a.y-b.y)/3):0;
+      const center=bend?x(a)+bend:width/2;
+      const path=svg(net,"path",{d:"M"+x(a)+" "+(a.y+19)+" C"+center+" "+(a.y+19)+" "+
+        center+" "+(b.y+34)+" "+x(b)+" "+(b.y+34),"marker-end":"url(#arrow)",
+        class:/contradict|reject|supersed/i.test(e.relation)?"conflict":""});
+      svg(path,"title",{},records.get(key(e.source)).title+" → "+e.relation+" → "+records.get(key(e.target)).title);
+      return {path,e};
+    });
+    function select(n) {
+      selected=n;
+      const relations=[];
+      for(const {path,e} of links) {
+        const out=key(e.source)===key(n.id), incoming=key(e.target)===key(n.id);
+        path.classList.toggle("lit",out||incoming);
+        if(out||incoming) relations.push(out?e.relation+" → #"+e.target:"#"+e.source+" → "+e.relation);
+      }
+      for(const g of net.querySelectorAll("g")) g.setAttribute("aria-pressed",String(g.dataset.id===key(n.id)));
+      preview.replaceChildren();
+      add(preview,"b","#"+n.id+" · "+n.title);
+      add(preview,"small",relations.join("   ·   ")||"No links in view");
+    }
+    for(const n of subset) {
+      const p=points.get(key(n.id));
+      const g=svg(net,"g",{transform:"translate("+p.x+" "+p.y+")",role:"button",tabindex:0,
+        "aria-label":n.kind+" #"+n.id+" "+n.title,"data-id":n.id});
+      svg(g,"title",{},n.title);
+      svg(g,"rect",{width:box,height:52,rx:9});
+      for(const [y,label] of [[20,"#"+n.id+" · "+n.kind],[39,n.title]]) {
+        const chars=Array.from(label.slice(0,120));
+        const el=svg(g,"text",{x:10,y},chars.join(""));
+        if(el.getComputedTextLength()>box-20) {
+          let lo=0, hi=chars.length;
+          while(hi-lo>1) {
+            const mid=Math.floor((lo+hi)/2);
+            if(el.getSubStringLength(0,mid)<box-34) lo=mid;
+            else hi=mid;
+          }
+          el.textContent=chars.slice(0,lo).join("")+"…";
+        }
+      }
+      g.onclick=()=>select(n);
+      g.onkeydown=e=>{
+        if(e.key==="Enter"||e.key===" ") {e.preventDefault();select(n);}
+      };
+    }
+    select(subset.includes(selected)?selected:subset[0]);
+    if(others.length>size) add(controls,"small","Record #"+id+" stays visible as you page through other records.");
+    pager(controls,others,start,size,draw);
+  }
+  research.drawMap=draw;
+  draw();
+}
+let mapWidth=0;
+new ResizeObserver(([entry])=>{
+  const width=entry.contentRect.width;
+  if(width!==mapWidth && width && research?.selected!=null) research.drawMap();
+  mapWidth=width;
+}).observe(byId("atlas"));
