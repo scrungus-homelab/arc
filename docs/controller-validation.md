@@ -403,8 +403,9 @@ pagination, keyboard focus, quota enforcement, stale edits, duplicate
 submissions, cooldown and cross-origin rejection. The synthetic leader
 tests simulate settled expiry, one silent renewal and recovery of its Job
 after restart. They leave a deliberate pause intact. The production account
-probe established detection after an explicit renewal request. Natural
-expiry and the separate physical LAN client check still need observation.
+probe established detection after an explicit renewal request. The [automatic recovery rehearsal](qualification-2026-12-22.md#automatic-recovery)
+also exercised the real provider from a synthetic expiry. Natural expiry
+and the separate physical LAN client check still need observation.
 
 The production CPU qualification used the framework at `c5440cb`.
 One evaluator rejected the out-of-scope edit and passed its approved field

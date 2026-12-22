@@ -1,6 +1,6 @@
 # ARC production roadmap
 
-**Status — in progress, 22 December 2026.** Production uses mounted workspaces. The CPU and GPU synthetic checks passed. Each product has approval for one trial followed by a pause. See the [qualification record](qualification-2026-12-22.md). This is the implementation backlog following the [single-controller rollout](controller-plan.md). The [operations guide](controller-production.md) describes what runs today. This plan grants no permission to start a campaign, spend tokens, change an allowance, publish a product change or interrupt the shared host.
+**Status — in progress, 22 December 2026.** Production uses mounted workspaces. The CPU and GPU synthetic checks passed. Both product trials finished and automatically paused. See the [qualification record](qualification-2026-12-22.md). This is the implementation backlog following the [single-controller rollout](controller-plan.md). The [operations guide](controller-production.md) describes what runs today. This plan grants no permission to start a campaign, spend tokens, change an allowance, publish a product change or interrupt the shared host.
 
 See the [dated qualification record](qualification-2026-12-22.md) for release pins, approved controls, rollback ownership and remaining checks.
 
@@ -122,12 +122,12 @@ Promotion benchmarks against current main and live draft creation remain open.
 ### 2.2 Subscription health and recovery
 
 - [x] Distinguish login required, provider unavailable, rate limited, expired session and unknown cost. Expose last verified health and next action. Preserve single-writer profile locking. Never fall back to API billing.
-- [ ] Let Codex renew the existing session silently. Show manual refresh only after a recorded authentication failure with settled usage. Keep account pairing outside the browser. Verify recovery against the real provider separately. Exclude credentials, codes and raw provider events from durable logs and audit records.
+- [x] Let Codex renew the existing session silently. Show manual refresh only after a recorded authentication failure with settled usage. Keep account pairing outside the browser. Verify recovery against the real provider separately. Exclude credentials, codes and raw provider events from durable logs and audit records.
 - [x] Reconcile the original operation, receipt and reservation before resuming. Only previously approved, still eligible work may continue. Preserve deliberate pauses and exhausted allowances. Keep ambiguous charges blocked until separately resolved.
 
 The [subscription state tests](controller-validation.md#subscription-state)
 passed with PostgreSQL on 22 December. Login initiation remains disabled on
-the unauthenticated private dashboard. One authorized live refresh detected the existing account without inference or provider output in logs. Forced expiry was outside the test. No automatic retry of ambiguous usage
+the unauthenticated private dashboard. The [automatic recovery rehearsal](qualification-2026-12-22.md#automatic-recovery) combined an isolated settled expiry with the real provider, restart and duplicate suppression. Forced expiry was outside the test. No automatic retry of ambiguous usage
 is permitted.
 
 **Pass when** simulated expiry, interrupted login, concurrent arrivals, restart after provider completion and lost delivery cannot cause a second charge. Record a separately authorized real renewal test when available.
@@ -171,6 +171,11 @@ The [operator handoff](controller-validation.md#operator-handoff-on-22-december)
 - [x] **Upgrade rehearsal.** Follow the [validation matrix](controller-validation.md) with two disposable campaigns on the production execution path. Hold one evaluation in flight and one completed turn before settlement. Upgrade A to B through Argo, verify one writer, original execution identities, single settlement and subsequent planning on B. Repeat with paused, exhausted and incompatible campaigns. Roll back to A and compare Git refs, evidence and spend. Restore separately from off-node backup.
 - [ ] **Live canaries.** Present each owner with the exact import report, objective, policy digest, models, budget, effective allowance, resource limits and proposed single trial. Obtain separate approval for each campaign. Verify actual receipts, evidence, Git state and pause at the trial limit. Obtain authorization for continuing research. Observe the next compatible upgrade under approved work.
 
+The [first live trials](qualification-2026-12-22.md#first-live-trials)
+verified one accepted patch and one rejection, matching usage receipts,
+remote Git state and automatic pauses. Neither campaign has continuing
+approval. The upgrade under continuing approved work remains open.
+
 The [release rehearsal](controller-validation.md#release-evidence-for-fab8494) passed
 with two separate checks. Argo replaced Deployments during fixture Jobs.
 The mounted coordinator test used separate processes with Kubernetes Jobs.
@@ -191,7 +196,7 @@ scheduler and did not exercise a Deployment rollback. Detailed evidence stays in
 
 ## Phase 5 — Cleanup and handoff
 
-**2026-12-22 cleanup record.** The roadmap is on main. Closed review branches and duplicate local checkouts were archived. The Planning observer review and the synthetic installation remain active. An isolated staging restore reproduced both imports, 906 history rows and 572 artifact checksums. The hibernated staging database and its three namespaces were then retired. The four standalone test namespaces and their admission policies were retired after archiving completed runs. Optional test charts now own their submitter permissions. Production retains only its scheduler identity for dispatch. The mounted upgrade and rollback passed. Product canaries remain open. Preserve the recovery archives through qualification.
+**2026-12-22 cleanup record.** The roadmap is on main. Closed review branches and duplicate local checkouts were archived. The Planning observer review and the synthetic installation remain active. An isolated staging restore reproduced both imports, 906 history rows and 572 artifact checksums. The hibernated staging database and its three namespaces were then retired. The four standalone test namespaces and their admission policies were retired after archiving completed runs. Optional test charts now own their submitter permissions. Production retains only its scheduler identity for dispatch. The mounted upgrade and rollback passed. Both product canaries have since finished and paused. Preserve the recovery archives through qualification.
 
 **Inventory recheck, 22 December.** One canonical framework checkout remains.
 The research director landed on main. The Planning observer draft and separately pinned synthetic installation are retained.

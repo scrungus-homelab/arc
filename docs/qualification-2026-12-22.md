@@ -89,6 +89,23 @@ at 189,214 tokens against 160,000. The operator retained the 29,214 overrun
 and submitted only the approved CPU comparison from the saved patch.
 No historical GPU work or subscription turns were replayed.
 
+The 0.75× scale comparison completed in CPU Job `3455556a`. Each of the
+first three rows required a gain of at least 0.00005 in each column.
+Absolute null effects had to stay at or below 0.06.
+
+| Metric | Development | Confirmation |
+| --- | ---: | ---: |
+| Connected improvement | 0.207511 | 0.050640 |
+| Communication gain change | 0.097106 | −0.097661 |
+| Message gain | −0.000000604 | 0.000004188 |
+| Absolute null communication gain | 0.010088 | 0.007305 |
+| Absolute null message gain | 0.000000166 | 0.000000163 |
+
+The evaluator rejected the candidate. Message gain missed both thresholds
+and communication gain reversed on confirmation. The evidence checksum
+verified. Both refs remained unchanged. Approval cleared and the campaign
+paused. Both campaigns have now used their only approved trial.
+
 The pre-grading dump restored in isolation with 585 verified artifacts,
 906 history rows, three matching receipts and both campaigns paused.
 The previous, deployed and previous controller images read the same
@@ -109,3 +126,40 @@ remained paused with unchanged spend.
 Draft creation is an operator command. No product draft was created.
 Live creation and duplicate recovery still need a separately authorized
 test repository. Keep the installation limited to the approved products.
+
+## Automatic recovery
+
+An isolated PostgreSQL fixture recorded a settled expired session. The
+coordinator queued one automatic recovery and submitted the pinned
+subscription Job in the inference namespace. After replacement the next
+coordinator observed the original Job (UID prefix `acfff2e1`). The CLI
+reported `account_detected`. A further tick issued no request and manual
+refresh was unavailable. The Job logged zero bytes. Production remained
+at four turns, 119 usage entries and zero production refresh requests.
+
+This was one authorized real account refresh without inference, triggered
+by a simulated expiry. It verifies the recovery path. It does not establish
+that a naturally expired token rotated. Never invalidate the shared login
+for a rehearsal.
+
+## Post-trial upgrade
+
+The [release workflow](https://github.com/scrungus/homelab/actions/runs/51178950526)
+promoted ARC `9a51a2a3876f5080a9a26abcbdefdde0a1257f33` through GitOps
+`25eaba8b15984f63ef5abb6c87fa49c44d7c7e9b`. The Linux suite passed
+224 tests. Helm lint and Kubernetes server dry run passed. The release
+pins matched all three published digests.
+
+| Image | Digest |
+| --- | --- |
+| arc/controller | `sha256:1a5adca001f61d72267ddf93fd9885e9237e85694f70aa025a5c277bbc7ba47a` |
+| arc/subscription | `sha256:74f31352e52a85ec071183f12d3bd2cb157b3fe92d14f33be4c2cea5d3c52dae` |
+| arc/transfer | `sha256:dd88ff069015916572be2d240dce3aff5ddf38d3f333092ad32bbf0371a12ac9` |
+
+The final off-node restore used isolated PostgreSQL 16. The previous,
+candidate and previous controller read both completed campaigns. Both
+evidence digests, all four charges, 906 historical records and 598 artifact
+checksums verified. The live controller was replaced after grading drained.
+Argo reported Synced and Healthy. Chrome loaded both research views.
+Both campaigns remained paused with unchanged spend, no blockers and no
+active approvals. This upgrade did not exercise live in-flight work.
