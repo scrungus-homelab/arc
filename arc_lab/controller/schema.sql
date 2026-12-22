@@ -237,3 +237,5 @@ CREATE TABLE IF NOT EXISTS arc_upstream (
     action text,
     updated timestamptz NOT NULL DEFAULT now()
 );
+
+ALTER TABLE arc_frontier ADD COLUMN IF NOT EXISTS revision bigint NOT NULL DEFAULT 1;

@@ -369,7 +369,8 @@ function renderRecord(id,data,cursors=[""],visibleNodes=data.nodes) {
   add(panel,"h2",n.title);
   add(panel,"small",["#"+id,n.author,"Confidence · "+(n.confidence??"Unspecified")].filter(Boolean).join(" · "));
   if(n.operation) add(panel,"small","Operation · "+n.operation);
-  if(n.body) add(panel,"div",n.body,"prose");
+  if(n.kind==="evaluation") compareMeasurements(panel,n);
+  else if(n.body) add(panel,"div",n.body,"prose");
   add(panel,"h3","Evidence");
   const refs=Array.isArray(n.evidence)?n.evidence:n.evidence?[n.evidence]:[];
   if(!refs.length) add(panel,"small",n.kind==="acceptance"?"Follow the evaluation link below for the independent measurement.":"No direct attachment. Check related records for provenance.");
@@ -380,6 +381,9 @@ function renderRecord(id,data,cursors=[""],visibleNodes=data.nodes) {
       link.href="/research?"+new URLSearchParams({campaign:research.campaign,artifact:id});
       link.target="_blank";
       link.rel="noopener";
+      const download=add(panel,"a","Download JSON");
+      download.href=link.href;
+      download.download=digest+".json";
     }
     add(panel,"pre",describe(ref),"prose");
   }
@@ -431,7 +435,7 @@ function renderRecord(id,data,cursors=[""],visibleNodes=data.nodes) {
 for(const action of ["guidance","hypothesis","investigation"])
   add(byId("contribute"),"button",actions[action]).onclick=()=>propose(action);
 function propose(action,item) {
-  pending={campaign:research.campaign,action,node:item?.id??null};
+  pending={campaign:research.campaign,action,node:item?.id??null,revision:item?.revision};
   proposal.reset();
   show("intent",actions[action]);
   show("target",[research.campaign,item?.title].filter(Boolean).join(" · "));
@@ -451,7 +455,7 @@ proposal.onsubmit=async event=>{
   event.preventDefault();
   if(byId("submit").disabled) return;
   const fields=proposal.elements;
-  const payload={campaign:pending.campaign,action:pending.action,node:pending.node,
+  const payload={campaign:pending.campaign,action:pending.action,node:pending.node,revision:pending.revision,
                  title:fields.title.value.trim(),body:fields.body.value.trim(),
                  priority:fields.priority.valueAsNumber};
   if(!payload.body || (!fields.title.disabled && !payload.title)) {
@@ -515,6 +519,57 @@ function duration(ms) {
   if(ms<1000) return fmt(ms)+" ms";
   if(ms<60000) return fmt(ms/1000)+" s";
   return Math.floor(ms/60000)+" min "+fmt(ms%60000/1000)+" s";
+}
+function compareMeasurements(panel,n) {
+  let evidence;
+  try {evidence=JSON.parse(n.body);} catch {add(panel,"pre",n.body,"prose");return;}
+  const reports=Array.isArray(evidence?.measurements)?evidence.measurements:[evidence];
+  const rows=[];
+  function pairs(a,b,path,seed,label,depth=0) {
+    if(depth>8 || rows.length>=1000) return;
+    if(Number.isFinite(a) && Number.isFinite(b)) {
+      rows.push([label,seed??"Unspecified",path||"Value",a,b,b-a]);
+      return;
+    }
+    if(!a||!b||typeof a!=="object"||typeof b!=="object") return;
+    if(Array.isArray(a) && Array.isArray(b)) {
+      const id=v=>v?.seed??v?.config?.seed;
+      const keyed=new Map(b.map(v=>[id(v),v]));
+      if(keyed.size!==b.length || new Set(a.map(id)).size!==a.length) return;
+      for(const v of a) if(id(v)!=null && keyed.has(id(v)))
+        pairs(v,keyed.get(id(v)),path,id(v),label,depth+1);
+      return;
+    }
+    for(const k of Object.keys(a)) if(!["config","seed"].includes(k) && Object.hasOwn(b,k))
+      pairs(a[k],b[k],path?path+"."+k:k,seed,label,depth+1);
+  }
+  reports.forEach((r,i)=>{
+    if(!r || typeof r!=="object") return;
+    const label=[i+1,r.profile??evidence.profile??"Unspecified",r.evaluator].filter(Boolean).join(" · ");
+    pairs(r.baseline??r.incumbent??r.before,r.candidate??r.after,"",r.seed,label);
+  });
+  add(panel,"small",n.metadata?.stale?"Stale evaluation":n.status==="measured"?"Measurement only":"Research evaluation");
+  if(rows.length) {
+    add(panel,"h3","Paired measurements");
+    const table=add(panel,"div","", "scroll");
+    const page=start=>{
+      table.replaceChildren();
+      const grid=add(table,"table");
+      const head=add(add(grid,"thead"),"tr");
+      for(const name of ["Run","Seed","Metric","Baseline","Candidate","Change"]) add(head,"th",name).scope="col";
+      const body=add(grid,"tbody");
+      for(const values of rows.slice(start,start+10)) {
+        const row=add(body,"tr");
+        for(const value of values) add(row,"td",String(value));
+      }
+      pager(table,rows,start,10,page);
+    };
+    page(0);
+    if(rows.length>=1000) add(panel,"small","Showing up to 1,000 pairs. See the artifact for all measurements.");
+  }
+  const raw=add(panel,"details");
+  add(raw,"summary","Recorded evidence");
+  raw.ontoggle=()=>{if(raw.open && raw.children.length===1) add(raw,"pre",describe(evidence),"prose");};
 }
 function performanceLabel(row) {
   if(row.kind==="acceptance") return row.body?.slice(0,12);

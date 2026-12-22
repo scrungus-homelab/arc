@@ -194,7 +194,10 @@ def command(db, data, source):
             if old["campaign"] != campaign or old["changes"].get("input") != data:
                 raise ValueError("request already used")
             return old["changes"]["result"]
-        reason = data.get("body", "").strip() or action
+        reason = data.get("body", "").strip()
+        if not reason:
+            raise ValueError("a reason is required")
+        changes = {}
         if action in ("guidance", "hypothesis", "investigation"):
             key = add(db, campaign, dict(data, kind=action), "operator")
         elif action in ("pause", "resume", "prioritize"):
@@ -203,13 +206,26 @@ def command(db, data, source):
             priority = int(data["priority"]) if action == "prioritize" else None
             if priority is not None and abs(priority) > 1000:
                 raise ValueError("priority must be between -1000 and 1000")
-            if not db.execute(
-                """UPDATE arc_frontier SET status=coalesce(%s,status),
-                priority=coalesce(%s,priority), reason=%s WHERE campaign=%s AND id=%s
-                AND status IN ('paused','queued') RETURNING id""",
+            prior = db.execute(
+                """SELECT status,priority,revision FROM arc_frontier
+                WHERE campaign=%s AND id=%s FOR UPDATE""",
+                (campaign, key),
+            ).fetchone()
+            if (
+                not prior
+                or type(data.get("revision")) is not int
+                or prior["revision"] != data["revision"]
+                or prior["status"] not in ("paused", "queued")
+                or (status and prior["status"] == status)
+            ):
+                raise ValueError("direction changed, refresh before retry")
+            current = db.execute(
+                """UPDATE arc_frontier SET revision=revision+1,status=coalesce(%s,status),
+                priority=coalesce(%s,priority),reason=%s WHERE campaign=%s AND id=%s
+                RETURNING status,priority,revision""",
                 (status, priority, reason, campaign, key),
-            ).fetchone():
-                raise ValueError("select a queued or paused direction")
+            ).fetchone()
+            changes = dict(before=prior, after=current)
             event = node(
                 db,
                 campaign,
@@ -230,7 +246,7 @@ def command(db, data, source):
             action,
             source,
             reason,
-            dict(input=data, result=result),
+            dict(input=data, result=result, **changes),
         )
         return result
 
@@ -281,7 +297,7 @@ def view(
         (campaign, ids, ids),
     ).fetchall()
     frontier = db.execute(
-        """SELECT f.id,n.title,n.body,f.status,f.priority,f.reason,f.operation
+        """SELECT f.id,n.title,n.body,f.status,f.priority,f.reason,f.operation,f.revision
         FROM arc_frontier f JOIN arc_node n USING(campaign,id) WHERE f.campaign=%s
         ORDER BY (f.status='active') DESC,(f.status='queued') DESC,f.priority DESC,f.id DESC LIMIT 101 OFFSET %s""",
         (campaign, int(frontier_offset)),
@@ -556,7 +572,7 @@ def capture(db, w, role, result):
                         raise ValueError("expected reason")
                     target = lookup(db, campaign, item["target"])
                     if not db.execute(
-                        """UPDATE arc_frontier SET status='exhausted',reason=%s
+                        """UPDATE arc_frontier SET revision=revision+1,status='exhausted',reason=%s
                         WHERE id=%s AND status='queued' RETURNING id""",
                         (item["body"], target["id"]),
                     ).fetchone():
@@ -600,7 +616,7 @@ def select(db, campaign, operation):
     ).fetchone()
     if row:
         db.execute(
-            "UPDATE arc_frontier SET operation=%s,status='active' WHERE id=%s",
+            "UPDATE arc_frontier SET revision=revision+1,operation=%s,status='active' WHERE id=%s",
             (operation, row["id"]),
         )
     return row
@@ -629,7 +645,10 @@ def complete(db, w, report):
     plan = w["spec"].get("plan")
     if not plan or report.get("conflict"):
         return
-    db.execute("UPDATE arc_frontier SET status='completed' WHERE operation=%s", (op,))
+    db.execute(
+        "UPDATE arc_frontier SET revision=revision+1,status='completed' WHERE operation=%s",
+        (op,),
+    )
     evaluation = report.get("evaluation")
     if evaluation:
         verdict = evaluation["verdict"]
@@ -645,7 +664,16 @@ def complete(db, w, report):
             evidence=store(db, encode(evaluation)),
             status=verdict,
             confidence="verified" if verdict == "passed" else "measured",
-            metadata=dict(verdict=verdict, head=report["head"]),
+            metadata=dict(
+                verdict=verdict,
+                head=report["head"],
+                base=w["spec"]["snapshot"]["base"],
+                evaluator=w["spec"]["live"].get("evaluator"),
+                package=w["spec"]["live"].get("package"),
+                framework=w["spec"].get("framework"),
+                resources=w["spec"]["live"].get("resources"),
+                stale=bool(report.get("stale")),
+            ),
         )
         edge(db, campaign, key, impl, "tests")
         if not report.get("stale") and report["head"] != w["spec"]["snapshot"]["base"]:

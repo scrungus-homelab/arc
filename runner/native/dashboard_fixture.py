@@ -26,6 +26,27 @@ def main(port):
     try:
         fixture.setUp()
         fixture.change("pause", revision=2)
+        from arc_lab.controller import graph
+
+        sample = dict(
+            profile="smoke",
+            measurements=[
+                dict(
+                    baseline=[dict(seed=4, score=3), dict(seed=9, score=2)],
+                    candidate=[dict(seed=9, score=6), dict(seed=4, score=8)],
+                )
+            ],
+        )
+        graph.node(
+            fixture.db,
+            "demo",
+            "evaluation",
+            "Synthetic comparison",
+            json.dumps(sample),
+            author="evaluator",
+            status="measured",
+            evidence=storage.store(fixture.db, storage.encode(sample)),
+        )
         policy = dict(fixture.p, transport="mounted-v1", resources=dict(cpu_milli=500))
         os.environ.update(
             ARC_CAMPAIGNS=json.dumps({"demo": policy}),

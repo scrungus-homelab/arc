@@ -16,7 +16,7 @@ import psycopg
 
 from . import capacity, graph
 from .control import Coordinator, campaigns, change
-from .storage import connect, digest, migrate
+from .storage import connect, digest, encode, migrate
 
 STATIC = {
     "/": "index.html",
@@ -121,7 +121,7 @@ class Handler(BaseHTTPRequestHandler):
                             args.get("before"),
                             frontier_offset=args.get("frontier_offset", 0),
                         )
-                return self.send(200, data)
+                return self.send(200, encode(data) if "artifact" in args else data)
             except (ValueError, KeyError, TypeError, psycopg.DataError):
                 return self.send(400, {"error": "invalid research query"})
             except psycopg.Error:

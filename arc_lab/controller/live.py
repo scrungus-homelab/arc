@@ -235,7 +235,7 @@ def assign(db, w, c):
         except ValueError as exc:
             # A stale direction must not discard the entire campaign.
             db.execute(
-                "UPDATE arc_frontier SET status='failed',reason=%s WHERE operation=%s",
+                "UPDATE arc_frontier SET revision=revision+1,status='failed',reason=%s WHERE operation=%s",
                 (str(exc), w["operation"]),
             )
             key = graph.node(
@@ -310,7 +310,7 @@ def candidate(db, w, role_report, result):
 
 def block(db, work, reason, unknown=False):
     db.execute(
-        "UPDATE arc_frontier SET status='failed' WHERE operation=%s",
+        "UPDATE arc_frontier SET revision=revision+1,status='failed' WHERE operation=%s",
         (work["operation"],),
     )
     db.execute(
@@ -486,7 +486,7 @@ class Live:
             existing = review if role == "grade" else turns.get(role)
             if not existing and c["desired"] != "running":
                 db.execute(
-                    "UPDATE arc_frontier SET status='paused',operation=NULL WHERE operation=%s",
+                    "UPDATE arc_frontier SET revision=revision+1,status='paused',operation=NULL WHERE operation=%s",
                     (op,),
                 )
                 db.execute(
@@ -687,7 +687,7 @@ class Live:
                 (op,),
             )
             db.execute(
-                "UPDATE arc_frontier SET status='paused',operation=NULL WHERE operation=%s",
+                "UPDATE arc_frontier SET revision=revision+1,status='paused',operation=NULL WHERE operation=%s",
                 (op,),
             )
             db.execute(

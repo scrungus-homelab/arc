@@ -262,3 +262,9 @@ previous tree the harness uses the current checkout for both roles. This
 uses local controller processes, Kubernetes execution and simulated inference.
 It leaves Deployment replacement, Argo rollback and a separate off-node
 restore to be tested.
+
+The extended browser check also uses paired measurements with the candidate
+seeds in reverse order. It verified pairing by seed, a numeric delta and the
+SHA-256 of the downloaded canonical JSON. The research queue now includes a
+revision for each editable direction. The PostgreSQL test exercises a stale
+pause after reprioritization and requires the new revision before editing.

@@ -44,11 +44,14 @@ class Graph(unittest.TestCase):
         self.assertEqual(item, self.command("investigation", request=request))
         with self.assertRaises(ValueError):
             self.command("guidance", request=request)
-        self.command("prioritize", node=item["id"], priority=50)
-        self.command("pause", node=item["id"])
+        self.command("prioritize", node=item["id"], priority=50, revision=1)
+        with self.assertRaisesRegex(ValueError, "direction changed"):
+            self.command("pause", node=item["id"], revision=1)
+        self.command("pause", node=item["id"], revision=2)
         self.assertIsNone(self.graph.select(self.db, "demo", uuid.uuid4()))
-        self.command("resume", node=item["id"])
+        self.command("resume", node=item["id"], revision=3)
         page = self.graph.view(self.db, "demo")
+        self.assertEqual(page["frontier"][0]["revision"], 4)
         self.assertEqual(page["frontier"][0]["priority"], 50)
         self.assertEqual(page["frontier"][0]["status"], "queued")
         self.assertEqual(self.graph.view(self.db, "other")["nodes"], [])
