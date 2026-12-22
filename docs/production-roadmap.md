@@ -1,6 +1,6 @@
 # ARC production roadmap
 
-**Status — in progress, 22 December 2026.** The mounted workspace prototype is under test. Production still uses the inline transport. This is the implementation backlog following the [single-controller rollout](controller-plan.md). The [operations guide](controller-production.md) describes what runs today. This plan grants no permission to start a campaign, spend tokens, change an allowance, publish a product change or interrupt the shared host.
+**Status — in progress, 22 December 2026.** Production uses mounted workspaces. The CPU and GPU synthetic checks passed. Both product campaigns remain paused. This is the implementation backlog following the [single-controller rollout](controller-plan.md). The [operations guide](controller-production.md) describes what runs today. This plan grants no permission to start a campaign, spend tokens, change an allowance, publish a product change or interrupt the shared host.
 
 ## What success looks like
 
@@ -8,7 +8,7 @@ An operator can enroll a project, review its constraints, approve a bounded tria
 
 ### Starting point
 
-- One production controller runs in Kubernetes with PostgreSQL, a private dashboard, dedicated product deploy keys and a subscription-backed Codex runtime. Argo CD applies pinned GitOps changes. Framework builds and digest promotion still require an operator.
+- One production controller runs in Kubernetes with PostgreSQL, a private dashboard, dedicated product deploy keys and a subscription-backed Codex runtime. Argo CD applies pinned GitOps changes. Trusted builds publish release events. Homelab Actions updates changed digest pins.
 - JEV and Dendrite have already been imported paused. Both have an accepted research branch. Preserve their existing identities, original package pins, evidence and ledgers. Neither has an approved active production policy. Planning stays outside scope.
 - A two-turn synthetic subscription trial exercised planning, editing, grading and disposable Git publication. Separate checks exercised both product evaluators, synthetic upgrades and database restoration. Neither product has run an autonomous production trial.
 - The first implementation still embeds source in Job arguments, limits input to 90,000 bytes and uses a small termination message for results. Agent and evaluator resources are fixed. Product GPU diagnostics used a separate submission path.
@@ -89,7 +89,7 @@ access. See the [worker citation contract](projects.md#mounted-workspace-v1).
 covered scheduling, cancellation and CUDA readback. The [resource controls](controller-production.md#candidate-evaluator-resource-controls)
 and redacted subscription status passed the Linux suite with PostgreSQL (180 tests).
 Live campaign GPU access remains disabled. The 193-test suite covered quota rejection and campaign edits. Live quota snapshots matched both namespaces. The [browser write rehearsal](controller-validation.md#browser-write-rehearsal) passed.
-An isolated mounted GPU run and the restart rehearsal remain open.
+The [mounted CUDA run](controller-validation.md#mounted-cuda-and-cpu-overlap) passed. Restart during live GPU work remains unverified.
 
 **Pass when** two contending synthetic requests queue and release under GRM, a queued cancellation consumes no GPU, a restart creates no duplicate, and an isolated CUDA comparison returns validated evidence. Test deadline, insufficient VRAM, missing Job and invalid priority. Verify CPU work continues while the GPU is busy.
 
@@ -119,18 +119,17 @@ and proposal reconciliation remain open.
 
 The [subscription state tests](controller-validation.md#subscription-state)
 passed with PostgreSQL on 22 December. Login initiation remains disabled on
-the unauthenticated private dashboard. No automatic retry of ambiguous usage
+the unauthenticated private dashboard. One authorized live refresh detected the existing account without inference or provider output in logs. Forced expiry was outside the test. No automatic retry of ambiguous usage
 is permitted.
 
 **Pass when** simulated expiry, interrupted login, concurrent arrivals, restart after provider completion and lost delivery cannot cause a second charge. Record a separately authorized real renewal test when available.
 
-### 2.3 Manual framework delivery
+### 2.3 Framework delivery
 
-The operator chose manual builds and GitOps promotion on 22 December.
-Only reconciliation of the merged deployment configuration is automatic.
+Trusted publication triggers GitHub Actions on the homelab runner. Compare published digests with GitOps and live state. Repeated publications of the deployed images must leave the rollout unchanged. No registry polling.
 
-- [ ] Select the current trusted ARC main commit, run Linux and PostgreSQL tests, build affected images manually and publish immutable digests. Review the release SHA and digest changes against the current GitOps head. Refuse stale builds.
-- [ ] Render and dry-run manifests, verify schema compatibility and rehearse the update before manually promoting to production. Let Argo CD reconcile the GitOps commit. Check the running release, dashboard, database, campaign state and pending operations. Preserve approved package pins and budgets.
+- [x] Select the current trusted ARC main commit, run Linux and PostgreSQL tests, build affected images and publish immutable digests. Review the release SHA and digest changes against the current GitOps head. Refuse stale builds.
+- [x] Render and dry-run manifests, verify schema compatibility and rehearse the update before promoting to production. Let Argo CD reconcile the GitOps commit. Check the running release, dashboard, database, campaign state and pending operations. Preserve approved package pins and budgets.
 - [ ] On failure, stop promotion and restore the previous compatible digest. Drain agent turns before replacing an admission pin unless both versions can coexist safely. Document recovery for incompatible migrations.
 
 **Pass when** a framework change reaches a disposable deployment from reviewed digest pins, a failing build leaves the old release serving and the phase 4 rollback rehearsal succeeds.

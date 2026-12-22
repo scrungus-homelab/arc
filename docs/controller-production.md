@@ -25,15 +25,11 @@ The subscription Job uses the dedicated login, a pinned CLI and a file lock. Nat
 
 ### Workspace migration
 
-The current release still uses inline requests. In `live.py`, the snapshot and
-plan feed `packet` or a grade request. `live_jobs.template` encodes a single
-argument. The native turn launcher decodes it and calls `session.execute`, which
-journals receipts on the subscription profile. Both current product grade
-entrypoints decode the same argument and return a termination message. The
-research-director preview also supports a log frame for larger outputs. Neither
-channel is suitable for private file transfer. The [v1 contract](projects.md#mounted-workspace-v1)
-requires separate input and output mounts. Keep product dispatch paused until
-compatible images, admission, recovery and isolation pass together.
+Production uses [mounted workspaces](projects.md#mounted-workspace-v1).
+The controller sends a manifest digest to each role. Source and artifacts
+travel over authenticated transfer to separate input and output volumes.
+Keep legacy inline images out of mounted campaigns. Product dispatch remains
+paused pending package review, budget decisions and individual approval.
 
 ### Enabling mounted transport
 
@@ -66,16 +62,15 @@ bytes. Database evidence remains available after claim deletion.
 
 ### Candidate evaluator resource controls
 
-These controls require the mounted controller and admission changes. Production
-still runs the earlier controller. A campaign policy can include `resources`
+Production has the mounted controller and admission policies. A campaign policy can include `resources`
 with `cpu_milli` (50–4000), `memory_mib` (96–8192), `scratch_mib` (16–8192
 per scratch volume), `deadline` (1–7200 seconds) and `concurrency` (1).
 CPU defaults are 4000, 8192, 8192, 7200 and 1 respectively. GPU grading
 requires `gpu_count` of 1, a reviewed `vram_mib` estimate of 1–10746, a
 deadline of at most 300 seconds and a priority of low, normal or high.
 Longer GPU work is rejected. Only the controller submits experiments.
-Do not enable `grmEnabled` until the shared namespace, scheduler permissions,
-transfer identity and network isolation have been qualified. GRM releases the
+Production enables `grmEnabled` for reviewed images. Verify the transfer identity,
+shared namespace admission and evaluator socket filter after any change. GRM releases the
 suspended Job. The launcher and worker never receive Kubernetes credentials.
 
 Inspect a proposed override without saving it in the controller environment.
@@ -113,7 +108,7 @@ reservation and campaign ledger before permitting more work. A pause stays in
 force during settlement. If identity or usage cannot be verified, preserve the
 journal and block new inference pending operator reconciliation.
 
-### Session recovery in the mounted candidate
+### Session recovery
 
 Leave routine session renewal to Codex. There is no timer that spends tokens
 to test a login. The dashboard offers **Refresh existing session** only after
@@ -134,4 +129,5 @@ re-enrollment is necessary. An unavailable result allows a manual retry after
 five minutes. A pending journal requires operator review. Keep campaigns
 paused until their existing approval and allowance checks pass. Drain
 `queued` and `submitted` refresh records before rolling back to a version
-without this table. Real subscription renewal remains unqualified.
+without this table. The approved existing-session refresh on 22 December returned account detection
+with empty logs. Recovery from an actual expired session remains unverified.

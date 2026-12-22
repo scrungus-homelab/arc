@@ -76,3 +76,15 @@ attempt ID, file name, SHA-256 and byte count. Unknown names and traversal are
 invalid proposals. The dashboard serves the verified reference, implementation
 delta or evaluation record by campaign and node. It does not serve raw turn
 journals, handoff bytes or arbitrary blobs by digest through this endpoint.
+
+### Mounted evaluator isolation
+
+Ship Linux libseccomp.so.2 with the trusted evaluator. Use
+`arc_lab.controller.mounted.run_grade(key, path, grade)` in its dedicated
+process before opening input or executing candidate code. Custom entrypoints
+must call `mounted.isolate_network()` first. The irreversible filter permits
+local Unix sockets, blocks Internet socket creation and blocks io_uring
+setup. Children inherit it. Missing libraries or unsupported kernels must
+fail closed. Do not pass open network descriptors to the process. Keep
+namespace egress restrictions, credential isolation and read-only inputs.
+Test both positive and negative controls in each pinned product image.

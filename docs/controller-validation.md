@@ -281,3 +281,26 @@ The host's own LAN interface received 403 over the private ingress. The
 tailnet browser read the production dashboard. A separate physical LAN
 client has not been verified. Recheck ingress source-address preservation
 on rollout.
+
+### Mounted CUDA and CPU overlap
+
+On 22 December 2026 a synthetic CPU probe reached the node-local API socket
+despite deny-all egress. It had no service account token. The replacement
+evaluator installs a thread-synchronized socket filter before reading input.
+The CPU check then passed. One low-priority GRM Job (512 MiB requested,
+120-second deadline) moved from suspended to running and completed in
+26 seconds. CPU and GPU measurement windows overlapped. CUDA device writes
+and host readbacks matched the CPU hashes for seeds 7, 42 and 97. Both
+roles checked read-only input, absent credentials and denied IPv4/IPv6
+TCP and UDP sockets. Collection verified the original Job and volume IDs,
+manifest binding and result digest. All four claims were removed.
+
+To repeat with permission, build the synthetic image from the repository root
+using `runner/native/Containerfile.qualification`. Admit its exact digest only
+while testing with no active campaign policies. Feed
+`runner/native/qualify_transport.py` to the scheduler interpreter on stdin
+with arguments `- IMAGE_REF cpu` before authorizing `- IMAGE_REF gpu`.
+The latter dispatches one GPU Job plus its CPU comparison. On interruption
+inspect the printed IDs before cleanup. Never replay an ambiguous submission.
+Remove the qualification pin after collection. This check exercises runtime
+transport and collection. It does not exercise campaign settlement or restart.

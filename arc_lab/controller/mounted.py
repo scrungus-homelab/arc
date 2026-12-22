@@ -1,8 +1,11 @@
 """Mounted operation wire format. This module also runs in offline evaluator images."""
 
 import base64
+import ctypes as c
+import errno
 import json
 import os
+import socket
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -148,8 +151,47 @@ def private_output():
             os.close(duplicate)
 
 
+def isolate_network():
+    """Constrain the dedicated Linux evaluator and descendants before reading input.
+
+    Node-local traffic can escape CNI policy. Keep local IPC for CUDA, reject
+    network sockets and asynchronous socket creation. Require thread sync.
+    """
+    lib = c.CDLL("libseccomp.so.2")
+    lib.seccomp_init.restype = c.c_void_p
+    context = c.c_void_p(lib.seccomp_init(0x7FFF0000))  # SCMP_ACT_ALLOW
+    ws.require(context.value)
+
+    class Comparison(c.Structure):
+        _fields_ = [
+            ("arg", c.c_uint),
+            ("op", c.c_int),
+            ("value", c.c_uint64),
+            ("mask", c.c_uint64),
+        ]
+
+    try:
+        ws.require(lib.seccomp_attr_set(context, 4, 1) == 0)  # CTL_TSYNC
+        domain = Comparison(0, 1, socket.AF_UNIX, 0)  # SCMP_CMP_NE
+        deny = 0x00050000 | errno.EPERM
+        for name in (b"socket", b"socketpair", b"io_uring_setup"):
+            number = lib.seccomp_syscall_resolve_name(name)
+            ws.require(number >= 0)
+            arg = None if name == b"io_uring_setup" else c.byref(domain)
+            ws.require(
+                lib.seccomp_rule_add_array(
+                    context, deny, number, int(arg is not None), arg
+                )
+                == 0
+            )
+        ws.require(lib.seccomp_load(context) == 0)
+    finally:
+        lib.seccomp_release(context)
+
+
 @private_output()
 def run_grade(key, path, grade):
+    isolate_network()
     request = read(key, ("grade",))
     verdict, evidence = grade(single_file(request, path))
     record = dict(
