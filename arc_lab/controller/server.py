@@ -14,7 +14,7 @@ from urllib.parse import parse_qs
 
 import psycopg
 
-from . import capacity, graph, recovery, topology
+from . import capacity, catalog, graph, recovery, topology
 from .control import Coordinator, campaigns, change
 from .storage import connect, digest, encode, migrate
 
@@ -283,7 +283,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if (
             not self.allowed()
-            or self.path not in ("/api", "/research", "/refresh")
+            or self.path not in ("/api", "/research", "/refresh", "/models")
             or self.headers.get_all("Origin")
             != [self.server.origin.split("://")[0] + "://" + self.headers["Host"]]
             or self.headers.get("Content-Type") != "application/json"
@@ -296,7 +296,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(413, {})
             data = json.loads(self.rfile.read(size))
             with connect() as db:
-                if self.path == "/refresh":
+                if self.path == "/models":
+                    if self.server.fixtures or data != {}:
+                        return self.send(403, {})
+                    result = catalog.request(db)
+                elif self.path == "/refresh":
                     if self.server.fixtures or not isinstance(data, dict):
                         return self.send(403, {})
                     result = recovery.request(db, data, self.client_address[0])

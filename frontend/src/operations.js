@@ -8,9 +8,6 @@ export function initialize(callback) {
 }
 export function setOverview(data) {
   overview = data
-  for (const option of byId('models').options) {
-    option.disabled = option.value !== 'subscription-default' && !data?.fixtures
-  }
 }
 
 const byId = (id) => document.getElementById(id)
@@ -34,6 +31,69 @@ function add(parent, tag, text, cls) {
   parent.appendChild(el)
   return el
 }
+let modelLoad
+async function modelOptions(mode, current) {
+  modelLoad?.abort()
+  modelLoad = null
+  const select = form.elements.model,
+    status = byId('model-status')
+  const fixture = mode === 'fixture'
+  const initial = current || (fixture ? 'fixture' : 'subscription-default')
+  const choices = fixture
+    ? [
+        ['CPU only', 'fixture'],
+        ['Offline mastermind and worker', 'native-sandbox'],
+      ]
+    : [['Subscription default', 'subscription-default']]
+  function display(models) {
+    const selected = select.value || initial
+    const options = choices.map(([label, value]) => new Option(label, value))
+    for (const id of models) options.push(new Option(id, id))
+    if (!options.some((o) => o.value === initial))
+      options.push(new Option(initial + ' (saved)', initial))
+    select.replaceChildren(...options)
+    select.value = selected
+  }
+  select.replaceChildren()
+  display([])
+  status.textContent = ''
+  if (fixture) return
+  const policy = 'The model must match the reviewed campaign policy before approval.'
+  status.textContent = 'Loading Codex models…'
+  const load = (modelLoad = new AbortController())
+  const { signal } = load
+  const timer = setTimeout(() => load.abort(), 60000)
+  try {
+    if (overview.fixtures || overview.subscription !== 'configured') throw Error()
+    while (!signal.aborted) {
+      const response = await fetch('/models', {
+        method: 'POST',
+        signal,
+        body: '{}',
+        headers: { 'Content-Type': 'application/json', 'X-ARC-Control': '1' },
+      })
+      if (!response.ok) throw Error()
+      const { models } = await response.json()
+      if (signal.aborted) return
+      if (models === null) {
+        await new Promise((resolve) => setTimeout(resolve, 1500))
+        continue
+      }
+      if (!models.length) throw Error()
+      display(models)
+      status.textContent = policy
+      return
+    }
+  } catch {
+    // The subscription runtime may be busy.
+  } finally {
+    clearTimeout(timer)
+  }
+  if (modelLoad === load)
+    status.textContent = 'Codex models unavailable. Reopen to retry. ' + policy
+}
+dialog.addEventListener('close', () => modelLoad?.abort())
+form.elements.mode.onchange = () => modelOptions(form.elements.mode.value)
 export function edit(action, c = {}) {
   const fields = {
     create: ['name', 'repository', 'mode', 'package', 'objective', 'model', 'turns', 'budget'],
@@ -77,6 +137,7 @@ export function edit(action, c = {}) {
       el.name === 'resources' ? JSON.stringify(values.resources || {}) : (values[el.name] ?? '')
   }
   form.elements.mode.querySelector('[value=fixture]').disabled = !overview.fixtures
+  if (!form.elements.model.disabled) modelOptions(c.mode || values.mode, c.config?.model)
   dialog.showModal()
 }
 

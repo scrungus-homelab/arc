@@ -27,6 +27,36 @@ print(json.dumps(dict(id=2,result=dict(account=dict(type='chatgpt',email='privat
         ) as proc:
             self.assertEqual(renew.account(proc), "account_detected")
 
+    def test_catalog_protocol(self):
+        script = """
+import json,sys
+def read():return json.loads(sys.stdin.readline())
+assert read()['method']=='initialize'
+print(json.dumps(dict(id=1,result={})),flush=True)
+assert read()==dict(method='initialized')
+for number,cursor in [(2,None),(3,"next")]:
+    params=dict(includeHidden=False)
+    if cursor: params.update(cursor=cursor)
+    assert read()==dict(id=number,method='model/list',params=params)
+    data=[dict(model="demo",displayName="private"),dict(model="hidden",hidden=True),
+          dict(model="--flag"),dict(model="extra"+str(number))]
+    print(json.dumps(dict(id=number,result=dict(data=data,nextCursor=None if cursor else "next"))),flush=True)
+"""
+        with subprocess.Popen(
+            [sys.executable, "-c", script],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+        ) as proc:
+            self.assertEqual(
+                renew._read(proc, catalog=True), ["demo", "extra2", "extra3"]
+            )
+        for result in ["login_required", ["a" * 64] * 64]:
+            with patch.object(renew, "run", return_value=result):
+                self.assertEqual(
+                    json.loads(renew.model_report("key")),
+                    dict(binding="key", models=[]),
+                )
+
     def test_no_replay_or_leak(self):
         with (
             tempfile.TemporaryDirectory() as tmp,

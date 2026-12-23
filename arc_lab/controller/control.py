@@ -513,10 +513,10 @@ class Coordinator:
             )
 
     def tick(self):
-        from . import recovery
+        from . import catalog, recovery
 
         try:
-            recovering = recovery.tick(self)
+            recovering = recovery.tick(self) or catalog.tick(self)
         except OSError:
             recovering = True
         outstanding = self.db.execute(

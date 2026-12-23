@@ -29,6 +29,11 @@ test('live-mode eligibility, confirmations, telemetry recovery and immutable cur
       return route.abort()
     }
     if (r.method() === 'POST') {
+      if (url.pathname === '/models') {
+        assert.equal(r.headers()['x-arc-control'], '1')
+        assert.deepEqual(r.postDataJSON(), {})
+        return route.fulfill({ json: { models: ['demo', 'extra'] } })
+      }
       calls.push({
         path: url.pathname,
         body: r.postDataJSON(),
@@ -72,6 +77,10 @@ test('live-mode eligibility, confirmations, telemetry recovery and immutable cur
   await refresh()
   await action('Resume', 'resume')
   await button('Configure').click()
+  const model = p.locator('select[name=model]')
+  await model.locator('option[value=extra]').waitFor({ state: 'attached' })
+  assert.equal(await model.inputValue(), campaign.config.model)
+  await model.selectOption('extra')
   const input = p.locator('#controls [name=resources]')
   await input.fill('{"cpu":3}')
   await p.fill('#controls input[name=reason]', 'Testing')
@@ -81,6 +90,7 @@ test('live-mode eligibility, confirmations, telemetry recovery and immutable cur
   p.once('dialog', (dialog) => dialog.accept())
   await p.click('#confirm')
   await p.locator('#editor').waitFor({ state: 'hidden' })
+  assert.equal(calls.at(-1).body.model, 'extra')
   assert.deepEqual(calls.at(-1).body.resources, { cpu: 3 })
   assert.equal(calls.at(-1).body.revision, 5)
   campaign.desired = 'running'

@@ -12,7 +12,7 @@ from pathlib import Path
 from . import session, subscription
 
 
-def _read(process, *, quota=False):
+def _read(process, *, quota=False, catalog=False):
     deadline = time.monotonic() + (5 if quota else 35)
     buf = b""
 
@@ -42,6 +42,23 @@ def _read(process, *, quota=False):
     )
     receive(1)
     send(method="initialized")
+    if catalog:
+        models = {}
+        params = {"includeHidden": False}
+        for number in range(2, 22):
+            send(id=number, method="model/list", params=params)
+            page = receive(number)
+            for entry in page["data"]:
+                slug = entry.get("model")
+                if not entry.get("hidden") and valid_model(slug):
+                    models[slug] = None
+            cursor = page.get("nextCursor")
+            if cursor is None:
+                return list(models)
+            if not isinstance(cursor, str) or not cursor:
+                raise ValueError
+            params["cursor"] = cursor
+        raise ValueError
     if quota:
         send(id=2, method="account/rateLimits/read", params={})
         return receive(2)["rateLimits"]
@@ -94,7 +111,13 @@ def sample_weekly():
         return None
 
 
-def run(key):
+def valid_model(slug):
+    return isinstance(slug, str) and bool(
+        re.fullmatch("[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}", slug)
+    )
+
+
+def run(key, *, catalog=False):
     if not re.fullmatch("[0-9a-f]{64}", key):
         raise ValueError
     root = session.PROFILE.parent / "turns"
@@ -110,8 +133,9 @@ def run(key):
             return "unavailable"
         Path(session.ENV["TMPDIR"]).mkdir(mode=0o700, exist_ok=True)
         # A replacement Pod cannot repeat even a partially completed refresh.
-        (root / ("renew-" + key)).touch(mode=0o600, exist_ok=False)
-        session.sync_directory(root)
+        if not catalog:
+            (root / ("renew-" + key)).touch(mode=0o600, exist_ok=False)
+            session.sync_directory(root)
         with subprocess.Popen(
             [str(session.CLI), "-c", 'forced_login_method="chatgpt"', "app-server"],
             cwd=session.ENV["TMPDIR"],
@@ -121,13 +145,25 @@ def run(key):
             stderr=subprocess.DEVNULL,
         ) as process:
             try:
-                return account(process)
+                return _read(process, catalog=True) if catalog else account(process)
             finally:
                 process.terminate()
                 try:
                     process.wait(3)
                 except subprocess.TimeoutExpired:
                     process.kill()
+
+
+def model_report(key):
+    try:
+        models = run(key, catalog=True)
+        if isinstance(models, list) and models:
+            frame = session.encode(dict(binding=key, models=models))
+            if len(frame) <= 4096:
+                return frame
+    except Exception:
+        pass
+    return session.encode(dict(binding=key, models=[]))
 
 
 def report(key):

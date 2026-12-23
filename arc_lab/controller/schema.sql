@@ -293,3 +293,12 @@ SELECT w.campaign,t.operation,t.role,t.investigation,t.requested_model,t.effort,
 FROM arc_turn t JOIN arc_work w USING(operation)
 LEFT JOIN arc_usage u ON u.campaign=w.campaign AND u.operation=t.operation::text||':'||t.role
 WHERE t.slot='subscription';
+
+CREATE TABLE IF NOT EXISTS arc_catalog (
+    singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
+    image text NOT NULL,
+    operation uuid NOT NULL,
+    uid text,
+    models text[],
+    updated timestamptz NOT NULL DEFAULT now()
+);

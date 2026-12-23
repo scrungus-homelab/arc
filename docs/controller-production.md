@@ -14,6 +14,22 @@ The [research director](research-director.md) supports multi-file candidates. Ea
 
 The subscription Job uses the dedicated login, a pinned CLI and a file lock. Native shell commands use Bubblewrap. The outer agent container needs user namespaces, unmasked procfs and scoped seccomp and AppArmor exceptions. Admission checks the workload. Egress is limited to cluster DNS and an HTTPS tunnel for the approved provider hosts. Only the controller has product SSH keys. Evaluation Jobs have neither network access nor a login. Database containers use the enforced runtime profile.
 
+## Dashboard model catalog
+
+Release the controller and subscription runtime together with admission for
+`models-v1` under the same confined profile as `refresh-v1`. Opening a
+subscription editor sends an origin-checked `POST /models` with an empty
+JSON object. On a cache miss the scheduler starts one bounded lookup Job
+when the subscription is idle. New reservations wait while it owns the profile.
+The launcher calls Codex `model/list` without starting a turn or requesting
+token renewal. Only validated model IDs and a Job binding leave the runtime.
+
+The cache is shared across editors for 15 minutes per image. Busy or failed
+lookups return an empty list for 30 seconds. Reopen the editor after the
+runtime is idle. The saved value and subscription default remain available.
+Check the reviewed model and effort before changing a campaign. Resource
+validation and approval still enforce the reviewed policy.
+
 ## Evidence and limitations
 
 - An approved two-turn synthetic trial in a separate schema completed in Kubernetes with 22,693 reported tokens, one isolated evaluation and a disposable research branch update. An earlier attempt without a verifiable receipt remains permanently unknown. Operator approval released that synthetic reservation. No product ledger was charged.

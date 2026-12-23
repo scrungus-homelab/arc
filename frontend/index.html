@@ -94,12 +94,10 @@
         >
         <label>Reviewed package commit<input name="package" minlength="40" maxlength="40" /></label>
         <label>Objective<textarea name="objective" required maxlength="2000"></textarea></label>
-        <label>Model<input name="model" list="models" required /></label>
-        <datalist id="models">
-          <option value="subscription-default">Subscription default</option>
-          <option value="fixture">CPU only</option>
-          <option value="native-sandbox">Offline mastermind and worker</option>
-        </datalist>
+        <label
+          >Model<select name="model" required aria-describedby="model-status"></select>
+          <small id="model-status" role="status"></small
+        ></label>
         <label
           >Trials per approval<input
             name="turns"

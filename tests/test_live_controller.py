@@ -528,6 +528,37 @@ class Research(unittest.TestCase):
                     self.control.campaigns(self.db)[0]["desired"], "paused"
                 )
 
+    def test_model_catalog(self):
+        from arc_lab.controller import catalog
+
+        with patch.dict(os.environ, ARC_WORKSPACE_TRANSPORT="mounted-v1"):
+            self.assertIsNone(catalog.request(self.db)["models"])
+            self.assertTrue(catalog.tick(self.leader))
+            self.assertIsNone(catalog.request(self.db)["models"])
+            (job,) = self.runtime.sent
+            key = job["metadata"]["annotations"]["arc.io/spec"]
+            agent = job["spec"]["template"]["spec"]["containers"][0]
+            self.assertEqual(agent["args"], ["models-v1", key])
+            self.assertNotIn("procMount", agent["securityContext"])
+            result = dict(binding=key, models=["demo", "extra"], private="discard")
+            with patch.object(
+                self.runtime, "observe", return_value=("completed", "uid", result)
+            ):
+                self.assertFalse(catalog.tick(self.leader))
+            self.assertEqual(catalog.request(self.db), dict(models=["demo", "extra"]))
+            self.assertFalse(catalog.tick(self.leader))
+            self.assertIsNone(self.work())
+            self.db.execute(
+                "UPDATE arc_catalog SET updated=now()-interval '16 minutes'"
+            )
+            self.assertIsNone(catalog.request(self.db)["models"])
+            self.assertTrue(catalog.tick(self.leader))
+            with patch.object(
+                self.runtime, "observe", return_value=("completed", "uid", result)
+            ):
+                self.assertFalse(catalog.tick(self.leader))
+            self.assertEqual(catalog.request(self.db), dict(models=[]))
+
     def test_refresh_request_is_fenced(self):
         from uuid import uuid4
 
