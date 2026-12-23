@@ -14,7 +14,7 @@ const receipt="a".repeat(64);
 const nodes=[
   {id:1,title:"First theory",kind:"hypothesis",confidence:"speculation",body:"<img src=x>",status:"open"},
   {id:2,title:"Negative result",kind:"evaluation",confidence:"measured",body:'{"incumbent":1416,"candidate":125}',evidence:[receipt],
-    metadata:{report:"kept"},operation:"op-2"},
+    invocations:[{role:'worker',requested_model:'astra',effort:'low',state:'finished',updated:1,tokens:9,input_tokens:8,output_tokens:1,telemetry:{weekly_before:{used:21},weekly_after:{used:22},weekly_points:1}}],metadata:{report:"kept"},operation:"op-2"},
 ];
 const growth=[
   {kind:"acceptance",id:2,title:"Accepted revision",body:"a".repeat(40)},
@@ -59,7 +59,7 @@ test("research graph, isolation, pagination and authenticated operator actions",
     }
     const query=Object.fromEntries(searchParams);
     reads.push(query);
-    const data={objective:query.campaign+" objective",usage:{
+    const data={profiles:[{role:'worker',model:'astra',effort:'low',tasks:2,attempts:3,failed:1,finished:2,unresolved:0,tokens:900,passed:1,evaluated:1,samples:2,points:0}],objective:query.campaign+" objective",usage:{
       tokens:10,budget:20,synthetic:query.campaign==="Alpha",cpu_ns:4000000000,wall_ms:null,cpu_samples:2,missing_cpu:3},
       growth:query.campaign==="Alpha"?growth:undefined,summary:"Summary",
       nodes:query.before?[nodes[1]]:nodes,edges,
@@ -129,6 +129,7 @@ test("research graph, isolation, pagination and authenticated operator actions",
   assert.equal((await page.$$("#history .event")).length,3);
   await click("#history .event");
   await wait("#record a");
+  assert.match(await content("#record .invocation"),/astra.*low.*8 in.*1 out.*21% → 22%.*1 pp/);
   assert.deepEqual((await page.locator("#record table tbody td").allTextContents()).slice(-3),["1416","125","-1291"]);
   await click("#record > button");
   await page.locator("#record h2").filter({hasText:"First theory"}).waitFor();
@@ -224,6 +225,10 @@ test("research graph, isolation, pagination and authenticated operator actions",
   assert.match(await content("#usage"),/Tokens/);
   assert.doesNotMatch(await content("#usage"),/test units|synthetic/i);
   assert.match(await content("#history"),/No progress history/);
+  await click(".modelAnalytics summary");
+  assert.match(await content(".modelAnalytics thead"),/worker · low.*astra/);
+  assert.ok(await page.locator(".modelAnalytics .scroll").evaluate(el=>el.scrollWidth<=el.clientWidth));
+  assert.deepEqual(await page.locator(".modelAnalytics tbody td").allTextContents(),["2","3","2 / 1 / 0","1.5","900","450","1 / 1","900","—","0","2 / 3","—"]);
   await click("#atlas .pager button:last-child");
   assert.equal((await page.$$("#atlas path.lit")).length,5);
   await click('#atlas g[data-id="8"]');
