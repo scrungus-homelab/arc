@@ -138,7 +138,7 @@ export function createRenderer(canvas: HTMLCanvasElement, onMode?: (mode: string
     const moving = graph.nodes.length > 1 && !paused && drag === null && now >= hold
     if (moving) {
       drift += dt
-      camera.yaw += dt * 0.043
+      camera.yaw += dt * 0.065
       camera.pitch += dt * 0.014 * Math.cos(drift * 0.13)
     }
     const target = overlay ?? canvas
