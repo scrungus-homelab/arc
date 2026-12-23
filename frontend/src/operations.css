@@ -520,3 +520,60 @@ dialog:is(#input, #editor)::backdrop {
     flex-wrap: wrap;
   }
 }
+
+#history .modelAnalytics small,
+#record .invocation small {
+  display: block;
+  margin: 6px 0;
+  line-height: 1.5;
+}
+#record .invocation {
+  border-left: 2px solid currentColor;
+  padding: 4px 12px;
+  margin: 12px 0;
+  overflow-wrap: anywhere;
+}
+#history .modelAnalytics td {
+  font-variant-numeric: tabular-nums;
+}
+
+#history .modelAnalytics :is(td, th) {
+  padding: 5px 12px;
+  text-align: right;
+}
+#history .modelAnalytics th:first-child {
+  position: sticky;
+  left: 0;
+  text-align: left;
+  background: #121416;
+  white-space: normal;
+  min-width: 116px;
+}
+#history .modelAnalytics thead th {
+  color: #a9dac2;
+}
+#history .modelAnalytics tbody th {
+  font-weight: 400;
+  color: #b8bcc0;
+}
+#history .modelAnalytics table {
+  min-width: 0;
+}
+#history .modelAnalytics th {
+  position: static;
+  text-transform: none;
+  letter-spacing: normal;
+}
+#history .modelAnalytics th:first-child {
+  width: 36%;
+  z-index: 2;
+}
+@media (max-width: 760px) {
+  #history .modelAnalytics :is(th, td) {
+    padding: 4px 6px;
+  }
+  #history .modelAnalytics th:first-child {
+    width: 44%;
+    max-width: 134px;
+  }
+}

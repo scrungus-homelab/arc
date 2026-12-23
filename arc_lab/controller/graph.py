@@ -6,7 +6,7 @@ import uuid
 
 from psycopg.types.json import Jsonb
 
-from . import recall
+from . import analytics, recall
 from .storage import audit, digest, encode, store
 
 
@@ -314,6 +314,7 @@ def view(
     ).fetchone()
     extra = {}
     if dashboard:
+        extra["profiles"] = analytics.profiles(db, campaign)
         # Turn settlement timestamps are reliable only for native work.
         # Count each receipt once regardless of the number of graph nodes.
         extra["week"] = db.execute(
@@ -347,6 +348,7 @@ def view(
         # Keep published artifacts reachable across search and page boundaries.
         operations = list({row["operation"] for row in rows if row["operation"]})
         if operations:
+            analytics.attach(db, campaign, operations, rows)
             related = {}
             for ref in db.execute(
                 """SELECT id,operation,kind FROM arc_node

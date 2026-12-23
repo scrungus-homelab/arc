@@ -5,6 +5,7 @@ import fcntl
 import hashlib
 import json
 import os
+import re
 import resource
 import signal
 import stat
@@ -418,6 +419,37 @@ def provider_status(message):
     return "unknown"
 
 
+def telemetry(events, start, end):
+    # Only structured CLI envelopes. Error events are not proof of a retry.
+    stats = dict(weekly_before=start, weekly_after=end)
+    if (
+        start
+        and end
+        and start["reset"] == end["reset"]
+        and end["used"] >= start["used"]
+    ):
+        stats["weekly_points"] = end["used"] - start["used"]
+    if events:
+        errors = [e for e in events if e.get("type") == "error"]
+        stats["error_events"] = len(errors)
+        stats["reconnects"] = sum(
+            bool(
+                re.match(r"reconnecting\.{0,3}\s+\d+/\d+", str(e.get("message")), re.I)
+            )
+            for e in errors
+        )
+        models = {
+            e["model"]
+            for e in events
+            if e.get("type") in ("thread.started", "turn.started", "turn.completed")
+            and isinstance(e.get("model"), str)
+            and re.fullmatch(r"[A-Za-z0-9._-]{1,80}", e["model"])
+        }
+        if len(models) == 1:
+            stats["reported_model"] = models.pop()
+    return stats
+
+
 def result(events, code, files):
     log = [
         e["item"]
@@ -479,6 +511,9 @@ def result(events, code, files):
         output_tokens=usage[1],
         receipt=hashlib.sha256(receipt["thread"].encode()).hexdigest(),
     )
+    for key in ("cached_input_tokens", "reasoning_output_tokens"):
+        if key in receipt["usage"]:
+            record[key] = receipt["usage"][key]
     if code:
         return record
     reports = [
@@ -615,6 +650,9 @@ def execute(spec, *, mounted_key=None):
         stage(files)
         if mounted_key:
             scratch_git()
+        from .renew import sample_weekly
+
+        weekly_start = sample_weekly()
         save(pending, key)
         start = time.monotonic_ns()
         before = resource.getrusage(resource.RUSAGE_CHILDREN)
@@ -654,8 +692,21 @@ def execute(spec, *, mounted_key=None):
             ),
         )
         record["wall_ms"] = elapsed // 1000000
+        record["telemetry"] = dict(
+            requested_model=spec["model"],
+            effort=spec["effort"],
+            **telemetry(events, weekly_start, None),
+        )
         if record["state"] != "unknown":
+            # Seal the charge before any optional network I/O. Replay after
+            # interruption returns this receipt with an absent second sample.
             save(target, record)
+        weekly_end = sample_weekly()
+        if weekly_end:
+            record["telemetry"].update(telemetry(events, weekly_start, weekly_end))
+        if record["state"] != "unknown":
+            if weekly_end:
+                save(target, record)
             pending.unlink()
             sync_directory(root)
         return record

@@ -267,7 +267,7 @@ async function loadResearch(q = '', cursors = [''], node = null, message = '', b
       if (data.objective) show('objective', data.objective)
       show('abstract', describe(data.summary || ''))
       byId('digest').hidden = !data.summary
-      renderHistory(data.usage || {}, data.growth || [], data.week || [])
+      renderHistory(data.usage || {}, data.growth || [], data.week || [], data.profiles || [])
       options(
         'phase',
         data.frontier.map((n) => n.status),
@@ -403,6 +403,7 @@ function renderRecord(id, data, cursors = [''], visibleNodes = data.nodes) {
       .join(' · '),
   )
   if (n.operation) add(panel, 'small', 'Operation · ' + n.operation)
+  for (const turn of n.invocations || []) invocation(panel, turn)
   if (n.kind === 'evaluation') compareMeasurements(panel, n)
   else if (n.body) add(panel, 'div', n.body, 'prose')
   add(panel, 'h3', 'Evidence')
@@ -701,7 +702,113 @@ function performanceLabel(row) {
     return ''
   }
 }
-function renderHistory(usage, rows, week) {
+function modelAnalytics(root, profiles) {
+  if (!profiles.length) return
+  const panel = add(root, 'details', undefined, 'modelAnalytics')
+  add(
+    panel,
+    'summary',
+    'Model analytics · ' + fmt(profiles.reduce((s, r) => s + r.attempts, 0)) + ' settled attempts',
+  )
+  add(
+    panel,
+    'small',
+    'Requested settings · campaign lifetime. Worker attempts are grouped by investigation. Mixed settings stay separate. Each mastermind decision stands alone.',
+  )
+  const wrap = add(panel, 'div', undefined, 'scroll')
+  wrap.tabIndex = 0
+  const table = add(wrap, 'table')
+  add(table, 'caption', 'Cost across attempts, including failures')
+  const head = add(add(table, 'thead'), 'tr')
+  add(head, 'th', 'Requested profile')
+  for (const r of profiles) {
+    const title = add(head, 'th', r.role + ' · ' + (r.effort ?? '—'))
+    add(title, 'small', r.model ?? 'unknown')
+  }
+  const body = add(table, 'tbody')
+  const ratio = (n, d) => (d && n != null ? fmt(Math.round((n / d) * 100) / 100) : '—')
+  function metric(label, read, workerOnly = false) {
+    const row = add(body, 'tr')
+    add(row, 'th', label).scope = 'row'
+    for (const r of profiles) add(row, 'td', workerOnly && r.role !== 'worker' ? '—' : read(r))
+  }
+  metric('Tasks', (r) => fmt(r.tasks))
+  metric('Attempts', (r) => fmt(r.attempts))
+  metric('Finished / failed / unknown', (r) => [r.finished, r.failed, r.unresolved].join(' / '))
+  metric('Attempts per task', (r) => ratio(r.attempts, r.tasks))
+  metric('Tokens', (r) => (r.tokens == null ? '—' : fmt(r.tokens) + (r.missing ? '*' : '')))
+  metric('Tokens per task', (r) => ratio(r.missing ? null : r.tokens, r.tasks))
+  metric('Passed / evaluated', (r) => r.passed + ' / ' + r.evaluated, true)
+  metric('Tokens per pass', (r) => ratio(r.missing ? null : r.tokens, r.passed), true)
+  metric('With planning per pass', (r) => ratio(r.combined_tokens, r.passed), true)
+  metric('Weekly Δ (pp)', (r) => r.points ?? '—')
+  metric('Quota samples', (r) => r.samples + ' / ' + r.attempts)
+  metric('Observed reconnects', (r) => r.reconnects ?? '—')
+  add(
+    panel,
+    'small',
+    'Tokens per pass divides all worker tokens, including retries and ungraded work, by investigations with an independent pass. With planning adds the mastermind costs of those same attempts. * Partial usage disables cost ratios. Task difficulty and evaluation coverage vary.',
+  )
+  add(
+    panel,
+    'small',
+    'Weekly Δ sums observed changes in shared account usage in percentage points. Rounded samples can include other clients. Zero movement does not imply free inference.',
+  )
+}
+
+function invocation(panel, turn) {
+  const t = turn.telemetry || {}
+  const box = add(panel, 'div', undefined, 'invocation')
+  add(
+    box,
+    'b',
+    turn.role +
+      ' · ' +
+      turn.state +
+      ' · ' +
+      (turn.requested_model ?? 'unknown') +
+      ' / ' +
+      (turn.effort ?? '—'),
+  )
+  add(
+    box,
+    'small',
+    'Reported model · ' +
+      (t.reported_model ?? 'unavailable') +
+      ' · ' +
+      new Date(turn.updated).toLocaleString(),
+  )
+  const stats = []
+  for (const [k, label] of [
+    ['input_tokens', 'in'],
+    ['cached_input_tokens', 'cached'],
+    ['output_tokens', 'out'],
+    ['reasoning_output_tokens', 'reasoning'],
+  ])
+    if (turn[k] != null) stats.push(fmt(turn[k]) + ' ' + label)
+  if (turn.tokens == null) stats.push('No metered receipt')
+  if (turn.wall_ms != null) stats.push(duration(turn.wall_ms) + ' wall')
+  if (turn.cpu_ns != null) stats.push(cpu(turn.cpu_ns) + ' CPU')
+  if (t.reconnects != null) stats.push(t.reconnects + ' reconnects')
+  if (t.error_events != null) stats.push(t.error_events + ' error events')
+  if (turn.provider_status) stats.push(turn.provider_status)
+  add(box, 'small', stats.join(' · '))
+  const pct = (w) => (w == null ? '—' : w.used + '%')
+  add(
+    box,
+    'small',
+    'Shared weekly usage · ' +
+      pct(t.weekly_before) +
+      ' → ' +
+      pct(t.weekly_after) +
+      (t.weekly_points == null ? ' · Δ unavailable' : ' · +' + t.weekly_points + ' pp'),
+  )
+  if (turn.investigation)
+    add(box, 'button', 'Investigation #' + turn.investigation).onclick = () =>
+      inspect(turn.investigation)
+}
+
+function renderHistory(usage, rows, week, profiles) {
   const units = usage.synthetic === true ? 'test units' : 'tokens'
   const total = (n) => (Number.isFinite(n) ? fmt(n) : 'Unknown')
   const cpu = (n) => duration(n == null ? null : n / 1e6)
@@ -729,6 +836,7 @@ function renderHistory(usage, rows, week) {
     )
   const root = byId('history')
   root.replaceChildren()
+  if (!usage.synthetic) modelAnalytics(root, profiles)
   if (week?.length && usage.synthetic !== true) {
     const panel = add(root, 'details')
     const sum = (key) => week.reduce((n, r) => n + r[key], 0)
