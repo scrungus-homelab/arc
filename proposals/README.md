@@ -10,6 +10,7 @@ Use this directory for design decisions that need review before implementation. 
 | 0002 | [Curated campaign knowledge with pluggable backends](0002-campaign-knowledge.md) | Proposed | Share worker observations within a campaign, curate claims through pluggable backends and explore optional deterministic replay. |
 | 0003 | [Concurrent autonomous research](0003-concurrent-research.md) | Proposed | Keep one mastermind per campaign and let independent workers and evaluators progress without waiting for a whole round. |
 | 0004 | [Agent-directed context and persistent working memory](0004-agent-directed-context.md) | Proposed | Give both roles interactive MCP tools and optional notes, starting with same-turn research retrieval. |
+| 0006 | [Multi-tenancy with independently editable ARC deployments](0006-multi-tenancy.md) | Proposed | Route arc.lab by login to the admin on main or a regular user on their own branch in the same cluster. |
 
 ## Archive
 
