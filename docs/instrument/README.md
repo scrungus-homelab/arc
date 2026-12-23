@@ -8,7 +8,7 @@ The Kubernetes controller serves a campaign workspace at its existing private ro
 
 ## Operator guide
 
-Select a campaign on the left to inspect its budget, blockers and actions. Copy the address to bookmark it. The controller reports both desired and actual state. A completed campaign can still show an overage. The list measures consumption against the smaller of its budget and its effective ceiling. The inspector shows the authored budget alongside the cap. Unknown receipts and historical waivers remain visible.
+Select a campaign on the left to inspect its budget, blockers and actions. Copy the address to bookmark it. The controller reports both desired and actual state. A completed campaign can still show an overage. The list measures consumption against the smaller of its budget and its effective ceiling. The inspector, research view and budget editor use that same limit. A paused campaign shows its remaining allowance or overage, two-turn reservation and any shortfall. Compare .arc with main checks the registered revision against main without changing the research branch or activating a package. Unknown receipts and historical waivers remain visible.
 
 Expand the inspector sections for Git comparisons, benchmark evidence and resource details. Choose **Research** for the full record browser, provenance, human input and investigation controls. Use **Trials ledger** for receipts and **Operator history** for change records. The trial filter applies to the current page. Expand a digest to copy it. Hover or focus telemetry for details. On narrow screens the panels stack and the ledger scrolls horizontally.
 

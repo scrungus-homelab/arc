@@ -6,6 +6,12 @@ description: "Turn an open question into a sequence of experiments with clear li
 
 A **campaign** keeps the objective, evidence and resource limits for one line of research. An **investigation** tackles one question within it. Some investigations produce code. Others produce observations that change which experiment is worth running.
 
+## Check whether a campaign can start
+
+The dashboard uses the lower of the campaign budget and any reviewed spending ceiling. The remaining allowance must cover two turns, one for planning and one for a worker. If spending has already exceeded the limit, the displayed shortfall includes the overage. Changing the budget cannot override a reviewed ceiling.
+
+Select **Compare .arc with main** to check for incoming package changes. The comparison uses the registered package revision. A research branch may still need to integrate product changes even when the package is current. Checking the files leaves the campaign and its approvals unchanged.
+
 ## Choose a model
 
 In **New campaign** or **Configure**, open **Model** to choose from the models Codex lists for the subscription. **Subscription default** lets Codex choose. A saved model stays selected even if the list is unavailable. Reopen the dialog to retry.

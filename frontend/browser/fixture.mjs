@@ -213,6 +213,8 @@ export async function serve() {
     )
     res.setHeader('Content-Type', 'application/json')
     res.setHeader('Cache-Control', 'no-store')
+    if (req.method === 'POST' && pathname === '/models' && req.headers['x-arc-control'] === '1')
+      return res.end(JSON.stringify({ models: ['demo'] }))
     if (req.method !== 'GET') {
       state.writes.push(pathname)
       return res.writeHead(405).end('{}')

@@ -107,3 +107,55 @@ test('live-mode eligibility, confirmations, telemetry recovery and immutable cur
   assert.deepEqual(errors, [])
   assert.deepEqual(fixture.state.writes, [])
 })
+
+test('reviewed limit, start checks and package comparison', async (t) => {
+  const fixture = await serve()
+  t.after(fixture.close)
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const p = await browser.newPage()
+  p.setDefaultTimeout(6000)
+  const c = fixture.state.api.campaigns[3]
+  c.ceiling = 630000
+  c.eligible = false
+  c.admission = { issues: ['Set model in Configure.'], remaining: 10000, required: 160000 }
+  c.upstream.package_changed = true
+  let ahead = true
+  await p.route('**/package-review', (route) => {
+    assert.deepEqual(route.request().postDataJSON(), { name: c.name })
+    assert.equal(route.request().headers()['x-arc-control'], '1')
+    return route.fulfill({
+      json: {
+        main: 'a'.repeat(40),
+        package: c.package,
+        relation: ahead ? 'ahead' : 'behind',
+        different: 1,
+        paths: ahead ? [] : ['.arc/example.py'],
+        total: ahead ? 0 : 1,
+      },
+    })
+  })
+  await p.goto(fixture.url + '/?campaign=' + c.name)
+  const details = p.locator('.inspector')
+  await details.getByText('Set model in Configure.').waitFor()
+  const text = await details.innerText()
+  assert.match(text, /620,000 \/ 630,000/)
+  assert.match(text, /10,000 tokens/)
+  assert.match(text, /160,000 required/)
+  assert.match(text, /150,000 tokens/)
+  assert.doesNotMatch(text, /1,000,000/)
+  const compare = details.getByRole('button', { name: 'Compare .arc with main' })
+  await compare.click()
+  await details.getByText(/ahead of main/).waitFor()
+  ahead = false
+  await compare.click()
+  await details.getByText('.arc/example.py').waitFor()
+  await details.getByRole('button', { name: 'Change budget' }).click()
+  const budget = p.locator('input[name=budget]')
+  assert.equal(await budget.inputValue(), '630000')
+  assert.equal(await budget.getAttribute('max'), '630000')
+  assert.doesNotMatch(await p.locator('#context').innerText(), /1,000,000/)
+  await budget.fill('630001')
+  assert.equal(await budget.evaluate((el) => el.validity.rangeOverflow), true)
+  assert.deepEqual(fixture.state.writes, [])
+})

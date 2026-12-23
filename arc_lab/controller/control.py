@@ -17,14 +17,20 @@ MAX = 2**53 - 1
 def campaigns(db):
     rows = db.execute(f"SELECT {VISIBLE} FROM arc_campaign ORDER BY name").fetchall()
     demos = {
-        r["campaign"]
-        for r in db.execute("""SELECT DISTINCT campaign FROM arc_usage
+        r["campaign"] for r in db.execute("""SELECT DISTINCT campaign FROM arc_usage
             WHERE receipt->>'synthetic'='true'""")
     }
     for row in rows:
         row["synthetic"] = row["name"] in demos
         if row["mode"] == "subscription":
-            row["eligible"] = live.ready(row)
+            policy, checks = live.admission(row)
+            if row["desired"] == "paused" and active(db, row["name"]):
+                checks["issues"].append(
+                    "An outstanding operation must finish or be reconciled."
+                )
+                checks["eligible"] = False
+            row["eligible"] = checks.pop("eligible")
+            row["admission"] = checks
             row["proposal"] = db.execute(
                 """SELECT action,changes->>'research' AS research,changes->>'url' AS url,
                           created FROM arc_audit WHERE campaign=%s AND source='cli'
@@ -44,15 +50,10 @@ def campaigns(db):
             row["upstream"] = db.execute(
                 "SELECT * FROM arc_upstream WHERE campaign=%s", (row["name"],)
             ).fetchone()
-            try:
-                policy = live.policy(row)
-                if "resource_ceiling" in policy:
-                    row["capacity"] = dict(
-                        ceiling=policy["resource_ceiling"],
-                        effective=policy["resources"],
-                    )
-            except (ValueError, TypeError, KeyError):
-                pass
+            if policy and "resource_ceiling" in policy:
+                row["capacity"] = dict(
+                    ceiling=policy["resource_ceiling"], effective=policy["resources"]
+                )
             row["key_registered"] = live.registration(row["name"], row["repository"])
     return rows
 
@@ -146,6 +147,10 @@ def change(db, data, source, fixtures=False):
                 if action == "budget":
                     if amount(data) < row["spent"]:
                         raise ValueError("budget below known usage")
+                    if row["ceiling"] is not None and amount(data) > row["ceiling"]:
+                        raise ValueError(
+                            "Increase the reviewed allowance before raising this limit"
+                        )
                     row["budget"] = amount(data)
                 else:
                     previous = row["config"].get("resources", {})

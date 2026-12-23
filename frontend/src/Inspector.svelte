@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Campaign, Gpu } from './types'
-  import { status as campaignStatus } from './metrics'
+  import PackageReview from './PackageReview.svelte'
+  import { status as campaignStatus, usage } from './metrics'
   import './inspector.css'
 
   let {
@@ -32,7 +33,9 @@
   let canStart = $derived(
     c.desired === 'paused' && !blocked && ((c.mode === 'fixture' && fixtures) || c.eligible),
   )
-  let limit = $derived(c.budget == null ? null : Math.min(c.ceiling ?? c.budget, c.budget))
+  let spend = $derived(usage(c))
+  let remaining = $derived(spend.limit == null || c.spent == null ? null : spend.limit - c.spent)
+  let required = $derived(c.admission?.required)
   let jobs = $derived(gpu.filter((job) => job.campaign === c.name))
   let history = $derived(Object.entries(c.history_counts ?? {}))
   let resources = $derived(Object.entries(c.capacity?.effective ?? {}))
@@ -77,22 +80,21 @@
       <dl class="allowance">
         <div>
           <dt>{testUnits ? 'Test units' : 'Token consumption'} &amp; allowance</dt>
-          <dd class={{ over: c.spent != null && limit != null && c.spent > limit }}>
-            {c.spent == null ? '—' : fmt(c.spent)} / {c.budget == null ? '—' : fmt(c.budget)}
-            {#if c.spent != null && c.budget != null && c.budget > 0}({(
-                (100 * c.spent) /
-                c.budget
-              ).toFixed(1)}%){/if}
+          <dd class={{ over: spend.excess > 0 }}>
+            {c.spent == null ? '—' : fmt(c.spent)} / {spend.limit == null ? '—' : fmt(spend.limit)}
+            {#if spend.label}({spend.label}){/if}
           </dd>
+          {#if c.ceiling != null && c.ceiling < c.budget}<small>
+              Reviewed allowance limits this campaign. Raising it requires a separate review.
+            </small>{/if}
         </div>
         <div>
-          <dt>Effective limits &amp; exceptions</dt>
-          <dd>
-            Cap {limit == null ? '—' : fmt(limit)} · {countLabel(
-              c.unknowns ?? 0,
-              'unknown receipt',
-            )} · {countLabel(c.waived_unknowns ?? 0, 'historical waiver')}
+          <dt>{remaining != null && remaining < 0 ? 'Over limit' : 'Remaining'}</dt>
+          <dd class={{ over: spend.excess > 0 }}>
+            {remaining == null ? '—' : fmt(Math.abs(remaining))}
+            {testUnits ? 'units' : 'tokens'}
           </dd>
+          {#if live && required != null}<small>{fmt(required)} required for two turns</small>{/if}
         </div>
       </dl>
 
@@ -239,13 +241,36 @@
         <h3>Execution restrictions &amp; warnings</h3>
         <div>{c.approved != null ? 'Approved' : 'Unapproved'} · activity {c.activity}</div>
         {#each c.blockers as msg}<p class="warning">{msg}</p>{/each}
-        {#if live && upstream?.package_changed}
-          <p class="warning">Upstream package changed. Activation requires independent review.</p>
+        {#if c.unknowns || c.waived_unknowns}
+          <div>
+            {countLabel(c.unknowns ?? 0, 'unknown receipt')} · {countLabel(
+              c.waived_unknowns ?? 0,
+              'historical waiver',
+            )}
+          </div>
         {/if}
         {#if live && c.desired === 'paused' && !c.eligible}
-          <p class="warning">
-            Live start unavailable. Check policy, unresolved work and allowance.
-          </p>
+          {#each c.admission?.issues ?? [] as issue}
+            <p class="warning">{issue}</p>
+          {/each}
+          {#if required != null && remaining != null && remaining < required}
+            <p class="warning">
+              Insufficient allowance. The limit must increase by {fmt(required - remaining)} tokens to
+              cover two turns{remaining < 0 ? ' and the overage' : ''}.
+            </p>
+          {:else if !c.blockers.length && !c.admission?.issues.length}
+            <p class="warning">Start unavailable. Refresh for the latest eligibility checks.</p>
+          {/if}
+        {/if}
+        {#if live && !fixtures && c.key_registered && sha(c.package)}
+          {#key c.name + c.package}
+            <PackageReview
+              name={c.name}
+              pin={c.package}
+              {repo}
+              changed={!!upstream?.package_changed}
+            />
+          {/key}
         {/if}
       </section>
     </div>

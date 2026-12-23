@@ -155,7 +155,7 @@
                   ? fmt(c.unknowns) + ' unknown receipt' + (c.unknowns === 1 ? ' ' : 's ')
                   : ''}{c.waived_unknowns ? fmt(c.waived_unknowns) + ' waived ' : ''}{c.ceiling !=
                   null && c.ceiling < c.budget
-                  ? 'Effective cap · budget ' + fmt(c.budget)
+                  ? 'Reviewed limit applies'
                   : ''}
               </span>{/if}
           </button>

@@ -154,6 +154,58 @@ class Repository:
         _check_tree(files, exact, prefixes)
         return files
 
+    def package_review(self, pin):
+        """Compare the registered package to main without loading product files."""
+        main = self.heads()["refs/heads/main"]
+        if not all(re.fullmatch("[a-f0-9]{40}", sha) for sha in (main, pin)):
+            raise ValueError("invalid package revision")
+        if main == pin:
+            return dict(
+                package=pin, main=main, relation="same", paths=[], total=0, different=0
+            )
+        self.git(
+            "fetch",
+            "--no-tags",
+            "--filter=blob:none",
+            "--depth=512",
+            self.remote,
+            pin,
+            main,
+        )
+        roots = self.git("merge-base", "--all", pin, main).decode().splitlines()
+        if len(roots) != 1:
+            raise ValueError("package ancestry unresolved")
+        base = roots[0]
+        relation = "ahead" if base == main else "behind" if base == pin else "diverged"
+
+        def changed(left, right):
+            return set(
+                self.git(
+                    "diff",
+                    "--no-renames",
+                    "-z",
+                    "--name-only",
+                    left,
+                    right,
+                    "--",
+                    ".arc/",
+                ).split(b"\0")[:-1]
+            )
+
+        different = changed(pin, main)
+        incoming = different & changed(base, main)
+        paths = [
+            path.decode("utf-8", "replace")[:256] for path in sorted(incoming)[:30]
+        ]
+        return dict(
+            package=pin,
+            main=main,
+            relation=relation,
+            paths=paths,
+            total=len(incoming),
+            different=len(different),
+        )
+
     def snapshot(self, base, paths, previous=None):
         heads = self.heads()
         if heads.get(BRANCH) != base or not base:
@@ -229,9 +281,11 @@ class Repository:
             conflicts=conflicts[:32],
             changed=changed[:32],
             targets={
-                k: hashlib.sha256(incoming[k].encode()).hexdigest()
-                if k in incoming
-                else None
+                k: (
+                    hashlib.sha256(incoming[k].encode()).hexdigest()
+                    if k in incoming
+                    else None
+                )
                 for k in changed[:32]
                 if files.get(k) != incoming.get(k)
             },

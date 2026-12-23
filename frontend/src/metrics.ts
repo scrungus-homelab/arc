@@ -9,8 +9,11 @@ export const finished = (c: Campaign) => c.activity === 'completed' || c.desired
 export const rehearsal = (c: Campaign) => c.mode === 'fixture' && finished(c)
 export const status = (c: Campaign) =>
   c.activity === 'completed' ? 'completed' : c.blockers.length ? 'blocked' : c.activity || c.desired
+export function effectiveLimit(c: Pick<Campaign, 'budget' | 'ceiling'>) {
+  return c.budget == null ? null : Math.min(c.ceiling ?? c.budget, c.budget)
+}
 export function usage(c: Campaign) {
-  const limit = c.budget == null ? null : Math.min(c.ceiling ?? c.budget, c.budget)
+  const limit = effectiveLimit(c)
   const ratio = limit && c.spent != null ? c.spent / limit : null
   const excess = limit != null && c.spent != null ? Math.max(0, c.spent - limit) : 0
   const warning = excess

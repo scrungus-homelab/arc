@@ -92,9 +92,16 @@ class RepositoryChanges(unittest.TestCase):
         )
         view = self.repo.snapshot(self.base, SCOPE, prev)
         self.assertTrue(view["outside_scope"] and view["package_changed"])
+        review = self.repo.package_review(self.base)
+        self.assertEqual(review["paths"], [".arc/project.py"])
+        self.assertEqual(review["relation"], "behind")
+        self.assertEqual(self.repo.package_review(view["main"])["total"], 0)
         self.assertNotIn("private marker", str(view))
         self.assertEqual(view["reviewed"], prev["observed"])
         self.git("update-ref", "refs/heads/main", self.base)
+        review = self.repo.package_review(view["main"])
+        self.assertEqual(review["relation"], "ahead")
+        self.assertEqual(review["paths"], [])
         with self.assertRaises((ValueError, subprocess.CalledProcessError)):
             self.repo.snapshot(self.base, SCOPE, prev)
 

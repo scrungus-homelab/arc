@@ -15,6 +15,7 @@ export interface Campaign {
   waived_unknowns?: number
   approved?: number | null
   eligible?: boolean
+  admission?: { remaining: number; required: number | null; issues: string[] }
   synthetic?: boolean
   key_registered?: boolean
   history_counts?: Record<string, number>

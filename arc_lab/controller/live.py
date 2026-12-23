@@ -82,16 +82,62 @@ def policy(row):
     return dict(p, image=image)
 
 
-def ready(row):
+def admission(row):
+    """Use the same policy and reservation threshold for scheduling and display."""
+    issues = []
+    required = None
     try:
-        p = policy(row)
-        return (
-            not row["blockers"]
-            and row["unknowns"] == row.get("waived_unknowns", 0)
-            and remaining(row) >= 2 * p["reserve"]
-        )
+        checked = policy(row)
+        required = 2 * checked["reserve"]
     except (KeyError, TypeError, ValueError):
-        return False
+        checked = None
+        try:
+            p = json.loads(os.environ["ARC_CAMPAIGNS"]).get(row["name"])
+            if not isinstance(p, dict) or not p:
+                issues.append("No reviewed campaign policy is installed.")
+            else:
+                if type(p.get("reserve")) is int and p["reserve"] > 0:
+                    required = 2 * p["reserve"]
+                for key in ("repository", "package"):
+                    if row.get(key) != p.get(key):
+                        issues.append(
+                            f"Campaign {key} differs from the reviewed policy."
+                        )
+                for key in ("objective", "model", "turns"):
+                    value = row["config"].get(key)
+                    if value is None:
+                        issues.append(f"Set {key} in Configure.")
+                    elif value > p[key] if key == "turns" else value != p[key]:
+                        issues.append(
+                            f"Configured {key} differs from the reviewed policy."
+                        )
+                if row["budget"] > p["budget"]:
+                    issues.append(
+                        "Budget exceeds the reviewed policy. Review the allowance before starting."
+                    )
+                if not registration(row["name"], row["repository"]):
+                    issues.append("Repository key or registration missing.")
+        except (KeyError, TypeError, ValueError, AttributeError):
+            issues.append("Campaign policy is incomplete or invalid.")
+        if not issues:
+            issues.append(
+                "The controller rejected the evaluator, resources or runtime policy."
+            )
+    if row["unknowns"] != row.get("waived_unknowns", 0):
+        issues.append("Unresolved usage receipts require review.")
+    available = remaining(row)
+    return checked, dict(
+        remaining=available,
+        required=required,
+        issues=issues,
+        eligible=bool(
+            checked and not row["blockers"] and not issues and available >= required
+        ),
+    )
+
+
+def ready(row):
+    return admission(row)[1]["eligible"]
 
 
 def remaining(row):

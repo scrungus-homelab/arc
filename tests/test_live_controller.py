@@ -153,6 +153,22 @@ class Research(unittest.TestCase):
         for _ in range(10):
             self.leader.tick()
 
+    def test_dashboard_admission(self):
+        self.change("pause", revision=2)
+        self.db.execute("UPDATE arc_campaign SET spent=4,ceiling=9")
+        (row,) = self.control.campaigns(self.db)
+        self.assertFalse(row["eligible"])
+        self.assertEqual(row["admission"], dict(required=10, remaining=5, issues=[]))
+        with self.assertRaisesRegex(ValueError, "reviewed allowance"):
+            self.change("budget", revision=3, budget=10)
+        self.db.execute("UPDATE arc_campaign SET config='{}',spent=11,unknowns=1")
+        (row,) = self.control.campaigns(self.db)
+        self.assertFalse(row["eligible"])
+        checks = row["admission"]
+        self.assertEqual((checks["required"], checks["remaining"]), (10, -2))
+        for field in ("model", "turns", "objective", "receipts"):
+            self.assertIn(field, " ".join(checks["issues"]))
+
     def test_role_policy_and_analytics(self):
         from arc_lab.controller import analytics, graph
         import uuid

@@ -6,6 +6,7 @@ import os
 import re
 import signal
 import ssl
+import subprocess
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -14,9 +15,40 @@ from urllib.parse import parse_qs
 
 import psycopg
 
-from . import capacity, catalog, graph, recovery, topology
+from . import capacity, catalog, graph, live, recovery, topology
 from .control import Coordinator, campaigns, change
+from .repository import open_repository
 from .storage import connect, digest, encode, migrate
+
+# Serialize temporary Git fetches independently of polling and the scheduler.
+_review_slot = threading.Lock()
+
+
+def package_review(db, data):
+    if (
+        not isinstance(data, dict)
+        or set(data) != {"name"}
+        or not isinstance(data["name"], str)
+    ):
+        raise ValueError("invalid campaign")
+    row = db.execute(
+        "SELECT name,repository,package FROM arc_campaign WHERE name=%s AND mode='subscription'",
+        (data["name"],),
+    ).fetchone()
+    if not row or not live.registration(row["name"], row["repository"]):
+        raise ValueError("repository not registered")
+    if not _review_slot.acquire(blocking=False):
+        raise ValueError("Another package check is running. Retry shortly.")
+    try:
+        with open_repository(row["name"], row["repository"]) as repo:
+            return repo.package_review(row["package"])
+    except (OSError, KeyError, ValueError, subprocess.SubprocessError):
+        raise ValueError(
+            "Could not verify package history. Check repository access and revisions."
+        ) from None
+    finally:
+        _review_slot.release()
+
 
 PACKAGED = Path(__file__).with_name("dist")
 LOCAL = Path(__file__).resolve().parents[2] / "frontend" / "dist"
@@ -283,7 +315,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if (
             not self.allowed()
-            or self.path not in ("/api", "/research", "/refresh", "/models")
+            or self.path
+            not in ("/api", "/research", "/refresh", "/models", "/package-review")
             or self.headers.get_all("Origin")
             != [self.server.origin.split("://")[0] + "://" + self.headers["Host"]]
             or self.headers.get("Content-Type") != "application/json"
@@ -296,7 +329,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(413, {})
             data = json.loads(self.rfile.read(size))
             with connect() as db:
-                if self.path == "/models":
+                if self.path == "/package-review":
+                    if self.server.fixtures:
+                        return self.send(403, {})
+                    result = package_review(db, data)
+                elif self.path == "/models":
                     if self.server.fixtures or data != {}:
                         return self.send(403, {})
                     result = catalog.request(db)

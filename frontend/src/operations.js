@@ -1,3 +1,4 @@
+import { effectiveLimit } from './metrics'
 import './operations.css'
 
 // The dashboard owns polling. Dialog requests keep the reviewed revision and
@@ -114,7 +115,7 @@ export function edit(action, c = {}) {
         c.config.objective,
         c.config.model,
         (c.config.turns || 0) + (c.config.turns === 1 ? ' trial' : ' trials'),
-        fmt(c.budget) + ' current budget',
+        fmt(effectiveLimit(c)) + ' current limit',
       ]
         .filter(Boolean)
         .join(' · ')
@@ -127,7 +128,7 @@ export function edit(action, c = {}) {
     model: overview.fixtures ? 'fixture' : 'subscription-default',
     mode: overview.fixtures ? 'fixture' : 'subscription',
     turns: 1,
-    budget: c.budget ?? 0,
+    budget: effectiveLimit(c) ?? 0,
     ...c.config,
   }
   for (const el of form.querySelectorAll('[name]')) {
@@ -138,6 +139,13 @@ export function edit(action, c = {}) {
   }
   form.elements.mode.querySelector('[value=fixture]').disabled = !overview.fixtures
   if (!form.elements.model.disabled) modelOptions(c.mode || values.mode, c.config?.model)
+  const budget = form.elements.budget
+  budget.removeAttribute('max')
+  if (action === 'budget' && c.ceiling != null) {
+    budget.max = String(c.ceiling)
+    byId('context').textContent +=
+      ' · Increases above the reviewed ceiling require an allowance review.'
+  }
   dialog.showModal()
 }
 
@@ -185,7 +193,13 @@ form.onsubmit = async (event) => {
     if (
       !old ||
       !window.confirm(
-        'Change ' + body.name + ' budget from ' + fmt(old.budget) + ' to ' + fmt(body.budget) + '?',
+        'Change ' +
+          body.name +
+          ' budget from ' +
+          fmt(effectiveLimit(old)) +
+          ' to ' +
+          fmt(body.budget) +
+          '?',
       )
     )
       return
@@ -882,8 +896,7 @@ function renderHistory(usage, rows, week, profiles) {
   }
   tile(
     usage.synthetic === true ? 'Synthetic · test units' : 'Tokens',
-    total(usage.tokens) + ' / ' + total(usage.budget),
-    usage.ceiling != null ? 'Ceiling ' + total(usage.ceiling) : '',
+    total(usage.tokens) + ' / ' + total(effectiveLimit(usage)),
   )
   tile('CPU time', cpu(usage.cpu_ns), total(usage.cpu_samples) + ' samples')
   tile('Wall time', duration(usage.wall_ms))
