@@ -26,6 +26,10 @@ def registration(name, repo):
     )
 
 
+def effort(p, role):
+    return p.get("worker_effort", p["effort"]) if role == "worker" else p["effort"]
+
+
 def policy(row):
     name = row["name"]
     p = json.loads(os.getenv("ARC_CAMPAIGNS", "{}")).get(name)
@@ -73,7 +77,8 @@ def policy(row):
         if limits["gpu_count"] and os.getenv("ARC_GRM_ENABLED") != "1":
             raise ValueError("GPU isolation has not been enabled")
     batches.validate(p)
-    selection("mastermind", p["model"], p["effort"])
+    for role in ("mastermind", "worker"):
+        selection(role, p["model"], effort(p, role))
     return dict(p, image=image)
 
 
@@ -165,7 +170,7 @@ def packet(spec, role, plan=None):
         operation=spec["operation"],
         role=role,
         model=p["model"],
-        effort=p["effort"],
+        effort=effort(p, role),
         packet=data,
         timeout=p.get("timeout", 300),
     )
@@ -548,9 +553,11 @@ class Live:
                         return block(db, w, "GPU dispatch disabled", bool(existing))
                     if (
                         not existing
-                        and db.execute("""SELECT 1 FROM arc_work w JOIN arc_review r USING(operation)
+                        and db.execute(
+                            """SELECT 1 FROM arc_work w JOIN arc_review r USING(operation)
                        WHERE w.spec->'live'->'resources'->>'gpu_count'='1' AND w.state
-                       IN ('dispatching','submitted','unknown') LIMIT 1""").fetchone()
+                       IN ('dispatching','submitted','unknown') LIMIT 1"""
+                        ).fetchone()
                     ):
                         return
             else:
@@ -597,10 +604,17 @@ class Live:
                     if remaining(c) < p["reserve"]:
                         return block(db, w, "token reservation exceeds allowance")
                     if not db.execute(
-                        """INSERT INTO arc_turn(operation,role,slot,spec,state)
-                        VALUES (%s,%s,'subscription',%s,'dispatching')
+                        """INSERT INTO arc_turn(operation,role,slot,spec,state,requested_model,effort,investigation)
+                        VALUES (%s,%s,'subscription',%s,'dispatching',%s,%s,%s)
                         ON CONFLICT DO NOTHING RETURNING role""",
-                        (op, role, Jsonb(body)),
+                        (
+                            op,
+                            role,
+                            Jsonb(body),
+                            req["model"],
+                            req["effort"],
+                            plan["id"] if role == "worker" else None,
+                        ),
                     ).fetchone():
                         return
                 db.execute(

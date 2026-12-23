@@ -270,3 +270,26 @@ BEGIN
         ADD PRIMARY KEY(operation,part,phase);
   END IF;
 END $$;
+
+-- Keep the historical request separate from the account's reported model.
+-- These columns avoid reading large Job payloads on dashboard requests.
+ALTER TABLE arc_turn ADD COLUMN IF NOT EXISTS requested_model text;
+ALTER TABLE arc_turn ADD COLUMN IF NOT EXISTS effort text;
+ALTER TABLE arc_turn ADD COLUMN IF NOT EXISTS investigation bigint;
+UPDATE arc_turn t SET requested_model=w.spec#>>'{live,model}',
+    effort=w.spec#>>'{live,effort}',
+    investigation=CASE WHEN t.role='worker' THEN (w.spec#>>'{plan,id}')::bigint END
+FROM arc_work w WHERE t.operation=w.operation AND t.slot='subscription'
+    AND t.requested_model IS NULL AND w.spec ? 'live';
+
+CREATE OR REPLACE VIEW arc_invocation AS
+SELECT w.campaign,t.operation,t.role,t.investigation,t.requested_model,t.effort,
+    t.state,t.updated,u.tokens,
+    t.receipt->'input_tokens' AS input_tokens,t.receipt->'output_tokens' AS output_tokens,
+    t.receipt->'cached_input_tokens' AS cached_input_tokens,
+    t.receipt->'reasoning_output_tokens' AS reasoning_output_tokens,
+    t.receipt->>'provider_status' AS provider_status,
+    t.receipt->'telemetry' AS telemetry
+FROM arc_turn t JOIN arc_work w USING(operation)
+LEFT JOIN arc_usage u ON u.campaign=w.campaign AND u.operation=t.operation::text||':'||t.role
+WHERE t.slot='subscription';
