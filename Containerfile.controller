@@ -1,8 +1,19 @@
+FROM docker.io/library/node@sha256:7cc56ef285a8568121537d17b05e72128f01b89c54607b51acf084a50ef483f3 AS dashboard
+WORKDIR /build
+COPY frontend/package*.json ./
+RUN npm ci
+COPY frontend/index.html frontend/tsconfig.json frontend/svelte.config.js frontend/vite.config.ts ./
+COPY frontend/src ./src
+RUN npm run build
+
 FROM docker.io/library/python@sha256:59ce5371bb6eb927616f5882ac7a38a9230df547ef128c25f2e52327c2639fc6
 WORKDIR /app
 COPY requirements-controller.txt .
 RUN python -m pip install --no-cache-dir -r requirements-controller.txt
 RUN useradd --uid 65532 --no-create-home --home-dir /tmp --shell /usr/sbin/nologin arc
 COPY arc_lab ./arc_lab
+COPY --from=dashboard /build/dist/ ./arc_lab/controller/dist/
+# Keep code root-owned and readable when the build checkout uses umask 077.
+RUN chmod -R a+rX /app/arc_lab
 USER 65532:65532
 ENTRYPOINT ["python3","-B","-m","arc_lab.controller","serve"]

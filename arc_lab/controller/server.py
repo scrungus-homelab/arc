@@ -14,17 +14,27 @@ from urllib.parse import parse_qs
 
 import psycopg
 
-from . import capacity, graph, recovery
+from . import capacity, graph, recovery, topology
 from .control import Coordinator, campaigns, change
 from .storage import connect, digest, encode, migrate
 
-STATIC = {
-    "/": "index.html",
-    "/index.html": "index.html",
-    "/app.js": "app.js",
-    "/style.css": "style.css",
+PACKAGED = Path(__file__).with_name("dist")
+LOCAL = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+TYPES = {
+    ".html": "text/html",
+    ".txt": "text/plain",
+    ".css": "text/css",
+    ".js": "text/javascript",
+    ".mjs": "text/javascript",
+    ".woff": "font/woff",
+    ".woff2": "font/woff2",
+    ".ttf": "font/ttf",
+    ".otf": "font/otf",
+    ".svg": "image/svg+xml",
+    ".png": "image/png",
+    ".webp": "image/webp",
+    ".wasm": "application/wasm",
 }
-TYPES = {"html": "text/html", "css": "text/css", "js": "text/javascript"}
 
 
 class PrivateHTTPS(ThreadingHTTPServer):
@@ -96,20 +106,31 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-    def send(self, code, payload, mime="application/json"):
+    def send(
+        self, code, payload, mime="application/json", *, cache="no-store", etag=None
+    ):
         if not isinstance(payload, bytes):
             payload = json.dumps(payload, default=str).encode()
+        if etag:
+            tags = self.headers.get("If-None-Match", "").split(",")
+            if any(tag.strip().removeprefix("W/") in ("*", etag) for tag in tags):
+                code = 304
         self.send_response(code)
-        self.send_header("Content-Type", mime + "; charset=utf-8")
-        self.send_header("Content-Length", str(len(payload)))
-        self.send_header("Cache-Control", "no-store")
+        if etag:
+            self.send_header("ETag", etag)
+        if code != 304:
+            if mime.startswith("text/") or mime == "application/json":
+                mime += "; charset=utf-8"
+            self.send_header("Content-Type", mime)
+            self.send_header("Content-Length", str(len(payload)))
+        self.send_header("Cache-Control", cache)
         self.send_header(
             "Content-Security-Policy",
-            "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'",
+            "default-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'",
         )
         self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
-        if self.command != "HEAD":
+        if code != 304 and self.command != "HEAD":
             self.wfile.write(payload)
 
     def allowed(self):
@@ -133,9 +154,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(403, {})
         if path == "/favicon.ico":
             return self.send(204, b"")
-        if path in STATIC:
-            p = Path(__file__).with_name(STATIC[path])
-            return self.send(200, p.read_bytes(), TYPES[p.suffix[1:]])
+        if path in ("/", "/index.html") or path.startswith("/assets/"):
+            return self.dashboard(path)
+        if path == "/topology":
+            return self.topology()
         if path == "/research":
             try:
                 args = {
@@ -213,6 +235,50 @@ class Handler(BaseHTTPRequestHandler):
             self.send(400, {"error": "invalid history cursor"})
         except psycopg.Error:
             self.send(503, {"error": "state unavailable"})
+
+    def dashboard(self, path):
+        root = PACKAGED if PACKAGED.is_dir() else LOCAL
+        cache = "private, no-cache"
+        if path in ("/", "/index.html"):
+            file = root / "index.html"
+        else:
+            if not re.fullmatch(r"/assets/[A-Za-z0-9_][A-Za-z0-9_.-]*", path):
+                return self.send(404, {})
+            file = root / path[1:]
+            if file.suffix not in TYPES or file.suffix == ".html":
+                return self.send(404, {})
+            if re.search(r"-[A-Za-z0-9_-]{8,}$", file.stem):
+                cache = "private, max-age=31536000, immutable"
+        try:
+            if not file.resolve().is_relative_to(root.resolve()) or not file.is_file():
+                return self.send(404, {})
+            payload = file.read_bytes()
+        except OSError:
+            return self.send(404, {})
+        return self.send(
+            200, payload, TYPES[file.suffix], cache=cache, etag=f'"{digest(payload)}"'
+        )
+
+    def topology(self):
+        try:
+            args = parse_qs(
+                self.path.partition("?")[2], keep_blank_values=True, max_num_fields=1
+            )
+            campaign = args["campaign"][0]
+            if not campaign.strip() or len(campaign) > 255 or "\x00" in campaign:
+                raise ValueError
+            with connect() as db:
+                data = topology.snapshot(db, campaign)
+        except (KeyError, ValueError, psycopg.DataError):
+            return self.send(400, {"error": "invalid topology query"})
+        except psycopg.Error:
+            return self.send(503, {"error": "state unavailable"})
+        if data is None:
+            return self.send(404, {"error": "unknown campaign"})
+        payload = encode(data)
+        return self.send(
+            200, payload, cache="private, no-cache", etag=f'"{digest(payload)}"'
+        )
 
     def do_POST(self):
         if (

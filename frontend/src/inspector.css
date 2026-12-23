@@ -1,0 +1,218 @@
+.inspector {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  container-type: inline-size;
+  line-height: 15px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  background: #121416;
+}
+
+.inspector .inspection {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 16px;
+}
+
+.inspector .inspection > * + * {
+  margin-top: 12px;
+}
+.inspector header,
+.inspector .identity,
+.inspector nav {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+
+.inspector header {
+  justify-content: space-between;
+  padding-bottom: 12px;
+  border-bottom: 1px solid #303336;
+}
+
+.inspector :is(h2, h3, p, dl, dd) {
+  margin: 0;
+}
+.inspector h2 {
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 26px;
+}
+.inspector .revision {
+  flex-basis: 100%;
+  color: #a8acae;
+}
+.inspector :is(.badge, .runtime, .allowance, .restrictions, button) {
+  border: 1px solid #303336;
+  border-radius: 2px;
+  background: #191b1d;
+}
+
+.inspector :is(.badge, .runtime) {
+  padding: 4px 8px;
+}
+.inspector :is(h3, dt, summary, .badge, button) {
+  text-transform: uppercase;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  font-weight: 500;
+  line-height: 14px;
+}
+
+.inspector :is(h3, dt, summary) {
+  color: #989b9e;
+  margin-bottom: 4px;
+}
+.inspector p {
+  font:
+    13px/19px Inter,
+    sans-serif;
+  white-space: pre-wrap;
+  max-width: 65ch;
+  text-wrap: pretty;
+}
+.inspector .ok {
+  color: #92c9a8;
+}
+.inspector .warning {
+  color: #e9b65d;
+}
+.inspector .over {
+  color: #e36a5c;
+}
+.inspector .badge:is([data-state='running'], [data-state='reserved']) {
+  color: #92c9a8;
+  background: #12241a;
+  border-color: currentColor;
+}
+
+.inspector .badge:is([data-state='paused'], [data-state='draining']) {
+  color: #e9b65d;
+  background: #261e10;
+  border-color: currentColor;
+}
+
+.inspector :is(.badge[data-state='blocked'], .stop) {
+  color: #e36a5c;
+  border-color: currentColor;
+  background: #291412;
+}
+
+.inspector :is(.allowance, .restrictions) {
+  padding: 8px 12px;
+}
+.inspector :is(.allowance, .specs) {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 16px;
+  align-items: start;
+}
+
+.inspector .allowance > :last-child,
+.inspector .restrictions {
+  color: #a8acae;
+}
+.inspector .restrictions {
+  background: #08090a;
+}
+.inspector .specs {
+  border-top: 1px solid #222528;
+  padding-top: 12px;
+}
+.inspector details[open] {
+  grid-column: 1 / -1;
+}
+.inspector summary {
+  cursor: pointer;
+}
+.inspector summary:hover {
+  color: #e7e6df;
+}
+.inspector summary span {
+  display: block;
+  margin-top: 4px;
+  text-transform: none;
+  letter-spacing: normal;
+  font-weight: 400;
+  color: #e7e6df;
+  line-height: 15px;
+}
+
+.inspector details > :not(summary) {
+  margin-top: 6px;
+}
+.inspector a {
+  display: block;
+  width: fit-content;
+  color: #ff8a5b;
+  text-underline-offset: 2px;
+}
+.inspector nav {
+  padding: 12px 16px;
+  background: #08090a;
+  border-top: 1px solid #303336;
+  gap: 8px;
+  max-height: 50%;
+  overflow: auto;
+  flex: none;
+}
+
+.inspector button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 8px 12px;
+  color: inherit;
+  min-height: 33px;
+  cursor: pointer;
+}
+
+.inspector button:hover {
+  border-color: #a8acae;
+}
+.inspector .research {
+  background: #ff5c1a;
+  border-color: #ff5c1a;
+  color: #0c0d0e;
+}
+.inspector .research:hover {
+  background: #ff8a5b;
+  border-color: #ff8a5b;
+}
+.inspector .stop {
+  margin-left: auto;
+}
+.inspector button.stop:hover {
+  background: #e36a5c;
+  color: #0c0d0e;
+  border-color: #e36a5c;
+}
+.inspector :is(button, a, summary):focus-visible {
+  outline: 2px solid #e7e6df;
+  outline-offset: 2px;
+}
+
+@container (max-width: 640px) {
+  .inspector button {
+    padding: 7px 8px;
+    letter-spacing: 0.03em;
+  }
+  .inspector nav,
+  .inspector .inspection {
+    padding: 12px;
+  }
+}
+@container (max-width: 460px) {
+  .inspector :is(.allowance, .specs) {
+    grid-template-columns: 1fr;
+  }
+}

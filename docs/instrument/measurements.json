@@ -1,0 +1,255 @@
+{
+  "platform": "linux",
+  "cpu": "AMD Ryzen 9 7950X 16-Core Processor",
+  "chromium": "161.0.8219.4",
+  "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+  "viewports": [
+    {
+      "width": 1920,
+      "excess": 0,
+      "campaign": [
+        0,
+        148,
+        460,
+        104
+      ],
+      "inspector": [
+        1152,
+        116,
+        768,
+        599
+      ],
+      "ledger": [
+        0,
+        780,
+        1920,
+        32
+      ]
+    },
+    {
+      "width": 1440,
+      "excess": 0,
+      "campaign": [
+        0,
+        148,
+        345,
+        104
+      ],
+      "inspector": [
+        864,
+        116,
+        576,
+        499
+      ],
+      "ledger": [
+        0,
+        680,
+        1440,
+        32
+      ]
+    },
+    {
+      "width": 1280,
+      "excess": 0,
+      "campaign": [
+        0,
+        144,
+        306,
+        102
+      ],
+      "inspector": [
+        768,
+        112,
+        512,
+        443
+      ],
+      "ledger": [
+        0,
+        621,
+        1280,
+        32
+      ]
+    },
+    {
+      "width": 390,
+      "excess": 0,
+      "campaign": [
+        0,
+        279,
+        389,
+        102
+      ],
+      "inspector": [
+        0,
+        928,
+        390,
+        662
+      ],
+      "ledger": [
+        0,
+        1688,
+        1040,
+        45
+      ]
+    }
+  ],
+  "before": {
+    "heapBytes": 3566588,
+    "objects": {
+      "Buffer": 1,
+      "Texture": 2,
+      "Framebuffer": 1,
+      "Renderbuffer": 1,
+      "VertexArray": 1,
+      "Program": 2,
+      "Shader": 4
+    }
+  },
+  "after20Switches": {
+    "heapBytes": 3855884,
+    "objects": {
+      "Buffer": 1,
+      "Texture": 2,
+      "Framebuffer": 1,
+      "Renderbuffer": 1,
+      "VertexArray": 1,
+      "Program": 2,
+      "Shader": 4
+    }
+  },
+  "benchmarks": [
+    {
+      "shape": "branch",
+      "campaign": "dendrite",
+      "n": 38,
+      "ingest": 0.3,
+      "worker": 13.6,
+      "first": 59.3,
+      "drift": {
+        "fps": 22.4,
+        "p50": 33.4,
+        "p95": 51.1
+      },
+      "interaction": {
+        "fps": 21,
+        "p50": 49.6,
+        "p95": 52.5
+      },
+      "longestTask": 0
+    },
+    {
+      "shape": "lineage",
+      "campaign": "jev",
+      "n": 1,
+      "ingest": 0.2,
+      "worker": 9,
+      "first": 323.6,
+      "drift": {
+        "fps": 0,
+        "p50": null,
+        "p95": null
+      },
+      "interaction": {
+        "fps": 59.3,
+        "p50": 16.7,
+        "p95": 16.8
+      },
+      "longestTask": 0
+    },
+    {
+      "shape": "branch",
+      "campaign": "marrow-jit",
+      "n": 100,
+      "ingest": 0.2,
+      "worker": 12.2,
+      "first": 47.2,
+      "drift": {
+        "fps": 8,
+        "p50": 102.8,
+        "p95": 130.6
+      },
+      "interaction": {
+        "fps": 11.1,
+        "p50": 124.3,
+        "p95": 133.6
+      },
+      "longestTask": 0
+    },
+    {
+      "shape": "dense",
+      "campaign": "talon-sched",
+      "n": 1000,
+      "ingest": 1,
+      "worker": 20.8,
+      "first": 807.3,
+      "drift": {
+        "fps": 20.6,
+        "p50": 33.4,
+        "p95": 55
+      },
+      "interaction": {
+        "fps": 21.3,
+        "p50": 53.2,
+        "p95": 53.9
+      },
+      "longestTask": 0
+    },
+    {
+      "shape": "components",
+      "campaign": "kestrel-kv",
+      "n": 10000,
+      "ingest": 3.6,
+      "worker": 50.4,
+      "first": 425.7,
+      "drift": {
+        "fps": 4.4,
+        "p50": 92.5,
+        "p95": 202.6
+      },
+      "interaction": {
+        "fps": 9.3,
+        "p50": 117,
+        "p95": 208.2
+      },
+      "longestTask": 0
+    },
+    {
+      "shape": "lineage",
+      "campaign": "dendrite",
+      "n": 1000,
+      "ingest": 0.5,
+      "worker": 16.1,
+      "first": 1462.8,
+      "drift": {
+        "fps": 29.7,
+        "p50": 33.3,
+        "p95": 33.4
+      },
+      "interaction": {
+        "fps": 34.4,
+        "p50": 32.7,
+        "p95": 33.4
+      },
+      "longestTask": 0
+    },
+    {
+      "shape": "wide",
+      "campaign": "dendrite",
+      "n": 1000,
+      "ingest": 1.6,
+      "worker": 12.9,
+      "first": 235.4,
+      "drift": {
+        "fps": 29.7,
+        "p50": 33.3,
+        "p95": 33.4
+      },
+      "interaction": {
+        "fps": 34.6,
+        "p50": 32.8,
+        "p95": 33.7
+      },
+      "longestTask": 0
+    }
+  ]
+}

@@ -1,0 +1,89 @@
+{
+  "chromium": "161.0.8219.4",
+  "results": [
+    {
+      "renderer": "webgl2",
+      "adapter": "ANGLE (NVIDIA, Vulkan 1.4.357 (NVIDIA NVIDIA GeForce RTX 4070 (0x00002786)), NVIDIA)",
+      "shape": "branch",
+      "campaign": "dendrite",
+      "n": 38,
+      "ingest": 1.7,
+      "worker": 7.1,
+      "first": 390.2,
+      "drift": {
+        "fps": 29.7,
+        "p50": 33.3,
+        "p95": 33.4
+      },
+      "interaction": {
+        "fps": 60,
+        "p50": 16.7,
+        "p95": 16.8
+      },
+      "longestTask": 335
+    },
+    {
+      "renderer": "webgl2",
+      "adapter": "ANGLE (NVIDIA, Vulkan 1.4.357 (NVIDIA NVIDIA GeForce RTX 4070 (0x00002786)), NVIDIA)",
+      "shape": "branch",
+      "campaign": "dendrite",
+      "n": 100,
+      "ingest": 1.7,
+      "worker": 10.3,
+      "first": 38,
+      "drift": {
+        "fps": 29.7,
+        "p50": 33.3,
+        "p95": 33.4
+      },
+      "interaction": {
+        "fps": 59.3,
+        "p50": 16.7,
+        "p95": 16.8
+      },
+      "longestTask": 0
+    },
+    {
+      "renderer": "webgl2",
+      "adapter": "ANGLE (NVIDIA, Vulkan 1.4.357 (NVIDIA NVIDIA GeForce RTX 4070 (0x00002786)), NVIDIA)",
+      "shape": "dense",
+      "campaign": "dendrite",
+      "n": 1000,
+      "ingest": 0.9,
+      "worker": 18.8,
+      "first": 51.6,
+      "drift": {
+        "fps": 29.7,
+        "p50": 33.3,
+        "p95": 33.5
+      },
+      "interaction": {
+        "fps": 60,
+        "p50": 16.7,
+        "p95": 16.8
+      },
+      "longestTask": 0
+    },
+    {
+      "renderer": "webgl2",
+      "adapter": "ANGLE (NVIDIA, Vulkan 1.4.357 (NVIDIA NVIDIA GeForce RTX 4070 (0x00002786)), NVIDIA)",
+      "shape": "components",
+      "campaign": "dendrite",
+      "n": 10000,
+      "ingest": 6.6,
+      "worker": 50.4,
+      "first": 83.1,
+      "drift": {
+        "fps": 29.7,
+        "p50": 33.3,
+        "p95": 33.4
+      },
+      "interaction": {
+        "fps": 60,
+        "p50": 16.7,
+        "p95": 16.8
+      },
+      "longestTask": 0
+    }
+  ]
+}

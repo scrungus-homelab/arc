@@ -1,0 +1,143 @@
+<script lang="ts">
+  import type { Overview } from './types'
+  import { utc, fmt } from './metrics'
+  let {
+    data,
+    stale,
+    refresh,
+    create,
+  }: { data?: Overview; stale: boolean; refresh: () => Promise<void>; create: () => void } =
+    $props()
+  let f = $derived(data?.fleet)
+  let p = $derived(data?.profile)
+  let auth = $derived(p?.recovery)
+  let blocked = $derived(data?.subscription !== 'configured')
+  let pending = $state(false)
+  let error = $state('')
+  const messages: Record<string, string> = {
+    renewing: 'Renewing the existing subscription.',
+    queued: 'Session refresh queued.',
+    submitted: 'Checking existing subscription.',
+    account_detected: 'Codex detected the account after the refresh request. No turn was retried.',
+    login_required: 'The existing session needs a new sign-in. Contact the cluster operator.',
+    unavailable: 'Session refresh could not be verified.',
+    blocked: 'Check the subscription journal before retrying.',
+  }
+  async function renew() {
+    if (!auth?.allowed || pending || stale) return
+    pending = true
+    error = ''
+    try {
+      const r = await fetch('/refresh', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-ARC-Control': '1' },
+        body: JSON.stringify({ request: crypto.randomUUID(), observed: auth.observed }),
+      })
+      if (!r.ok) throw Error()
+    } catch {
+      error = 'Refresh request could not be confirmed. Check current status.'
+    }
+    await refresh()
+    pending = false
+  }
+</script>
+
+<header class="mast">
+  <h1><b>A</b> ARC <span>Autonomous Research Centre</span></h1>
+  <div class="release">Release <span title={data?.framework}>{data?.framework || '—'}</span></div>
+  <div class={{ health: true, ready: !stale && f?.controller_ready }} role="status">
+    {stale
+      ? 'Data stale'
+      : !data
+        ? 'Connecting'
+        : !f
+          ? 'Health unknown'
+          : f.controller_ready
+            ? 'Controller ready'
+            : 'Tick overdue'}
+  </div>
+  <button id="add" disabled={!data || stale} onclick={create}>+ New campaign</button>
+</header>
+{#if stale}<div role="alert" class="warning">
+    Controller unavailable. Displayed data may be stale. <button onclick={() => refresh()}>
+      Retry
+    </button>
+  </div>{/if}
+{#snippet metric(name: string, value: string, detail = '', warn = false)}
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard access to metric details.) -->
+  <div class={{ warn }} tabindex={detail ? 0 : undefined}>
+    <dt>{name}</dt>
+    <dd>{value}</dd>
+    {#if detail}<span>{detail}</span>{/if}
+  </div>
+{/snippet}
+<dl class="telemetry">
+  {@render metric(
+    'DB read',
+    f?.observed ? utc(f.observed).slice(11) + ' UTC' : '—',
+    utc(f?.observed),
+  )}
+  {@render metric(
+    'Agent turns',
+    fmt(f?.agents),
+    f?.token_reservation == null
+      ? 'No recorded reservation'
+      : fmt(f.token_reservation) + ' tokens reserved',
+  )}
+  {@render metric(
+    'Reserved trials',
+    fmt(f?.reserved),
+    f?.oldest_seconds == null
+      ? 'No queue time recorded'
+      : 'Oldest trial ' + fmt(f.oldest_seconds) + 's',
+  )}
+  {@render metric('Unresolved', fmt(f?.unresolved), 'Since migration', !!f?.unresolved)}
+  {@render metric(
+    'Runtime config',
+    !data
+      ? '—'
+      : data.fixtures
+        ? 'Staging · synthetic'
+        : blocked
+          ? 'Inference blocked'
+          : 'Subscription',
+    data?.fixtures
+      ? 'Synthetic trials use one test unit each.'
+      : blocked
+        ? 'No provider calls.'
+        : p?.action || 'Subscription runtime configured.',
+    !!data && blocked && !data.fixtures,
+  )}
+  {@render metric(
+    'Approvals',
+    data
+      ? data.campaigns.filter((c) => c.approved != null).length +
+          ' / ' +
+          data.campaigns.length +
+          ' approved'
+      : '—',
+    'Each campaign requires approval.',
+  )}
+  {@render metric(
+    'Last metered turn',
+    utc(p?.verified),
+    p?.verified ? utc(p.verified) + ' UTC' : '',
+  )}
+  {@render metric(
+    'Latest observation',
+    p?.state ? p.campaign + ' · ' + p.state : '—',
+    p?.state ? [p.campaign, p.role, p.state, utc(p.updated) + ' UTC'].join(' · ') : '',
+  )}
+</dl>
+{#if !stale && !data?.fixtures && p?.status && !['verified', 'unverified'].includes(p.status)}
+  <div role="alert" class="warning">{p.action}</div>
+{/if}
+{#if !stale && (auth?.status || auth?.allowed || error)}
+  <div class="warning" role="status">
+    {auth?.status ? (messages[auth.status] ?? auth.status) : ''}
+    {error}
+    {#if auth?.allowed}<button disabled={pending} onclick={renew}>
+        Refresh existing session
+      </button>{/if}
+  </div>
+{/if}

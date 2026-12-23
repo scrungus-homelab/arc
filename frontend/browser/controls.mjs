@@ -1,0 +1,99 @@
+// Intercept control requests at the browser boundary. Nothing leaves loopback.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { chromium } from 'playwright'
+import { serve } from './fixture.mjs'
+test('live-mode eligibility, confirmations, telemetry recovery and immutable cursors', async (t) => {
+  const fixture = await serve()
+  t.after(fixture.close)
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const p = await browser.newPage()
+  p.setDefaultTimeout(5000)
+  const { api } = fixture.state
+  const campaign = api.campaigns[3]
+  const button = (name) => p.getByRole('button', { name, exact: true })
+  campaign.approved = null
+  api.older.work = api.work.at(-1).operation
+  api.older.audit = '123'
+  api.profile.recovery = { allowed: true, observed: '2026-01-01', status: 'login_required' }
+  const calls = [],
+    queries = [],
+    errors = []
+  p.on('pageerror', (e) => errors.push(e.message))
+  await p.route('**/*', async (route) => {
+    const r = route.request()
+    const url = new URL(r.url())
+    if (url.origin !== fixture.url) {
+      errors.push('External request')
+      return route.abort()
+    }
+    if (r.method() === 'POST') {
+      calls.push({
+        path: url.pathname,
+        body: r.postDataJSON(),
+        header: r.headers()['x-arc-control'],
+      })
+      return route.fulfill({ json: {} })
+    }
+    if (url.pathname === '/api') queries.push(Object.fromEntries(url.searchParams))
+    return route.continue()
+  })
+  await p.goto(fixture.url + '/?campaign=' + campaign.name)
+  await button('Refresh existing session').click()
+  await p.waitForFunction(() => !document.querySelector('.warning button')?.disabled)
+  assert.equal(calls[0].path, '/refresh')
+  assert.equal(calls[0].body.observed, api.profile.recovery.observed)
+  await button('Older').click()
+  await p.getByText('Page 2').waitFor()
+  await button('Operator history').click()
+  await button('Older').click()
+  await p.getByText('Page 2').waitFor()
+  assert.deepEqual(queries.at(-1), api.older)
+  await button('Newer').click()
+  await p.getByText('Page 1').waitFor()
+  assert.deepEqual(queries.at(-1), { work: api.older.work })
+  const refresh = async () => {
+    const pending = p.waitForResponse(fixture.url + '/api?work=' + api.older.work)
+    await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await pending
+  }
+  async function action(label, action) {
+    await button(label).click()
+    await p.fill('#controls input[name=reason]', 'Review')
+    await p.click('#confirm')
+    await p.locator('#editor').waitFor({ state: 'hidden' })
+    assert.equal(calls.at(-1).body.action, action)
+    assert.equal(calls.at(-1).body.revision, campaign.revision)
+    assert.equal(calls.at(-1).body.name, campaign.name)
+  }
+  await action('Approve and start', 'approve')
+  campaign.approved = 5
+  await refresh()
+  await action('Resume', 'resume')
+  await button('Configure').click()
+  const input = p.locator('#controls [name=resources]')
+  await input.fill('{"cpu":3}')
+  await p.fill('#controls input[name=reason]', 'Testing')
+  campaign.revision = 6
+  await refresh()
+  assert.equal(await input.inputValue(), '{"cpu":3}')
+  p.once('dialog', (dialog) => dialog.accept())
+  await p.click('#confirm')
+  await p.locator('#editor').waitFor({ state: 'hidden' })
+  assert.deepEqual(calls.at(-1).body.resources, { cpu: 3 })
+  assert.equal(calls.at(-1).body.revision, 5)
+  campaign.desired = 'running'
+  await refresh()
+  await action('Pause', 'pause')
+  await action('Stop permanently', 'stop')
+  assert.ok(calls.every((c) => c.header === '1' && c.body.request))
+  assert.equal(new Set(calls.map((c) => c.body.request)).size, 6)
+  await p.click('[data-campaign=jev]')
+  assert.equal(await button('Resume').count(), 0)
+  assert.equal(await button('Approve and start').count(), 0)
+  await p.goBack()
+  await p.locator('[data-campaign=talon-sched][aria-pressed=true]').waitFor()
+  assert.deepEqual(errors, [])
+  assert.deepEqual(fixture.state.writes, [])
+})
