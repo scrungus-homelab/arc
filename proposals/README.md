@@ -2,7 +2,7 @@
 
 Use this directory for design decisions that need review before implementation. A proposal records intent. The [production roadmap](../docs/production-roadmap.md) tracks approved work, and the [project API](../docs/projects.md) describes shipped contracts. A proposal grants no deployment, campaign, spending or publication authority.
 
-## Index
+## Active proposals
 
 | ID | Proposal | Status | Decision requested |
 | --- | --- | --- | --- |
@@ -11,9 +11,17 @@ Use this directory for design decisions that need review before implementation. 
 | 0003 | [Concurrent autonomous research](0003-concurrent-research.md) | Proposed | Keep one mastermind per campaign and let independent workers and evaluators progress without waiting for a whole round. |
 | 0004 | [Agent-directed context and persistent working memory](0004-agent-directed-context.md) | Proposed | Give both roles interactive MCP tools and optional notes, starting with same-turn research retrieval. |
 
+## Archive
+
+| ID | Proposal | Status | Recorded | Implementation |
+| --- | --- | --- | --- | --- |
+| 0005 | [UI overhaul](archive/0005-ui-overhaul.md) | Done | 2026-12-23 | [PR #40](https://github.com/scrungus/arc/pull/40) |
+
+Mark a proposal **Done** when its agreed scope has shipped. Record the date and implementation link in the proposal, then move it to `archive/` with its original filename. Move its row from the active table to the archive and update relative links. Preserve the original design and decision history.
+
 ## Writing a proposal
 
-1. Check the target branch for the next free four-digit ID. Use `NNNN-short-title.md`. Keep the ID stable, resolve collisions before merging and add a row above.
+1. Check both tables and directories on the target branch for the next free four-digit ID. Use `NNNN-short-title.md`. Keep the ID stable, resolve collisions before merging and add a row to the active table.
 2. Begin with a short executive summary that stands alone. Explain the problem, the proposed change, the main risk and the decision needed. Put the implementation detail below it.
 3. Distinguish the current behaviour at a named revision from the design. Link to the source and existing contracts. Label example values and unimplemented interfaces explicitly.
 4. Keep product-specific logic and private evidence in the owning project. Use synthetic examples here. State which changes belong to ARC, products or infrastructure.

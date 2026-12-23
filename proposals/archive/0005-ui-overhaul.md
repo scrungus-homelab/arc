@@ -1,3 +1,11 @@
+# 0005 — UI overhaul
+
+**Status** Done · **Recorded** 2026-12-23
+
+[PR #40](https://github.com/scrungus/arc/pull/40) implemented the Instrument Split dashboard and live 3D ASCII research graph.
+
+## Original brief
+
 Implement a comprehensive, production-quality visual overhaul
 of the ARC (Autonomous Research Centre) research controller
 dashboard.
