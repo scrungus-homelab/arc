@@ -56,6 +56,23 @@ class RepositoryChanges(unittest.TestCase):
             root, str(self.remote), dict(PATH=os.environ["PATH"], HOME=root)
         )
 
+    def test_reviewed_personal_publication(self):
+        from provisioner.publication import Approval, publish_accepted
+        from provisioner.github import Repository as Target
+        from unittest.mock import Mock
+
+        commit = self.repo.commit_changes(self.base, DELTA, "op", STAMP)
+        approval = Approval("uid", Target(1,2,3,"user/test"), "test", "op",
+                            STAMP, tuple(SCOPE), self.base, commit)
+        with self.assertRaises(PermissionError):
+            publish_accepted(self.open_repo(), approval, {"lookup.txt":"tampered"}, lambda: approval)
+        with self.assertRaises(PermissionError):
+            publish_accepted(self.open_repo(), approval, DELTA, Mock(side_effect=[approval, None]))
+        self.assertEqual(self.git("rev-parse", BRANCH), self.base)
+        for _ in range(2):
+            self.assertEqual(publish_accepted(self.open_repo(), approval, DELTA, lambda: approval), commit)
+        self.assertEqual(self.git("rev-parse", "main"), self.base)
+
     def test_upstream_poll(self):
         (self.remote / "lookup.txt").write_text("main-only\n")
         self.git(

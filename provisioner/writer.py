@@ -134,7 +134,7 @@ class Writer:
             raise ValueError("stale inventory")
         return params
 
-    def sync(self, db, result):
+    def sync(self, db, result, profiles=frozenset()):
         # Retain suspended deployments. Never materialize an observation-only tombstone.
         now = int(time.time())
         params, active, routes = [], [], []
@@ -161,6 +161,10 @@ class Writer:
         if int(time.time())-now >= 75:
             raise TimeoutError()
         projection = json.dumps(dict(Issued=now,Routes=routes)).encode()
+        source = [dict(ID=r["ID"], Subject=r["Subject"], Ready=True, Source=True)
+                  for r in routes if r["Subject"] in profiles]
+        selection = json.dumps(dict(Issued=now, Routes=source)).encode()
         self.api("PATCH","/api/v1/namespaces/arc-router/secrets/arc-personal-routes",
-                 {"data":{"routes.json":base64.b64encode(projection).decode()}})
+                 {"data":{"routes.json":base64.b64encode(projection).decode(),
+                          "source.json":base64.b64encode(selection).decode()}})
         return {"requested":len(params),"ready":len(routes)}

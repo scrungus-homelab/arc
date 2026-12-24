@@ -16,7 +16,7 @@ from urllib.parse import parse_qs
 
 import psycopg
 
-from . import capacity, catalog, graph, live, pairing, recovery, topology
+from . import capacity, catalog, connections, graph, live, pairing, recovery, topology
 from .control import Coordinator, campaigns, change
 from .repository import open_repository
 from .storage import connect, digest, encode, migrate
@@ -259,6 +259,8 @@ class Handler(BaseHTTPRequestHandler):
                 200,
                 dict(
                     campaigns=rows,
+                    repositories=connections.available(rows, live.registration),
+                    githubApp=connections.github_app(),
                     fleet=fleet,
                     profile=profile,
                     gpu=gpu,

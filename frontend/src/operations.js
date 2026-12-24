@@ -1,4 +1,4 @@
-import { request as fetch } from './session'
+import { githubLink, request as fetch } from './session'
 import { effectiveLimit } from './metrics'
 import './operations.css'
 
@@ -10,6 +10,7 @@ export function initialize(callback) {
 }
 export function setOverview(data) {
   overview = data
+  if (dialog.open && request?.action === 'create' && data) repositoryOptions()
 }
 
 const byId = (id) => document.getElementById(id)
@@ -96,7 +97,85 @@ async function modelOptions(mode, current) {
 }
 dialog.addEventListener('close', () => modelLoad?.abort())
 form.elements.mode.onchange = () => modelOptions(form.elements.mode.value)
+let inventory
+async function refreshProjects() {
+  if (!githubLink || !dialog.open || request?.action !== 'create') return
+  const load = (inventory = new AbortController())
+  try {
+    const response = await fetch('/_arc/github/status', { signal: load.signal })
+    if (!response.ok) throw Error()
+    const { login, projects } = await response.json()
+    if (load !== inventory || !dialog.open || request?.action !== 'create') return
+    const pending = projects.filter(
+      (project) =>
+        !overview.repositories.some((b) => b.repository.toLowerCase() === project.toLowerCase()) &&
+        !overview.campaigns.some((c) => c.repository?.toLowerCase() === project.toLowerCase()),
+    )
+    byId('repo-status').textContent = !login
+      ? 'Connect your GitHub account to verify personal repositories.'
+      : pending.length
+        ? '@' + login + ' · Awaiting enrollment and review: ' + pending.join(', ')
+        : '@' + login + ' · ' + projects.length + ' verified personal repositories'
+  } catch {
+    if (load === inventory)
+      byId('repo-status').textContent = 'GitHub status unavailable. Try connecting again.'
+  }
+}
+dialog.addEventListener('close', () => {
+  inventory?.abort()
+  inventory = null
+  byId('repo-status').textContent = ''
+})
+window.addEventListener('focus', refreshProjects)
+
+function repositoryOptions() {
+  const panel = byId('repo-setup')
+  panel.hidden = overview.fixtures || !Array.isArray(overview.repositories)
+  if (panel.hidden) return
+  const connect = byId('repo-connect')
+  connect.hidden = !/^[a-z0-9][a-z0-9-]{0,99}$/.test(overview.githubApp ?? '')
+  if (githubLink) {
+    connect.hidden = false
+    connect.textContent = 'Connect GitHub ↗'
+    connect.href = '/_arc/github'
+  } else if (!connect.hidden)
+    connect.href = 'https://github.com/apps/' + overview.githubApp + '/installations/new'
+  const picker = byId('repo-picker')
+  const bindings = overview.repositories
+  const choice = picker.value
+  const signature = JSON.stringify(bindings)
+  if (!picker.disabled && picker.dataset.bindings === signature) return
+  picker.dataset.bindings = signature
+  const options = bindings.map(({ name, repository }) => new Option(repository, name))
+  picker.replaceChildren(
+    new Option(options.length ? 'Choose a repository' : 'No available repositories', ''),
+    ...options,
+  )
+  picker.value = bindings.some(
+    (b) => b.name === choice && b.repository === form.elements.repository.value,
+  )
+    ? choice
+    : ''
+  picker.required = true
+  picker.disabled = false
+  form.elements.repository.parentElement.hidden = true
+  form.elements.name.readOnly = true
+  picker.onchange = () => {
+    const selected = bindings.find((b) => b.name === picker.value)
+    form.elements.repository.value = selected?.repository ?? ''
+    form.elements.name.value = selected?.name ?? ''
+  }
+  picker.onchange()
+  byId('repo-help').textContent = connect.hidden
+    ? 'Ask your operator to enroll the repository. New repositories need a reviewed project commit.'
+    : 'Select the repository on GitHub, then return here. It appears after ARC enrollment and review.'
+}
+
 export function edit(action, c = {}) {
+  byId('repo-setup').hidden = true
+  byId('repo-picker').disabled = true
+  byId('repo-picker').value = ''
+  form.elements.name.readOnly = false
   const fields = {
     create: ['name', 'repository', 'mode', 'package', 'objective', 'model', 'turns', 'budget'],
     configure: ['objective', 'model', 'turns'],
@@ -138,6 +217,11 @@ export function edit(action, c = {}) {
     el.value =
       el.name === 'resources' ? JSON.stringify(values.resources || {}) : (values[el.name] ?? '')
   }
+  if (action === 'create') {
+    repositoryOptions()
+    if (!byId('repo-setup').hidden)
+      byId('context').textContent = 'Choose a project first. New campaigns start paused.'
+  }
   form.elements.mode.querySelector('[value=fixture]').disabled = !overview.fixtures
   if (!form.elements.model.disabled) modelOptions(c.mode || values.mode, c.config?.model)
   const budget = form.elements.budget
@@ -148,6 +232,7 @@ export function edit(action, c = {}) {
       ' · Increases above the reviewed ceiling require an allowance review.'
   }
   dialog.showModal()
+  if (action === 'create') refreshProjects()
 }
 
 dialog.oncancel = (event) => {

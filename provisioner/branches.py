@@ -1,0 +1,79 @@
+"""Create personal source refs only for fresh, routed and verified profiles."""
+import json
+import os
+from pathlib import Path
+import sqlite3
+import time
+
+from .github import Repository
+from .planner import Binding
+from .publication import create_personal_ref, sign
+
+
+def eligible(db, doc, now):
+    if not 0 <= now - doc["Issued"] < 90:
+        return {}
+    result = {}
+    for route in doc["Routes"]:
+        if route.get("Source") is not True or route["Ready"] is not True:
+            continue
+        uid = route["Subject"]
+        link = db.execute("SELECT github,observed FROM links WHERE uid=?", (uid,)).fetchone()
+        if not link or not 0 <= now - link[1] < 86400:
+            continue
+        if uid in result or route["ID"] in {r.stack for r in result.values()}:
+            raise ValueError("ambiguous binding")
+        result[uid] = Binding(uid, route["ID"], uid, link[0], True)
+    return result
+
+
+def reconcile(db, load, create):
+    db.execute("""CREATE TABLE IF NOT EXISTS source_refs(
+              stack TEXT PRIMARY KEY, github INTEGER UNIQUE, status TEXT, revision TEXT)""")
+    for uid, binding in load().items():
+        with db:
+            reserved = db.execute("INSERT OR IGNORE INTO source_refs VALUES(?,?,?,?)",
+                                  (binding.stack, binding.github, "pending", create.revision))
+        if not reserved.rowcount:
+            continue
+        try:
+            create(binding, lambda: load().get(uid))
+            state = "created"
+        except Exception as exc:
+            # A lost response can mean GitHub already created the ref. Never adopt it.
+            print("Personal branch requires review", type(exc).__name__, flush=True)
+            state = "review"
+        with db:
+            db.execute("UPDATE source_refs SET status=? WHERE stack=?", (state, binding.stack))
+
+
+class Creator:
+    def __init__(self, config):
+        self.app = config["id"]
+        self.source = Repository(**config["source"])
+        self.revision = config["release"]
+
+    def __call__(self, binding, current):
+        jwt = sign(self.app, Path("/signer/key.pem").read_bytes())
+        return create_personal_ref(self.app, jwt, self.source, binding,
+                                   self.revision, current)
+
+
+def main():
+    os.umask(0o077)
+    db = sqlite3.connect("/state/links.db")
+    create = Creator(json.loads(Path("/signer/source.json").read_text()))
+
+    def load():
+        return eligible(db, json.loads(Path("/fleet/source.json").read_text()), int(time.time()))
+
+    while True:
+        try:
+            reconcile(db, load, create)
+        except Exception as exc:
+            print("Source inventory unavailable", type(exc).__name__, flush=True)
+        time.sleep(30)
+
+
+if __name__ == "__main__":
+    main()

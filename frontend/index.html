@@ -84,6 +84,19 @@
       <form id="controls">
         <h2 id="heading"></h2>
         <p id="context"></p>
+        <article id="repo-setup" hidden>
+          <label>Connected repository<select id="repo-picker"></select></label>
+          <p id="repo-status" role="status"></p>
+          <small id="repo-help" role="status"></small>
+          <nav aria-label="Repository setup">
+            <a id="repo-connect" target="_blank" rel="noopener noreferrer" hidden
+              >Grant GitHub access ↗</a
+            >
+            <a href="https://github.com/new" target="_blank" rel="noopener noreferrer"
+              >Create on GitHub ↗</a
+            >
+          </nav>
+        </article>
         <label>Campaign name<input name="name" required maxlength="63" /></label>
         <label>Repository<input name="repository" placeholder="owner/project" required /></label>
         <label

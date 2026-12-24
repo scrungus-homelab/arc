@@ -172,6 +172,7 @@ class WriterTests(unittest.TestCase):
         self.addCleanup(db.close)
         stored = {}
         routes = []
+        sources = []
         fail = True
 
         def api(method, path, data=None):
@@ -191,6 +192,7 @@ class WriterTests(unittest.TestCase):
                 return stored.get(path)
             self.assertEqual(method,"PATCH")
             self.assertEqual(path,"/api/v1/namespaces/arc-router/secrets/arc-personal-routes")
+            sources[:] = json.loads(base64.b64decode(data["data"]["source.json"]))["Routes"]
             routes[:] = json.loads(base64.b64decode(data["data"]["routes.json"]))["Routes"]
 
         key = Fernet.generate_key()
@@ -204,6 +206,9 @@ class WriterTests(unittest.TestCase):
         self.assertEqual(len(stored),5)
         self.assertEqual(routes[0]["Subject"],A.uid)
         self.assertNotIn(routes[0]["Secret"].encode(),db.execute("SELECT sealed FROM envelopes").fetchone()[0])
+        self.assertEqual(sources, [])
+        writer.sync(db,result,{A.uid})
+        self.assertEqual(sources,[dict(Subject=A.uid, ID=routes[0]["ID"], Ready=True, Source=True)])
         first = routes.copy()
         deactivated = plan(ADMIN,[OWNER],result.bindings,[],complete=True)
         writer.sync(db,deactivated)

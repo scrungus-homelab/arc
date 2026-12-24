@@ -52,7 +52,8 @@ spec:
     - expression: >-
         request.operation=='UPDATE' ?
         (request.namespace=='arc-router' && object.metadata.name=='arc-personal-routes' &&
-         object.type=='Opaque' && size(object.data)==1 && 'routes.json' in object.data) :
+         object.type=='Opaque' && 'routes.json' in object.data &&
+         object.data.all(k,k in ['routes.json','source.json'])) :
         (request.namespace.matches('^arc-u[a-f0-9]{19}-(controller|inference|evaluation)$') &&
          has(object.immutable) && object.immutable &&
          ((object.type=='Opaque' && object.metadata.name=='arc-upstream' &&

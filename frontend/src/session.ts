@@ -1,3 +1,4 @@
+export let githubLink = false
 export let owner = ''
 let csrf = ''
 let ended = false
@@ -55,6 +56,7 @@ export async function initializeSession() {
     const remaining = Date.parse(session.expires) - Date.now()
     if (!session.id || !session.csrf || !(remaining > 0)) throw Error()
     csrf = session.csrf
+    githubLink = session.github === true
     owner = session.id
     window.setTimeout(() => expire(), remaining)
     window.addEventListener('pageshow', (event) => {
