@@ -1,6 +1,6 @@
 {{- $prefix := ternary (printf "arc-%s" .Values.personalID) "arc" (ne .Values.personalID "") }}
 {{- if and .Values.deviceLogin (or (not .Values.personalID) (not .Values.enabled) (not .Values.subscriptionDispatch) (not .Values.apiPeers)) }}{{ fail "device login requires a personal release with API peers" }}{{ end }}
-{{- if and .Values.personalID (or (not .Values.routed) (not (regexMatch "^[a-z][a-z0-9]{0,23}$" .Values.personalID)) .Values.grmEnabled .Values.proposalApp .Values.proposalRepositories .Values.repositories .Values.campaigns) }}{{ fail "personal releases require a routed CPU-only empty policy" }}{{ end }}
+{{- if and .Values.personalID (or (not .Values.routed) (not (regexMatch "^[a-z][a-z0-9]{0,23}$" .Values.personalID)) .Values.grmEnabled .Values.proposalApp .Values.proposalRepositories (and (not .Values.personalDispatch) (or .Values.repositories .Values.campaigns .Values.privatePolicyDigest))) }}{{ fail "personal releases require a routed CPU-only reviewed policy" }}{{ end }}
 {{- if and .Values.routed (or .Values.privateIngress (ne .Release.Namespace (printf "%s-controller" $prefix)) (not .Values.workspaceTransferImage) .Values.workspaceProbeImage) }}{{ fail "invalid routed release" }}{{ end }}
 {{- if .Values.enabled }}
 {{- $offline := .Values.offlineBundle }}
@@ -77,6 +77,11 @@ spec:
             {{- if .Values.routed }}
             - {name: ARC_ROUTED, value: "1"}
             {{- if .Values.personalID }}
+            - {name: ARC_TLS_SUFFIX, value: {{ .Values.tlsSuffix | quote }}}
+            {{- if .Values.personalDispatch }}
+            - {name: ARC_PERSONAL_DISPATCH, value: "1"}
+            - {name: ARC_POLICY_SHA, value: {{ .Values.privatePolicyDigest | quote }}}
+            {{- end }}
             - {name: ARC_PAIRING_REQUIRED, value: "1"}
             {{- if .Values.deviceLogin }}
             - {name: ARC_DEVICE_LOGIN, value: "1"}
@@ -100,7 +105,7 @@ spec:
             - {name: ARC_SANDBOX_IMAGE, value: {{ .Values.sandboxImage | quote }}}
             - {name: ARC_REPOSITORIES, value: {{ .Values.repositories | toJson | quote }}}
             {{- if .Values.privatePolicyDigest }}
-            {{- if or (not (regexMatch "^[0-9a-f]{64}$" .Values.privatePolicyDigest)) (not .Values.campaigns) (ne .Release.Namespace "arc-controller") .Values.fixtures $offline }}
+            {{- if or (not (regexMatch "^[0-9a-f]{64}$" .Values.privatePolicyDigest)) (not .Values.campaigns) (and (ne .Release.Namespace "arc-controller") (not .Values.personalDispatch)) .Values.fixtures $offline }}
             {{- fail "expected versioned production policy and public evaluator pins" }}
             {{- end }}
             - name: ARC_CAMPAIGNS
@@ -144,9 +149,9 @@ spec:
       volumes:
         {{- if and .Values.workspaceTransferImage (not .Values.workspaceProbeImage) }}
         {{- if .Values.campaigns }}
-        - {name: tools-tls, secret: {secretName: arc-tools-tls, defaultMode: 0440}}
+        - {name: tools-tls, secret: {secretName: arc-tools-tls{{ .Values.tlsSuffix }}, defaultMode: 0440}}
         {{- end }}
-        - {name: transfer-tls, secret: {secretName: arc-scheduler-tls, defaultMode: 0440}}
+        - {name: transfer-tls, secret: {secretName: arc-scheduler-tls{{ .Values.tlsSuffix }}, defaultMode: 0440}}
         {{- end }}
         {{- range $name, $repo := .Values.repositories }}
         - name: repo-{{ $name }}

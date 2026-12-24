@@ -239,7 +239,11 @@ spec:
     {{- end }}
     {{- if $.Values.deviceLogin }}
     - expression: >-
-        !variables.agent || (variables.login &&
+        !variables.agent ||
+        {{- if $.Values.personalDispatch }}
+        (!variables.login && variables.c.args.size()==2 && variables.c.args[0] in ['mounted-v1','refresh-v1','models-v1']) ||
+        {{- end }}
+        (variables.login &&
           variables.c.args[1] in ['connect','probe','disconnect'] &&
           variables.c.args[2].matches('^[0-9a-f]{64}$') &&
           !has(variables.c.command) &&
@@ -263,7 +267,7 @@ spec:
             (v.name in ['tmp','work'] && has(v.emptyDir) && v.emptyDir.sizeLimit=='16Mi') ||
             (v.name=='profile' && v.persistentVolumeClaim.claimName=='subscription-profile') ||
             (v.name=='identity' && v.projected.defaultMode==288 && v.projected.sources.size()==2 &&
-              v.projected.sources[0].secret.name=='arc-pairing-tls' &&
+              v.projected.sources[0].secret.name=='arc-pairing-tls{{ $.Values.tlsSuffix }}' &&
               !has(v.projected.sources[0].secret.items) &&
               v.projected.sources[1].downwardAPI.items.size()==3 &&
               v.projected.sources[1].downwardAPI.items.all(i,
@@ -273,7 +277,7 @@ spec:
           variables.c.volumeMounts.all(m,
             m.name=='identity' ? (m.mountPath=='/transfer-tls' && m.readOnly) :
             m.mountPath=='/'+m.name))
-      message: Personal subscription access is limited to bounded device Jobs
+      message: Personal subscription operations must match the approved deployment mode
     {{- end }}
     - expression: >-
         variables.agent ?
@@ -297,7 +301,7 @@ spec:
         variables.c.args[1].matches('^[0-9a-f-]{36}$') && variables.c.args[2].matches('^[0-9a-f]{64}$') &&
         variables.p.volumes.size()==2 && variables.c.volumeMounts.size()==2 &&
         variables.p.volumes.all(v,
-          (v.name=='tls' && v.secret.secretName=='arc-transfer-tls') ||
+          (v.name=='tls' && v.secret.secretName=='arc-transfer-tls{{ $.Values.tlsSuffix }}') ||
           (v.name=='volume' && v.persistentVolumeClaim.claimName==
             (variables.c.args[0]=='prepare' ? 'w-' : 'o-')+variables.c.args[1])) &&
         variables.c.volumeMounts.all(m,

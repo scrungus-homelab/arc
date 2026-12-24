@@ -37,6 +37,16 @@ class Device(unittest.TestCase):
     def call(self, name, data=None):
         return self.flow.call("/codex/" + name, {} if data is None else data)
 
+    def test_dispatch_requires_exclusive_connected_profile(self):
+        tick = Mock()
+        self.assertFalse(self.flow.dispatch(tick))
+        self.flow.state = "connected"
+        self.assertTrue(self.flow.dispatch(tick))
+        self.flow.worker = Mock()
+        self.assertFalse(self.flow.dispatch(tick))
+        self.flow.worker = None
+        tick.assert_called_once()
+
     def test_flow(self):
         self.assertEqual(self.call("connect", {"profile": "other"})[0], 409)
         sent, finish = threading.Event(), threading.Event()

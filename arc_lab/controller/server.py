@@ -407,6 +407,26 @@ def initial_connection(done):
     return connect()
 
 
+def personal_dispatch():
+    """A private operator-reviewed policy is independent of profile assignment."""
+    if os.getenv("ARC_PERSONAL_DISPATCH") != "1":
+        return False
+    raw = os.environ["ARC_CAMPAIGNS"]
+    import hashlib
+    if hashlib.sha256(raw.encode()).hexdigest() != os.environ["ARC_POLICY_SHA"]:
+        raise ValueError("personal policy digest mismatch")
+    policies = json.loads(raw)
+    repos = json.loads(os.environ["ARC_REPOSITORIES"])
+    if (not policies or set(policies) != set(repos)
+            or len(set(repo.lower() for repo in repos.values())) != len(repos)
+            or os.getenv("ARC_WORKSPACE_TRANSPORT") != "mounted-v1"
+            or os.getenv("ARC_DEVICE_LOGIN") != "1" or os.getenv("ARC_GRM_ENABLED") == "1"
+            or any(p.get("transport") != "mounted-v1" or not live.registration(name, repos[name])
+                   for name, p in policies.items())):
+        raise ValueError("invalid personal campaign configuration")
+    return True
+
+
 def serve():
     done = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: done.set())
@@ -422,8 +442,8 @@ def serve():
 
         pairing_required = os.getenv("ARC_PAIRING_REQUIRED") == "1"
         image = os.getenv("ARC_SUBSCRIPTION_IMAGE")
-        if pairing_required:
-            # Pairing is independent of campaign admission. Never start personal dispatch here.
+        if pairing_required and not personal_dispatch():
+            # Keep device pairing usable without granting campaign admission.
             os.environ.pop("ARC_SUBSCRIPTION_IMAGE", None)
         scheduling = fixtures or bool(os.getenv("ARC_SUBSCRIPTION_IMAGE"))
         leader = Coordinator(db, release, Kubernetes() if scheduling else None)
@@ -454,7 +474,10 @@ def serve():
                 while not done.is_set():
                     if server.pairing:
                         server.pairing.tick()
-                    if scheduling:
+                    if scheduling and server.pairing:
+                        if not server.pairing.dispatch(leader.tick):
+                            db.execute("SELECT 1")
+                    elif scheduling:
                         leader.tick()
                     else:
                         db.execute("SELECT 1")

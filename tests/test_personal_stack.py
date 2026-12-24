@@ -1,0 +1,62 @@
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import unittest
+from unittest.mock import patch
+
+STACK = "u" + "1"*19
+PIN = "registry.lab/arc/{}@sha256:" + "b"*64
+
+
+@unittest.skipUnless(shutil.which("helm"),"requires Helm")
+class PersonalChart(unittest.TestCase):
+    def render(self, **changes):
+        values = dict(enabled=True, personalID=STACK, automated=True, routed=True,
+                      subscriptionDispatch=True, deviceLogin=True, apiPeers=["10.0.0.1/32"],
+                      registry="registry.lab", origin="https://"+STACK+".arc.lab",
+                      controllerImage=PIN.format("controller"), release="a"*40,
+                      subscriptionImage=PIN.format("subscription"),
+                      workspaceTransferImage=PIN.format("transfer"))
+        values.update(changes)
+        return subprocess.run(["helm","template","arc","deploy/stack","-n","arc-"+STACK+"-controller",
+                               "-f","-"],input=json.dumps(values),capture_output=True,text=True)
+
+    def test_dispatch_and_rotation(self):
+        base = self.render()
+        self.assertEqual(base.returncode,0,base.stderr)
+        self.assertNotIn("ARC_PERSONAL_DISPATCH",base.stdout)
+        self.assertNotIn("enforce: privileged",base.stdout)
+        self.assertNotEqual(self.render(personalDispatch=True).returncode,0)
+        self.assertNotEqual(self.render(tlsSuffix="-arbitrary").returncode,0)
+        binding = dict(repositories={"demo":"demo/product"}, privatePolicyDigest="c"*64,
+                       gitPeers=["192.0.2.1/32"], campaigns={"demo":dict(transport="mounted-v1",
+                                                                        evaluator=PIN.format("evaluator"))})
+        self.assertNotEqual(self.render(**binding).returncode,0)
+        approved = self.render(**binding,personalDispatch=True,tlsSuffix="-"+"1"*16)
+        self.assertEqual(approved.returncode,0,approved.stderr)
+        for expected in ("ARC_PERSONAL_DISPATCH","arc-repo-demo","arc-policies-"+"c"*64,
+                         "arc-transfer-tls-"+"1"*16,"arc-tools-tls-"+"1"*16,
+                         "arc-pairing-tls-"+"1"*16,"arc-scheduler-tls-"+"1"*16):
+            self.assertIn(expected,approved.stdout)
+        binding["campaigns"]["demo"]["transport"]="inline"
+        self.assertNotEqual(self.render(**binding,personalDispatch=True).returncode,0)
+
+
+class Dispatch(unittest.TestCase):
+    def test_digest_and_enrollment(self):
+        from arc_lab.controller.server import personal_dispatch
+        raw = json.dumps({"demo":{"transport":"mounted-v1"}})
+        with patch.dict(os.environ,dict(ARC_DEVICE_LOGIN="1",ARC_WORKSPACE_TRANSPORT="mounted-v1",
+                                       ARC_REPOSITORIES='{"demo":"demo/product"}',ARC_CAMPAIGNS=raw,
+                                       ARC_POLICY_SHA=hashlib.sha256(raw.encode()).hexdigest()),clear=True):
+            self.assertFalse(personal_dispatch())
+            os.environ["ARC_PERSONAL_DISPATCH"]="1"
+            with self.assertRaises(ValueError):
+                personal_dispatch()
+            with patch("arc_lab.controller.live.registration",return_value=True):
+                self.assertTrue(personal_dispatch())
+                os.environ["ARC_CAMPAIGNS"]=raw+" "
+                with self.assertRaises(ValueError):
+                    personal_dispatch()

@@ -58,7 +58,7 @@ def helper(image, row, action):
             ),
             dict(
                 name="tls",
-                secret=dict(secretName="arc-transfer-tls", defaultMode=0o440),
+                secret=dict(secretName="arc-transfer-tls" + os.getenv("ARC_TLS_SUFFIX", ""), defaultMode=0o440),
             ),
         ],
     )

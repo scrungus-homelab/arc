@@ -204,7 +204,7 @@ class WriterTests(unittest.TestCase):
         self.assertEqual(routes,[])
         writer = Writer(Fernet(key),api)
         writer.sync(db,result)
-        self.assertEqual(len(stored),5)
+        self.assertEqual(len(stored),6)
         self.assertEqual(routes[0]["Subject"],A.uid)
         self.assertNotIn(routes[0]["Secret"].encode(),db.execute("SELECT sealed FROM envelopes").fetchone()[0])
         self.assertEqual(sources, [])
@@ -225,3 +225,31 @@ class WriterTests(unittest.TestCase):
         self.assertEqual(routes,[])
         writer.sync(db,plan(ADMIN,[OWNER],[],[],complete=True))
         self.assertEqual(writer.parameters(),[])
+
+class Renewal(unittest.TestCase):
+    def test_renewal_keeps_route_key_and_survives_restart(self):
+        import datetime as dt
+        import json
+        try:
+            from provisioner.writer import material, Fernet
+        except ModuleNotFoundError as error:
+            if error.name == "cryptography":
+                self.skipTest("install cryptography")
+            raise
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        cipher = Fernet(Fernet.generate_key())
+        row, = plan(ADMIN,[OWNER,A],[],[],complete=True).bindings
+        old = material(db,cipher,row)
+        old["objects"][0]["metadata"]["annotations"]["arc.io/expires"] = dt.datetime.now(dt.timezone.utc).isoformat()
+        with db:
+            db.execute("UPDATE envelopes SET sealed=?", (cipher.encrypt(json.dumps(old).encode()),))
+        new = material(db,cipher,row)
+        self.assertEqual(new,material(db,cipher,row))
+        self.assertEqual(old["upstream"],new["upstream"])
+        self.assertRegex(new["suffix"],"^-[0-9a-f]{16}$")
+        for obj in new["objects"]:
+            self.assertTrue(obj["immutable"])
+            if obj["type"]=="kubernetes.io/tls":
+                self.assertTrue(obj["metadata"]["name"].endswith(new["suffix"]))
+                self.assertNotEqual(obj["data"]["ca.crt"],old["objects"][0]["data"]["ca.crt"])

@@ -42,3 +42,6 @@ origin: ""
 managementNamespace: arc-management
 automated: false
 mode: running
+tlsSuffix: ""
+personalDispatch: false
+gitPeers: []

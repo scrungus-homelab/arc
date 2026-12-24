@@ -60,9 +60,9 @@ spec:
            request.namespace.endsWith('-controller') && size(object.data)==1 && 'secret' in object.data) ||
           (object.type=='kubernetes.io/tls' && size(object.data)==3 &&
            ['tls.crt','tls.key','ca.crt'].all(k,k in object.data) &&
-           ((request.namespace.endsWith('-controller') && object.metadata.name=='arc-scheduler-tls') ||
-            (request.namespace.endsWith('-inference') && object.metadata.name in ['arc-transfer-tls','arc-pairing-tls']) ||
-            (request.namespace.endsWith('-evaluation') && object.metadata.name=='arc-transfer-tls')))))
+           ((request.namespace.endsWith('-controller') && object.metadata.name.matches('^arc-(scheduler|tools)-tls(-[0-9a-f]{16})?$')) ||
+            (request.namespace.endsWith('-inference') && object.metadata.name.matches('^arc-(transfer|pairing)-tls(-[0-9a-f]{16})?$')) ||
+            (request.namespace.endsWith('-evaluation') && object.metadata.name.matches('^arc-transfer-tls(-[0-9a-f]{16})?$'))))))
       message: Only immutable personal credentials and the personal route projection are writable
 ---
 apiVersion: admissionregistration.k8s.io/v1

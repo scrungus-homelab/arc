@@ -45,7 +45,7 @@ def login_job(image, mode="connect"):
             projected=dict(
                 defaultMode=0o440,
                 sources=[
-                    dict(secret=dict(name="arc-pairing-tls")),
+                    dict(secret=dict(name="arc-pairing-tls" + os.getenv("ARC_TLS_SUFFIX", ""))),
                     dict(downwardAPI=dict(items=items)),
                 ],
             ),
@@ -92,7 +92,8 @@ class Driver:
         self.runtime = runtime
 
     def idle(self):
-        jobs = self.runtime.request("?labelSelector=arc.io%2Flogin%3Dv1")
+        # A mounted worker or refresh may still own the profile after restart.
+        jobs = self.runtime.request()
         return all(terminal(job) for job in jobs["items"])
 
     def run(self, image, mode, cancel, publish):
@@ -273,6 +274,15 @@ class Pairing:
             self.closing = True
             if self.worker:
                 self.cancel.set()
+
+    def dispatch(self, tick):
+        # Serialize the scheduler's submit window with device operations.
+        # The driver also waits for already-submitted Jobs to terminate.
+        with self.lock:
+            if self.worker or self.state != "connected" or self.closing:
+                return False
+            tick()
+            return True
 
     def call(self, path, body):
         self.tick()

@@ -1,5 +1,6 @@
 """Constrained execution for the approved base release. Never accepts manifests."""
 import base64
+import datetime as dt
 import hmac
 import http.client
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -38,6 +39,31 @@ def request(method, path, payload=None):
         conn.close()
 
 
+def renew(data, now):
+    """Persist the entire new generation before asking Argo to switch mounts."""
+    expires = min(dt.datetime.fromisoformat(o["metadata"]["annotations"]["arc.io/expires"])
+                  for o in data["objects"] if o["type"] == "kubernetes.io/tls")
+    if expires > now + dt.timedelta(days=45):
+        if any(o["metadata"]["name"].startswith("arc-tools-tls") for o in data["objects"]):
+            return False
+        # Older stacks predate the turn API. Preserve their existing trust.
+        ns = "arc-"+data["stack"]+"-controller"
+        tools = list(bundle([ns], tools=True))[-1]
+        tools["immutable"] = True
+        tools["metadata"]["name"] += data.get("suffix", "")
+        data["objects"].append(tools)
+        return True
+    suffix = "-" + secrets.token_hex(8)
+    namespaces = ["arc-"+data["stack"]+"-"+s for s in ("controller","inference","evaluation")]
+    fresh = list(bundle(namespaces, pairing=True, tools=True))
+    for obj in fresh:
+        obj["metadata"]["name"] += suffix
+        obj["immutable"] = True
+    data["objects"] = fresh + [o for o in data["objects"] if o["type"] == "Opaque"]
+    data["suffix"] = suffix
+    return True
+
+
 def material(db, cipher, row):
     if not row.active or not STACK.fullmatch(row.stack):
         raise ValueError("inactive or invalid identity")
@@ -49,9 +75,12 @@ def material(db, cipher, row):
             data = json.loads(cipher.decrypt(previous[0]))
             if (data["uid"],data["stack"]) != (row.uid,row.stack):
                 raise ValueError("reservation mismatch")
+            if renew(data, dt.datetime.now(dt.timezone.utc)):
+                db.execute("UPDATE envelopes SET sealed=? WHERE stack=?",
+                           (cipher.encrypt(json.dumps(data).encode()), row.stack))
             return data
         namespaces = ["arc-"+row.stack+"-"+s for s in ("controller","inference","evaluation")]
-        objects = list(bundle(namespaces,pairing=True))
+        objects = list(bundle(namespaces,pairing=True,tools=True))
         secret = secrets.token_urlsafe(48)
         objects.append(dict(apiVersion="v1",kind="Secret",type="Opaque",
                             metadata=dict(name="arc-upstream",namespace=namespaces[0]),
@@ -77,6 +106,10 @@ def bootstrap(data, api=request):
     deployment = api("GET","/apis/apps/v1/namespaces/"+ns+"/deployments/arc-controller")
     if not deployment:
         return False
+    if data.get("suffix"):
+        volumes = deployment["spec"]["template"]["spec"]["volumes"]
+        if not any(v.get("secret", {}).get("secretName") == "arc-scheduler-tls"+data["suffix"] for v in volumes):
+            return False
     status = deployment.get("status",{})
     return (status.get("observedGeneration")==deployment["metadata"]["generation"] and
             status.get("updatedReplicas")==status.get("readyReplicas")==1)
@@ -147,7 +180,12 @@ class Writer:
                 active.append(material(db,self.cipher,row))
             elif row.stack not in known:
                 continue
-            params.append(dict(stack=row.stack, mode="running" if row.active else "suspended"))
+            if row.active:
+                suffix = active[-1].get("suffix","")
+            else:
+                sealed, = db.execute("SELECT sealed FROM envelopes WHERE stack=?", (row.stack,)).fetchone()
+                suffix = json.loads(self.cipher.decrypt(sealed)).get("suffix","")
+            params.append(dict(stack=row.stack, tlsSuffix=suffix, mode="running" if row.active else "suspended"))
         self.snapshot = (time.monotonic()+90,params)
         for data in active:
             try:

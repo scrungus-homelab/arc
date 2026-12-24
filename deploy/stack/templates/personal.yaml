@@ -48,6 +48,13 @@ spec:
           podSelector: {matchLabels: {app: arc-transfer}}
         {{- end }}
       ports: [{port: 8443}]
+    {{- if .Values.personalDispatch }}
+    {{- range .Values.gitPeers }}
+    {{- if not (regexMatch "^[0-9.]+/32$" .) }}{{ fail "pin individual Git hosts" }}{{ end }}
+    - to: [{ipBlock: {cidr: {{ . | quote }}}}]
+      ports: [{port: 22, protocol: TCP}]
+    {{- end }}
+    {{- end }}
     {{- range .Values.apiPeers }}
     - to: [{ipBlock: {cidr: {{ . | quote }}}}]
       ports: [{port: 443}, {port: 6443}]

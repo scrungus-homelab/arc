@@ -10,7 +10,7 @@ from cryptography.x509.oid import ExtendedKeyUsageOID as Usage, NameOID
 PEM = serialization.Encoding.PEM
 
 
-def bundle(namespaces, *, pairing=False):
+def bundle(namespaces, *, pairing=False, tools=False):
     now = dt.datetime.now(dt.timezone.utc)
     def cert(key, name, days):
         return (x509.CertificateBuilder()
@@ -29,13 +29,17 @@ def bundle(namespaces, *, pairing=False):
     if pairing:
         inference, = [ns for ns in namespaces if ns.endswith("-inference")]
         identities.append((inference, "arc-pairing"))
+    if tools:
+        controller, = [ns for ns in namespaces if ns.endswith("-controller")]
+        identities.append((controller, "arc-tools"))
     for ns, name in identities:
+        host = f"arc-tools.{ns}.svc" if name == "arc-tools" else name
         client = name == "arc-scheduler"
         key = ec.generate_private_key(ec.SECP256R1())
         leaf = (cert(key, name, 365).issuer_name(ca.subject)
                 .add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(issuer.public_key()),critical=False)
                 .add_extension(x509.BasicConstraints(ca=False,path_length=None),critical=True)
-                .add_extension(x509.SubjectAlternativeName([x509.DNSName(name)]), critical=False)
+                .add_extension(x509.SubjectAlternativeName([x509.DNSName(host)]), critical=False)
                 .add_extension(x509.ExtendedKeyUsage([Usage.CLIENT_AUTH if client else Usage.SERVER_AUTH]),critical=True)
                 .sign(issuer,hashes.SHA256()))
         leaf.verify_directly_issued_by(ca)

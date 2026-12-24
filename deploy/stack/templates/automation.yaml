@@ -25,15 +25,15 @@ rules:
     resources: [secrets]
     verbs: [get]
     {{- if eq $role "controller" }}
-    resourceNames: [arc-upstream, arc-scheduler-tls]
+    resourceNames: [arc-upstream, arc-tools-tls{{ $.Values.tlsSuffix }}, arc-scheduler-tls{{ $.Values.tlsSuffix }}]
   - apiGroups: [apps]
     resources: [deployments]
     verbs: [get]
     resourceNames: [arc-controller]
     {{- else if eq $role "inference" }}
-    resourceNames: [arc-transfer-tls, arc-pairing-tls]
+    resourceNames: [arc-transfer-tls{{ $.Values.tlsSuffix }}, arc-pairing-tls{{ $.Values.tlsSuffix }}]
     {{- else }}
-    resourceNames: [arc-transfer-tls]
+    resourceNames: [arc-transfer-tls{{ $.Values.tlsSuffix }}]
     {{- end }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
