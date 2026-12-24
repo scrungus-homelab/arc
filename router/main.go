@@ -16,6 +16,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"os"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -190,11 +191,29 @@ func private(h http.Header) {
 	h.Set("Content-Security-Policy", "default-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'")
 	h.Set("Referrer-Policy", "no-referrer")
 }
+
+var personalLabel = regexp.MustCompile("^u[a-f0-9]{19}$")
+
 func (a *router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	private(w.Header())
 	path := r.URL.Path
 	origin := "https://" + r.Host
-	if (origin != a.Origin && !a.personal(origin)) || r.URL.IsAbs() || strings.HasPrefix(path, "//") || strings.Contains(path, "..") || r.Header.Get("Sec-Fetch-Dest") == "serviceworker" || r.Header.Get("Service-Worker") != "" {
+	if origin != a.Origin && !a.personal(origin) {
+		// A withdrawn host must expire the old dashboard, including a tab
+		// which is still polling. Never proxy traffic for an unknown host.
+		suffix := "." + strings.TrimPrefix(a.Origin, "https://")
+		if a.isolated && strings.HasSuffix(r.Host, suffix) && personalLabel.MatchString(strings.TrimSuffix(r.Host, suffix)) {
+			if path == "/_arc/login" && r.Method == "GET" {
+				http.Redirect(w, r, a.Origin+"/_arc/login", 302)
+				return
+			}
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	if r.URL.IsAbs() || strings.HasPrefix(path, "//") || strings.Contains(path, "..") || r.Header.Get("Sec-Fetch-Dest") == "serviceworker" || r.Header.Get("Service-Worker") != "" {
 		w.WriteHeader(400)
 		return
 	}

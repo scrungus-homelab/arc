@@ -59,6 +59,10 @@ func TestOriginBridge(t *testing.T) {
 	call("bob", "/_arc/session", scoped, "", "", 403)
 	call("", "/_arc/session", scoped, "", "", 403)
 	call("unknown", "/_arc/session", scoped, "", "", 400)
+	withdrawn := "u" + strings.Repeat("a", 19)
+	call(withdrawn, "/_arc/session", scoped, "", "", 401)
+	call(withdrawn, "/overview", scoped, "", "", 401)
+	call(withdrawn, "/_arc/login", scoped, "", "", 302)
 }
 
 func TestSetupPage(t *testing.T) {
