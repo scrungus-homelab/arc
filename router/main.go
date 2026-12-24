@@ -33,6 +33,9 @@ type Config struct {
 	Routes                                             []Route
 }
 type session struct {
+	Refresh                                          string
+	VerifyBy                                         time.Time
+	LoginNonce                                       string
 	Epoch                                            string
 	Bridge                                           string
 	State, Nonce, Verifier, Subject, CSRF, Reference string
@@ -42,6 +45,7 @@ type session struct {
 var upstreamTransport = &http.Transport{ResponseHeaderTimeout: 15 * time.Second, DisableCompression: true, IdleConnTimeout: time.Minute}
 
 type router struct {
+	renew           [64]sync.Mutex
 	dynamic         map[string]Route
 	epochs, streams map[string]string
 	last            int64
@@ -124,38 +128,8 @@ func (a *router) callback(w http.ResponseWriter, r *http.Request, s session) {
 		deny()
 		return
 	}
-	raw, _ := t.Extra("id_token").(string)
-	id, e := a.provider.Verifier(&oidc.Config{ClientID: "arc"}).Verify(ctx, raw)
-	if e != nil || strings.TrimSpace(id.Subject) == "" || id.Nonce != s.Nonce || len(id.Audience) != 1 {
-		deny()
-		return
-	}
-	var claims struct {
-		Access     []string `json:"lab_access"`
-		Authorized string   `json:"azp"`
-	}
-	if id.Claims(&claims) != nil || claims.Authorized != "" && claims.Authorized != "arc" {
-		deny()
-		return
-	}
-	user, admin := false, false
-	for _, g := range claims.Access {
-		user = user || g == a.Users
-		admin = admin || g == a.Admins
-	}
-	route, epoch := a.binding(id.Subject)
-	if !user || admin != (route.ID == a.Admin) {
-		log.Print("ARC entitlement mismatch")
-		deny()
-		return
-	}
-	until := time.Now().Add(5 * time.Minute)
-	for _, d := range []time.Time{id.Expiry, t.Expiry} {
-		if d.Before(until) {
-			until = d
-		}
-	}
-	if !until.After(time.Now()) {
+	id, route, epoch, until, valid := a.verify(ctx, t, s.Nonce, "")
+	if !valid {
 		deny()
 		return
 	}
@@ -173,6 +147,10 @@ func (a *router) callback(w http.ResponseWriter, r *http.Request, s session) {
 		}
 	}
 	next := session{Epoch: epoch, Subject: id.Subject, Reference: ref, CSRF: random(), Until: until}
+	if t.RefreshToken != "" && route.Ready {
+		next.Refresh, next.VerifyBy, next.LoginNonce = t.RefreshToken, until, s.Nonce
+		next.Until = time.Now().Add(time.Hour)
+	}
 	if dest := a.destination(route); dest != a.Origin && route.Ready {
 		next.Bridge = dest
 		a.put(w, next)
@@ -300,6 +278,14 @@ func (a *router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(204)
 		return
 	}
+	if !s.VerifyBy.IsZero() && time.Until(s.VerifyBy) < 30*time.Second {
+		var ok bool
+		s, ok = a.renewSession(k)
+		if !ok {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+	}
 	v, epoch := a.binding(s.Subject)
 	if epoch != s.Epoch || github && !v.Ready {
 		w.WriteHeader(401)
@@ -337,7 +323,11 @@ func (a *router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(map[string]any{"id": v.ID, "csrf": s.CSRF, "expires": s.Until, "github": a.githubApp != "", "githubApp": a.githubApp})
 		return
 	}
-	ctx, cancel := context.WithDeadline(r.Context(), s.Until)
+	deadline := s.Until
+	if !s.VerifyBy.IsZero() && s.VerifyBy.Before(deadline) {
+		deadline = s.VerifyBy
+	}
+	ctx, cancel := context.WithDeadline(r.Context(), deadline)
 	defer cancel()
 	key := k + "." + random()
 	a.mu.Lock()
@@ -356,6 +346,17 @@ func (a *router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer func() { a.mu.Lock(); delete(a.active, key); delete(a.streams, key); a.mu.Unlock() }()
+	selection := ""
+	if r.Method == "POST" && path == "/api" && r.Header.Get("X-ARC-Project") != "" {
+		var err error
+		selection, err = verifyProject(ctx, "/inventory/selection.sock", s.Subject, v.ID, r.Header.Get("X-ARC-Project"), r.Header.Get("X-ARC-Repository-ID"))
+		if err != nil || a.lookup(s.Subject) != v {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(409)
+			io.WriteString(w, `{"error":"Could not verify GitHub access. Check the selected repositories and retry."}`)
+			return
+		}
+	}
 	target, _ := url.Parse(v.Target)
 	proxy := httputil.ReverseProxy{Transport: upstreamTransport, ErrorLog: log.New(io.Discard, "", 0),
 		Rewrite: func(p *httputil.ProxyRequest) {
@@ -368,6 +369,9 @@ func (a *router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			p.Out.Header.Set("X-ARC-Upstream", v.Secret)
+			if selection != "" {
+				p.Out.Header.Set("X-ARC-Verified-Project", selection)
+			}
 		},
 		ModifyResponse: func(res *http.Response) error {
 			for _, name := range []string{"Set-Cookie", "Clear-Site-Data", "Service-Worker-Allowed", "Refresh", "Cache-Control", "Content-Security-Policy", "Referrer-Policy"} {
@@ -429,6 +433,11 @@ func writeProjects(w http.ResponseWriter, raw []byte, subject string, now int64)
 		entry = json.RawMessage(`{"state":"unmapped","projects":[]}`)
 	}
 	w.Header().Set("Content-Type", "application/json")
-	w.Write(entry)
+	var public map[string]json.RawMessage
+	if json.Unmarshal(entry, &public) != nil {
+		return false
+	}
+	delete(public, "targets")
+	json.NewEncoder(w).Encode(public)
 	return true
 }

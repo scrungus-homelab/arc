@@ -229,10 +229,15 @@
             </section>
           {/if}
           <section>
-            <h3>Repository key status</h3>
-            <span class={c.key_registered ? 'ok' : 'warning'}>
-              Repository key {c.key_registered ? 'mounted' : 'required'}
-            </span>
+            {#if c.github_project}
+              <h3>Repository access</h3>
+              <span>GitHub App · {c.repository}</span>
+            {:else}
+              <h3>Repository key status</h3>
+              <span class={c.key_registered ? 'ok' : 'warning'}>
+                Repository key {c.key_registered ? 'mounted' : 'required'}
+              </span>
+            {/if}
           </section>
         {/if}
       </div>

@@ -375,8 +375,14 @@ class Handler(BaseHTTPRequestHandler):
                 elif self.path == "/research":
                     result = graph.command(db, data, self.client_address[0])
                 else:
+                    project = None
+                    if self.headers.get("X-ARC-Verified-Project"):
+                        if (os.getenv("ARC_ROUTED") != "1" or os.getenv("ARC_PAIRING_REQUIRED") != "1"
+                                or data.get("action") != "create"):
+                            raise ValueError("personal campaign required")
+                        project = json.loads(self.headers["X-ARC-Verified-Project"])
                     result = change(
-                        db, data, self.client_address[0], self.server.fixtures
+                        db, data, self.client_address[0], self.server.fixtures, project=project
                     )
             self.send(200, result)
         except (

@@ -71,6 +71,22 @@ class Controller(unittest.TestCase):
         self.change("create", name, turns=2)
         self.change("approve", name, revision=1)
 
+    def test_verified_github_create(self):
+        project = dict(repository="Owner/test",owner="1",installation="2",id="3",head="a"*40)
+        data = dict(action="create", name="test", repository=project["repository"],
+                    reason="test", objective="test", model="subscription-default",budget=10,
+                    request=str(uuid.uuid4()), mode="subscription", github_id="3")
+        with self.assertRaises(ValueError):
+            self.control.change(self.db,dict(data,project=project),"test")
+        for bad in (dict(id="4"),dict(repository="x/y"),dict(head="invalid")):
+            with self.assertRaises(ValueError):
+                self.control.change(self.db,data,"test",project=dict(project,**bad))
+        self.control.change(self.db,data,"test",project=project)
+        row = self.control.campaigns(self.db)[0]
+        self.assertEqual((row["desired"], row["package"], row["github_project"]),
+                         ("paused",project["head"],project))
+        self.assertFalse(row["eligible"])
+
     def test_control_replay(self):
         request=str(uuid.uuid4())
         row=self.change("create",request=request)

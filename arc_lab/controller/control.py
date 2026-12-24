@@ -9,7 +9,7 @@ from . import graph, live, resources
 from .storage import audit, digest, encode, store
 
 LEADER = 12401655
-VISIBLE = """name,repository,package,mode,desired,activity,config,blockers,revision,
+VISIBLE = """name,repository,package,github_project,mode,desired,activity,config,blockers,revision,
              approved,budget,ceiling,spent,unknowns,waived_unknowns,source_digest,updated,last_turn,report->'counts' AS history_counts"""
 MAX = 2**53 - 1
 
@@ -78,7 +78,7 @@ def amount(data):
     return n
 
 
-def change(db, data, source, fixtures=False):
+def change(db, data, source, fixtures=False, *, project=None):
     name, action, reason = data["name"], data["action"], data["reason"]
     request = str(uuid.UUID(data["request"]))
     if (
@@ -116,10 +116,22 @@ def change(db, data, source, fixtures=False):
             if not re.fullmatch(r"[a-zA-Z0-9_-]+/[a-zA-Z0-9_-][a-zA-Z0-9._-]*", repo):
                 raise ValueError("expected owner/repository")
             pin = data.get("package", "")
-            if mode == "subscription" and not re.fullmatch("[a-f0-9]{40}", pin):
-                raise ValueError("full project revision required")
-            if mode == "subscription" and not live.registration(name, repo.lower()):
-                raise ValueError("enroll the dedicated product deploy key first")
+            if project is not None:
+                if (mode != "subscription" or fixtures or pin or
+                        set(project) != {"repository", "owner", "installation", "id", "head"} or
+                        project["repository"] != repo or data.get("github_id") != project["id"] or
+                        not all(re.fullmatch("[1-9][0-9]{0,18}", project[key])
+                                for key in ("owner", "installation", "id")) or
+                        not re.fullmatch("(?:[a-f0-9]{40})?", project["head"])):
+                    raise ValueError("GitHub selection changed. Refresh and retry.")
+                pin = project["head"]
+            elif "github_id" in data:
+                raise ValueError("GitHub access could not be verified. Refresh and retry.")
+            elif mode == "subscription":
+                if not re.fullmatch("[a-f0-9]{40}", pin):
+                    raise ValueError("full project revision required")
+                if not live.registration(name, repo.lower()):
+                    raise ValueError("enroll the dedicated product deploy key first")
             blockers = []
             db.execute(
                 """INSERT INTO arc_campaign(name,repository,package,mode,config,budget,spent,blockers)
@@ -134,6 +146,9 @@ def change(db, data, source, fixtures=False):
                     Jsonb(blockers),
                 ),
             )
+            if project is not None:
+                db.execute("UPDATE arc_campaign SET github_project=%s WHERE name=%s",
+                           (Jsonb(project), name))
             before = {}
         else:
             if row is None or row["revision"] != data["revision"]:

@@ -27,14 +27,14 @@ def repositories(api, app, jwt, binding, item):
     try:
         if grant["permissions"] != {"metadata": "read"}:
             raise PermissionError("unexpected permissions")
-        names = []
+        names = {}
         for repo in pages(lambda p: api("GET", f"/installation/repositories?per_page=50&page={p}",
                                         token), "repositories"):
             if repo["archived"] or repo["disabled"]:
                 continue
             target = personal_repository(binding, item, repo, app)
-            names.append(target.full_name)
-        return sorted(names)
+            names[target.full_name] = vars(target)
+        return names
     finally:
         api("DELETE", "/installation/token", token)
 
@@ -56,7 +56,8 @@ def inventory(bindings, app, jwt, api):
             continue
         try:
             projects = repositories(api, app, jwt, binding, item)
-            result[binding.uid] = dict(state="ready", login=account["login"], projects=projects)
+            result[binding.uid] = dict(state="ready", login=account["login"], projects=sorted(projects), targets=projects,
+                                       ids={name: str(t["repository"]) for name,t in projects.items()})
         except Exception as exc:
             print("Repository inventory unavailable", type(exc).__name__, flush=True)
             result[binding.uid] = dict(state="unavailable", projects=[])

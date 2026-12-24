@@ -2,17 +2,30 @@ export let githubApp = ''
 export let owner = ''
 let csrf = ''
 let ended = false
+let timer: number
+let checking: Promise<boolean> | undefined
 
 function expire(keepDraft = true) {
   if (ended) return
   const edit = document.querySelector<HTMLFormElement>('dialog[open] form')
   const draft = keepDraft && edit && owner ? Array.from(new FormData(edit).entries()) : []
   ended = true
+  clearTimeout(timer)
   csrf = ''
   const link = document.createElement('a')
   link.href = '/_arc/login'
   link.textContent = 'Sign in to ARC'
-  document.body.replaceChildren(link)
+  const card = document.createElement('main')
+  card.className = 'session-gate'
+  const title = document.createElement('h1')
+  title.textContent = keepDraft ? 'Session ended' : 'Signed out'
+  const help = document.createElement('p')
+  help.textContent = draft.length
+    ? 'Open a new tab to sign in, then return here to copy your draft.'
+    : 'Sign in to reopen your workspace.'
+  card.append(title, help, link)
+  document.body.replaceChildren(card)
+  document.body.hidden = false
   if (!draft.length) return
 
   // Keep text in this tab only. Never restore an actionable form or request ID.
@@ -44,41 +57,79 @@ function expire(keepDraft = true) {
       recover.disabled = false
     }
   }
-  document.body.append(recover)
+  card.append(recover)
+}
+
+// A cookie can rotate in another tab. Only adopt a session for this workspace.
+async function checkSession() {
+  const response = await fetch('/_arc/session', {
+    cache: 'no-store',
+    redirect: 'error',
+    signal: AbortSignal.timeout(12000),
+  })
+  if (!response.ok || ended) return false
+  const session = await response.json()
+  const remaining = Date.parse(session.expires) - Date.now()
+  if (ended || !session.id || !session.csrf || !(remaining > 0)) return false
+  if (owner && owner !== session.id) {
+    expire(false)
+    return false
+  }
+  csrf = session.csrf
+  githubApp =
+    session.github === true && /^[a-z0-9-]{1,100}$/.test(session.githubApp ?? '')
+      ? session.githubApp
+      : ''
+  owner = session.id
+  clearTimeout(timer)
+  timer = window.setTimeout(resume, remaining)
+  return true
+}
+
+function verify() {
+  checking ??= checkSession()
+    .catch(() => false)
+    .finally(() => {
+      checking = undefined
+    })
+  return checking
+}
+
+async function resume() {
+  if (ended) return
+  document.body.hidden = true
+  if (!(await verify())) expire()
+  document.body.hidden = false
 }
 
 export async function initializeSession() {
   if (!document.documentElement.hasAttribute('data-routed')) return true
-  try {
-    const response = await fetch('/_arc/session', { cache: 'no-store' })
-    if (!response.ok) throw Error()
-    const session = await response.json()
-    const remaining = Date.parse(session.expires) - Date.now()
-    if (!session.id || !session.csrf || !(remaining > 0)) throw Error()
-    csrf = session.csrf
-    githubApp =
-      session.github === true && /^[a-z0-9-]{1,100}$/.test(session.githubApp ?? '')
-        ? session.githubApp
-        : ''
-    owner = session.id
-    window.setTimeout(() => expire(), remaining)
-    window.addEventListener('pageshow', (event) => {
-      if (event.persisted) expire()
-    })
-    return true
-  } catch {
+  if (!(await verify())) {
     expire()
     return false
   }
+  window.addEventListener('pageshow', (event) => {
+    if (event.persisted) void resume()
+  })
+  return true
 }
 
 export async function request(path: string, options: RequestInit = {}) {
   if (ended) throw Error('Signed out')
   if (!owner) return fetch(path, options)
   const headers = new Headers(options.headers)
-  headers.set('X-ARC-CSRF', csrf)
-  const response = await fetch(path, { ...options, headers, redirect: 'error' })
-  if (response.status === 401 || response.status === 403) expire()
+  const sent = csrf
+  headers.set('X-ARC-CSRF', sent)
+  const run = () => fetch(path, { ...options, headers, redirect: 'error' })
+  let response = await run()
+  if (!ended && (response.status === 401 || response.status === 403)) {
+    if (!(await verify())) expire()
+    else if (sent !== csrf && ['GET', 'HEAD'].includes((options.method ?? 'GET').toUpperCase())) {
+      headers.set('X-ARC-CSRF', csrf)
+      response = await run()
+      if (response.status === 401 || response.status === 403) expire()
+    } else if (response.status === 401 && sent === csrf) expire()
+  }
   if (ended) throw Error('Sign in again')
   return response
 }

@@ -22,7 +22,8 @@ class Inventory(unittest.TestCase):
             dict(repositories=[self.repo, dict(self.repo, archived=True)]), None,
         ])
         rows = inventory(self.bound, 31, "jwt", api)
-        self.assertEqual(rows, {"one":dict(state="ready", login="person", projects=["person/test"])})
+        self.assertEqual(rows, {"one":dict(state="ready", login="person", projects=["person/test"], ids={"person/test":"77"},
+            targets={"person/test":dict(owner=12, installation=22, repository=77, full_name="person/test")})})
         self.assertEqual(api.call_args_list[1].args,
                          ("POST","/app/installations/22/access_tokens","jwt",{"permissions":{"metadata":"read"}}))
         api.assert_called_with("DELETE","/installation/token","temporary")
@@ -42,3 +43,27 @@ class Inventory(unittest.TestCase):
         ])
         self.assertEqual(inventory(self.bound,31,"jwt",api)["one"]["state"], "unavailable")
         api.assert_called_with("DELETE","/installation/token","temporary")
+
+    def test_connect_personal_project(self):
+        import time
+        from provisioner.checkout import inspect_selection
+        request = dict(subject="one", stack="stack", repository="person/test", id="77")
+        target = dict(owner=12, installation=22, repository=77, full_name="person/test")
+        entry = dict(state="ready", targets={"person/test":target})
+        snapshot = dict(issued=time.time()-1, users={"one":entry})
+        for branches in ([], [{"name":"main"}]):
+            api = Mock(side_effect=[
+                self.item,dict(permissions={"contents":"read"},token="temporary"),
+                dict(total_count=1,repositories=[dict(self.repo,default_branch="main")]),
+                branches,*([dict(commit=dict(sha="f"*40))] if branches else []),None])
+            result = inspect_selection(request,snapshot,lambda:self.bound,31,"jwt",api)
+            self.assertEqual(result["head"],"f"*40 if branches else "")
+            self.assertEqual(api.call_args_list[1].args[-1],
+                             dict(repository_ids=[77],permissions={"contents":"read"}))
+            api.assert_called_with("DELETE","/installation/token","temporary")
+        for overrides in (dict(stack="other"),dict(id="78"),dict(subject="other"),
+                          dict(repository="person/other")):
+            api = Mock()
+            with self.assertRaises((PermissionError,KeyError)):
+                inspect_selection(dict(request,**overrides),snapshot,lambda:self.bound,31,"jwt",api)
+            api.assert_not_called()

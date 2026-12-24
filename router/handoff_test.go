@@ -25,7 +25,11 @@ func TestOriginBridge(t *testing.T) {
 		}
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		r.Header.Set("Origin", origin)
-		r.AddCookie(&http.Cookie{Name: cookie, Value: k})
+		name := cookie
+		if path == "/_arc/accept" {
+			name = pendingCookie
+		}
+		r.AddCookie(&http.Cookie{Name: name, Value: k})
 		w := httptest.NewRecorder()
 		a.ServeHTTP(w, r)
 		if w.Code != status {
@@ -47,6 +51,9 @@ func TestOriginBridge(t *testing.T) {
 	call("", "/_arc/session", root, "", "", 403)
 	b := call("alice", "/_arc/begin", "", "", "", 200)
 	nonce := read(b)
+	if b.Result().Cookies()[0].Name != pendingCookie || !strings.Contains(b.Body.String(), "<button hidden>") || !strings.Contains(b.Header().Get("Content-Security-Policy"), "style-src 'nonce-") {
+		t.Fatal("missing isolated handoff or loader")
+	}
 	k := b.Result().Cookies()[0].Value
 	call("", "/_arc/issue", root, "https://bob.demo.test", nonce, 403)
 	proof := read(call("", "/_arc/issue", root, dest, nonce, 200))
@@ -55,6 +62,7 @@ func TestOriginBridge(t *testing.T) {
 	accepted := call("alice", "/_arc/accept", k, a.Origin, proof, 303)
 	scoped := accepted.Result().Cookies()[0].Value
 	call("alice", "/_arc/accept", k, a.Origin, proof, 403)
+	call("alice", "/_arc/begin", scoped, "", "", 200)
 	call("alice", "/_arc/session", scoped, "", "", 200)
 	call("bob", "/_arc/session", scoped, "", "", 403)
 	call("", "/_arc/session", scoped, "", "", 403)

@@ -212,7 +212,7 @@ test('routed contexts keep independent tokens and clear open edits', async (t) =
         }),
       )
       await page.route('**/_arc/github/status', (route) =>
-        route.fulfill({ json: { state: 'ready', login: 'demo', projects: ['demo/private'] } }),
+        route.fulfill({ json: { state: 'missing', projects: [] } }),
       )
     }
     await page.goto(fixture.url)
@@ -227,7 +227,49 @@ test('routed contexts keep independent tokens and clear open edits', async (t) =
   await pages[0].getByText('Log out · first').click()
   await pages[0].getByText('Sign in to ARC').waitFor()
   await pages[1].locator('#add').click()
-  await pages[1].getByText(/Awaiting enrollment and review.*demo.private/).waitFor()
+  await pages[1].getByText(/Choose repositories on GitHub to grant/).waitFor()
+  const objective = pages[1].locator('#editor textarea[name="objective"]')
+  await objective.fill('unsaved')
+  const picker = pages[1].locator('#repo-picker')
+  await pages[1].route('**/_arc/github/status', (route) =>
+    route.fulfill({
+      json: {
+        state: 'ready',
+        login: 'demo',
+        projects: ['demo/private'],
+        ids: { 'demo/private': '77' },
+      },
+    }),
+  )
+  await pages[1].evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  await pages[1].getByText(/ARC will use the default branch/).waitFor()
+  assert.equal(await picker.inputValue(), 'demo/private')
+  assert.equal(await picker.evaluate((s) => s.checkValidity()), true)
+  assert.equal(await pages[1].locator('input[name=name]').inputValue(), 'private')
+  assert.ok(await pages[1].locator('input[name=package]').isHidden())
+  assert.equal(await objective.inputValue(), 'unsaved')
+  await pages[1].route('**/api*', (route) =>
+    route.request().method() === 'POST'
+      ? route.fulfill({ status: 409, json: { error: 'Retry selection' } })
+      : route.fallback(),
+  )
+  await pages[1].locator('#editor [name=reason]').fill('initial setup')
+  const posted = pages[1].waitForRequest(
+    (r) => r.method() === 'POST' && new URL(r.url()).pathname === '/api',
+  )
+  await pages[1].locator('#confirm').click()
+  const creation = await posted
+  assert.equal(creation.headers()['x-arc-project'], 'demo/private')
+  assert.equal(creation.headers()['x-arc-repository-id'], '77')
+  assert.equal(creation.postDataJSON().github_id, '77')
+  assert.equal(creation.postDataJSON().package, undefined)
+  await pages[1].getByText('Retry selection').waitFor()
+  fixture.state.api.repositories = [{ name: 'approved', repository: 'demo/private' }]
+  await pages[1].evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  await pages[1].getByText('Ready for campaign setup.').waitFor()
+  assert.equal(await picker.inputValue(), 'approved')
+  assert.equal(await picker.evaluate((s) => s.checkValidity()), true)
+  assert.equal(await objective.inputValue(), 'unsaved')
   assert.equal(
     await pages[1].locator('#repo-connect').getAttribute('href'),
     'https://github.com/apps/example-code/installations/new',
@@ -273,4 +315,70 @@ test('campaign picker retains the draft and limits selection to enrolled reposit
   assert.equal(await p.locator('#controls input[name=name]').inputValue(), 'demo')
   assert.equal(await p.locator('#controls input[name=repository]').inputValue(), 'example/project')
   assert.equal(await objective.inputValue(), 'Preserve this draft')
+})
+
+test('two tabs revalidate rotated cookies without losing the active draft or following a different account', async (t) => {
+  const fixture = await serve()
+  t.after(fixture.close)
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const ctx = await browser.newContext()
+  const first = await ctx.newPage()
+  const second = await ctx.newPage()
+  let csrf = 'initial',
+    id = 'personal',
+    writes = 0
+  const reads = []
+  await ctx.route(fixture.url + '/', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({
+      response,
+      body: (await response.text()).replace('<html ', '<html data-routed '),
+    })
+  })
+  await ctx.route('**/_arc/session', (route) =>
+    route.fulfill({ json: { id, csrf, expires: new Date(Date.now() + 60000) } }),
+  )
+  await ctx.route('**/api*', (route) => {
+    const sent = route.request().headers()['x-arc-csrf']
+    if (route.request().frame().page() === first) reads.push(sent)
+    return sent === csrf ? route.continue() : route.fulfill({ status: 403 })
+  })
+  await ctx.route('**/_arc/logout', (route) => {
+    writes++
+    return route.fulfill({ status: 403 })
+  })
+  await first.goto(fixture.url)
+  await first.getByText('Log out · personal').waitFor()
+  await first.locator('#add').click()
+  const objective = first.locator('#editor textarea[name="objective"]')
+  await objective.fill('draft across tabs')
+  csrf = 'rotated'
+  await second.goto(fixture.url)
+  await second.getByText('Log out · personal').waitFor()
+  await first.bringToFront()
+  await first.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  await first.waitForResponse((r) => new URL(r.url()).pathname === '/api' && r.status() === 200, {
+    timeout: 12000,
+  })
+  assert.ok(reads.includes('rotated'))
+  assert.equal(await objective.inputValue(), 'draft across tabs')
+  await first.evaluate(() =>
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })),
+  )
+  await objective.waitFor()
+  assert.equal(await objective.inputValue(), 'draft across tabs')
+  csrf = 'rotated-again'
+  second.on('dialog', (d) => d.dismiss())
+  await second.bringToFront()
+  await second.getByText('Log out · personal').click()
+  await second.waitForTimeout(350)
+  assert.equal(writes, 1)
+  id = 'another'
+  csrf = 'other-account'
+  await first.bringToFront()
+  await first.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  await first.getByText('Sign in to ARC').waitFor({ timeout: 12000 })
+  assert.equal(await first.locator('#editor').count(), 0)
+  assert.equal(await first.getByText('View draft after signing in').count(), 0)
 })

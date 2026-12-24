@@ -660,3 +660,32 @@ td:last-child {
     background: #191b1d;
   }
 }
+
+.session-gate {
+  margin: 18vh auto;
+  width: min(92%, 440px);
+  padding: 28px;
+  background: #191b1d;
+  border: 1px solid var(--line);
+  border-top: 2px solid var(--accent);
+}
+.session-gate h1 {
+  font:
+    600 22px Inter,
+    sans-serif;
+}
+.session-gate p {
+  margin: 12px 0 24px;
+  color: var(--dim);
+}
+.session-gate a {
+  color: var(--accent);
+}
+.session-gate button {
+  display: block;
+  margin-top: 18px;
+}
+.session-gate pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

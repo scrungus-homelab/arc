@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/json"
+	"fmt"
 	"github.com/go-jose/go-jose/v4"
 	"golang.org/x/oauth2"
 	"io"
@@ -23,6 +24,8 @@ func TestIsolation(t *testing.T) {
 	var issuer string
 	var mu sync.Mutex
 	codes := map[string]url.Values{}
+	var rotations int
+	refreshAs := "owner"
 	provider := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		out := json.NewEncoder(w)
@@ -42,6 +45,20 @@ func TestIsolation(t *testing.T) {
 			id, secret, ok := r.BasicAuth()
 			if !ok || id != "arc" || secret != "secret" {
 				w.WriteHeader(401)
+				return
+			}
+			if r.FormValue("grant_type") == "refresh_token" {
+				mu.Lock()
+				defer mu.Unlock()
+				rotations++
+				if r.FormValue("refresh_token") != fmt.Sprintf("r%d", rotations) {
+					w.WriteHeader(400)
+					return
+				}
+				claims, _ := json.Marshal(map[string]any{"aud": "arc", "iss": issuer, "sub": refreshAs, "exp": time.Now().Unix() + 300, "iat": time.Now().Unix(), "lab_access": []string{"users", "admins"}})
+				sig, _ := signer.Sign(claims)
+				token, _ := sig.CompactSerialize()
+				out.Encode(map[string]any{"access_token": "new", "token_type": "Bearer", "expires_in": 300, "id_token": token, "refresh_token": fmt.Sprintf("r%d", rotations+1)})
 				return
 			}
 			code := r.FormValue("code")
@@ -82,7 +99,7 @@ func TestIsolation(t *testing.T) {
 			b, _ := json.Marshal(map[string]any{"aud": aud, "iss": iss, "sub": sub, "nonce": q.Get("nonce"), "exp": exp, "iat": time.Now().Unix(), "lab_access": groups})
 			sig, _ := signer.Sign(b)
 			token, _ := sig.CompactSerialize()
-			out.Encode(map[string]any{"access_token": "opaque", "token_type": "Bearer", "expires_in": 600, "id_token": token})
+			out.Encode(map[string]any{"access_token": "opaque", "refresh_token": "r1", "token_type": "Bearer", "expires_in": 600, "id_token": token})
 		}
 	}))
 	defer provider.Close()
@@ -178,6 +195,40 @@ func TestIsolation(t *testing.T) {
 		return s.CSRF
 	}
 	tx, ty := token(x), token(y)
+	originalDeadline := a.get(x, false).Until
+	if time.Until(originalDeadline) < 59*time.Minute {
+		t.Fatal("short session")
+	}
+	due := func(k string) {
+		sess := a.get(k, false)
+		sess.VerifyBy = time.Now().Add(-time.Second)
+		b, _ := json.Marshal(sess)
+		a.store.Commit(k, b, sess.Until)
+	}
+	due(x)
+	var group sync.WaitGroup
+	for i := 0; i < 5; i++ {
+		group.Add(1)
+		go func() {
+			defer group.Done()
+			s, ok := a.renewSession(x)
+			if !ok || s.CSRF != tx || s.Refresh != "r2" || !s.Until.Equal(originalDeadline) {
+				t.Error("rotation lost session binding")
+			}
+		}()
+	}
+	group.Wait()
+	due(x)
+	if token(x) != tx || a.get(x, false).Refresh != "r3" {
+		t.Fatal("next rotation failed")
+	}
+	mu.Lock()
+	n := rotations
+	mu.Unlock()
+	if n != 2 {
+		t.Fatal("duplicate exchange")
+	}
+
 	call("/api", y, tx, 403).Body.Close()
 	for k, name := range map[string]string{x: "one", y: "two"} {
 		for _, path := range []string{"/assets/script.js", "/api?campaign=same", "/write"} {
@@ -194,6 +245,19 @@ func TestIsolation(t *testing.T) {
 		}
 	}
 	call("/redirect", x, "", 503).Body.Close()
+	switched := login("owner", 303)
+	switchSession := a.get(switched, false)
+	switchSession.Refresh = "r3"
+	changed, _ := json.Marshal(switchSession)
+	a.store.Commit(switched, changed, switchSession.Until)
+	due(switched)
+	mu.Lock()
+	refreshAs = "fake"
+	mu.Unlock()
+	call("/_arc/session", switched, "", 401).Body.Close()
+	if a.get(switched, false).Subject != "" {
+		t.Fatal("different subject accepted")
+	}
 	stream := call("/stream", x, "", 200)
 	defer stream.Body.Close()
 	call("/_arc/logout", x, tx, 204).Body.Close()

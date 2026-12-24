@@ -49,6 +49,7 @@ def operate(api, jwt, app_id, target, purpose, operation):
     """
     permissions = {
         "inspect": {"metadata": "read"},
+        "read": {"contents": "read"},
         "branch": {"contents": "write"},
         "draft": {"contents": "read", "pull_requests": "write"},
     }[purpose]
