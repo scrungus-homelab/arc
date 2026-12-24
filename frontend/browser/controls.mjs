@@ -214,4 +214,8 @@ test('routed contexts keep independent tokens and clear open edits', async (t) =
   await pages[1].route('**/api*', (route) => route.fulfill({ status: 401 }))
   await pages[1].getByText('Sign in to ARC').waitFor({ timeout: 20000 })
   assert.equal(await pages[1].locator('#editor').count(), 0)
+  assert.equal(await pages[1].getByText('unsaved').count(), 0)
+  await pages[1].getByText('View draft after signing in').click()
+  await pages[1].getByText('name — unsaved', { exact: false }).waitFor()
+  assert.equal(await pages[1].locator('form').count(), 0)
 })

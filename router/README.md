@@ -53,7 +53,9 @@ installing the matching dashboard bundle. Supply ARC_INFERENCE_NAMESPACE
 and ARC_EVALUATION_NAMESPACE together. Leave these unset for standalone use.
 A shared origin requires trusted operators and separate browser profiles.
 Block service worker registration while allowing the dashboard layout worker.
-Expiry clears the page and discards unsaved input. No actions are replayed.
+Expiry clears the page. An open dialog can retain draft text in the current
+tab for manual copying after fresh same-owner verification. Logout discards it.
+No actions are replayed.
 A restart ends router sessions independently of running work.
 
 ## Pairing boundary
