@@ -131,9 +131,11 @@ class Cluster:
                 outputs = {
                     "sample.bin": base64.b64encode(b"unique-output-marker").decode()
                 }
-                assert api.call(self.db(), token, dict(outputs=outputs)) == {
-                    "stored": 1
-                }
+                outputs.update(getattr(self, "extra_outputs", {}))
+                for _ in range(2):
+                    assert api.call(self.db(), token, dict(outputs=outputs)) == {
+                        "stored": len(outputs)
+                    }
         if request["role"] == "mastermind":
             record["attachments"] = {
                 "sample.bin": base64.b64encode(bytes(range(256))).decode()
@@ -630,6 +632,87 @@ class Mounted(unittest.TestCase):
                     dict(name="research.search", arguments=dict(query="unordered")),
                 ),
             )
+
+    def test_briefing_with_many_summaries_and_queued_items(self):
+        from arc_lab.controller import graph
+        from arc_lab.controller.mcp import operations
+
+        with self.db.transaction():
+            for i in range(30):
+                graph.add(
+                    self.db,
+                    "demo",
+                    dict(kind="investigation", title=f"Task {i}"),
+                    "mastermind",
+                )
+            bare = graph.context(self.db, "demo")
+            self.assertFalse(bare["summary"])
+            self.assertEqual(bare["frontier_count"], 30)
+            self.assertEqual(len(bare["frontier"]), 20)
+            for role in ("mastermind", "worker"):
+                turn = dict(role=role, campaign="demo")
+                hint = bare["frontier_more"]
+                page = operations.invoke(self.db, turn, hint["tool"], hint["arguments"])
+                found = list(page["items"])
+                while page["next_before"]:
+                    page = operations.invoke(
+                        self.db, turn, hint["tool"], dict(before=page["next_before"])
+                    )
+                    found.extend(page["items"])
+                self.assertEqual(len({item["id"] for item in found}), 30)
+            for i in range(30):
+                graph.add(
+                    self.db,
+                    "demo",
+                    dict(kind="summary", title="Past summary", body=f"obsolete {i}"),
+                    "mastermind",
+                )
+            graph.add(
+                self.db,
+                "demo",
+                dict(kind="summary", title="Latest", body="x" * 3000),
+                "mastermind",
+            )
+            ctx = graph.context(self.db, "demo")
+            self.assertEqual(ctx["summary"], "x" * 2500)
+            self.assertNotIn("obsolete", json.dumps(ctx))
+
+    def test_full_output_inventory(self):
+        from arc_lab.controller import graph
+        from arc_lab.controller.mcp import artifacts
+
+        self.runtime.extra_outputs = {
+            f"binary-{i}.bin": base64.b64encode(bytes([0, i])).decode()
+            for i in range(63)
+        }
+        for _ in range(25):
+            self.leader.tick()
+        ctx = graph.context(self.db, "demo")
+        report = next(n for n in ctx["nodes"] if n["kind"] == "report")
+        self.assertEqual(report["metadata"]["file_count"], 64)
+        self.assertNotIn("binary-", json.dumps(ctx))
+        args = dict(report_id=report["id"])
+        files = {}
+        for _ in range(8):
+            page = artifacts.page(self.db, "demo", args)
+            self.assertEqual(len(page["files"]), 8)
+            files.update({r["name"]: r for r in page["files"]})
+            args["before"] = page["next_before"]
+        self.assertIsNone(args["before"])
+        self.assertEqual(len(files), 64)
+        self.assertEqual(files["sample.bin"]["media_type"], "text/plain")
+        binary = files["binary-12.bin"]
+        self.assertEqual(binary["media_type"], "application/octet-stream")
+        handoff = {}
+        artifacts.attach(self.db, "demo", [binary["id"]], handoff)
+        self.assertEqual(handoff, {"binary-12.bin": bytes([0, 12])})
+        retries = self.db.execute(
+            "SELECT request_hash,reference_ids FROM arc_mcp_call WHERE tool='investigations.create' AND NOT failed"
+        ).fetchall()
+        self.assertEqual(len(retries), 2)
+        self.assertEqual(retries[0], retries[1])
+        self.assertEqual(len(retries[0]["reference_ids"]), 1)
+        self.assertNotIn("queue", retries[0]["request_hash"])
 
     def test_citations(self):
         from arc_lab.controller import graph

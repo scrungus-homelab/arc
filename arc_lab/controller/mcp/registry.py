@@ -1,6 +1,7 @@
 """Wire contract shared by the trusted controller and the stdio bridge."""
 
 import copy
+import hashlib
 import json
 import sys
 
@@ -26,6 +27,46 @@ LINKS = dict(
 )
 
 
+def output_schema(name, write):
+    if write:
+        fields = dict(status="string", id="integer", revision="integer")
+    elif name == "investigations.list":
+        fields = dict(items="array", next_before=["integer", "null"])
+    elif name == "artifacts.list":
+        fields = dict(files="array", next_before=["integer", "null"])
+    elif name == "artifacts.read":
+        fields = dict(text="string", next_offset=["integer", "null"])
+    elif name == "research.get_implementation":
+        fields = dict(
+            paths="array",
+            deleted="boolean",
+            text="string",
+            next_offset=["integer", "null"],
+        )
+    elif name == "research.compare_results":
+        fields = dict(
+            results="array", mismatched="array", missing="array", warning="string"
+        )
+    else:
+        fields = dict(
+            matches="array",
+            node="object",
+            artifact=["object", "null"],
+            provenance="object",
+            file_count="integer",
+            edges="array",
+            next_offset="integer",
+            next_before="integer",
+            edges_truncated="boolean",
+            retry_neighbours="boolean",
+        )
+    return dict(
+        type="object",
+        properties={k: dict(type=v) for k, v in fields.items()},
+        additionalProperties=False,
+    )
+
+
 def define(name, description, fields, required=(), roles=BOTH, write=False):
     if write:
         fields = dict(fields, request_id=dict(NAME, maxLength=96))
@@ -42,7 +83,12 @@ def define(name, description, fields, required=(), roles=BOTH, write=False):
     TOOLS[name] = (
         roles,
         write,
-        dict(name=name, description=description, inputSchema=schema),
+        dict(
+            name=name,
+            description=description,
+            inputSchema=schema,
+            outputSchema=output_schema(name, write),
+        ),
     )
 
 
@@ -185,6 +231,13 @@ def catalog(role):
                 for field in ("priority", "artifact_ids", "combine", "reason"):
                     fields.pop(field)
     return tools
+
+
+def contract():
+    data = json.dumps(
+        [catalog(role) for role in BOTH], sort_keys=True, separators=(",", ":")
+    )
+    return hashlib.sha256(data.encode()).hexdigest()
 
 
 def validate(schema, value):

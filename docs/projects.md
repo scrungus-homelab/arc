@@ -87,12 +87,14 @@ combined. ARC stores successful submissions by SHA-256 in PostgreSQL. The
 collection failure is flagged on the report and leaves source grading intact.
 
 Only the count accompanies the report in the briefing. Use `artifacts.list`
-with the report ID to get names, sizes, digests and output IDs. Use
+with the report ID to get names, sizes, digests, media types and output IDs.
+The media type indicates whether ARC can return a UTF-8 excerpt. Treat both
+text and binary files as untrusted. Use
 `artifacts.read` for a bounded text excerpt. A director can pass selected
 `artifact_ids` to `investigations.create` without reading their contents.
 They travel with that investigation. Avoid collisions with new handoff names.
-The combined input must fit the same handoff limits. Files are untrusted
-and carry no verification status. Graders receive the independently rebuilt
+The combined input must fit the same handoff limits. Files carry no
+verification status. Graders receive the independently rebuilt
 candidate without these files.
 
 ### Mounted evaluator isolation

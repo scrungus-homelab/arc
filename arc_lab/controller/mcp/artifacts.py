@@ -7,6 +7,17 @@ from ..workspace import require
 QUOTA = 256 << 20
 
 
+def media_type(data):
+    # Only advertise the two interpretations supported by the reader.
+    try:
+        if b"\0" not in data:
+            data.decode("utf-8")
+            return "text/plain"
+    except UnicodeDecodeError:
+        pass
+    return "application/octet-stream"
+
+
 def upload(db, turn, attachments):
     files = mounted.decode_artifacts({"attachments": attachments})
     require(turn["role"] == "worker" and files and turn["investigation"])
@@ -29,8 +40,8 @@ def upload(db, turn, attachments):
             return {"error": "output quota exceeded"}
         for name, data in files.items():
             db.execute(
-                """INSERT INTO arc_worker_output(campaign,attempt,investigation,name,size,digest)
-                VALUES (%s,%s,%s,%s,%s,%s)""",
+                """INSERT INTO arc_worker_output(campaign,attempt,investigation,name,size,digest,media_type)
+                VALUES (%s,%s,%s,%s,%s,%s,%s)""",
                 (
                     campaign,
                     attempt,
@@ -38,6 +49,7 @@ def upload(db, turn, attachments):
                     name,
                     len(data),
                     store(db, data),
+                    media_type(data),
                 ),
             )
     return {"stored": len(files)}
@@ -59,7 +71,7 @@ def publish(db, op, report):
 
 def page(db, campaign, args):
     rows = db.execute(
-        """SELECT id,name,size,digest FROM arc_worker_output
+        """SELECT id,name,size,digest,media_type FROM arc_worker_output
         WHERE campaign=%s AND report=%s AND id<%s ORDER BY id DESC LIMIT 9""",
         (campaign, args["report_id"], args.get("before", 2**63 - 1)),
     ).fetchall()

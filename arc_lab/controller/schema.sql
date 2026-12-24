@@ -341,3 +341,7 @@ CREATE TABLE IF NOT EXISTS arc_mcp_call (
     bytes integer NOT NULL,
     PRIMARY KEY(attempt,ordinal)
 );
+
+ALTER TABLE arc_worker_output ADD COLUMN IF NOT EXISTS media_type text NOT NULL DEFAULT 'application/octet-stream';
+ALTER TABLE arc_mcp_call ADD COLUMN IF NOT EXISTS request_hash text;
+ALTER TABLE arc_mcp_call ADD COLUMN IF NOT EXISTS reference_ids bigint[] NOT NULL DEFAULT '{}';

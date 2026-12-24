@@ -104,6 +104,9 @@ is limited to 2,500 characters. Earlier summaries remain searchable.
    copy. Migration refuses incompatible in-flight work. Historical receipts
    remain readable. There is no file coordination fallback.
 2. Pin controller, subscription and transfer images together. Use mounted-v1.
+   Before starting Codex, the launcher compares the controller's tool catalog
+   fingerprint with its local copy. A mismatch stops the turn. Update both
+   images together when changing tool schemas, descriptions or role access.
    Provision `arc-tools-tls` in the controller namespace with `tls.crt`,
    `tls.key` and `ca.crt` for `arc-tools.<controller-namespace>.svc`. Restart
    on certificate rotation after draining. The private TLS service on 8446

@@ -53,7 +53,7 @@ def call(db, token, body):
         if not turn:
             return {"error": "turn inactive"}
         if body == {"ready": True}:
-            return {"ready": True}
+            return {"ready": True, "contract": registry.contract()}
         if set(body) == {"outputs"}:
             return artifacts.upload(db, turn, body["outputs"])
         require(set(body) == {"name", "arguments"} and len(encode(body)) <= 65536)
@@ -72,15 +72,33 @@ def call(db, token, body):
         )
         name = body.get("name")
 
+        # Only retain verified object IDs and a digest of the caller-supplied ID.
+        args = body.get("arguments")
+        request = args.get("request_id") if isinstance(args, dict) else None
+        ids = set()
+        if "error" not in result:
+            ids.update(
+                args[k]
+                for k in ("id", "node", "report_id", "left", "right")
+                if k in args
+            )
+            ids.update(args.get("artifact_ids", []))
+            ids.update(link["target"] for link in args.get("links", []))
+            if "id" in result:
+                ids.add(result["id"])
+            for key in ("items", "matches", "files"):
+                ids.update(row["id"] for row in result.get(key, []))
         db.execute(
-            """INSERT INTO arc_mcp_call(attempt,ordinal,tool,failed,bytes)
-            VALUES (%s,%s,%s,%s,%s)""",
+            """INSERT INTO arc_mcp_call(attempt,ordinal,tool,failed,bytes,request_hash,reference_ids)
+            VALUES (%s,%s,%s,%s,%s,%s,%s)""",
             (
                 turn["attempt"],
                 turn["calls"] + 1,
                 name if isinstance(name, str) and name in registry.TOOLS else "invalid",
                 "error" in result,
                 len(encode(result)),
+                digest(encode(request)) if isinstance(request, str) else None,
+                sorted(ids),
             ),
         )
         return result
@@ -117,9 +135,10 @@ class Server(ThreadingHTTPServer):
     def get_request(self):
         sock, addr = super().get_request()
         sock.settimeout(10)
-        return self.tls.wrap_socket(
-            sock, server_side=True, do_handshake_on_connect=False
-        ), addr
+        return (
+            self.tls.wrap_socket(sock, server_side=True, do_handshake_on_connect=False),
+            addr,
+        )
 
 
 def start():

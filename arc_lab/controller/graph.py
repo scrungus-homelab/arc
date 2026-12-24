@@ -484,6 +484,14 @@ def context(db, campaign, focus=None):
             for k, v in row["metadata"].items()
             if k in ("lineage", "verdict", "head", "file_count", "output_error")
         }
+    # The dashboard cursor indexes a different sort order. The agent can
+    # retrieve the complete list through investigations.list, newest first.
+    page.pop("frontier_next", None)
+    page["frontier_count"] = db.execute(
+        "SELECT count(*) AS n FROM arc_frontier WHERE campaign=%s", (campaign,)
+    ).fetchone()["n"]
+    if page["frontier_count"] > 20:
+        page["frontier_more"] = dict(tool="investigations.list", arguments={})
     page["frontier"] = [
         {k: v for k, v in f.items() if k not in ("body", "reason")}
         for f in page["frontier"][:20]
@@ -497,6 +505,7 @@ def context(db, campaign, focus=None):
         page["consolidated"] = [
             {k: v for k, v in n.items() if k in ("id", "kind", "title", "confidence")}
             for n in batch["content"]["sources"]
+            if n["kind"] != "summary"
         ]
     return json.loads(json.dumps(page, default=str))
 

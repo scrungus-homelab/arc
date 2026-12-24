@@ -41,6 +41,8 @@ def respond(message, role, call):
             content=[dict(type="text", text=json.dumps(value))],
             isError="error" in value,
         )
+        if not result["isError"]:
+            result["structuredContent"] = value
     else:
         return dict(reply, error=dict(code=-32601, message="Method not found"))
     return dict(reply, result=result)

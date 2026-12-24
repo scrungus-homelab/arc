@@ -5,6 +5,8 @@ import json
 import ssl
 import time
 
+from . import registry
+
 
 def post(config, body):
     ctx = ssl.create_default_context(cadata=config["ca"])
@@ -34,7 +36,10 @@ def ready(config):
     deadline = time.monotonic() + 20
     while True:
         try:
-            if post(config, {"ready": True}) == {"ready": True}:
+            reply = post(config, {"ready": True})
+            if reply.get("ready") is True:
+                if reply.get("contract") != registry.contract():
+                    raise RuntimeError("incompatible ARC tool contract")
                 return
         except (OSError, ValueError, http.client.HTTPException):
             pass

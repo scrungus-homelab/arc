@@ -50,6 +50,10 @@ class Bridge(unittest.TestCase):
             self.assertEqual(len(replies), 5)
             self.assertEqual(replies[1]["tools"], registry.catalog(role))
             self.assertEqual(call.call_count, 3)
+            self.assertTrue(all("outputSchema" in tool for tool in replies[1]["tools"]))
+            self.assertEqual(
+                replies[4]["structuredContent"]["artifact"]["verdict"], "passed"
+            )
             self.assertIn("passed", replies[4]["content"][0]["text"])
 
     def test_discovery_and_direct_calls(self):
@@ -123,6 +127,17 @@ class Bridge(unittest.TestCase):
         ) as send:
             self.assertEqual(client.upload({}, {"a": "YQ=="}), {"stored": 1})
             self.assertEqual(send.call_args_list[0], send.call_args_list[1])
+
+    def test_required_contract(self):
+        with patch.object(
+            client,
+            "post",
+            return_value={"ready": True, "contract": registry.contract()},
+        ):
+            client.ready({})
+            with patch.dict(registry.TOOLS, {"research.search": ((), False, {})}):
+                with self.assertRaisesRegex(RuntimeError, "incompatible"):
+                    client.ready({})
 
     def test_required_controller_before_launch(self):
         with (
