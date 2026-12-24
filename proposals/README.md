@@ -9,13 +9,13 @@ Use this directory for design decisions that need review before implementation. 
 | 0001 | [Adaptive evaluators with a protected research objective](0001-adaptive-evaluators.md) | Proposed | Endorse the trust boundaries and begin the synthetic measurement-only milestone. |
 | 0002 | [Curated campaign knowledge with pluggable backends](0002-campaign-knowledge.md) | Proposed | Share worker observations within a campaign, curate claims through pluggable backends and explore optional deterministic replay. |
 | 0003 | [Concurrent autonomous research](0003-concurrent-research.md) | Proposed | Keep one mastermind per campaign and let independent workers and evaluators progress without waiting for a whole round. |
-| 0004 | [Agent-directed context and persistent working memory](0004-agent-directed-context.md) | Proposed | Give both roles interactive MCP tools and optional notes, starting with same-turn research retrieval. |
 | 0006 | [Multi-tenancy with independently editable ARC deployments](0006-multi-tenancy.md) | Proposed | Use Kanidm SSO at arc.lab to route each user to an independent deployment in the same cluster. |
 
 ## Archive
 
 | ID | Proposal | Status | Recorded | Implementation |
 | --- | --- | --- | --- | --- |
+| 0004 | [Agent-directed context and MCP coordination](archive/0004-agent-directed-context.md) | Done | 2026-12-24 | [ARC 2d18904](https://github.com/scrungus-homelab/arc/commit/2d1890462a5d127d9e0456f2a9818e5edc5d4a80) |
 | 0005 | [UI overhaul](archive/0005-ui-overhaul.md) | Done | 2026-12-23 | [PR #40](https://github.com/scrungus/arc/pull/40) |
 
 Mark a proposal **Done** when its agreed scope has shipped. Record the date and implementation link in the proposal, then move it to `archive/` with its original filename. Move its row from the active table to the archive and update relative links. Preserve the original design and decision history.

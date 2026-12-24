@@ -57,6 +57,18 @@ Use existing [graph selection and wake-up logic](https://github.com/scrungus/arc
 
 Start with settled reports, evaluations and operator guidance. When [0002](0002-campaign-knowledge.md) is available, selected observations can also wake the director. Suppress duplicate or noisy events. New guidance goes into a follow-up or an explicit cancellation request. Never silently change the task underneath an active experiment. Neither Obsidian nor deterministic replay is a dependency.
 
+### Investigation tools under concurrent scheduling
+
+[0004](archive/0004-agent-directed-context.md) provides MCP access to the existing frontier. Keep the same tool names when scheduling becomes concurrent. This proposal owns the following additional behaviour.
+
+| Proposed call | Concurrent behaviour |
+| --- | --- |
+| `investigations.list(status?, cursor?)` | Both roles see authorised work with investigation ID, state, dependencies, priority and revision. Distinguish running workers from pending grades. Bind pagination to a frontier snapshot or return a refresh request if it expires. |
+| `investigations.create(question, reason, request_id, priority?, depends_on?, replicates?, artifact_ids?)` | A director queues eligible work with optional [output references](archive/0004-agent-directed-context.md#what-enters-the-model-context) bound to that investigation. Preserve them across reprioritisation and recheck them at dispatch. A worker proposes a linked follow-up for review. Recheck campaign state and dependencies at commit. Return the ID and disposition. Only the scheduler may reserve capacity and claim work. |
+| `investigations.reprioritise(id, priority, expected_revision, request_id)` | Director only. Compare revision and queued state atomically with the update. A competing claim, pause or operator edit prevents the stale change. Return a conflict and require a fresh read. |
+
+Bind writes to the turn and deduplicate by operation and request ID before retrying. A retry after dispatch returns the recorded outcome without creating more work. Reject a different payload under the same key. Coalesce director wake-ups for committed changes. Never redirect an active worker through a priority change.
+
 ### Keep admission simple
 
 Use a global inference limit, a per-campaign worker limit and existing compute limits. A director consumes an inference slot too. Initially test two slots and two workers per campaign. When all slots are busy, a pending director can use the next available slot without interrupting healthy workers. Rotate between eligible campaigns before granting more work to a busy one. Use bounded priority for director wake-ups so a stream of findings cannot starve workers.
@@ -87,7 +99,7 @@ Keep uncertain charges reserved and honour existing campaign blockers. Another c
 
 - **Two candidates pass from the same base.** The first eligible publication advances the tip under lease. Keep the other's result as evidence for the old base. Require explicit integration and fresh grading against the new tip before publication. Never transfer a verdict to a changed candidate.
 - **An investigation becomes redundant.** Withdraw queued work immediately. For an active Job, record cancellation intent, respect the supported stop or drain path and account for partial work. Cancellation alone cannot release a reservation or certify a result.
-- **The queue is temporarily empty.** Outstanding workers, grades, requested recalls or unprocessed events may produce new work. Do not infer completion from an empty frontier. An explicit conclusion stops new claims and drains accepted work under existing policy. Preserve late findings and surface unresolved dependencies.
+- **The queue is temporarily empty.** Outstanding workers, grades or unprocessed events may produce new work. Do not infer completion from an empty frontier. An explicit conclusion stops new claims and drains accepted work under existing policy. Preserve late findings and surface unresolved dependencies.
 - **An operator pauses or stops the campaign.** Fence new dispatch and publication under existing approval rules. Collect receipts and reconcile any already-started publication. A stale director result cannot reopen the campaign. Resume requires the normal policy checks.
 
 ## Delivery and acceptance
@@ -96,6 +108,7 @@ Keep uncertain charges reserved and honour existing campaign blockers. Another c
 
 Use disposable PostgreSQL, a temporary Git repository and a deterministic fake runtime with explicit completion signals. Extend [controller](../tests/test_controller.py), [exploration](../tests/test_exploration.py) and [live controller](../tests/test_live_controller.py) tests. Exercise the actual reservation and reconciliation code. Keep production subscription locking intact.
 
+- [ ] Race an MCP priority update against a worker claim. Verify a single serial order, no active reassignment and rejection of worker priority writes. Retry a lost create acknowledgement after dispatch and verify one investigation and one reservation.
 - [ ] One director queues A and B. Both reach running state with distinct workspaces before either is released. Two competing claims for B produce one owner.
 - [ ] Hold A open. Complete B with a report only. The director sees B's evidence and A's active claim, and C starts before A finishes. Verify no grade for B.
 - [ ] Deliver two more events during planning. Observe one subsequent director wake with both events, including across a controller restart. A concurrent operator pause wins over stale planning output.
