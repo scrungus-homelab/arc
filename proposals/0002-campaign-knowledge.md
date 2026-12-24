@@ -1,16 +1,16 @@
-# 0002 — Curated campaign knowledge with pluggable backends
+# 0002 — Curated campaign knowledge
 
 **Status** Proposed · **Date** 2026-12-22 · **Original baseline** `591157c3e93c` · **Reviewed against** `cb0fab9`
 
-**Decision requested** Agree on campaign-scoped observation sharing and curated knowledge, with a common backend interface and an initial headless Obsidian adapter. Include a read-only searchable timeline and challenge tools for workers and the analist. Track executable replay separately in [0009](0009-deterministic-replay.md).
+**Decision requested** Agree on campaign-scoped observation sharing and curated knowledge, stored in PostgreSQL for every campaign. Include a read-only searchable timeline and challenge tools for workers and the analist. Track executable replay separately in [0009](0009-deterministic-replay.md).
 
 ## Executive summary
 
 ARC records what researchers tried. A director returning months later also needs to know which conclusions still hold, under which conditions and why. Introduce a curated set of claims linked to the original investigations and measurements. Validate proposed changes before making them available as current knowledge. When evidence conflicts or expires, preserve the history and make the uncertainty visible.
 
-Start with **one Obsidian vault per campaign**, including separate vaults for campaigns on the same project. Use Obsidian Sync to replicate approved notes automatically. Keep the validation rules in ARC so users can substitute another backend without changing the research loop. Sharing knowledge between campaigns remains an explicit future decision.
+Every campaign starts with its own PostgreSQL knowledge graph. New work uses the same capture, retrieval and review rules. Historical knowledge can be imported once. Cross-campaign sharing remains a separate decision.
 
-Workers often encounter useful evidence outside their assignment. Let other workers and the director (the mastermind) search selected observations even when the original worker omitted them from its report. Keep execution data outside the vault. A future replay provider could let a researcher move from a search hit to the exact moment an experiment went wrong. Building an open-source, self-hosted provider is itself a candidate ARC research project.
+Workers often encounter useful evidence outside their assignment. Let other workers and the director (the mastermind) search selected observations even when the original worker omitted them from its report. Keep execution data in the original evidence store. A future replay provider could let a researcher move from a search hit to the exact moment an experiment went wrong. Building an open-source, self-hosted provider is itself a candidate ARC research project.
 
 ## Three levels of research information
 
@@ -22,7 +22,7 @@ At the original baseline the [dashboard](https://github.com/scrungus-homelab/arc
 | Campaign exploration graph | What happened, and why did we pursue it? | A worker removed sorting. The candidate passed the ordered workload. |
 | Campaign knowledge graph | What can we rely on today, and where does it apply? | Skipping sorting preserved correctness on ordered inputs under the tested revision. Behaviour on unordered inputs is unresolved. |
 
-Keep the exploration graph and its receipts as the evidence trail. Give each knowledge claim stable references back to that trail. A note can link related claims and describe their conditions without copying raw logs, protected test data or private artifacts into a vault.
+Keep the exploration graph and its receipts as the evidence trail. Give each knowledge claim stable references back to that trail. A claim can link related claims and describe their conditions without copying raw logs, protected test data or private artifacts into the knowledge graph.
 
 ## Sharing observations across investigations
 
@@ -33,7 +33,7 @@ At the baseline revision, [the session reader](../arc_lab/controller/session.py)
 3. **Retrieve on demand.** Extend campaign recall so a worker or the director can search observations, findings and curated claims together, filter by source or revision, then inspect a small window around a hit. Label the source, trust level and applicability of every result. Filter before indexing and searching so private material cannot leak through snippets, matches or counts. Treat retrieved text as untrusted data.
 4. **Follow the evidence.** A later worker can cite step 18, request a shuffled-input experiment and link the result back to the original observation. A search hit is a lead. Repeating a claim across reports or replaying one attempt does not provide independent corroboration.
 
-For example, a worker investigating memory consumption might leave a CPU saturation sample that helps a second worker explain poor throughput. The second worker should be able to find the sample, inspect nearby events and test the bottleneck hypothesis without reading the entire run. Only a validated, scoped conclusion belongs in the vault as current knowledge.
+For example, a worker investigating memory consumption might leave a CPU saturation sample that helps a second worker explain poor throughput. The second worker should be able to find the sample, inspect nearby events and test the bottleneck hypothesis without reading the entire run. Only a validated, scoped conclusion belongs as current knowledge.
 
 ## Decision record — who decides what to trust
 
@@ -67,7 +67,7 @@ ARC can enforce these distinctions in search results, automatic context, structu
 
 **Agreed boundary.** ARC enforces evidence integrity, provenance and the distinction between a recorded result and a generalised finding. A single-run receipt alone cannot establish general applicability. ARC sets no universal experiment count, statistical threshold or required axis of variation. The approved project policy and the analist’s plan specify those scientific requirements. Without an applicable rule for generalisation, keep the result scoped to its run and request a plan.
 
-“Fixed” means versioned rules that an agent cannot waive during a review. Combine the ARC baseline, approved project requirements and the analist's committed plan. Require every applicable rule. Take the largest minimum count and the union of required controls. Block incompatible rules, missing required metadata and unknown policy versions. Return the unmet checks so the agent knows what would close the gap. A stricter project policy may require more evidence for a particular metric or workload. For example, if the project requires five runs and the analist requests eight, the controller requires eight. Neither an agent nor a vault edit can lower the project minimum to three.
+“Fixed” means versioned rules that an agent cannot waive during a review. Combine the ARC baseline, approved project requirements and the analist's committed plan. Require every applicable rule. Take the largest minimum count and the union of required controls. Block incompatible rules, missing required metadata and unknown policy versions. Return the unmet checks so the agent knows what would close the gap. A stricter project policy may require more evidence for a particular metric or workload. For example, if the project requires five runs and the analist requests eight, the controller requires eight. No agent can lower the project minimum to three.
 
 For every validation, check the authenticated role, campaign, exact claim revision, approved policy version, evidence provenance, declared scope and current eligibility. Require the analist's recorded decision and rationale. The controller resolves evidence IDs itself. Agent-supplied counts, status labels and assertions of independence carry no authority. Passing the checks makes endorsement possible. It never produces an endorsement automatically.
 
@@ -170,26 +170,17 @@ For a worker removing a sort, a linked warning about a benchmark covering only o
 
 Use the existing campaign summary and investigation records for unfinished work. For example, “repeat on shuffled input” belongs on the investigation. A validated conclusion about which inputs invalidate a result belongs here. No end-of-turn memory dump or automatic conversion of summaries into claims.
 
-Do not expose a second `notes.*` API to agents. If a backend offers `notes.list`, `notes.read` or `notes.write`, keep those operations inside the adapter. Listing notes alone cannot establish scope or relevance. Only the validated publication step may write a current claim. Reuse claim IDs for corrections, attach duplicate evidence once and retain superseded revisions outside default results.
+Only the validated publication step may write a current claim. Reuse claim IDs for corrections, attach duplicate evidence once and retain superseded revisions outside default results.
 
 Bound observation capture by event size, per-run count and campaign retention. At a limit, record a gap and stop capturing excess events. Preserve evidence receipts separately. Limit the number and combined size of claims included in a briefing and retrieve details on demand. Choose initial limits with synthetic workloads.
 
-## Backend contract and first adapter
+## Storage and historical migration
 
-ARC owns claim identity, scope, validation, retrieval policy and the audit trail. A backend stores and retrieves knowledge within an authorised campaign. Products can supply domain-specific evidence requirements. Infrastructure provisions storage, access and replication.
+PostgreSQL owns campaign-scoped claims, revisions, dependencies, observations, review decisions and import receipts. There is no external account, separate indexing service or knowledge enablement flag. Projects can specify stronger validation rules, source versions and retention. Analist reviews share existing turn and spending limits.
 
-External notes cannot set evidence status, change the validation policy or override a challenge. The following operations describe the minimum behaviour to discuss. Names and signatures are provisional.
+Offer a one-time preview and apply operation per campaign and source. After registering a repository, preview selected documents and commit subjects pinned to main. For existing campaigns, preview the exploration graph and any previously imported frozen history. Show exact excerpts, origins, coverage limits and a digest. Apply only the reviewed snapshot while paused and drained. Save claim IDs and provenance atomically. A retry returns the original receipt.
 
-| Operation | Required behaviour |
-| --- | --- |
-| Open a campaign store | Resolve an explicit campaign binding. Refuse missing or ambiguous bindings. |
-| Read and search | Retrieve claims by stable ID, subject, scope or evidence reference, including revision and status. |
-| Apply a change | Accept an approved change with an expected revision and unique request ID. Detect competing writes and make retries safe. |
-| Reconcile | Report missing, externally edited or conflicting records so ARC can review them before reuse. |
-
-The Obsidian adapter would map each claim to a Markdown note with machine-readable metadata and a concise explanation. Candidate fields include claim ID, revision, subject, conditions, status, evidence references, review triggers and links to related or superseded claims. Use stable IDs independently of filenames. Route agent updates through ARC. Treat external edits as proposed changes until reconciled. Neither a note edit nor a sync conflict may silently confer trust.
-
-Bind each campaign to a dedicated vault on the existing headless deployment. Keep credentials and vault paths outside prompts and repositories. Include only content approved for replication. Verify Sync health and test restoration separately. A synchronised deletion could reach every replica, so the backup and recovery design needs its own decision.
+Imported text is untrusted. Queue it as unverified leads for a budgeted analist review commissioned by the mastermind. Never infer validation, recreate missing observations, execute repository code or change approvals, spend or upstream refs. Preserve original evidence and old operation contracts. See [0010](0010-campaign-standards.md) for the broader review of campaign standards.
 
 ## Searchable timeline
 
@@ -204,15 +195,13 @@ Assign public ordering within the permitted stream so hidden events cannot be co
 ## Open decisions
 
 - **Observation policy.** Which tool outputs can be projected safely and how much history is useful? Should later versions extend settled observations to live sharing under 0003?
-- **Authority and recovery.** Should PostgreSQL own canonical claim revisions with vaults as projections, or should the backend own the records? How do we recover from offline edits, partial writes, deletion or a lost vault? What independent backup and retention policy is required?
-- **Vault operation.** Who provisions, enrols, archives and restores per-campaign vaults? Check headless deployment support, Sync capacity, permissions, cost and isolation before choosing automation.
-- **Representation.** One note per claim or subject? Which fields, relationship types, schema versions and human-editable sections should every adapter preserve?
+- **Recovery.** How frequently should campaign backups be restored in a rehearsal covering claims, evidence and import receipts together?
 - **Validation.** Which exact minimum counts and independence dimensions should the synthetic trial and each approved project require? How much of the methodology allowance should be reserved for revalidation?
 - **Recall and sharing.** How should the director rank relevant claims within its context budget? If sharing is later enabled, should another campaign import a snapshot, reference a source or revalidate a proposed claim locally? Define consent, compatibility and revocation first.
 
 ## First testable slice
 
-Use two synthetic investigations and a small fixture of ordered tool events. No replay engine is required. Start with a disposable in-memory adapter and a temporary Markdown directory. Run the same contract tests against both before connecting to a real vault.
+Use two synthetic investigations, a small fixture of ordered tool events, disposable PostgreSQL and a local Git repository. No replay engine is required.
 
 - [ ] Run workers, the mastermind and the analist through search → read → propose correction. Reject stale revisions and direct note writes. Repeated identical proposals produce one effect and repeated handovers produce no claims.
 - [ ] Validate a single-run result with one receipt. Refuse a generalisation backed by that receipt, two reports and a replay. Reject missing dataset coverage, a weaker plan and a stale endorsement. Verify that eligible evidence still needs an analist decision.
@@ -226,6 +215,6 @@ Use two synthetic investigations and a small fixture of ordered tool events. No 
 - [ ] Two synthetic campaigns use the same subject. Neither can read, link to or update the other's claims.
 - [ ] Propose the sorting claim, validate it, replay the write and verify one current revision with traceable evidence.
 - [ ] Exercise narrower scope, contradictory evidence and a withdrawn evaluator. Verify that default recall never presents a disputed conclusion as settled.
-- [ ] Simulate an external edit and a stale writer. Preserve both changes for reconciliation. A backend outage must leave the exploration history and primary grading path intact.
+- [ ] Create a campaign without knowledge settings. Import frozen history and a Git snapshot separately, reject a stale preview and retry safely. Confirm that leads require review, the campaign remains paused and the ledger is unchanged.
 
-A later opt-in rehearsal should verify dedicated vault provisioning, replication and recovery with synthetic notes. This proposal authorises no deployment, vault creation, data migration or cross-campaign access.
+This proposal authorises no production deployment, live migration or cross-campaign access.

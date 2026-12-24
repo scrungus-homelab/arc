@@ -6,11 +6,12 @@ Use this directory for design decisions that need review before implementation. 
 
 | ID | Proposal | Status | Decision requested |
 | --- | --- | --- | --- |
-| 0002 | [Curated campaign knowledge with pluggable backends](0002-campaign-knowledge.md) | Proposed | Share a searchable observation timeline, challenge claims and curate campaign knowledge through pluggable backends. |
+| 0002 | [Curated campaign knowledge](0002-campaign-knowledge.md) | Proposed | Share a searchable observation timeline, challenge claims and curate knowledge in PostgreSQL for every campaign. |
 | 0003 | [Concurrent autonomous research](0003-concurrent-research.md) | Proposed | Keep one mastermind per campaign and let independent workers and evaluators progress without waiting for a whole round. |
 | 0006 | [Multi-tenancy with independently editable ARC deployments](0006-multi-tenancy.md) | Proposed | Route arc.lab by login to the admin on main or a regular user on their own branch in the same cluster. |
 | 0008 | [From campaign findings to ARC improvements](0008-framework-improvement.md) | Proposed | Trial private extraction and synthetic reproduction before considering a dedicated ARC research campaign. |
 | 0009 | [Deterministic execution replay and counterfactual experiments](0009-deterministic-replay.md) | Proposed | Trial isolated replay and separately budgeted branches on a synthetic CPU workload. |
+| 0010 | [One campaign standard](0010-campaign-standards.md) | Proposed | Audit opt-ins and legacy paths, define one campaign contract and migrate older campaigns safely. |
 
 ## Archive
 
