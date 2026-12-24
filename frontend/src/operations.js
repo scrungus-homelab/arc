@@ -1,4 +1,4 @@
-import { githubLink, request as fetch } from './session'
+import { githubApp, request as fetch } from './session'
 import { effectiveLimit } from './metrics'
 import './operations.css'
 
@@ -97,33 +97,47 @@ async function modelOptions(mode, current) {
 }
 dialog.addEventListener('close', () => modelLoad?.abort())
 form.elements.mode.onchange = () => modelOptions(form.elements.mode.value)
-let inventory
+let inventory, projectTimer
 async function refreshProjects() {
-  if (!githubLink || !dialog.open || request?.action !== 'create') return
+  if (!githubApp || !dialog.open || request?.action !== 'create') return
+  inventory?.abort()
   const load = (inventory = new AbortController())
   try {
     const response = await fetch('/_arc/github/status', { signal: load.signal })
     if (!response.ok) throw Error()
-    const { login, projects } = await response.json()
+    const { state, login, projects } = await response.json()
     if (load !== inventory || !dialog.open || request?.action !== 'create') return
+    const messages = {
+      unmapped:
+        'No GitHub username is recorded in Accounts. You can still use enrolled repositories.',
+      missing:
+        'Choose repositories on GitHub to grant ARC access. This list refreshes automatically.',
+      restricted: 'Check the GitHub App installation and choose Only select repositories.',
+      unavailable: 'GitHub is unavailable. ARC will retry automatically.',
+    }
+    const link = byId('repo-connect')
+    link.hidden = state === 'unmapped'
+    if (messages[state]) {
+      byId('repo-status').textContent = messages[state]
+      return
+    }
     const pending = projects.filter(
       (project) =>
         !overview.repositories.some((b) => b.repository.toLowerCase() === project.toLowerCase()) &&
         !overview.campaigns.some((c) => c.repository?.toLowerCase() === project.toLowerCase()),
     )
-    byId('repo-status').textContent = !login
-      ? 'Connect your GitHub account to verify personal repositories.'
-      : pending.length
-        ? '@' + login + ' · Awaiting enrollment and review: ' + pending.join(', ')
-        : '@' + login + ' · ' + projects.length + ' verified personal repositories'
+    byId('repo-status').textContent = pending.length
+      ? '@' + login + ' · Awaiting enrollment and review: ' + pending.join(', ')
+      : '@' + login + ' · ' + projects.length + ' verified personal repositories'
   } catch {
     if (load === inventory)
-      byId('repo-status').textContent = 'GitHub status unavailable. Try connecting again.'
+      byId('repo-status').textContent = 'Repository list unavailable. ARC will retry automatically.'
   }
 }
 dialog.addEventListener('close', () => {
   inventory?.abort()
   inventory = null
+  clearInterval(projectTimer)
   byId('repo-status').textContent = ''
 })
 window.addEventListener('focus', refreshProjects)
@@ -133,13 +147,15 @@ function repositoryOptions() {
   panel.hidden = overview.fixtures || !Array.isArray(overview.repositories)
   if (panel.hidden) return
   const connect = byId('repo-connect')
-  connect.hidden = !/^[a-z0-9][a-z0-9-]{0,99}$/.test(overview.githubApp ?? '')
-  if (githubLink) {
-    connect.hidden = false
-    connect.textContent = 'Connect GitHub ↗'
-    connect.href = '/_arc/github'
-  } else if (!connect.hidden)
-    connect.href = 'https://github.com/apps/' + overview.githubApp + '/installations/new'
+  const slug = githubApp || overview.githubApp
+  if (connect.dataset.slug !== (slug || '')) {
+    connect.dataset.slug = slug || ''
+    connect.hidden = !/^[a-z0-9][a-z0-9-]{0,99}$/.test(slug ?? '')
+    if (!connect.hidden) {
+      connect.textContent = 'Choose repositories on GitHub ↗'
+      connect.href = 'https://github.com/apps/' + slug + '/installations/new'
+    }
+  }
   const picker = byId('repo-picker')
   const bindings = overview.repositories
   const choice = picker.value
@@ -168,7 +184,7 @@ function repositoryOptions() {
   picker.onchange()
   byId('repo-help').textContent = connect.hidden
     ? 'Ask your operator to enroll the repository. New repositories need a reviewed project commit.'
-    : 'Select the repository on GitHub, then return here. It appears after ARC enrollment and review.'
+    : 'Choose Only select repositories on GitHub. ARC lists projects here once enrolled and reviewed.'
 }
 
 export function edit(action, c = {}) {
@@ -232,7 +248,10 @@ export function edit(action, c = {}) {
       ' · Increases above the reviewed ceiling require an allowance review.'
   }
   dialog.showModal()
-  if (action === 'create') refreshProjects()
+  if (action === 'create' && githubApp) {
+    refreshProjects()
+    projectTimer = setInterval(refreshProjects, 12000)
+  }
 }
 
 dialog.oncancel = (event) => {

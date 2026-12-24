@@ -8,9 +8,10 @@ import time
 from .github import Repository
 from .planner import Binding
 from .publication import create_personal_ref, sign
+from .discovery import refresh
 
 
-def eligible(db, doc, now):
+def eligible(doc, now):
     if not 0 <= now - doc["Issued"] < 90:
         return {}
     result = {}
@@ -18,12 +19,12 @@ def eligible(db, doc, now):
         if route.get("Source") is not True or route["Ready"] is not True:
             continue
         uid = route["Subject"]
-        link = db.execute("SELECT github,observed FROM links WHERE uid=?", (uid,)).fetchone()
-        if not link or not 0 <= now - link[1] < 86400:
+        github = route.get("GitHub")
+        if type(github) is not int or github <= 0:
             continue
         if uid in result or route["ID"] in {r.stack for r in result.values()}:
             raise ValueError("ambiguous binding")
-        result[uid] = Binding(uid, route["ID"], uid, link[0], True)
+        result[uid] = Binding(uid, route["ID"], uid, github, True)
     return result
 
 
@@ -65,11 +66,14 @@ def main():
     create = Creator(json.loads(Path("/signer/source.json").read_text()))
 
     def load():
-        return eligible(db, json.loads(Path("/fleet/source.json").read_text()), int(time.time()))
+        return eligible(json.loads(Path("/fleet/source.json").read_text()), int(time.time()))
 
     while True:
         try:
             reconcile(db, load, create)
+            bindings = load()
+            jwt = sign(create.app, Path("/signer/key.pem").read_bytes()) if bindings else None
+            refresh(Path("/inventory"), bindings, create.app, jwt, load)
         except Exception as exc:
             print("Source inventory unavailable", type(exc).__name__, flush=True)
         time.sleep(30)

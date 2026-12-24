@@ -34,16 +34,16 @@ class Branch(TestCase):
         from provisioner.branches import eligible, reconcile
         db = sqlite3.connect(":memory:")
         self.addCleanup(db.close)
-        db.execute("CREATE TABLE links(uid,github,observed)")
-        db.execute("INSERT INTO links VALUES('subject',123,900)")
         route = dict(Subject="subject",ID="test",Ready=True,Source=False)
         doc = dict(Issued=999, Routes=[route])
-        load = lambda: eligible(db,doc,1000)
+        load = lambda: eligible(doc,1000)
         create = Mock(revision="a"*40)
         reconcile(db,load,create)
         create.assert_not_called()
         route["Source"] = True
-        self.assertEqual(eligible(db,doc,1100),{})
+        self.assertEqual(eligible(doc,1100),{})
+        self.assertEqual(load(), {})
+        route["GitHub"] = 123
         route["Ready"] = False
         self.assertEqual(load(),{})
         route["Ready"] = True

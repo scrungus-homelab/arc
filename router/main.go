@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
@@ -33,7 +32,6 @@ type Config struct {
 	Routes                                             []Route
 }
 type session struct {
-	GitHubReturn                                     bool
 	Epoch                                            string
 	Bridge                                           string
 	State, Nonce, Verifier, Subject, CSRF, Reference string
@@ -47,7 +45,7 @@ type router struct {
 	epochs, streams map[string]string
 	last            int64
 	isolated        bool
-	github          bool
+	githubApp       string
 	Config
 	provider *oidc.Provider
 	oauth    oauth2.Config
@@ -181,10 +179,6 @@ func (a *router) callback(w http.ResponseWriter, r *http.Request, s session) {
 		return
 	}
 	a.put(w, next)
-	if s.GitHubReturn && route.Ready {
-		http.Redirect(w, r, "/_arc/github", 303)
-		return
-	}
 	http.Redirect(w, r, "/", 303)
 }
 func (a *router) lookup(sub string) Route {
@@ -216,7 +210,7 @@ func (a *router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		switch path {
 		case "/_arc/login":
 			a.get(k, true)
-			s := session{GitHubReturn: a.github && r.URL.RawQuery == "github=1", State: random(), Nonce: random(), Verifier: oauth2.GenerateVerifier(), Until: time.Now().Add(5 * time.Minute)}
+			s := session{State: random(), Nonce: random(), Verifier: oauth2.GenerateVerifier(), Until: time.Now().Add(5 * time.Minute)}
 			a.put(w, s)
 			http.Redirect(w, r, a.oauth.AuthCodeURL(s.State, oidc.Nonce(s.Nonce), oauth2.S256ChallengeOption(s.Verifier)), 302)
 			return
@@ -227,11 +221,7 @@ func (a *router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	info := path == "/_arc/session" && r.Method == "GET"
 	logout := path == "/_arc/logout" && r.Method == "POST"
-	github := a.github && origin == a.Origin && r.Method == "GET" && (path == "/_arc/github" || path == "/_arc/github/status" || path == "/_arc/github/connect" || path == "/_arc/github/callback" || strings.HasPrefix(path, "/_arc/github/assets/"))
-	if github && (r.URL.RawPath != "" || r.ContentLength != 0 || len(r.TransferEncoding) > 0 || len(r.URL.RawQuery) > 4096 || (path == "/_arc/github/connect" && r.Header.Get("Sec-Fetch-Site") != "same-origin")) {
-		w.WriteHeader(403)
-		return
-	}
+	github := a.githubApp != "" && origin == a.Origin && r.Method == "GET" && r.URL.RawPath == "" && r.URL.RawQuery == "" && (path == "/_arc/github/status" || path == "/_arc/github")
 	if strings.HasPrefix(path, "/_arc") && !info && !logout && !github || path == "/health" || path == "/ready" {
 		http.NotFound(w, r)
 		return
@@ -252,11 +242,7 @@ func (a *router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if html && !info {
-			login := "/_arc/login"
-			if github {
-				login += "?github=1"
-			}
-			http.Redirect(w, r, login, 302)
+			http.Redirect(w, r, "/_arc/login", 302)
 		} else {
 			w.WriteHeader(401)
 		}
@@ -313,9 +299,20 @@ func (a *router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, strings.TrimSpace("Deployment pending "+s.Reference), status)
 		return
 	}
+	if github {
+		if path == "/_arc/github" {
+			http.Redirect(w, r, "https://github.com/apps/"+a.githubApp+"/installations/new", 303)
+			return
+		}
+		raw, err := os.ReadFile("/inventory/repositories.json")
+		if err != nil || !writeProjects(w, raw, s.Subject, time.Now().Unix()) {
+			w.WriteHeader(503)
+		}
+		return
+	}
 	if info {
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]any{"id": v.ID, "csrf": s.CSRF, "expires": s.Until, "github": a.github && origin == a.Origin})
+		json.NewEncoder(w).Encode(map[string]any{"id": v.ID, "csrf": s.CSRF, "expires": s.Until, "github": a.githubApp != "" && origin == a.Origin, "githubApp": a.githubApp})
 		return
 	}
 	ctx, cancel := context.WithDeadline(r.Context(), s.Until)
@@ -338,21 +335,11 @@ func (a *router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	defer func() { a.mu.Lock(); delete(a.active, key); delete(a.streams, key); a.mu.Unlock() }()
 	target, _ := url.Parse(v.Target)
-	if github {
-		target, _ = url.Parse("http://127.0.0.1:8181")
-	}
 	proxy := httputil.ReverseProxy{Transport: upstreamTransport, ErrorLog: log.New(io.Discard, "", 0),
 		Rewrite: func(p *httputil.ProxyRequest) {
 			p.SetURL(target)
 			p.Out.Host = r.Host
 			p.Out.Header = http.Header{}
-			if github {
-				sessionID := sha256.Sum256([]byte(k))
-				p.Out.Header.Set("X-ARC-Session", base64.RawURLEncoding.EncodeToString(sessionID[:]))
-				p.Out.Header.Set("X-ARC-Subject", s.Subject)
-				p.Out.URL.RawQuery = r.URL.RawQuery
-				return
-			}
 			for _, name := range []string{"Accept", "Content-Type", "Origin", "X-ARC-Control", "Range"} {
 				for _, value := range r.Header.Values(name) {
 					p.Out.Header.Add(name, value)
@@ -370,9 +357,6 @@ func (a *router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			res.Trailer = nil
-			if github && path == "/_arc/github/connect" && strings.HasPrefix(res.Header.Get("Location"), "https://github.com/login/oauth/authorize?") {
-				return nil
-			}
 			if loc := res.Header.Get("Location"); loc != "" && (!strings.HasPrefix(loc, "/") || strings.HasPrefix(loc, "//") || strings.Contains(loc, "\\")) {
 				return http.ErrNotSupported
 			}
@@ -401,8 +385,27 @@ func main() {
 	if e != nil {
 		log.Fatal("discovery failed")
 	}
-	a.github = os.Getenv("ARC_GITHUB_LINK") == "1"
+	if slug := os.Getenv("ARC_GITHUB_APP"); slug != "" && len(slug) <= 100 && strings.Trim(slug, "abcdefghijklmnopqrstuvwxyz0123456789-") == "" {
+		a.githubApp = slug
+	}
 	a.startFleet(context.Background())
 	srv := http.Server{Addr: ":8080", Handler: a, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: time.Minute, ErrorLog: log.New(io.Discard, "", 0)}
 	log.Fatal(srv.ListenAndServe())
+}
+
+func writeProjects(w http.ResponseWriter, raw []byte, subject string, now int64) bool {
+	var snapshot struct {
+		Issued int64
+		Users  map[string]json.RawMessage
+	}
+	if len(raw) > 1<<20 || json.Unmarshal(raw, &snapshot) != nil || snapshot.Users == nil || now < snapshot.Issued || now-snapshot.Issued >= 90 {
+		return false
+	}
+	entry, ok := snapshot.Users[subject]
+	if !ok {
+		entry = json.RawMessage(`{"state":"unmapped","projects":[]}`)
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Write(entry)
+	return true
 }
