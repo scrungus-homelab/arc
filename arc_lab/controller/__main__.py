@@ -14,13 +14,14 @@ def main():
     commands = cli.add_subparsers(dest="command", required=True)
     commands.add_parser("migrate")
     commands.add_parser("serve")
-    notes = commands.add_parser(
-        "knowledge-notes",
-        help="Project reviewed claims into a dedicated Markdown directory",
+    migration = commands.add_parser(
+        "knowledge-import", help="Preview or apply a one-time knowledge import"
     )
-    notes.add_argument("name")
-    notes.add_argument("directory", type=Path)
-    notes.add_argument("--propose-edits", action="store_true")
+    migration.add_argument("name")
+    migration.add_argument("--source", required=True, choices=("history", "repository"))
+    migration.add_argument("--path", action="append", default=[])
+    migration.add_argument("--commits", type=int)
+    migration.add_argument("--apply")
     workspaces = commands.add_parser(
         "workspaces", help="Report claims and retained evidence"
     )
@@ -93,16 +94,10 @@ def main():
 
         return serve()
     with connect() as db:
-        if args.command == "knowledge-notes":
-            from .knowledge_notes import MarkdownNotes, project
+        if args.command == "knowledge-import":
+            from .knowledge_import import run
 
-            print(
-                json.dumps(
-                    project(
-                        db, args.name, MarkdownNotes(args.directory), args.propose_edits
-                    )
-                )
-            )
+            print(json.dumps(run(db, args), sort_keys=True, indent=2))
             return
         if args.command == "review-allowance":
             from .enrollment import allowance

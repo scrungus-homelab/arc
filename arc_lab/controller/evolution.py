@@ -33,13 +33,20 @@ def validate(policy):
 
 
 def current(c, spec):
+    policy = spec["live"]
+    if "resumed_plan" in spec:
+        # saved_plan.resume binds the original policy and narrows this worker's reserve.
+        original = spec["resumed_plan"]["original_reserve"]
+        if not 0 < policy["reserve"] <= original:
+            return False
+        policy = dict(policy, reserve=original)
     return (
         c["desired"] == "running"
         and not c["blockers"]
         and c["unknowns"] == c["waived_unknowns"]
         and c["approved"] == spec["revision"]
         and c["package"] == spec["live"]["package"]
-        and c["approval_binding"] == digest(encode(spec["live"]))
+        and c["approval_binding"] == digest(encode(policy))
     )
 
 

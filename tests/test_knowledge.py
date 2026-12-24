@@ -1,9 +1,7 @@
-"""Boundaries for campaign-local claims and untrusted projections."""
+"""Boundaries for campaign-local claims and one-time imports."""
 
 import json
 import os
-from pathlib import Path
-import tempfile
 import unittest
 import uuid
 from unittest.mock import patch
@@ -61,10 +59,10 @@ class Claims(unittest.TestCase):
     change = base.Controller.change
 
     def setUp(self):
-        from arc_lab.controller import graph, knowledge, knowledge_notes
+        from arc_lab.controller import graph, knowledge
 
         base.Controller.setUp(self)
-        self.k, self.g, self.notes = knowledge, graph, knowledge_notes
+        self.k, self.g = knowledge, graph
         self.change("create")
         self.change("create", name="other")
         package = self.db.execute(
@@ -341,37 +339,6 @@ class Claims(unittest.TestCase):
             ],
         )
 
-    def test_markdown_roundtrip(self):
-        key = self.command(self.args)
-        self.review(key, 1)
-        with tempfile.TemporaryDirectory() as root:
-            memory = self.notes.MemoryNotes()
-            disk = self.notes.MarkdownNotes(root)
-            for adapter in (memory, disk):
-                page = self.notes.project(self.db, "demo", adapter)
-                self.assertEqual(page[0]["status"], "snapshot")
-                self.assertEqual(self.notes.project(self.db, "demo", adapter), page)
-                with self.assertRaises(ValueError):
-                    self.notes.project(self.db, "other", adapter)
-            path = Path(root, page[0]["note"])
-            self.assertEqual(path.read_text(), memory.notes[path.name])
-            path.write_text(
-                path.read_text().replace("must be sorted", "may be shuffled")
-            )
-            self.assertEqual(
-                self.notes.project(self.db, "demo", disk)[0]["status"], "conflict"
-            )
-            self.assertEqual(
-                self.notes.project(self.db, "demo", disk, True)[0]["status"], "proposed"
-            )
-            self.assertIn("may be shuffled", self.read(key)["pending"]["claim"])
-            self.assertEqual(self.read(key)["claim"], self.args["claim"])
-            self.assertIn("may be shuffled", path.read_text())
-            path.unlink()
-            path.symlink_to(Path(root, ".arc-campaign"))
-            with self.assertRaises(OSError):
-                disk.create(path.name, "ignored")
-
     def test_briefing_budget_and_search(self):
         key = self.command(self.args)
         self.review(key, 1)
@@ -401,3 +368,123 @@ class Claims(unittest.TestCase):
             ),
             6,
         )
+
+    def test_standard(self):
+        for n in (0, 3):
+            self.assertEqual(
+                self.k.standard(dict(turns=n))["knowledge"], dict(methodology_turns=n)
+            )
+        self.assertEqual(
+            self.k.standard(dict(turns=4, evolution=dict(methodology_turns=1)))[
+                "knowledge"
+            ]["methodology_turns"],
+            1,
+        )
+        with patch.dict(os.environ, ARC_CAMPAIGNS="{}"):
+            self.command(
+                dict(
+                    subject="Trial",
+                    claim="Try again",
+                    type="question",
+                    conditions="Here",
+                    reason="Review",
+                    evidence_ids=[],
+                )
+            )
+
+    def test_history_import(self):
+        from argparse import Namespace
+        from arc_lab.controller import knowledge_import, storage
+        from psycopg.types.json import Jsonb
+
+        db = self.db
+        args = Namespace(
+            name="demo", source="history", path=[], commits=None, apply=None
+        )
+        key = storage.store(db, b"test")
+        db.execute("INSERT INTO arc_source VALUES ('demo','history',%s)", (key,))
+        payload = dict(
+            decision=dict(rationale="Try batching", prediction="Lower overhead"),
+            receipt="PRIVATE",
+        )
+        db.execute(
+            "INSERT INTO arc_history VALUES ('demo','history','loop_events',1,'decision',%s)",
+            (Jsonb(dict(payload=payload)),),
+        )
+        self.g.node(db, "other", "finding", "Foreign", "PRIVATE", author="worker")
+        before = db.execute("SELECT * FROM arc_campaign WHERE name='demo'").fetchone()
+        preview = knowledge_import.run(db, args)
+        self.assertNotIn("PRIVATE", str(preview))
+        self.assertIn("Try batching", str(preview))
+        args.apply = preview["digest"]
+        self.g.node(
+            db, "demo", "finding", "Local", "Review this result", author="worker"
+        )
+        with self.assertRaises(ValueError):
+            knowledge_import.run(db, args)
+        self.assertFalse(db.execute("SELECT * FROM arc_claim").fetchall())
+        args.apply = None
+        args.apply = knowledge_import.run(db, args)["digest"]
+        with db.transaction(force_rollback=True):
+            db.execute(
+                "UPDATE arc_campaign SET desired='running',approved=revision WHERE name='demo'"
+            )
+            with self.assertRaisesRegex(ValueError, "pause and drain"):
+                knowledge_import.run(db, args)
+        with patch.object(
+            knowledge_import, "audit", side_effect=ValueError
+        ), self.assertRaises(ValueError):
+            knowledge_import.run(db, args)
+        self.assertFalse(db.execute("SELECT * FROM arc_claim").fetchall())
+        receipt = knowledge_import.run(db, args)
+        self.assertEqual(receipt, knowledge_import.run(db, args))
+        self.assertEqual(
+            before,
+            db.execute("SELECT * FROM arc_campaign WHERE name='demo'").fetchone(),
+        )
+        leads = self.k.search(
+            db, "demo", dict(queue="review"), self.live, self.live["base"]
+        )["items"]
+        self.assertEqual(len(leads), 2)
+        self.assertTrue(all(d["group"] == "leads" for d in leads))
+
+    def test_repository_import(self):
+        import tempfile
+        from argparse import Namespace
+        from pathlib import Path
+        from contextlib import nullcontext
+        from arc_lab.controller import knowledge_import as migration, repository
+
+        with tempfile.TemporaryDirectory() as root:
+            git = repository.Repository(
+                root, Path(root).as_uri(), dict(os.environ, GIT_ALLOW_PROTOCOL="file")
+            )
+            git.git("init", "-b", "main")
+            Path(root, "README.md").write_text("Earlier measurements")
+            git.git("add", "README.md")
+            git.git(
+                "-c",
+                "user.name=demo",
+                "-c",
+                "user.email=demo@example.com",
+                "commit",
+                "-m",
+                "Compare batches",
+            )
+            args = Namespace(
+                name="demo",
+                source="repository",
+                path=["README.md"],
+                commits=1,
+                apply=None,
+            )
+            with patch.object(
+                migration.live, "registration", return_value=True
+            ), patch.object(
+                repository, "open_repository", return_value=nullcontext(git)
+            ):
+                preview = migration.run(self.db, args)
+                self.assertIn("Earlier measurements", str(preview))
+                self.assertIn("Compare batches", str(preview))
+                args.apply = preview["digest"]
+                self.assertEqual(len(migration.run(self.db, args)["claims"]), 2)

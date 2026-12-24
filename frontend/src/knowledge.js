@@ -25,8 +25,7 @@ export function knowledgePanel(campaign, openEvidence) {
   let closed = false,
     selection = 0,
     page = 0,
-    timeline = 0,
-    enabled = false
+    timeline = 0
   async function read(tool, args) {
     const r = await request('/research?' + new URLSearchParams({ campaign, tool, ...args }))
     if (!r.ok) throw Error('Research record unavailable. Refresh to retry.')
@@ -174,7 +173,7 @@ export function knowledgePanel(campaign, openEvidence) {
         return
       }
       const actions = el(detail, 'nav')
-      if (enabled && d.status !== 'withdrawn') {
+      if (d.status !== 'withdrawn') {
         button(actions, 'Challenge', () => editor(d, true))
         if (!d.pending) button(actions, 'Suggest correction', () => editor(d))
       }
@@ -201,10 +200,8 @@ export function knowledgePanel(campaign, openEvidence) {
     try {
       const result = await read('knowledge.search', args)
       if (closed || page !== n) return
-      enabled = result.enabled
-      get('newClaim').hidden = !enabled
+      get('newClaim').hidden = false
       state.textContent =
-        (!enabled ? 'Knowledge capture is disabled for this campaign. ' : '') +
         (related ? 'Related to K' + related + ' · ' : '') +
         (result.items.length
           ? 'Select a claim to inspect its evidence.'

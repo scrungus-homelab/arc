@@ -68,6 +68,7 @@ def add(db, campaign, item, author, op=None, parent=None):
     kind = item["kind"]
     if not re.fullmatch("[a-z][a-z_]{0,47}", kind) or kind in (
         "knowledge_ref",
+        "knowledge_source",
         "evaluation",
         "implementation",
         "acceptance",

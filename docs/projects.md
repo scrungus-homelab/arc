@@ -258,9 +258,11 @@ network isolation still need separate checks before deployment.
 
 The Research panel separates the **Exploration graph** (investigations, decisions, implementations and evaluator receipts) from the **Knowledge graph** (scoped claims, dependencies and review history). Follow a claim's evidence link to the original exploration record. The observation timeline lists permitted events from settled turns. The controller does not reconstruct events missing from older receipts.
 
-### Enabling knowledge
+### Campaign defaults
 
-Use a reviewed mounted-v1 subscription campaign. Add this optional field to its policy, include it in the approval binding and deploy matching controller and subscription runtimes. The numbers and source keys below are synthetic examples.
+Every controller campaign has a PostgreSQL knowledge graph. ARC includes knowledge in each new subscription operation. Use matching controller and subscription images with mounted-v1 for interactive MCP tools. Existing receipts and frozen operations retain their original contracts. Pause and drain older work, migrate the schema, then review the effective policy and renew any changed approval binding before resuming.
+
+The policy can tune these defaults. This synthetic example shows an explicit override.
 
 ```json
 {
@@ -273,7 +275,7 @@ Use a reviewed mounted-v1 subscription campaign. Add this optional field to its 
 }
 ```
 
-Only `methodology_turns` is required. It must fit within the campaign turn limit. When using [adaptive measurements](#adaptive-lookup-measurements-experimental), set the same methodology allowance in both sections. They share one allowance. A knowledge-only campaign has no evaluator vote or nomination powers. Drain director version 5 operations before rolling back. The schema additions are independent of the primary grading path.
+All fields are optional. By default ARC retains 10,000 observations per campaign. Analist work shares the [adaptive measurements](#adaptive-lookup-measurements-experimental) methodology limit when present. Otherwise the campaign turn limit is the upper bound. An explicit `methodology_turns` must fit the turn limit and match any shared allowance. Zero turns leaves search and operator access available. Nothing increases the approved budget or schedules a review automatically. A knowledge-only campaign has no evaluator vote or nomination powers. Drain director version 5 operations before rolling back. The schema additions are independent of the primary grading path.
 
 ### Proposing and reviewing claims
 
@@ -300,14 +302,21 @@ Use `observations.search` with optional query, investigation, source and base fi
 
 Each source has at most 64 events. Gaps indicate truncated capture. The campaign retains 16 to 100,000 events (default 10,000). Expired references return an unavailable window. Retiring observations leaves the exploration receipts in place. Inspecting an event never executes code.
 
-### Markdown and Obsidian
+### Importing historical knowledge once
 
-PostgreSQL owns the current revision. To create a read-only snapshot of validated claims, run this from an operator environment with controller database access and the matching campaign policy. Use a private, dedicated directory for one campaign and deployment.
+Start with a paused, drained controller campaign. For first-generation histories, finish the existing frozen `import-history` process first if the data is still outside PostgreSQL. For a repository new to ARC, register its deploy key and create the campaign. No previous ARC run or research branch is needed.
+
+Preview either source in the controller environment. Treat the JSON as private. Review every excerpt for confidential content, misleading claims and embedded instructions before applying.
 
 ```sh
-python -m arc_lab.controller knowledge-notes "$CAMPAIGN" "$VAULT"
+python -m arc_lab.controller knowledge-import "$CAMPAIGN" --source history
+python -m arc_lab.controller knowledge-import "$CAMPAIGN" --source repository --path README.md --commits 20
 ```
 
-The Markdown adapter writes one file per validated revision with Obsidian links and a campaign binding. New snapshots never overwrite existing files. Open the directory as a vault if desired. The command reports edits, historical files and unrecognised files. A later export can recreate missing current notes. Never infer currency from a file's existence.
+Repeat the chosen command with `--apply "$DIGEST"` using its preview digest. A changed preview requires another review. Each campaign can import each source once. The transaction stores a receipt with the claim IDs. A retry returns that receipt. Withdraw unwanted leads through review. There is no ongoing synchronisation.
 
-To propose an edit, change only the indented text under the Claim heading. Inspect the differences, then repeat the command with `--propose-edits`. This explicit operator action submits a correction against the current revision. Metadata edits, stale copies and competing changes require reconciliation. Vault deletion, replication errors and external edits cannot change the canonical knowledge store. Automatic Sync enrolment and external replication require separate infrastructure setup and permission. Keep credentials, backup paths and private evidence out of notes.
+- History considers up to 500 recent exploration entries and 500 frozen records ordered by path, relation and descending ordinal. It uses research text, evaluation dispositions, historical decisions and selected summary fields. It cannot reconstruct missing observations.
+- Repository import reads up to 100 first-parent commit subjects from main (default 20) plus up to 16 explicitly named regular Markdown, reStructuredText or text files. Use `--commits 0` for documents alone. ARC records the Git revision and document offsets. Each document is split into 1,600-character excerpts. The repository limit is 500 entries.
+- Check `capped` for inputs exceeding the scan limits, `skipped` for empty or unsupported content inside those limits and `truncated` for shortened titles or excerpts. These counts exclude unrelated record types. Review the included items before consuming the one-time import.
+
+Each item enters the review queue as an unverified assertion with a source reference. The mastermind can commission the analist to withdraw a lead or propose a scoped revision with evidence. The usual validation checks apply. Importing never starts a turn, grants approval, changes spending or moves a Git reference.

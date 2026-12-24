@@ -615,6 +615,12 @@ class Mounted(unittest.TestCase):
     def test_adaptive_integrity_failure(self):
         self.adaptive_trial("sorted-only", bad_control=True)
 
+    def test_knowledge_by_default(self):
+        self.assertNotIn("knowledge", self.p)
+        self.test_recover()
+        self.assertTrue(self.db.execute("SELECT 1 FROM arc_observation LIMIT 1").fetchone())
+        self.assertEqual(self.work()["spec"]["director_version"], 5)
+
     def test_knowledge_standalone(self):
         self.p["knowledge"] = dict(methodology_turns=1, retention=16)
         os.environ["ARC_CAMPAIGNS"] = json.dumps({"demo": self.p})
@@ -755,9 +761,9 @@ class Mounted(unittest.TestCase):
                 self.assertEqual(result, dict(status="pending settlement"))
                 self.assertEqual(result, call(tool, request_id=tool, **args))
 
+            self.assertTrue(profile.startswith("k_"))
+            profile = "analist" if profile == "k_research_analist" else profile[2:]
             if knowledge:
-                self.assertTrue(profile.startswith("k_"))
-                profile = "analist" if profile == "k_research_analist" else profile[2:]
                 key = latest("knowledge_ref")
                 if profile == "research_mastermind" and n == 3:
                     hits = call("observations.search", query="shuffled")["items"]

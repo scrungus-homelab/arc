@@ -65,8 +65,8 @@ test("research graph, isolation, pagination and authenticated operator actions",
     if(query.tool) {
       const d={id:42,revision:3,type:"result",author:"worker",subject:"Input ordering",claim:"<img src=x>",conditions:"Ordered only",
         group:"current",status:"validated",dependencies:{},evidence_ids:[2],history:[],base:"a".repeat(40)};
-      if(query.tool==="knowledge.read")return json({enabled:true,record:d});
-      if(query.tool==="knowledge.search")return json({enabled:true,items:[d]});
+      if(query.tool==="knowledge.read")return json({record:d});
+      if(query.tool==="knowledge.search")return json({items:[d]});
       return json({items:[{id:11,source:2,step:1,summary:"Ordered and shuffled",event:"input_order",created:"today"}]})
     }
     reads.push(query);

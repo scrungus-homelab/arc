@@ -135,6 +135,8 @@ See [Model analytics](model-analytics.md) for comparisons across settings.
 
 For a new campaign, choose New campaign, subscription mode and the matching package, objective, model, trial count and approved budget. For a migration, use the [frozen history import procedure](controller-staging.md#rehearse-an-import) on a disposable copy first. Import once into the stopped destination. Verify the report and all evidence hashes before starting the controller. Keep original pins until reviewed. Never create a duplicate campaign to bypass historical limits.
 
+Every campaign includes PostgreSQL knowledge. Before the first run or after a frozen history migration, [preview historical leads](projects.md#importing-historical-knowledge-once) while paused. This step is only for pre-existing evidence.
+
 If an imported campaign uses an earlier package, review the new package and evaluator controls, record the evidence digest and bind the approved package while paused. Binding invalidates prior start approval and preserves the import report.
 
 ```bash

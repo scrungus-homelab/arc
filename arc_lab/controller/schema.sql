@@ -430,3 +430,12 @@ CREATE TABLE IF NOT EXISTS arc_observation (
 );
 CREATE INDEX IF NOT EXISTS arc_observation_page ON arc_observation(campaign,id DESC);
 CREATE INDEX IF NOT EXISTS arc_claim_evidence ON arc_claim_revision USING gin ((data->'evidence_ids'));
+
+CREATE TABLE IF NOT EXISTS arc_knowledge_import (
+    campaign text REFERENCES arc_campaign NOT NULL,
+    source text NOT NULL CHECK (source IN ('history','repository')),
+    digest text NOT NULL,
+    receipt jsonb NOT NULL,
+    created timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY(campaign,source)
+);

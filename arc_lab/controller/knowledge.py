@@ -18,11 +18,18 @@ CURRENT = """ FROM arc_claim c JOIN arc_claim_revision r USING(campaign,id,revis
               WHERE c.campaign=%s """
 
 
+def standard(p):
+    k = p.get("knowledge", {})
+    require(isinstance(k, dict))
+    allowance = p.get("evolution", {}).get("methodology_turns", p["turns"])
+    policy = dict(p, knowledge={"methodology_turns": allowance, **k})
+    validate(policy)
+    return policy
+
+
 def validate(p):
-    if "knowledge" not in p:
-        return
     k = p["knowledge"]
-    require(p.get("transport") == "mounted-v1" and isinstance(k, dict))
+    require(isinstance(k, dict))
     require(set(k) <= {"methodology_turns", "rules", "sources", "retention"})
     require(
         type(k.get("methodology_turns")) is int
@@ -46,10 +53,14 @@ def validate(p):
 
 
 def configured(db, c):
-    row = db.execute("SELECT package FROM arc_campaign WHERE name=%s", (c,)).fetchone()
+    row = db.execute(
+        "SELECT package, repository FROM arc_campaign WHERE name=%s", (c,)
+    ).fetchone()
     require(row)
     live = json.loads(os.getenv("ARC_CAMPAIGNS", "{}")).get(c, {})
-    return live if live.get("package") == row["package"] else {}
+    if all(live.get(key) == row[key] for key in ("package", "repository")):
+        return standard(live)
+    return standard(dict(row, turns=0, base="unbound"))
 
 
 def flag_conflicts(db, w, n):
@@ -343,7 +354,7 @@ def present(db, c, row, live, base, detail=False):
         )
     )
     d["review"] = d["group"] != "history" and bool(
-        (d["group"] == "leads" and d["type"] not in LEADS)
+        (d["group"] == "leads" and (d["type"] not in LEADS or d["author"] == "import"))
         or row["challenge"]
         or row["pending"]
         or d["status"] in WARNINGS
@@ -725,8 +736,6 @@ def dashboard_scope(db, c):
 
 def operator(db, c, data):
     live, base = dashboard_scope(db, c)
-    require("knowledge" in live)
-    validate(live)
     a = data["args"]
     tool = data["action"]
     require(
@@ -763,7 +772,7 @@ def dashboard(db, args):
     )
     c = args["campaign"]
     live, base = dashboard_scope(db, c)
-    return dict(read(db, c, tool, a, live, base), enabled="knowledge" in live)
+    return read(db, c, tool, a, live, base)
 
 
 def context(db, c, spec, focus=None):
