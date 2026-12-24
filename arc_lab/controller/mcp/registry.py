@@ -30,6 +30,10 @@ LINKS = dict(
 def output_schema(name, write):
     if write:
         fields = dict(status="string", id="integer", revision="integer")
+    elif name == "evaluators.inspect":
+        fields = dict(
+            method="object", proposals="array", next_before=["integer", "null"]
+        )
     elif name == "investigations.list":
         fields = dict(items="array", next_before=["integer", "null"])
     elif name == "artifacts.list":
@@ -221,10 +225,92 @@ define(
 )
 
 
+RESEARCH = ("research_mastermind", "research_worker", "analist")
+VOTERS = ("research_mastermind", "analist")
+
+
+def profile(role, spec):
+    if "evolution" not in spec.get("live", {}):
+        return role
+    if role == "worker" and spec.get("methodology") == "analist":
+        return "analist"
+    return "research_" + role
+
+
+def allowed(role, roles):
+    if role in RESEARCH and roles in (BOTH, DIRECTOR, WORKER):
+        role = "mastermind" if role == "research_mastermind" else "worker"
+    return role in roles
+
+
+define(
+    "measurements.propose",
+    "Request a shuffled lookup measurement on a retained implementation. Submit a report without changes.",
+    dict(
+        implementation=ID,
+        size=dict(ID, minimum=8, maximum=256),
+        hypothesis=NAME,
+        falsifier=NAME,
+    ),
+    ["implementation", "size", "hypothesis", "falsifier"],
+    ("research_worker", "analist"),
+    True,
+)
+define(
+    "evaluations.request_final",
+    "Nominate a retained implementation for primary grading instead of assigning a worker.",
+    dict(implementation=ID, reason=NAME),
+    ["implementation", "reason"],
+    ("research_mastermind",),
+    True,
+)
+define(
+    "methodology.commission",
+    "Commission a bounded methodology investigation. The mastermind commissions the analist. The analist commissions a worker.",
+    dict(title=NAME, body=TEXT, target=ID),
+    ["title", "body", "target"],
+    VOTERS,
+    True,
+)
+define(
+    "evaluators.inspect",
+    "Read an evaluator version, current tier, proposals and votes. Continue with next_before.",
+    dict(evaluator=ID, before=ID),
+    ["evaluator"],
+    RESEARCH,
+)
+define(
+    "evaluators.propose",
+    "Open a promotion or demotion for a measured evaluator. Use the measurement node ID.",
+    dict(measurement=ID, action=dict(NAME, enum=["promote", "demote"]), reason=NAME),
+    ["measurement", "action", "reason"],
+    ("analist",),
+    True,
+)
+define(
+    "evaluators.vote",
+    "Vote on the exact reviewed transition. Both roles must approve.",
+    dict(proposal_id=ID, decision=dict(NAME, enum=["approve", "reject"]), reason=NAME),
+    ["proposal_id", "decision", "reason"],
+    VOTERS,
+    True,
+)
+define(
+    "evaluators.flag",
+    "Request integrity review for an evaluator.",
+    dict(evaluator=ID, reason=NAME),
+    ["evaluator", "reason"],
+    VOTERS,
+    True,
+)
+
+
 def catalog(role):
 
-    tools = [copy.deepcopy(spec) for roles, _, spec in TOOLS.values() if role in roles]
-    if role == "worker":
+    tools = [
+        copy.deepcopy(spec) for roles, _, spec in TOOLS.values() if allowed(role, roles)
+    ]
+    if role in ("worker", "research_worker", "analist"):
         for spec in tools:
             if spec["name"] == "investigations.create":
                 fields = spec["inputSchema"]["properties"]
@@ -233,9 +319,11 @@ def catalog(role):
     return tools
 
 
-def contract():
+def contract(adaptive=False):
     data = json.dumps(
-        [catalog(role) for role in BOTH], sort_keys=True, separators=(",", ":")
+        [catalog(role) for role in (BOTH + RESEARCH if adaptive else BOTH)],
+        sort_keys=True,
+        separators=(",", ":"),
     )
     return hashlib.sha256(data.encode()).hexdigest()
 
@@ -276,16 +364,21 @@ def validate(schema, value):
 
 
 def check(role, name, args):
-    if name not in TOOLS or role not in TOOLS[name][0]:
+    if name not in TOOLS or not allowed(role, TOOLS[name][0]):
         raise ValueError("tool unavailable")
     _, write, spec = TOOLS[name]
     validate(spec["inputSchema"], args)
-    if role == "worker" and args.keys() & {
-        "artifact_ids",
-        "priority",
-        "combine",
-        "reason",
-    }:
+    if (
+        role in ("worker", "research_worker", "analist")
+        and name == "investigations.create"
+        and args.keys()
+        & {
+            "artifact_ids",
+            "priority",
+            "combine",
+            "reason",
+        }
+    ):
         raise ValueError("director only")
     return write
 

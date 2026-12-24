@@ -62,8 +62,9 @@ def request(db, args):
         if "resources" in p:
             resources.check_quota(p["resources"])
         parent = db.execute(
-            """SELECT attempt FROM arc_workspace WHERE operation=%s AND role='worker'
-               AND result IS NOT NULL""",
+            """SELECT s.attempt FROM arc_work w JOIN arc_workspace s
+               ON s.operation=coalesce((w.spec->>'nomination')::uuid,w.operation)
+               WHERE w.operation=%s AND s.role='worker' AND s.result IS NOT NULL""",
             (inputs["accepted"],),
         ).fetchone()
         if not parent:

@@ -156,3 +156,100 @@ files out of evidence. Unsupported evaluators must fail closed.
 A measured result alone cannot qualify a proposal. Independent seed batches
 are measurement-only and cannot use this path. Drain director version 3
 operations before rolling back to a controller without promotion support.
+
+## Adaptive lookup measurements (experimental)
+
+Only the bundled synthetic mounted CPU evaluator supports this initial contract.
+A reviewed campaign policy opts in with the following field. Omission keeps the
+existing MCP catalog and automatic grading behaviour.
+
+```json
+{
+  "evolution": {
+    "family": "lookup.workload.v1",
+    "measurements": 4,
+    "methodology_turns": 3,
+    "nomination": true
+  }
+}
+```
+
+Use the exact path `lookup.txt`, an initial `linear` fixture and no seed
+batches or overlapping evaluation. Counts are ceilings per campaign approval.
+Methodology investigations (including analist turns) consume ordinary worker
+slots and token reservations. The example limits are illustrative.
+
+A report-only worker calls `measurements.propose` with request_id,
+implementation, size (8–256), hypothesis and falsifier. The controller derives
+the investigation, base, reviewed runner and recipe. A settled request may
+reserve one paired measurement per investigation. A candidate must be a
+retained implementation against the current snapshot. Changed bases require
+explicit rebase. Never upload a runner or use a worker file as a receipt.
+
+The mounted grade transport carries a separate measurement object with the
+frozen recipe and implementation digest. Only the measured verdict is valid.
+Evidence contains the full sample count, baseline and candidate error counts,
+control outcomes, a paired comparison against the ordered workload and CPU
+time. The controller binds it to the sealed request and Job and records a
+measurement outside the primary review path. No diagnostic may publish.
+
+### Using the synthetic recipe
+
+The single-line fixture starts with `linear`. Retain a change to `indexed`
+for a correct implementation or `sorted-only` for a bisection algorithm that
+assumes sorted input. These names select sealed functions in the example
+image. Submitted source is never executed. The fixture compares ordered and
+shuffled membership queries, repeats the candidate run and samples fresh
+duplicate-heavy controls. A valid version must detect the known broken
+implementation on both control sets, report no baseline or known-good errors,
+reproduce the error count and use at most one CPU second for qualification.
+These are synthetic criteria only. The replay seed stays in private evidence.
+
+| Tool | Who can call it | Effect after successful settlement |
+| --- | --- | --- |
+| `measurements.propose` | Worker or analist | Request a separate diagnostic on the report-only turn. |
+| `methodology.commission` | Mastermind or analist | Queue an analist review or a worker replication respectively, with a target node, title and body. |
+| `evaluators.inspect` | All three | Immediately read the version, tier, recent proposals and votes by evaluator node ID. |
+| `evaluators.propose` | Analist | Open a promotion or demotion against a measurement node. |
+| `evaluators.vote` | Analist or mastermind | Record one approve or reject decision with a reason for this proposal. |
+| `evaluators.flag` | Analist or mastermind | Record a concern against an evaluator version. |
+| `evaluations.request_final` | Mastermind | When nomination is enabled, select one retained implementation for the primary grade instead of assigning a worker. |
+
+Use a unique request ID per write. Retry a lost response with the same ID
+and arguments within the attempt. Pending writes settle only after a valid
+receipt and the token checks. A counterexample or failed control requests
+an analist review within the methodology allowance. The analist uses the
+worker transport, with separate controller-assigned tools, prompt and usage
+attribution. Findings can link back to measurements and implementations.
+Commission another analist turn to vote after a proposal becomes visible.
+
+Both voters must agree on the same revision and evidence. A rejection leaves
+the existing tier unchanged. Failed controls suspend the version immediately.
+Tier 2 remains advisory. No vote or measurement can bypass the primary gate.
+When nomination is false, ordinary implementations still go straight to
+primary grading. Upstream integrations retain their existing mandatory grade.
+When nomination is true, allow a later director turn and enough remaining
+tokens for its normal reservation. Production comparison and publication
+still require separate operator action.
+
+Adaptive operations use director version 4. Drain them before rollback.
+Rehearse the [mounted tests](../tests/test_mounted.py) with disposable
+PostgreSQL and run Linux isolation checks before enabling this experiment.
+
+### Rehearse adaptive grading locally
+
+On Linux, use rootless Podman and point libpq at a disposable PostgreSQL
+database where the test user can create and drop schemas. From the ARC root run
+
+```sh
+podman build -f runner/native/Containerfile.example -t localhost/arc-grade:trial .
+ARC_TEST_POSTGRES=1 ARC_TEST_EVALUATOR_IMAGE=localhost/arc-grade:trial \
+  python3 -m unittest discover -s tests -p test_mounted.py -k adaptive -v
+```
+
+The harness resolves the local image once, binds its digest to the fixture
+and runs by image ID with networking disabled. It checks the controller's
+sealed input, termination receipt and result across restarts. The two
+corruption tests use in-process grading to inject invalid results. Agent
+turns and Kubernetes Job delivery are simulated. Namespace admission and
+network isolation still need separate checks before deployment.

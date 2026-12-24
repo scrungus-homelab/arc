@@ -70,6 +70,11 @@ def add(db, campaign, item, author, op=None, parent=None):
         "evaluation",
         "implementation",
         "acceptance",
+        "measurement",
+        "evaluator_version",
+        "measurement_request",
+        "method_proposal",
+        "method_decision",
         "receipt",
         "control",
         "report",
@@ -555,14 +560,19 @@ def capture(db, w, role, result):
     if not isinstance(value, dict):
         value = {}
     report = value.get("report")
+    author = (
+        "analist"
+        if role == "worker" and w["spec"].get("methodology") == "analist"
+        else role
+    )
     key = node(
         db,
         campaign,
         "decision" if role == "mastermind" else "report",
-        role + " " + result.get("state", "unknown"),
+        author + " " + result.get("state", "unknown"),
         report if isinstance(report, str) else "",
         operation=op,
-        author=role,
+        author=author,
         status=result.get("state", "unknown"),
         evidence=store(db, encode(result)),
     )
@@ -575,7 +585,7 @@ def capture(db, w, role, result):
         SELECT campaign,id,%s,'derived_from' FROM arc_node WHERE operation=%s
         AND author=%s AND id<>%s AND kind NOT IN ('report','implementation')
         ON CONFLICT DO NOTHING""",
-        (key, op, role, key),
+        (key, op, author, key),
     )
     if result.get("state") != "finished":
         return key
@@ -589,6 +599,9 @@ def capture(db, w, role, result):
                 (Jsonb(dict(output_error=result["output_status"]["error"])), key),
             )
     for item in pending(db, op, role):
+        # Adaptive actions require the subsequent usage and reservation checks.
+        if item.get("kind") == "adaptive":
+            continue
         try:
             with db.transaction():
                 if role == "worker" and item.get("kind") == "cite_artifact":

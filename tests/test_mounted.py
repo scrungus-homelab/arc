@@ -1,6 +1,7 @@
 import base64
 import json
 import os
+import subprocess
 import tempfile
 import unittest
 import uuid
@@ -136,6 +137,8 @@ class Cluster:
                     assert api.call(self.db(), token, dict(outputs=outputs)) == {
                         "stored": len(outputs)
                     }
+        if hasattr(self, "adaptive"):
+            self.adaptive(request, record, call if request["role"] != "grade" else None)
         if request["role"] == "mastermind":
             record["attachments"] = {
                 "sample.bin": base64.b64encode(bytes(range(256))).decode()
@@ -154,6 +157,82 @@ class Cluster:
     def collect(self, row):
         data = self.results[row["manifest"]]
         return data + b"!" if self.corrupt else data
+
+
+class PodmanCluster(Cluster):
+    """Keep simulated Job delivery, but collect actual mounted evaluator output."""
+
+    def __init__(self, image):
+        super().__init__()
+        self.inputs = {}
+        self.headers = {}
+        info = json.loads(
+            subprocess.check_output(["podman", "image", "inspect", image])
+        )[0]
+        self.image_id = info["Id"]
+        self.reference = "registry.lab/arc/evaluator@" + info["Digest"]
+
+    def prepare(self, row, raw, files):
+        if row["role"] == "grade":
+            self.inputs[row["manifest"]] = (
+                transfer.packet(raw, files),
+                str(row["workspace"]),
+            )
+        return super().prepare(row, raw, files)
+
+    def observe(self, body, original):
+        key = body["metadata"]["annotations"]["arc.io/spec"]
+        if key not in self.inputs:
+            return super().observe(body, original)
+        assert original in (None, self.sent[key])
+        container = body["spec"]["template"]["spec"]["containers"][0]
+        assert container["image"] == self.reference
+        assert container["args"] == ["mounted-v1", key]
+        if key not in self.headers:
+            self.run_grade(key, container["args"])
+        return "completed", self.sent[key], self.headers[key]
+
+    def run_grade(self, key, args):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            inputs, outputs, log = root / "input", root / "output", root / "termination"
+            inputs.mkdir()
+            with patch.object(transfer, "ROOT", inputs):
+                transfer.prepare(*self.inputs[key], key)
+            # The unprivileged image user only writes inside this private directory.
+            outputs.mkdir()
+            outputs.chmod(0o777)
+            log.touch()
+            log.chmod(0o666)
+            subprocess.run(
+                [
+                    "podman",
+                    "run",
+                    "--rm",
+                    "--pull=never",
+                    "--network=none",
+                    "--read-only",
+                    "--cap-drop=ALL",
+                    "--security-opt=no-new-privileges",
+                    "--memory=128m",
+                    "--pids-limit=16",
+                    "--user=65532:65532",
+                    "-v",
+                    f"{inputs}:/input:ro,Z",
+                    "-v",
+                    f"{outputs}:/output:Z",
+                    "-v",
+                    f"{log}:/dev/termination-log:Z",
+                    self.image_id,
+                    *args,
+                ],
+                check=True,
+                timeout=30,
+            )
+            self.results[key] = ws.collect(outputs, {"result": mounted.MAX_OUTPUT})[
+                "result"
+            ]
+            self.headers[key] = json.loads(log.read_bytes())
 
 
 @unittest.skipUnless(
@@ -514,6 +593,298 @@ class Mounted(unittest.TestCase):
 
     def test_saved_patch(self):
         self.saved("worker")
+
+    def test_adaptive_measurement_and_nomination(self):
+        self.adaptive_trial("sorted-only")
+
+    def test_adaptive_passing_nomination(self):
+        self.adaptive_trial("indexed")
+
+    def test_adaptive_disagreement(self):
+        self.adaptive_trial("sorted-only", reject=True)
+
+    def test_adaptive_forged_pass(self):
+        self.adaptive_trial("sorted-only", forge=True)
+
+    def test_adaptive_unknown_dispatch(self):
+        self.adaptive_trial("sorted-only", unknown=True)
+
+    def test_adaptive_pause_before_diagnostic(self):
+        self.adaptive_trial("sorted-only", pause=True)
+
+    def test_adaptive_integrity_failure(self):
+        self.adaptive_trial("sorted-only", bad_control=True)
+
+    def adaptive_trial(
+        self,
+        kind,
+        reject=False,
+        forge=False,
+        unknown=False,
+        pause=False,
+        bad_control=False,
+    ):
+        """Recover lost diagnostic dispatch and collect votes across leader restarts."""
+        import runpy
+        from arc_lab.controller import storage, dispatch
+
+        image = os.getenv("ARC_TEST_EVALUATOR_IMAGE")
+        # Corrupt-receipt tests deliberately mutate the in-process grader's result.
+        if image and not (forge or bad_control):
+            self.runtime = self.jobs.live.agent = self.jobs.live.evaluator = (
+                PodmanCluster(image)
+            )
+            self.runtime.db = lambda: self.db
+            self.p["evaluator"] = self.runtime.reference
+        grade = runpy.run_path(
+            str(Path(__file__).resolve().parents[1] / "runner/native/grade-example.py")
+        )["grade"]
+        self.p.update(
+            turns=5,
+            budget=100,
+            evolution=dict(
+                family="lookup.workload.v1",
+                nomination=True,
+                measurements=1,
+                methodology_turns=2,
+            ),
+        )
+        os.environ["ARC_CAMPAIGNS"] = json.dumps({"demo": self.p})
+        self.change("pause", revision=4)
+        self.change("configure", revision=5, turns=5, model="demo")
+        self.change("budget", revision=6, budget=100)
+        self.change("approve", revision=7)
+        self.runtime.lost = False
+
+        def scalar(sql):
+            return next(iter(self.db.execute(sql).fetchone().values()))
+
+        def latest(kind):
+            return self.db.execute(
+                "SELECT max(id) AS id FROM arc_node WHERE kind=%s", (kind,)
+            ).fetchone()["id"]
+
+        def act(request, record, call):
+            if not call:
+                record.update(grade(ws.encode(request), mounted=True))
+                if bad_control and "measurement" in request:
+                    record["evidence"]["holdout_good"] = 1
+                if forge and "measurement" in request:
+                    record["verdict"] = "passed"
+                return
+            profile = request["mcp"]["profile"]
+            n = scalar("SELECT count(*) FROM arc_work")
+
+            def submit(tool, **args):
+                result = call(tool, request_id=tool, **args)
+                self.assertEqual(result, dict(status="pending settlement"))
+                self.assertEqual(result, call(tool, request_id=tool, **args))
+
+            if profile == "research_mastermind":
+                if n == 2:
+                    call(
+                        "investigations.create",
+                        request_id="measure",
+                        title="Measure",
+                        body="Run test",
+                    )
+                if n == 3 and kind == "indexed":
+                    submit(
+                        "methodology.commission",
+                        title="Review lookup",
+                        body="Verify controls",
+                        target=latest("measurement"),
+                    )
+                if n == 4:
+                    submit(
+                        "evaluators.vote",
+                        proposal_id=latest("method_proposal"),
+                        decision="reject" if reject else "approve",
+                        reason="Review",
+                    )
+                    self.assertIn(
+                        "error",
+                        call(
+                            "evaluators.vote",
+                            proposal_id=latest("method_proposal"),
+                            decision="approve",
+                            reason="Again",
+                            request_id="another",
+                        ),
+                    )
+                    submit(
+                        "methodology.commission",
+                        title="Review proposal",
+                        body="Check controls",
+                        target=latest("method_proposal"),
+                    )
+                if n == 5:
+                    info = call(
+                        "evaluators.inspect", evaluator=latest("evaluator_version")
+                    )
+                    self.assertEqual(len(info["proposals"][0]["votes"]), 2)
+                    self.assertEqual(
+                        info["proposals"][0]["status"],
+                        "disputed" if reject else "applied",
+                    )
+                    submit(
+                        "evaluations.request_final",
+                        implementation=latest("implementation"),
+                        reason="Ready",
+                    )
+            elif n == 1:
+                record["value"]["changes"] = {"lookup.txt": kind + "\n"}
+            else:
+                record["value"]["changes"] = {}
+                if n == 2:
+                    submit(
+                        "measurements.propose",
+                        implementation=latest("implementation"),
+                        size=32,
+                        hypothesis="sorted",
+                        falsifier="matches",
+                    )
+                    self.assertIn(
+                        "error",
+                        call(
+                            "measurements.propose",
+                            request_id="second",
+                            implementation=latest("implementation"),
+                            size=32,
+                            hypothesis="sorted",
+                            falsifier="matches",
+                        ),
+                    )
+                    self.runtime.lost = True
+                elif n == 3:
+                    self.assertEqual(profile, "analist")
+                    submit(
+                        "evaluators.propose",
+                        measurement=latest("measurement"),
+                        action="promote",
+                        reason="Found a real defect",
+                    )
+                elif n == 4:
+                    self.assertEqual(profile, "analist")
+                    submit(
+                        "evaluators.vote",
+                        proposal_id=latest("method_proposal"),
+                        decision="approve",
+                        reason="Controls passed",
+                    )
+
+        self.runtime.adaptive = act
+        if unknown:
+            observe = self.runtime.observe
+
+            def lose(body, uid):
+                key = body["metadata"]["annotations"]["arc.io/spec"]
+                if "measurement" in self.runtime.requests[key]:
+                    return "unknown", None, None
+                return observe(body, uid)
+
+            self.runtime.observe = lose
+        original = dispatch.poll
+        interrupted = False
+
+        def interrupt(leader, runtime, req, *args, **kwargs):
+            nonlocal interrupted
+            outcome = original(leader, runtime, req, *args, **kwargs)
+            if (
+                "measurement" in req
+                and outcome
+                and outcome[0] == "completed"
+                and not interrupted
+            ):
+                interrupted = True
+                raise OSError("disconnected after durable measurement collection")
+            return outcome
+
+        self.enterContext(patch.object(dispatch, "poll", interrupt))
+        restarted = set()
+        for _ in range(120):
+            self.leader.tick()
+            if pause and scalar("SELECT count(*) FROM arc_measurement"):
+                self.change(
+                    "pause", revision=scalar("SELECT revision FROM arc_campaign")
+                )
+                self.leader.tick()
+                self.assertEqual(len(self.runtime.sent), 4)
+                self.assertEqual(
+                    scalar(
+                        "SELECT count(*) FROM arc_measurement WHERE request IS NOT NULL"
+                    ),
+                    0,
+                )
+                return
+            if bad_control and latest("measurement"):
+                self.assertEqual(scalar("SELECT tier FROM arc_method"), "suspended")
+                self.assertEqual(
+                    scalar("SELECT status FROM arc_node WHERE kind='measurement'"),
+                    "inconclusive",
+                )
+                self.assertEqual(scalar("SELECT count(*) FROM arc_review"), 0)
+                return
+            step = (
+                "collected"
+                if interrupted and "collected" not in restarted
+                else len(self.runtime.sent)
+            )
+            if step in (4, 5, 9, "collected") and step not in restarted:
+                restarted.add(step)
+                self.db.close()
+                self.db = self.connection()
+                storage.migrate(self.db)
+                self.leader = self.control.Coordinator(self.db, "restart", self.jobs)
+            if scalar("SELECT desired FROM arc_campaign") != "running":
+                break
+        self.assertFalse(pause or bad_control)
+        if forge or unknown:
+            for _ in range(3):
+                self.leader.tick()
+            self.assertEqual(len(self.runtime.sent), 5)
+            self.assertEqual(
+                scalar("SELECT count(*) FROM arc_work WHERE state='unknown'"), 1
+            )
+            self.assertEqual(
+                scalar("SELECT count(*) FROM arc_measurement WHERE result IS NOT NULL"),
+                0,
+            )
+            self.assertEqual(scalar("SELECT count(*) FROM arc_review"), 0)
+            self.assertEqual(self.git("rev-parse", "arc/research"), self.tip)
+            return
+        if image:
+            self.assertEqual(len(self.runtime.headers), 2)
+        self.assertEqual(restarted, {4, 5, 9, "collected"})
+        self.assertEqual(
+            scalar("SELECT count(*) FROM arc_work WHERE state='finished'"), 5
+        )
+        self.assertEqual(
+            scalar("SELECT count(*) FROM arc_measurement WHERE result IS NOT NULL"), 1
+        )
+        self.assertEqual(
+            scalar("SELECT count(*) FROM arc_compute WHERE role='measurement'"), 1
+        )
+        self.assertEqual(
+            scalar("SELECT status FROM arc_node WHERE kind='measurement'"),
+            "counterexample" if kind == "sorted-only" else "no_counterexample",
+        )
+        self.assertEqual(
+            scalar("SELECT tier FROM arc_method"),
+            "experimental" if reject else "validated",
+        )
+        self.assertEqual(scalar("SELECT count(*) FROM arc_method_vote"), 2)
+        self.assertEqual(scalar("SELECT count(*) FROM arc_review"), 1)
+        self.assertEqual(
+            scalar("SELECT status FROM arc_node WHERE kind='evaluation'"),
+            "failed" if kind == "sorted-only" else "passed",
+        )
+        self.assertEqual(
+            self.git("show", "arc/research:lookup.txt"),
+            "linear" if kind == "sorted-only" else "indexed",
+        )
+        self.assertEqual(self.git("rev-parse", "main"), self.tip)
+        self.assertEqual(len(self.runtime.sent), 11)
 
     def test_recover(self):
         for i in range(25):
