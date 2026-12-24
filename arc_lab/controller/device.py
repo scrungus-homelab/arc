@@ -53,6 +53,10 @@ def challenge(result):
     return {"url": URL, "code": result["userCode"]}
 
 
+class Abandoned(Exception):
+    """Challenge expired or its authenticated controller disconnected."""
+
+
 def login(process, channel, expires):
     """Only the exact response to request 2 can supply a challenge."""
 
@@ -71,14 +75,11 @@ def login(process, channel, expires):
     for _ in range(128):
         while b"\n" not in buffer:
             remaining = expires - time.monotonic()
-            check(remaining > 0)
+            if remaining <= 0:
+                raise Abandoned
             ready = select.select([process.stdout, channel], [], [], remaining)[0]
-            # Disconnect or any unexpected client input cancels the operation.
-            check(
-                process.stdout in ready
-                and channel not in ready
-                and not channel.pending()
-            )
+            if not ready or channel in ready or channel.pending():
+                raise Abandoned
             chunk = os.read(process.stdout.fileno(), 8192)
             check(chunk and len(buffer) + len(chunk) <= 65536)
             buffer += chunk
@@ -155,6 +156,7 @@ def profile(mode, channel, key):
         check(mode == "connect" and status == "login_required")
         marker.touch(mode=0o600, exist_ok=False)
         session.sync_directory(root)
+        abandoned = False
         with subprocess.Popen(
             base + ["app-server"],
             **options,
@@ -163,12 +165,22 @@ def profile(mode, channel, key):
         ) as proc:
             try:
                 login(proc, channel, time.monotonic() + 235)
+            except Abandoned:
+                abandoned = True
             finally:
                 proc.terminate()
                 try:
                     proc.wait(3)
                 except subprocess.TimeoutExpired:
                     proc.kill()
+        if abandoned:
+            # Never discard a credential that raced with cancellation.
+            check(
+                subscription.inspect(session.CLI, session.PROFILE) == "login_required"
+            )
+            marker.unlink()
+            session.sync_directory(root)
+            raise Abandoned
         check(subscription.inspect(session.CLI, session.PROFILE) == "session_detected")
         # Require the original controller to acknowledge completion before committing.
         send(channel, {"verified": True})
@@ -182,7 +194,10 @@ def serve(channel, binding, run=profile):
     check(("DNS", "arc-scheduler") in channel.getpeercert()["subjectAltName"])
     send(channel, binding)
     check(receive(channel) == {"start": binding})
-    connected = run(binding[1], channel, binding[2])
+    try:
+        connected = run(binding[1], channel, binding[2])
+    except Abandoned:
+        return
     send(channel, {"connected": connected})
 
 

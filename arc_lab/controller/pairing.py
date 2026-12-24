@@ -211,6 +211,7 @@ class Pairing:
             "disconnect": "disconnecting",
         }[mode]
         self.cancel = Cancellation()
+        self.closing = False
         self.deadline = self.clock() + (360 if mode == "probe" else 300)
         self.handle = secrets.token_urlsafe(32) if mode == "connect" else None
         self.worker = threading.Thread(target=self.run, args=(mode,), daemon=True)
@@ -235,8 +236,28 @@ class Pairing:
                 check(not connected)
             state = "connected" if connected else "disconnected"
         except Exception:
-            # No provider errors, device codes or transport data leave this boundary.
-            pass
+            # Recheck an abandoned challenge in a separate Job. Never log out
+            # automatically or accept a credential racing with cancellation.
+            with self.lock:
+                recover = (
+                    mode == "connect"
+                    and not self.closing
+                    and (self.cancel.is_set() or self.challenge is not None)
+                )
+                if recover:
+                    self.cancel = Cancellation()
+                    self.challenge = None
+                    self.state = "checking"
+                    self.deadline = self.clock() + 300
+            if recover:
+                try:
+                    if (
+                        self.driver.run(self.image, "probe", self.cancel, self.publish)
+                        is False
+                    ):
+                        state = "disconnected"
+                except Exception:
+                    pass
         with self.lock:
             self.state = "error" if self.cancel.is_set() else state
             self.challenge = self.worker = None
@@ -249,6 +270,7 @@ class Pairing:
 
     def close(self):
         with self.lock:
+            self.closing = True
             if self.worker:
                 self.cancel.set()
 

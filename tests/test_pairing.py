@@ -73,6 +73,8 @@ class Device(unittest.TestCase):
 
     def test_expiry_and_cancel(self):
         def run(image, mode, cancel, publish):
+            if mode == "probe":
+                return False
             cancel.wait(2)
             raise TimeoutError
 
@@ -81,7 +83,7 @@ class Device(unittest.TestCase):
         self.now = 301
         self.flow.tick()
         self.wait()
-        self.assertEqual(self.call("progress", attempt)[1]["state"], "error")
+        self.assertEqual(self.call("progress", attempt)[1]["state"], "disconnected")
         self.driver.run.side_effect = None
         self.call("disconnect")
         self.wait()
@@ -89,6 +91,7 @@ class Device(unittest.TestCase):
         attempt = self.call("connect")[1]
         self.assertEqual(self.call("cancel", attempt)[0], 202)
         self.wait()
+        self.assertEqual(self.flow.state, "disconnected")
         self.assertEqual(self.call("progress", attempt)[0], 409)
 
     def test_missing_driver_and_lost_completion(self):
@@ -331,6 +334,11 @@ send(method="account/login/completed",params=dict(loginId="operation",success=Tr
                     device.profile("connect", None, BINDING[2])
                 for path in (root / "turns").iterdir():
                     self.assertEqual(path.read_bytes(), b"")
+                with patch.object(
+                    device, "login", side_effect=device.Abandoned
+                ), self.assertRaises(device.Abandoned):
+                    device.profile("connect", None, "1" * 64)
+                self.assertFalse((root / "turns/pairing-incomplete").exists())
                 # Simulate disappearing after the provider stored credentials.
                 with patch.object(
                     device, "login", side_effect=OSError
