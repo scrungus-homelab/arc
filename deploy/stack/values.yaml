@@ -1,0 +1,42 @@
+# No scheduler or route until the release is staged explicitly.
+enabled: false
+controllerImage: ""
+release: ""
+databaseImage: ghcr.io/cloudnative-pg/postgresql:16@sha256:34cd4159d07b3410a1b29da35072e2e927a0905e717a61afa3814624a2e8859a
+workerImage: docker.io/library/python@sha256:59ce5371bb6eb927616f5882ac7a38a9230df547ef128c25f2e52327c2639fc6
+fixtures: false
+offlineBundle: ""
+# Enable only after verifying the source address seen by Traefik on this host.
+privateIngress: false
+# Staging-only native sandbox, no credentials or network access.
+sandboxImage: ""
+subscriptionImage: ""
+subscriptionDispatch: false
+repositories: {}
+# Explicit opt-in per registered product after separate draft PR approval.
+proposalRepositories: []
+proposalApp: false
+campaigns: {}
+privatePolicyDigest: ""
+prepareDatabase: false
+# Requires dedicated mutual TLS credentials, reviewed evaluator images and a drain.
+workspaceTransferImage: ""
+workspaceStorage: local-path
+# Empty outside a drained, operator-run synthetic subscription check.
+workspaceProbeImage: ""
+# Requires reviewed GRM limits, namespace access and transfer isolation.
+grmEnabled: false
+
+# Synthetic evaluator pin, valid only with an empty campaign policy map.
+qualificationImage: ""
+
+# Only the offline fleet renderer opts in.
+routed: false
+personalID: ""
+apiPeers: []
+
+# Operator opt-in for personal profile setup. This never enables campaign dispatch.
+deviceLogin: false
+registry: ""
+origin: ""
+managementNamespace: arc-management

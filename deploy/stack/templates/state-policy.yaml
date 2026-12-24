@@ -1,0 +1,22 @@
+{{- if or .Values.enabled .Values.prepareDatabase }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {namespace: {{ .Release.Namespace }}, name: arc-state-only}
+spec:
+  podSelector:
+    matchLabels: {cnpg.io/cluster: arc-state}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {app: arc-controller}
+      ports:
+        - {protocol: TCP, port: 5432}
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: cnpg-system}
+          podSelector:
+            matchLabels: {app.kubernetes.io/name: cloudnative-pg}
+      ports:
+        - {protocol: TCP, port: 8000}
+{{- end }}

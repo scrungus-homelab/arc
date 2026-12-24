@@ -1,0 +1,69 @@
+{{- if and .Values.routed .Values.personalID }}
+{{- if .Values.deviceLogin }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: arc-login, namespace: arc-{{ .Values.personalID }}-inference}
+spec:
+  podSelector: {matchLabels: {app: arc-subscription, arc.io/login: v1}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{ .Release.Namespace }}}}
+          podSelector: {matchLabels: {app: arc-controller}}
+      ports: [{port: 8443, protocol: TCP}]
+---
+{{- end }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: subscription-profile
+  namespace: arc-{{ .Values.personalID }}-inference
+  annotations: {argocd.argoproj.io/sync-options: "Prune=false,Delete=false"}
+spec:
+  storageClassName: {{ .Values.workspaceStorage }}
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 1Gi}}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: personal-controller, namespace: {{ .Release.Namespace }}}
+spec:
+  podSelector: {matchLabels: {app: arc-controller}}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {k8s-app: kube-dns}}
+      ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+    - to:
+        - podSelector: {matchLabels: {cnpg.io/cluster: arc-state}}
+      ports: [{port: 5432}]
+    - to:
+        {{- if .Values.deviceLogin }}
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: arc-{{ .Values.personalID }}-inference}}
+          podSelector: {matchLabels: {app: arc-subscription, arc.io/login: v1}}
+        {{- end }}
+        {{- range $role := list "inference" "evaluation" }}
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: arc-{{ $.Values.personalID }}-{{ $role }}}}
+          podSelector: {matchLabels: {app: arc-transfer}}
+        {{- end }}
+      ports: [{port: 8443}]
+    {{- range .Values.apiPeers }}
+    - to: [{ipBlock: {cidr: {{ . | quote }}}}]
+      ports: [{port: 443}, {port: 6443}]
+    {{- end }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: personal-state, namespace: {{ .Release.Namespace }}}
+spec:
+  podSelector: {matchLabels: {cnpg.io/cluster: arc-state}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app: arc-controller}}}]
+      ports: [{port: 5432}]
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: cnpg-system}}
+          podSelector: {matchLabels: {app.kubernetes.io/name: cloudnative-pg}}
+      ports: [{port: 8000}]
+{{- end }}

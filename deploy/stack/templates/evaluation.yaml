@@ -1,0 +1,36 @@
+{{- $prefix := ternary (printf "arc-%s" .Values.personalID) "arc" (ne .Values.personalID "") }}
+{{- if .Values.subscriptionDispatch }}
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ $prefix }}-evaluation
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: isolated, namespace: {{ $prefix }}-evaluation}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress,Egress]
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata: {name: evaluation, namespace: {{ $prefix }}-evaluation}
+spec:
+  hard: {pods: "2", limits.cpu: "8", limits.memory: 16Gi}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: grade, namespace: {{ $prefix }}-evaluation}
+rules:
+  - {apiGroups: ["batch"], resources: ["jobs"], verbs: ["create","get"]}
+  - {apiGroups: [""], resources: ["pods"], verbs: ["list"]}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: grade, namespace: {{ $prefix }}-evaluation}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: grade}
+subjects:
+  - {kind: ServiceAccount, name: arc-scheduler, namespace: {{ .Release.Namespace }}}
+{{- end }}

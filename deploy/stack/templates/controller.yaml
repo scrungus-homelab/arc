@@ -1,0 +1,195 @@
+{{- $prefix := ternary (printf "arc-%s" .Values.personalID) "arc" (ne .Values.personalID "") }}
+{{- if and .Values.deviceLogin (or (not .Values.personalID) (not .Values.enabled) (not .Values.subscriptionDispatch) (not .Values.apiPeers)) }}{{ fail "device login requires a personal release with API peers" }}{{ end }}
+{{- if and .Values.personalID (or (not .Values.routed) (not (regexMatch "^[a-z][a-z0-9]{0,23}$" .Values.personalID)) .Values.grmEnabled .Values.proposalApp .Values.proposalRepositories .Values.repositories .Values.campaigns) }}{{ fail "personal releases require a routed CPU-only empty policy" }}{{ end }}
+{{- if and .Values.routed (or .Values.privateIngress (ne .Release.Namespace (printf "%s-controller" $prefix)) (not .Values.workspaceTransferImage) .Values.workspaceProbeImage) }}{{ fail "invalid routed release" }}{{ end }}
+{{- if .Values.enabled }}
+{{- $offline := .Values.offlineBundle }}
+{{- if and (or $offline .Values.fixtures) (ne .Release.Namespace "arc-staging") }}{{ fail "test assets are staging only" }}{{ end }}
+{{- if not (regexMatch "@sha256:[0-9a-f]{64}$" .Values.controllerImage) }}{{ fail "controller digest required" }}{{ end }}
+{{- if and $offline (not (regexMatch "^[a-f0-9]{64}$" $offline)) }}{{ fail "invalid offline archive digest" }}{{ end }}
+{{- range $name := .Values.proposalRepositories }}
+{{- if or $offline $.Values.fixtures $.Values.workspaceProbeImage (ne $.Release.Namespace "arc-controller") (not (hasKey $.Values.repositories $name)) (not (regexMatch "^[a-z][a-z0-9-]{0,48}[a-z0-9]$|^[a-z]$" $name)) }}
+{{- fail "proposal access requires a registered production repository" }}
+{{- end }}
+{{- end }}
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: arc-scheduler, namespace: {{ .Release.Namespace }}}
+automountServiceAccountToken: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: arc-controller, namespace: {{ .Release.Namespace }}}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: arc-controller}
+  template:
+    metadata:
+      labels: {app: arc-controller}
+    spec:
+      serviceAccountName: arc-scheduler
+      automountServiceAccountToken: {{ or .Values.fixtures .Values.subscriptionDispatch }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: controller
+          image: {{ .Values.controllerImage }}
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          {{- if $offline }}
+          command: ["python3","-I","-B","-c"]
+          args:
+            - |
+              import hashlib, os, sys, tarfile
+              with open('/archive/{{ $offline }}.tar','rb') as f:
+                  if hashlib.file_digest(f,'sha256').hexdigest() != '{{ $offline }}':
+                      raise SystemExit('wrong offline release')
+                  f.seek(0)
+                  with tarfile.open(fileobj=f) as archive:
+                      archive.extractall('/app', filter='data')
+              os.chdir('/app')
+              sys.path.insert(0,'/app')
+              from arc_lab.controller.server import serve
+              serve()
+          {{- end }}
+          ports:
+            - {containerPort: 8080}
+          resources:
+            requests: {cpu: 50m, memory: 96Mi}
+            limits: {cpu: "1", memory: {{ if and .Values.workspaceTransferImage (not .Values.workspaceProbeImage) }}1Gi{{ else }}384Mi{{ end }}}
+          readinessProbe:
+            httpGet: {path: /ready, port: 8080}
+            periodSeconds: 3
+          livenessProbe:
+            httpGet: {path: /health, port: 8080}
+            initialDelaySeconds: 30
+            periodSeconds: 10
+          env:
+            {{- if .Values.routed }}
+            - {name: ARC_ROUTED, value: "1"}
+            {{- if .Values.personalID }}
+            - {name: ARC_PAIRING_REQUIRED, value: "1"}
+            {{- if .Values.deviceLogin }}
+            - {name: ARC_DEVICE_LOGIN, value: "1"}
+            {{- end }}
+            {{- end }}
+            - {name: ARC_UPSTREAM, valueFrom: {secretKeyRef: {name: arc-upstream, key: secret}}}
+            - {name: ARC_INFERENCE_NAMESPACE, value: {{ $prefix }}-inference}
+            - {name: ARC_EVALUATION_NAMESPACE, value: {{ $prefix }}-evaluation}
+            {{- end }}
+            - {name: PGHOST, value: arc-state-rw}
+            - {name: PGDATABASE, value: arc}
+            - {name: PGUSER, value: arc}
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef: {name: arc-state-app, key: password}
+            - {name: ARC_ORIGIN, value: {{ ternary "http://127.0.0.1:18080" (required "origin required" .Values.origin) (and .Values.fixtures (not .Values.privateIngress)) | quote }}}
+            - {name: ARC_RELEASE, value: {{ required "release is required" .Values.release | quote }}}
+            - {name: ARC_FIXTURES, value: {{ ternary "1" "0" .Values.fixtures | quote }}}
+            - {name: ARC_JOB_NAMESPACE, value: arc-staging-jobs}
+            - {name: ARC_WORKER_IMAGE, value: {{ .Values.workerImage | quote }}}
+            - {name: ARC_SANDBOX_IMAGE, value: {{ .Values.sandboxImage | quote }}}
+            - {name: ARC_REPOSITORIES, value: {{ .Values.repositories | toJson | quote }}}
+            {{- if .Values.privatePolicyDigest }}
+            {{- if or (not (regexMatch "^[0-9a-f]{64}$" .Values.privatePolicyDigest)) (not .Values.campaigns) (ne .Release.Namespace "arc-controller") .Values.fixtures $offline }}
+            {{- fail "expected versioned production policy and public evaluator pins" }}
+            {{- end }}
+            - name: ARC_CAMPAIGNS
+              valueFrom:
+                secretKeyRef: {name: arc-policies-{{ .Values.privatePolicyDigest }}, key: campaigns}
+            {{- else }}
+            - {name: ARC_CAMPAIGNS, value: {{ .Values.campaigns | toJson | quote }}}
+            {{- end }}
+            {{- if .Values.subscriptionDispatch }}
+            - {name: ARC_SUBSCRIPTION_IMAGE, value: {{ required "subscription image" .Values.subscriptionImage | quote }}}
+            {{- end }}
+            {{- if and .Values.workspaceTransferImage (not .Values.workspaceProbeImage) }}
+            - {name: ARC_WORKSPACE_TRANSPORT, value: mounted-v1}
+            {{- if .Values.grmEnabled }}
+            - {name: ARC_GRM_ENABLED, value: "1"}
+            {{- end }}
+            - {name: ARC_WORKSPACE_STORAGE, value: {{ .Values.workspaceStorage | quote }}}
+            - {name: ARC_TRANSFER_IMAGE, value: {{ .Values.workspaceTransferImage | quote }}}
+            {{- end }}
+          volumeMounts:
+            {{- if and .Values.workspaceTransferImage (not .Values.workspaceProbeImage) }}
+            - {name: transfer-tls, mountPath: /transfer-tls, readOnly: true}
+            {{- end }}
+            {{- range $name, $repo := .Values.repositories }}
+            - {name: repo-{{ $name }}, mountPath: /repos/{{ $name }}, readOnly: true}
+            {{- end }}
+            {{- range $name := .Values.proposalRepositories }}
+            - {name: proposal-{{ $name }}, mountPath: /proposal-keys/{{ $name }}, readOnly: true}
+            {{- end }}
+            - {name: tmp, mountPath: /tmp}
+            {{- if $offline }}
+            - {name: archive, mountPath: /archive, readOnly: true}
+            - {name: app, mountPath: /app}
+            {{- end }}
+      volumes:
+        {{- if and .Values.workspaceTransferImage (not .Values.workspaceProbeImage) }}
+        - {name: transfer-tls, secret: {secretName: arc-scheduler-tls, defaultMode: 0440}}
+        {{- end }}
+        {{- range $name, $repo := .Values.repositories }}
+        - name: repo-{{ $name }}
+          secret: {secretName: arc-repo-{{ $name }}, defaultMode: 0440}
+        {{- end }}
+        {{- range $name := .Values.proposalRepositories }}
+        - name: proposal-{{ $name }}
+          secret:
+            defaultMode: 0440
+            {{- if $.Values.proposalApp }}
+            secretName: arc-proposal-app
+            items: [{key: app-id, path: app-id}, {key: app.pem, path: app.pem}]
+            {{- else }}
+            secretName: arc-proposal-{{ $name }}
+            items: [{key: token, path: token}]
+            {{- end }}
+        {{- end }}
+        - {name: tmp, emptyDir: {sizeLimit: 2Gi}}
+        {{- if $offline }}
+        - {name: archive, persistentVolumeClaim: {claimName: arc-staging-code, readOnly: true}}
+        - {name: app, emptyDir: {sizeLimit: 128Mi}}
+        {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: arc-controller, namespace: {{ .Release.Namespace }}}
+spec:
+  selector: {app: arc-controller}
+  ports: [{port: 8080, targetPort: 8080}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: private-controller, namespace: {{ .Release.Namespace }}}
+spec:
+  podSelector:
+    matchLabels: {app: arc-controller}
+  policyTypes: [Ingress]
+  {{- if .Values.routed }}
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{ .Values.managementNamespace | quote }}}}
+          podSelector: {matchLabels: {app: arc-router}}
+      ports: [{protocol: TCP, port: 8080}]
+  {{- else if .Values.privateIngress }}
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: kube-system}
+          podSelector:
+            matchLabels: {app.kubernetes.io/name: traefik}
+      ports: [{protocol: TCP, port: 8080}]
+  {{- else }}
+  ingress: []
+  {{- end }}
+{{- end }}

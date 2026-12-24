@@ -97,3 +97,15 @@ class Planner(unittest.TestCase):
                                   revision=revision+1, complete=True)
                 finally:
                     db.close()
+
+class Inventory(unittest.TestCase):
+    def test_only_fresh_complete_identity_facts(self):
+        from provisioner.observer import decode
+        import json
+        row = dict(uid=A.uid, entitled=True, profile=True, suspended=False, admin=False)
+        doc = dict(version=1, complete=True, issued=100, accounts=[row])
+        self.assertEqual(decode(json.dumps(doc), 110), [replace(A, subject=None)])
+        for change in (dict(issued=49), dict(issued=111), dict(complete=False),
+                       dict(accounts=[dict(row, subject="spoofed")]), dict(version=True)):
+            with self.assertRaises(ValueError):
+                decode(json.dumps(dict(doc, **change)), 110)

@@ -1,0 +1,69 @@
+{{- if .Values.observerImage }}
+{{- if not (regexMatch (printf "^%s/arc/provisioner@sha256:[a-f0-9]{64}$" (regexQuoteMeta .Values.registry)) .Values.observerImage) }}{{ fail "pinned provisioner required" }}{{ end }}
+{{- if ne .Release.Namespace "arc-management" }}{{ fail "management namespace required" }}{{ end }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: arc-registry
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 128Mi}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: arc-provisioner}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: arc-provisioner}}
+  template:
+    metadata: {labels: {app: arc-provisioner}}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        fsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: observer
+          image: {{ .Values.observerImage | quote }}
+          env:
+            - {name: INVENTORY_HOST, value: accounts-arc.{{ required "accounts namespace required" .Values.accountsNamespace }}.svc}
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          readinessProbe:
+            exec:
+              command: [python3, -B, -c, "import time,os; assert 0<=time.time()-os.stat('/state/success').st_mtime<90"]
+            periodSeconds: 10
+          resources:
+            requests: {cpu: 10m, memory: 24Mi}
+            limits: {cpu: 250m, memory: 96Mi}
+          volumeMounts:
+            - {name: tls, mountPath: /config, readOnly: true}
+            - {name: state, mountPath: /state}
+      volumes:
+        - {name: tls, secret: {secretName: arc-inventory, defaultMode: 0440}}
+        - {name: state, persistentVolumeClaim: {claimName: arc-registry}}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: arc-provisioner}
+spec:
+  podSelector: {matchLabels: {app: arc-provisioner}}
+  policyTypes: [Ingress, Egress]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {k8s-app: kube-dns}}
+      ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{ .Values.accountsNamespace }}}}
+          podSelector: {matchLabels: {app: accounts}}
+      ports: [{port: 9444, protocol: TCP}]
+{{- end }}

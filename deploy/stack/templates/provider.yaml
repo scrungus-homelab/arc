@@ -1,0 +1,105 @@
+{{- $prefix := ternary (printf "arc-%s" .Values.personalID) "arc" (ne .Values.personalID "") }}
+{{- if .Values.subscriptionImage }}
+{{- if not (and .Values.enabled (regexMatch (printf "^%s/arc/subscription@sha256:[a-f0-9]{64}$" (regexQuoteMeta $.Values.registry)) .Values.subscriptionImage)) }}{{ fail "pin subscription image" }}{{ end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: arc-provider, namespace: {{ .Release.Namespace }}}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: arc-provider}
+  template:
+    metadata:
+      labels: {app: arc-provider}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: proxy
+          image: {{ .Values.controllerImage }}
+          command: [python3, -B, -m, arc_lab.controller.proxy]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {cpu: 250m, memory: 96Mi}
+          readinessProbe:
+            tcpSocket: {port: 3128}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: arc-provider, namespace: {{ .Release.Namespace }}}
+spec:
+  selector: {app: arc-provider}
+  ports: [{port: 3128}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: arc-provider, namespace: {{ $prefix }}-inference}
+spec:
+  type: ExternalName
+  externalName: arc-provider.{{ .Release.Namespace }}.svc.cluster.local
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: provider-only, namespace: {{ .Release.Namespace }}}
+spec:
+  podSelector:
+    matchLabels: {app: arc-provider}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: {{ $prefix }}-inference}
+          podSelector:
+            matchLabels: {app: arc-subscription}
+      ports: [{port: 3128}]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: kube-system}
+          podSelector:
+            matchLabels: {k8s-app: kube-dns}
+      ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16]
+      ports: [{port: 443}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: login-only, namespace: {{ $prefix }}-inference}
+spec:
+  {{- if .Values.workspaceTransferImage }}
+  podSelector:
+    matchExpressions: [{key: app, operator: NotIn, values: [arc-transfer]}]
+  {{- else }}
+  podSelector: {}
+  {{- end }}
+  policyTypes: [Ingress, Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: kube-system}
+          podSelector:
+            matchLabels: {k8s-app: kube-dns}
+      ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: {{ .Release.Namespace }}}
+          podSelector:
+            matchLabels: {app: arc-provider}
+      ports: [{port: 3128}]
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata: {name: subscription, namespace: {{ $prefix }}-inference}
+spec:
+  hard: {pods: "1", limits.cpu: "1", limits.memory: 1Gi}
+{{- end }}

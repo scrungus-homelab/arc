@@ -1,0 +1,119 @@
+{{- $prefix := ternary (printf "arc-%s" .Values.personalID) "arc" (ne .Values.personalID "") }}
+{{- if and (or .Values.subscriptionDispatch .Values.subscriptionImage) (or .Values.fixtures (ne .Release.Namespace (printf "%s-controller" $prefix))) }}
+{{- fail "subscription Jobs require the production controller without fixtures" }}
+{{- end }}
+{{- if .Values.subscriptionImage }}
+{{- if not .Values.workspaceTransferImage }}
+{{- range $kind := list "jobs" "pods" }}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: {name: {{ $prefix }}-subscription-{{ $kind }}}
+spec:
+  failurePolicy: Fail
+  matchConditions:
+    - name: inference
+      expression: request.namespace == '{{ $prefix }}-inference'
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [{{ if eq $kind "jobs" }}"batch"{{ else }}""{{ end }}]
+        apiVersions: ["v1"]
+        operations: ["CREATE","UPDATE"]
+        resources: [{{ if eq $kind "pods" }}"pods", "pods/ephemeralcontainers"{{ else }}"jobs"{{ end }}]
+  variables:
+    - name: p
+      expression: {{ if eq $kind "pods" }}object.spec{{ else }}object.spec.template.spec{{ end }}
+    - name: c
+      expression: variables.p.containers[0]
+  validations:
+    {{- if eq $kind "jobs" }}
+    - expression: object.spec.backoffLimit == 0 && object.spec.activeDeadlineSeconds == 420 && object.spec.parallelism == 1 && object.spec.completions == 1
+      message: Single bounded Job required
+    {{- end }}
+    - expression: >-
+        variables.p.containers.size() == 1 && !has(variables.p.initContainers) &&
+        !has(variables.p.ephemeralContainers) && variables.p.restartPolicy == 'Never' &&
+        variables.p.hostUsers == false && variables.p.automountServiceAccountToken == false &&
+        variables.p.enableServiceLinks == false &&
+        (!has(variables.p.serviceAccountName) || variables.p.serviceAccountName == 'default') &&
+        (!has(variables.p.hostNetwork) || !variables.p.hostNetwork) &&
+        (!has(variables.p.hostPID) || !variables.p.hostPID) &&
+        (!has(variables.p.hostIPC) || !variables.p.hostIPC) &&
+        !has(variables.p.runtimeClassName) && !has(variables.p.securityContext.sysctls) &&
+        variables.p.securityContext.runAsUser == 65532 &&
+        variables.p.securityContext.runAsGroup == 65532 &&
+        variables.p.securityContext.fsGroup == 65532 && variables.p.securityContext.runAsNonRoot
+      message: Isolated user namespace required
+    - expression: >-
+        variables.c.image == '{{ $.Values.subscriptionImage }}' && variables.c.name == 'agent' &&
+        !has(variables.c.command) && !has(variables.c.env) && !has(variables.c.envFrom) &&
+        !has(variables.c.lifecycle) && !has(variables.c.ports) && !has(variables.c.workingDir) &&
+        !has(variables.c.livenessProbe) && !has(variables.c.readinessProbe) && !has(variables.c.startupProbe) &&
+        variables.c.args.size() == 1 && variables.c.args[0].size() <= 120000 &&
+        variables.c.args[0].matches('^[A-Za-z0-9+/]+=*$') &&
+        (!has(variables.c.terminationMessagePath) || variables.c.terminationMessagePath == '/dev/termination-log')
+      message: Only the pinned subscription entrypoint is allowed
+    - expression: >-
+        variables.p.volumes.size() == 3 && variables.p.volumes.all(v,
+          (v.name in ['tmp','work'] && has(v.emptyDir) && v.emptyDir.sizeLimit == '16Mi') ||
+          (v.name == 'profile' && has(v.persistentVolumeClaim) && v.persistentVolumeClaim.claimName == 'subscription-profile')) &&
+        variables.c.volumeMounts.size() == 3 && variables.c.volumeMounts.all(m,
+          m.mountPath == '/' + m.name && !has(m.subPath) && !has(m.subPathExpr) && !has(m.mountPropagation))
+      message: Only the subscription profile and disposable workspace allowed
+    - expression: >-
+        variables.c.securityContext.readOnlyRootFilesystem &&
+        !variables.c.securityContext.allowPrivilegeEscalation &&
+        !has(variables.c.securityContext.runAsUser) && !has(variables.c.securityContext.runAsGroup) &&
+        (!has(variables.c.securityContext.privileged) || !variables.c.securityContext.privileged) &&
+        variables.c.securityContext.capabilities.drop == ['ALL'] &&
+        !has(variables.c.securityContext.capabilities.add) &&
+        variables.c.securityContext.procMount == 'Unmasked' &&
+        variables.c.securityContext.seccompProfile.type == 'Unconfined' &&
+        variables.c.securityContext.appArmorProfile.type == 'Unconfined' &&
+        variables.c.resources.limits.cpu == '1' && variables.c.resources.limits.memory == '1Gi'
+      message: Sandbox security settings and resource limits are fixed
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: {name: {{ $prefix }}-subscription-{{ $kind }}}
+spec:
+  policyName: {{ $prefix }}-subscription-{{ $kind }}
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector:
+      matchLabels: {kubernetes.io/metadata.name: {{ $prefix }}-inference}
+{{- end }}
+{{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: agent-dispatch, namespace: {{ $prefix }}-inference}
+rules:
+  - {apiGroups: ["batch"], resources: ["jobs"], verbs: ["create","get"]}
+  {{- if .Values.deviceLogin }}
+  - {apiGroups: ["batch"], resources: ["jobs"], verbs: ["list"]}
+  {{- end }}
+  - {apiGroups: [""], resources: ["pods"], verbs: ["list"]}
+---
+{{- if and .Values.subscriptionImage .Values.subscriptionDispatch }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: agent-dispatch, namespace: {{ $prefix }}-inference}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: agent-dispatch}
+subjects:
+  - {kind: ServiceAccount, name: arc-scheduler, namespace: {{ .Release.Namespace }}}
+{{- end }}
+{{- end }}
+{{- if and .Values.subscriptionImage .Values.subscriptionDispatch }}
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ $prefix }}-inference
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+    argocd.argoproj.io/sync-wave: "2"
+  labels:
+    pod-security.kubernetes.io/enforce: privileged
+    pod-security.kubernetes.io/audit: restricted
+{{- end }}

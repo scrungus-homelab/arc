@@ -1,0 +1,4 @@
+apiVersion: v2
+name: arc-controller
+description: Isolated identity for operator-owned ARC controller jobs
+version: 0.1.0

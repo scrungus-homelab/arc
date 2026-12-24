@@ -1,0 +1,415 @@
+{{- $prefix := ternary (printf "arc-%s" .Values.personalID) "arc" (ne .Values.personalID "") }}
+{{- if and .Values.grmEnabled (or (not .Values.workspaceTransferImage) .Values.workspaceProbeImage) }}
+{{- fail "GRM requires mounted workspaces outside probe mode" }}
+{{- end }}
+{{- if .Values.workspaceProbeImage }}
+{{- if or (not .Values.workspaceTransferImage) .Values.campaigns (not (regexMatch (printf "^%s/arc/subscription@sha256:[0-9a-f]{64}$" (regexQuoteMeta $.Values.registry)) .Values.workspaceProbeImage)) }}
+{{- fail "a subscription probe requires no campaign policies and pinned images" }}
+{{- end }}
+{{- end }}
+{{- if .Values.workspaceTransferImage }}
+{{- $agentImage := default .Values.subscriptionImage .Values.workspaceProbeImage }}
+{{- $namespaces := list (printf "%s-inference" $prefix) (printf "%s-evaluation" $prefix) }}
+{{- if .Values.workspaceProbeImage }}{{ $namespaces = list (printf "%s-inference" $prefix) }}{{ end }}
+{{- if or (not .Values.subscriptionDispatch) (not .Values.subscriptionImage) (not .Values.enabled) (ne .Release.Namespace (printf "%s-controller" $prefix)) }}
+{{- fail "mounted workspaces require the production controller with subscription dispatch" }}
+{{- end }}
+{{- if not (regexMatch (printf "^%s/arc/transfer@sha256:[0-9a-f]{64}$" (regexQuoteMeta $.Values.registry)) .Values.workspaceTransferImage) }}
+{{- fail "pin the transfer image digest" }}
+{{- end }}
+{{- $evaluators := list }}
+{{- if .Values.qualificationImage }}
+{{- if or .Values.campaigns (not (regexMatch (printf "^%s/arc/evaluator@sha256:[0-9a-f]{64}$" (regexQuoteMeta $.Values.registry)) .Values.qualificationImage)) }}
+{{- fail "qualification is restricted to a digest-pinned evaluator with no active campaign policies" }}
+{{- end }}
+{{- $evaluators = append $evaluators .Values.qualificationImage }}
+{{- end }}
+{{- range $name,$policy := .Values.campaigns }}
+{{- if or (ne (default "" $policy.transport) "mounted-v1") (not (regexMatch (printf "^%s/arc/evaluator@sha256:[0-9a-f]{64}$" (regexQuoteMeta $.Values.registry)) $policy.evaluator)) }}
+{{- fail "drain and review all mounted evaluator pins" }}
+{{- end }}
+{{- $evaluators = append $evaluators $policy.evaluator }}
+{{- end }}
+{{- if .Values.grmEnabled }}
+{{- $namespaces = append $namespaces "gpu-batch" }}
+{{- end }}
+{{- range $ns := $namespaces }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: arc-transfer, namespace: {{ $ns }}}
+spec:
+  podSelector: {matchLabels: {app: arc-transfer{{ if eq $ns "gpu-batch" }}, arc.io/owned: "true"{{ end }}}}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{ $.Release.Namespace }}}}
+          podSelector: {matchLabels: {app: arc-controller}}
+      ports: [{protocol: TCP, port: 8443}]
+  egress: []
+{{- if not $.Values.workspaceProbeImage }}
+---
+{{- if eq $ns "gpu-batch" }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: arc-isolated, namespace: gpu-batch}
+spec:
+  podSelector: {matchLabels: {arc.io/owned: "true"}}
+  policyTypes: [Ingress, Egress]
+{{- else }}
+apiVersion: v1
+kind: ResourceQuota
+metadata: {name: arc-storage, namespace: {{ $ns }}}
+spec:
+  hard: {persistentvolumeclaims: "65", requests.storage: 8Gi}
+{{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: arc-workspaces, namespace: {{ $ns }}}
+rules:
+  {{- if ne $ns (printf "%s-inference" $prefix) }}
+  - apiGroups: [""]
+    resources: ["resourcequotas"]
+    resourceNames: [{{ ternary "grm-one-worker" "evaluation" (eq $ns "gpu-batch") | quote }}]
+    verbs: ["get"]
+  {{- end }}
+  {{- if eq $ns "gpu-batch" }}
+  - {apiGroups: ["batch"], resources: ["jobs"], verbs: ["create","get"]}
+  - {apiGroups: [""], resources: ["pods"], verbs: ["create","get","list","delete"]}
+  {{- end }}
+  - {apiGroups: [""], resources: ["persistentvolumeclaims"], verbs: ["create","get","list","delete"]}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: arc-workspaces, namespace: {{ $ns }}}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: arc-workspaces}
+subjects:
+  - {kind: ServiceAccount, name: arc-scheduler, namespace: {{ $.Release.Namespace }}}
+{{- end }}
+{{- end }}
+{{- if not .Values.workspaceProbeImage }}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: {name: {{ $prefix }}-claims}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - {apiGroups: [""], apiVersions: ["v1"], operations: ["CREATE","DELETE"], resources: ["persistentvolumeclaims"]}
+  matchConditions:
+    - name: scheduler
+      expression: request.userInfo.username == 'system:serviceaccount:{{ $.Release.Namespace }}:arc-scheduler'
+  variables:
+    - name: pvc
+      expression: "request.operation == 'DELETE' ? oldObject : object"
+  validations:
+    - expression: >-
+        variables.pvc.metadata.name.matches('^[wo]-[0-9a-f-]{36}$') &&
+        variables.pvc.metadata.name.substring(2) == variables.pvc.metadata.labels['arc.io/workspace'] &&
+        variables.pvc.spec.storageClassName == '{{ $.Values.workspaceStorage }}' &&
+        variables.pvc.spec.accessModes == ['ReadWriteOnce'] &&
+        variables.pvc.spec.volumeMode == 'Filesystem' &&
+        !has(variables.pvc.spec.dataSource) && !has(variables.pvc.spec.dataSourceRef) &&
+        !has(variables.pvc.spec.selector) &&
+        (request.operation == 'DELETE' || !has(variables.pvc.spec.volumeName)) &&
+        variables.pvc.spec.resources.requests.storage == '64Mi'
+      message: Only bounded ARC workspace claims can be created or retired
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: {name: {{ $prefix }}-claims}
+spec:
+  policyName: {{ $prefix }}-claims
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector:
+      matchExpressions: [{key: kubernetes.io/metadata.name, operator: In, values: {{ $namespaces | toJson }}}]
+{{- end }}
+{{- range $kind := list "jobs" "pods" }}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: {name: {{ $prefix }}-subscription-{{ $kind }}}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [{{ if eq $kind "pods" }}""{{ else }}"batch"{{ end }}]
+        apiVersions: ["v1"]
+        operations: ["CREATE","UPDATE"]
+        resources: [{{ if eq $kind "pods" }}"pods","pods/ephemeralcontainers"{{ else }}"jobs"{{ end }}]
+  matchConditions:
+    - name: workspace
+      expression: >-
+        request.namespace in {{ $namespaces | toJson }}
+        {{- if $.Values.grmEnabled }}
+        && (request.namespace != 'gpu-batch' ||
+            request.userInfo.username == 'system:serviceaccount:{{ $.Release.Namespace }}:arc-scheduler' ||
+            {{- if eq $kind "jobs" }}
+            (has(object.spec.template.metadata.labels) && 'arc.io/owned' in object.spec.template.metadata.labels) ||
+            {{- end }}
+            (has(object.metadata.labels) && 'arc.io/owned' in object.metadata.labels) ||
+            (oldObject!=null && has(oldObject.metadata.labels) && 'arc.io/owned' in oldObject.metadata.labels))
+        {{- end }}
+  variables:
+    - name: gpu
+      expression: request.namespace == 'gpu-batch'
+    - name: p
+      expression: {{ if eq $kind "jobs" }}object.spec.template.spec{{ else }}object.spec{{ end }}
+    - name: c
+      expression: variables.p.containers[0]
+    - name: helper
+      expression: variables.c.name == 'transfer'
+    - name: agent
+      expression: request.namespace == '{{ $prefix }}-inference' && !variables.helper
+    {{- if $.Values.deviceLogin }}
+    - name: login
+      expression: variables.agent && variables.c.args.size()==3 && variables.c.args[0]=='login-v1'
+    {{- end }}
+    - name: refresh
+      expression: variables.agent && variables.c.args.size()==2 && variables.c.args[0] in ['refresh-v1','models-v1']
+  validations:
+    {{- if $.Values.grmEnabled }}
+    - expression: >-
+        !variables.gpu ||
+        (object.metadata.labels['arc.io/owned']=='true' &&
+        {{- if eq $kind "jobs" }}
+        object.metadata.name.matches('^arc-grade-[0-9a-f-]{36}$') &&
+        object.spec.template.metadata.labels['arc.io/owned']=='true' &&
+        !variables.helper && object.spec.activeDeadlineSeconds <= 300 &&
+        object.spec.ttlSecondsAfterFinished<=3600 &&
+        (request.operation!='CREATE' || (request.userInfo.username=='system:serviceaccount:{{ $.Release.Namespace }}:arc-scheduler' && object.spec.suspend)) &&
+        (request.operation!='UPDATE' || oldObject.spec.suspend==object.spec.suspend ||
+         (oldObject.spec.suspend && !object.spec.suspend && request.userInfo.username=='system:serviceaccount:monitoring:grm-observer'))
+        {{- else }}
+        (variables.helper ?
+          (object.metadata.name=='arc-'+variables.c.args[0]+'-'+variables.c.args[1] &&
+           object.metadata.labels.app=='arc-transfer' && variables.p.activeDeadlineSeconds<=300 &&
+           (request.operation!='CREATE' || request.userInfo.username=='system:serviceaccount:{{ $.Release.Namespace }}:arc-scheduler')) :
+          (object.metadata.labels.app=='arc-evaluator' &&
+           (request.operation!='CREATE' || request.userInfo.username in ['system:serviceaccount:kube-system:job-controller','system:kube-controller-manager']) &&
+           object.metadata.ownerReferences.exists(o,o.kind=='Job' && o.controller && o.name.startsWith('arc-grade-'))))
+        {{- end }}
+        )
+      message: Only the scheduler and Job controller may create ARC GPU workloads
+    {{- end }}
+    {{- if eq $kind "jobs" }}
+    - expression: >-
+        object.spec.backoffLimit == 0 && object.spec.parallelism == 1 && object.spec.completions == 1 &&
+        object.spec.activeDeadlineSeconds > 0 &&
+        object.spec.activeDeadlineSeconds <= (variables.helper ? 300 : (variables.agent ? 86470 : 7200))
+      message: Bounded single-attempt Jobs required
+    {{- end }}
+    - expression: >-
+        variables.p.containers.size()==1 && !has(variables.p.initContainers) &&
+        !has(variables.p.ephemeralContainers) && variables.p.restartPolicy=='Never' &&
+        variables.p.automountServiceAccountToken==false && variables.p.enableServiceLinks==false &&
+        (!has(variables.p.serviceAccountName) || variables.p.serviceAccountName=='default') &&
+        (!has(variables.p.hostNetwork) || !variables.p.hostNetwork) &&
+        (!has(variables.p.hostPID) || !variables.p.hostPID) && (!has(variables.p.hostIPC) || !variables.p.hostIPC) &&
+        (variables.gpu && !variables.helper ?
+          (variables.p.runtimeClassName=='nvidia' &&
+           variables.c.resources.limits['nvidia.com/gpu']=='1' && variables.c.resources.requests['nvidia.com/gpu']=='1') :
+          !has(variables.p.runtimeClassName)) && !has(variables.p.securityContext.sysctls) &&
+        variables.p.securityContext.runAsUser==65532 && variables.p.securityContext.runAsGroup==65532 &&
+        variables.p.securityContext.fsGroup==65532 && variables.p.securityContext.runAsNonRoot &&
+        variables.p.securityContext.seccompProfile.type=='RuntimeDefault' &&
+        !has(variables.c.env) && !has(variables.c.envFrom) && !has(variables.c.lifecycle) &&
+        !has(variables.c.ports) && !has(variables.c.workingDir) &&
+        !has(variables.c.livenessProbe) && !has(variables.c.readinessProbe) && !has(variables.c.startupProbe) &&
+        (!has(variables.c.terminationMessagePath) || variables.c.terminationMessagePath=='/dev/termination-log') &&
+        variables.c.securityContext.readOnlyRootFilesystem && !variables.c.securityContext.allowPrivilegeEscalation &&
+        !has(variables.c.securityContext.runAsUser) && !has(variables.c.securityContext.runAsGroup) &&
+        (!has(variables.c.securityContext.privileged) || !variables.c.securityContext.privileged) &&
+        variables.c.securityContext.capabilities.drop==['ALL'] && !has(variables.c.securityContext.capabilities.add) &&
+        variables.c.volumeMounts.all(m,!has(m.subPath) && !has(m.subPathExpr) && !has(m.mountPropagation))
+      message: Tokenless isolated runtime required
+    {{- if $.Values.personalID }}
+    {{- if eq $kind "jobs" }}
+    - expression: >-
+        request.operation!="CREATE" || request.userInfo.username=="system:serviceaccount:{{ $.Release.Namespace }}:arc-scheduler"
+      message: Only the assigned scheduler may create Jobs
+    {{- end }}
+    - expression: >-
+        !variables.gpu && variables.c.resources.limits.all(k, k in ['cpu','memory','ephemeral-storage']) &&
+        variables.c.resources.requests.all(k, k in ['cpu','memory','ephemeral-storage'])
+      message: Personal workloads are CPU only
+    {{- end }}
+    {{- if $.Values.deviceLogin }}
+    - expression: >-
+        !variables.agent || (variables.login &&
+          variables.c.args[1] in ['connect','probe','disconnect'] &&
+          variables.c.args[2].matches('^[0-9a-f]{64}$') &&
+          !has(variables.c.command) &&
+          {{- if eq $kind "jobs" }}
+          object.metadata.name.matches('^arc-login-[a-f0-9-]{36}$') &&
+          object.metadata.annotations['arc.io/spec']==variables.c.args[2] &&
+          object.metadata.labels['arc.io/login']=='v1' &&
+          object.spec.template.metadata.labels['arc.io/login']=='v1' &&
+          object.spec.template.metadata.labels.app=='arc-subscription' &&
+          object.spec.activeDeadlineSeconds==300 &&
+          {{- else }}
+          object.metadata.labels['arc.io/login']=='v1' &&
+          object.metadata.labels.app=='arc-subscription' &&
+          object.metadata.ownerReferences.exists(o,o.kind=='Job' && o.controller &&
+            o.name.startsWith('arc-login-') && o.uid==object.metadata.labels['batch.kubernetes.io/controller-uid']) &&
+          (request.operation!='CREATE' || request.userInfo.username in ['system:serviceaccount:kube-system:job-controller','system:kube-controller-manager']) &&
+          {{- end }}
+          variables.c.volumeMounts.size()==4 && variables.p.volumes.size()==4 &&
+          variables.p.volumes.exists(v,v.name=='tmp' && v.emptyDir.medium=='Memory') &&
+          variables.p.volumes.all(v,
+            (v.name in ['tmp','work'] && has(v.emptyDir) && v.emptyDir.sizeLimit=='16Mi') ||
+            (v.name=='profile' && v.persistentVolumeClaim.claimName=='subscription-profile') ||
+            (v.name=='identity' && v.projected.defaultMode==288 && v.projected.sources.size()==2 &&
+              v.projected.sources[0].secret.name=='arc-pairing-tls' &&
+              !has(v.projected.sources[0].secret.items) &&
+              v.projected.sources[1].downwardAPI.items.size()==3 &&
+              v.projected.sources[1].downwardAPI.items.all(i,
+                (i.path=='namespace' && i.fieldRef.fieldPath=='metadata.namespace') ||
+                (i.path=='pod' && i.fieldRef.fieldPath=='metadata.uid') ||
+                (i.path=='job' && i.fieldRef.fieldPath=="metadata.labels['batch.kubernetes.io/controller-uid']")))) &&
+          variables.c.volumeMounts.all(m,
+            m.name=='identity' ? (m.mountPath=='/transfer-tls' && m.readOnly) :
+            m.mountPath=='/'+m.name))
+      message: Personal subscription access is limited to bounded device Jobs
+    {{- end }}
+    - expression: >-
+        variables.agent ?
+        (variables.p.hostUsers==false && variables.c.image=='{{ $agentImage }}' &&
+        variables.c.name=='agent' && ({{ if $.Values.deviceLogin }}(variables.login || variables.refresh){{ else }}variables.refresh{{ end }} ?
+          (!has(variables.c.securityContext.procMount) && !has(variables.c.securityContext.seccompProfile) &&
+           !has(variables.c.securityContext.appArmorProfile) && variables.p.securityContext.seccompProfile.type=='RuntimeDefault') :
+          (variables.c.securityContext.procMount=='Unmasked' &&
+        variables.c.securityContext.seccompProfile.type=='Unconfined' &&
+        variables.c.securityContext.appArmorProfile.type=='Unconfined')) &&
+        variables.c.resources.limits.cpu=='1' && variables.c.resources.limits.memory=='1Gi') :
+        (!has(variables.c.securityContext.seccompProfile) && !has(variables.c.securityContext.appArmorProfile) &&
+        !has(variables.c.securityContext.procMount) &&
+        (variables.helper ? variables.c.image=='{{ $.Values.workspaceTransferImage }}' :
+        (variables.c.name=='evaluator' && variables.c.image in {{ $evaluators | toJson }})))
+      message: Image and runtime isolation must match role
+    - expression: >-
+        variables.helper ?
+        (variables.c.command==['python3','-B','-m','arc_lab.controller.transfer'] &&
+        variables.c.args.size()==3 && variables.c.args[0] in ['prepare','collect'] &&
+        variables.c.args[1].matches('^[0-9a-f-]{36}$') && variables.c.args[2].matches('^[0-9a-f]{64}$') &&
+        variables.p.volumes.size()==2 && variables.c.volumeMounts.size()==2 &&
+        variables.p.volumes.all(v,
+          (v.name=='tls' && v.secret.secretName=='arc-transfer-tls') ||
+          (v.name=='volume' && v.persistentVolumeClaim.claimName==
+            (variables.c.args[0]=='prepare' ? 'w-' : 'o-')+variables.c.args[1])) &&
+        variables.c.volumeMounts.all(m,
+          (m.name=='tls' && m.mountPath=='/transfer-tls' && m.readOnly) ||
+          (m.name=='volume' && m.mountPath=='/volume' && (variables.c.args[0]=='prepare' || m.readOnly)))) :
+        {{- if $.Values.deviceLogin }}
+        variables.login ? true :
+        {{- end }}
+        variables.refresh ?
+        (!has(variables.c.command) && variables.c.args[1].matches('^[0-9a-f]{64}$') &&
+         variables.c.volumeMounts.size()==3 && variables.p.volumes.size()==3 &&
+         variables.c.volumeMounts.all(m,m.mountPath=='/'+m.name) &&
+         variables.p.volumes.all(v,
+          (v.name in ['tmp','work'] && has(v.emptyDir) && v.emptyDir.sizeLimit=='16Mi') ||
+          (v.name=='profile' && v.persistentVolumeClaim.claimName=='subscription-profile'))) :
+        (!has(variables.c.command) && variables.c.args.size()==2 &&
+        variables.c.args[0]=='mounted-v1' && variables.c.args[1].matches('^[0-9a-f]{64}$') &&
+        variables.c.volumeMounts.size()==variables.p.volumes.size() &&
+        variables.c.volumeMounts.all(m,m.mountPath=='/'+m.name && (m.name!='input' || m.readOnly)) &&
+        variables.p.volumes.exists(v,v.name=='input') && variables.p.volumes.exists(v,v.name=='output') &&
+        variables.p.volumes.all(v,
+          (v.name in ['tmp','work'] && has(v.emptyDir) && (variables.agent ? v.emptyDir.sizeLimit=='16Mi' :
+            (quantity(v.emptyDir.sizeLimit).compareTo(quantity('16Mi'))>=0 &&
+             quantity(v.emptyDir.sizeLimit).compareTo(quantity('8Gi'))<=0))) ||
+          (variables.agent && v.name=='profile' && v.persistentVolumeClaim.claimName=='subscription-profile') ||
+          (variables.agent && v.name=='handoff' && has(v.emptyDir) && v.emptyDir.sizeLimit=='4Mi') ||
+          (v.name=='input' && v.persistentVolumeClaim.readOnly && v.persistentVolumeClaim.claimName.matches('^w-[a-f0-9-]{36}$')) ||
+          (v.name=='output' && v.persistentVolumeClaim.claimName.matches('^o-[a-f0-9-]{36}$'))))
+      message: Transfer and execution mounts must be separate
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: {name: {{ $prefix }}-subscription-{{ $kind }}}
+spec:
+  policyName: {{ $prefix }}-subscription-{{ $kind }}
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector:
+      matchExpressions: [{key: kubernetes.io/metadata.name, operator: In, values: {{ $namespaces | toJson }}}]
+{{- end }}
+{{- end }}
+{{- if .Values.grmEnabled }}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: {name: arc-subscription-storage}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE","UPDATE"]
+        resources: ["pods","pods/ephemeralcontainers"]
+  matchConditions:
+    - name: shared
+      expression: request.namespace == 'gpu-batch'
+  variables:
+    - name: p
+      expression: object.spec
+    - name: owned
+      expression: has(object.metadata.labels) && 'arc.io/owned' in object.metadata.labels
+  validations:
+    - expression: >-
+        request.operation!='UPDATE' || variables.owned==
+        (has(oldObject.metadata.labels) && 'arc.io/owned' in oldObject.metadata.labels)
+      message: ARC ownership is immutable
+    - expression: >-
+        variables.owned || !has(variables.p.volumes) || variables.p.volumes.all(v,
+          (!has(v.persistentVolumeClaim) || !v.persistentVolumeClaim.claimName.matches('^[wo]-[0-9a-f-]{36}$')) &&
+          (!has(v.secret) || v.secret.secretName!='arc-transfer-tls') &&
+          (!has(v.csi) || !has(v.csi.nodePublishSecretRef) || v.csi.nodePublishSecretRef.name!='arc-transfer-tls') &&
+          (!has(v.projected) || v.projected.sources.all(s,!has(s.secret) || s.secret.name!='arc-transfer-tls')))
+      message: ARC workspace storage is reserved
+    - expression: >-
+        !has(variables.p.imagePullSecrets) || variables.p.imagePullSecrets.all(s,s.name!='arc-transfer-tls')
+      message: Transfer identity cannot be used for image pulls
+    {{- range $list := list "containers" "initContainers" "ephemeralContainers" }}
+    - expression: >-
+        !has(variables.p.{{ $list }}) || variables.p.{{ $list }}.all(c,
+          (!has(c.envFrom) || c.envFrom.all(e,!has(e.secretRef) || e.secretRef.name!='arc-transfer-tls')) &&
+          (!has(c.env) || c.env.all(e,!has(e.valueFrom) || !has(e.valueFrom.secretKeyRef) || e.valueFrom.secretKeyRef.name!='arc-transfer-tls')))
+      message: Transfer identity cannot be imported into the environment
+    {{- end }}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: {name: arc-subscription-retire}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - {apiGroups: [""], apiVersions: ["v1"], operations: ["DELETE"], resources: ["pods"]}
+  matchConditions:
+    - name: scheduler
+      expression: request.namespace=='gpu-batch' && request.userInfo.username=='system:serviceaccount:{{ $.Release.Namespace }}:arc-scheduler'
+  validations:
+    - expression: >-
+        oldObject.metadata.labels['arc.io/owned']=='true' && oldObject.metadata.labels.app=='arc-transfer' &&
+        oldObject.status.phase in ['Succeeded','Failed'] &&
+        oldObject.metadata.name.matches('^arc-(prepare|collect)-[0-9a-f-]{36}$')
+      message: Only terminal ARC helper pods may be retired
+{{- range $name := list "storage" "retire" }}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: {name: arc-subscription-{{ $name }}}
+spec:
+  policyName: arc-subscription-{{ $name }}
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector:
+      matchLabels: {kubernetes.io/metadata.name: gpu-batch}
+{{- end }}
+{{- end }}
