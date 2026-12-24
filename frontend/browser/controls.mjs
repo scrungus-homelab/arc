@@ -212,7 +212,7 @@ test('routed contexts keep independent tokens and clear open edits', async (t) =
         }),
       )
       await page.route('**/_arc/github/status', (route) =>
-        route.fulfill({ json: { state: 'ready', login: 'demo', projects: ['demo/private'] } }),
+        route.fulfill({ json: { state: 'missing', projects: [] } }),
       )
     }
     await page.goto(fixture.url)
@@ -227,7 +227,24 @@ test('routed contexts keep independent tokens and clear open edits', async (t) =
   await pages[0].getByText('Log out · first').click()
   await pages[0].getByText('Sign in to ARC').waitFor()
   await pages[1].locator('#add').click()
-  await pages[1].getByText(/Awaiting enrollment and review.*demo.private/).waitFor()
+  await pages[1].getByText(/Choose repositories on GitHub to grant/).waitFor()
+  const objective = pages[1].locator('#editor textarea[name="objective"]')
+  await objective.fill('unsaved')
+  const picker = pages[1].locator('#repo-picker')
+  await pages[1].route('**/_arc/github/status', (route) =>
+    route.fulfill({ json: { state: 'ready', login: 'demo', projects: ['demo/private'] } }),
+  )
+  await pages[1].evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  await pages[1].getByText(/Ask your ARC administrator/).waitFor()
+  assert.equal(await picker.inputValue(), 'demo/private')
+  assert.equal(await picker.evaluate((s) => s.checkValidity()), false)
+  assert.equal(await objective.inputValue(), 'unsaved')
+  fixture.state.api.repositories = [{ name: 'approved', repository: 'demo/private' }]
+  await pages[1].evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  await pages[1].getByText('Ready for campaign setup.').waitFor()
+  assert.equal(await picker.inputValue(), 'approved')
+  assert.equal(await picker.evaluate((s) => s.checkValidity()), true)
+  assert.equal(await objective.inputValue(), 'unsaved')
   assert.equal(
     await pages[1].locator('#repo-connect').getAttribute('href'),
     'https://github.com/apps/example-code/installations/new',

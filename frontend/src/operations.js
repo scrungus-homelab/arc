@@ -98,12 +98,13 @@ async function modelOptions(mode, current) {
 dialog.addEventListener('close', () => modelLoad?.abort())
 form.elements.mode.onchange = () => modelOptions(form.elements.mode.value)
 let inventory, projectTimer
+let connected = []
 async function refreshProjects() {
   if (!githubApp || !dialog.open || request?.action !== 'create') return
   inventory?.abort()
   const load = (inventory = new AbortController())
   try {
-    const response = await fetch('/_arc/github/status', { signal: load.signal })
+    const response = await fetch('/_arc/github/status', { signal: load.signal, cache: 'no-store' })
     if (!response.ok) throw Error()
     const { state, login, projects } = await response.json()
     if (load !== inventory || !dialog.open || request?.action !== 'create') return
@@ -117,30 +118,27 @@ async function refreshProjects() {
     }
     const link = byId('repo-connect')
     link.hidden = state === 'unmapped'
-    if (messages[state]) {
-      byId('repo-status').textContent = messages[state]
-      return
-    }
-    const pending = projects.filter(
-      (project) =>
-        !overview.repositories.some((b) => b.repository.toLowerCase() === project.toLowerCase()) &&
-        !overview.campaigns.some((c) => c.repository?.toLowerCase() === project.toLowerCase()),
-    )
-    byId('repo-status').textContent = pending.length
-      ? '@' + login + ' · Awaiting enrollment and review: ' + pending.join(', ')
-      : '@' + login + ' · ' + projects.length + ' verified personal repositories'
+    connected = messages[state] ? [] : projects
+    byId('repo-status').textContent =
+      messages[state] ?? '@' + login + ' · ' + projects.length + ' connected'
   } catch {
-    if (load === inventory)
-      byId('repo-status').textContent = 'Repository list unavailable. ARC will retry automatically.'
+    if (load !== inventory) return
+    connected = []
+    byId('repo-status').textContent = 'Repository list unavailable. ARC will retry automatically.'
   }
+  if (overview) repositoryOptions()
 }
 dialog.addEventListener('close', () => {
   inventory?.abort()
   inventory = null
+  connected = []
   clearInterval(projectTimer)
   byId('repo-status').textContent = ''
 })
 window.addEventListener('focus', refreshProjects)
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) refreshProjects()
+})
 
 function repositoryOptions() {
   const panel = byId('repo-setup')
@@ -158,33 +156,44 @@ function repositoryOptions() {
   }
   const picker = byId('repo-picker')
   const bindings = overview.repositories
-  const choice = picker.value
-  const signature = JSON.stringify(bindings)
+  const known = new Set(
+    [...bindings, ...overview.campaigns].map((b) => b.repository?.toLowerCase()),
+  )
+  const pending = connected.filter((repo) => !known.has(repo.toLowerCase()))
+  const choice = form.elements.repository.value.toLowerCase()
+  const signature = JSON.stringify([bindings, pending, connect.hidden])
   if (!picker.disabled && picker.dataset.bindings === signature) return
   picker.dataset.bindings = signature
   const options = bindings.map(({ name, repository }) => new Option(repository, name))
+  for (const repo of pending) options.push(new Option(repo + ' · Setup required', repo))
   picker.replaceChildren(
     new Option(options.length ? 'Choose a repository' : 'No available repositories', ''),
     ...options,
   )
-  picker.value = bindings.some(
-    (b) => b.name === choice && b.repository === form.elements.repository.value,
-  )
-    ? choice
-    : ''
+  const previous =
+    bindings.find((b) => b.repository.toLowerCase() === choice)?.name ??
+    pending.find((repo) => repo.toLowerCase() === choice)
+  picker.value = previous ?? (!choice && !bindings.length && pending.length === 1 ? pending[0] : '')
   picker.required = true
   picker.disabled = false
   form.elements.repository.parentElement.hidden = true
   form.elements.name.readOnly = true
   picker.onchange = () => {
     const selected = bindings.find((b) => b.name === picker.value)
-    form.elements.repository.value = selected?.repository ?? ''
+    const project = pending.find((repo) => repo === picker.value)
+    form.elements.repository.value = selected?.repository ?? project ?? ''
     form.elements.name.value = selected?.name ?? ''
+    const help =
+      'Ask your ARC administrator to set up read access and review the project and evaluator before creating a campaign.'
+    picker.setCustomValidity(project ? help : '')
+    byId('repo-help').textContent =
+      project || (connect.hidden && !selected)
+        ? help
+        : selected
+          ? 'Ready for campaign setup.'
+          : 'On GitHub, choose Only select repositories. New selections can take about a minute to appear.'
   }
   picker.onchange()
-  byId('repo-help').textContent = connect.hidden
-    ? 'Ask your operator to enroll the repository. New repositories need a reviewed project commit.'
-    : 'Choose Only select repositories on GitHub. ARC lists projects here once enrolled and reviewed.'
 }
 
 export function edit(action, c = {}) {
