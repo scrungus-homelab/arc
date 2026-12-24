@@ -97,6 +97,37 @@ async function modelOptions(mode, current) {
 }
 dialog.addEventListener('close', () => modelLoad?.abort())
 form.elements.mode.onchange = () => modelOptions(form.elements.mode.value)
+let inventory
+async function refreshProjects() {
+  if (!githubLink || !dialog.open || request?.action !== 'create') return
+  const load = (inventory = new AbortController())
+  try {
+    const response = await fetch('/_arc/github/status', { signal: load.signal })
+    if (!response.ok) throw Error()
+    const { login, projects } = await response.json()
+    if (load !== inventory || !dialog.open || request?.action !== 'create') return
+    const pending = projects.filter(
+      (project) =>
+        !overview.repositories.some((b) => b.repository.toLowerCase() === project.toLowerCase()) &&
+        !overview.campaigns.some((c) => c.repository?.toLowerCase() === project.toLowerCase()),
+    )
+    byId('repo-status').textContent = !login
+      ? 'Connect your GitHub account to verify personal repositories.'
+      : pending.length
+        ? '@' + login + ' · Awaiting enrollment and review: ' + pending.join(', ')
+        : '@' + login + ' · ' + projects.length + ' verified personal repositories'
+  } catch {
+    if (load === inventory)
+      byId('repo-status').textContent = 'GitHub status unavailable. Try connecting again.'
+  }
+}
+dialog.addEventListener('close', () => {
+  inventory?.abort()
+  inventory = null
+  byId('repo-status').textContent = ''
+})
+window.addEventListener('focus', refreshProjects)
+
 function repositoryOptions() {
   const panel = byId('repo-setup')
   panel.hidden = overview.fixtures || !Array.isArray(overview.repositories)
@@ -201,6 +232,7 @@ export function edit(action, c = {}) {
       ' · Increases above the reviewed ceiling require an allowance review.'
   }
   dialog.showModal()
+  if (action === 'create') refreshProjects()
 }
 
 dialog.oncancel = (event) => {

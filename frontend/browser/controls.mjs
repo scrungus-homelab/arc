@@ -198,6 +198,17 @@ test('routed contexts keep independent tokens and clear open edits', async (t) =
             : { state: 'cancelling' },
       })
     })
+    if (id === 'second') {
+      fixture.state.api.repositories = []
+      await page.route('**/_arc/session', (route) =>
+        route.fulfill({
+          json: { id, csrf: id, github: true, expires: new Date(Date.now() + 60000) },
+        }),
+      )
+      await page.route('**/_arc/github/status', (route) =>
+        route.fulfill({ json: { login: 'demo', projects: ['demo/private'] } }),
+      )
+    }
     await page.goto(fixture.url)
     await page.getByText('Log out · ' + id).waitFor()
   }
@@ -210,13 +221,14 @@ test('routed contexts keep independent tokens and clear open edits', async (t) =
   await pages[0].getByText('Log out · first').click()
   await pages[0].getByText('Sign in to ARC').waitFor()
   await pages[1].locator('#add').click()
-  await pages[1].locator('#editor input[name="name"]').fill('unsaved')
+  await pages[1].getByText(/Awaiting enrollment and review.*demo.private/).waitFor()
+  await pages[1].locator('#editor textarea[name="objective"]').fill('unsaved')
   await pages[1].route('**/api*', (route) => route.fulfill({ status: 401 }))
   await pages[1].getByText('Sign in to ARC').waitFor({ timeout: 20000 })
   assert.equal(await pages[1].locator('#editor').count(), 0)
   assert.equal(await pages[1].getByText('unsaved').count(), 0)
   await pages[1].getByText('View draft after signing in').click()
-  await pages[1].getByText('name — unsaved', { exact: false }).waitFor()
+  await pages[1].getByText('objective — unsaved', { exact: false }).waitFor()
   assert.equal(await pages[1].locator('form').count(), 0)
 })
 
