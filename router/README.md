@@ -45,15 +45,20 @@ Provision independent random base64url secrets of at least 32 characters.
 Never commit populated configuration. Provide a private writable memory
 volume at /enrollment for pending references. Match the verified subject
 independently before assigning a deployment. Replace the router to revoke
-all sessions immediately. Otherwise access lasts until the earliest token
-expiry or five minutes. Logout is local.
+all sessions immediately. A ready workspace gets a one-hour session when Kanidm
+provides a refresh token. The router keeps the token in memory, rotates it on
+demand and checks signed identity, roles and route binding at least every five
+minutes of use. A login without refresh credentials retains the shorter token
+or five-minute deadline. Logout is local.
 
 Set ARC_ROUTED=1, ARC_ORIGIN and ARC_UPSTREAM on a controller after
 installing the matching dashboard bundle. Supply ARC_INFERENCE_NAMESPACE
 and ARC_EVALUATION_NAMESPACE together. Leave these unset for standalone use.
 A shared origin requires trusted operators and separate browser profiles.
 Block service worker registration while allowing the dashboard layout worker.
-Expiry clears the page. An open dialog can retain draft text in the current
+Opening a second tab uses a separate temporary handoff cookie.
+After a session change, a tab may retry one read for the same workspace.
+Expiry removes the dashboard. An open dialog can retain draft text in the current
 tab for manual copying after fresh same-owner verification. Logout discards it.
 No actions are replayed.
 A restart ends router sessions independently of running work.
