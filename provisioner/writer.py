@@ -161,8 +161,10 @@ class Writer:
         if int(time.time())-now >= 75:
             raise TimeoutError()
         projection = json.dumps(dict(Issued=now,Routes=routes)).encode()
-        source = [dict(ID=r["ID"], Subject=r["Subject"], Ready=True, Source=True)
-                  for r in routes if r["Subject"] in profiles]
+        identities = {r.uid: r.github for r in result.bindings if r.active and r.github}
+        source = [dict(ID=r["ID"], Subject=r["Subject"], Ready=True, Source=True,
+                       GitHub=identities[r["Subject"]])
+                  for r in routes if r["Subject"] in profiles and r["Subject"] in identities]
         selection = json.dumps(dict(Issued=now, Routes=source)).encode()
         self.api("PATCH","/api/v1/namespaces/arc-router/secrets/arc-personal-routes",
                  {"data":{"routes.json":base64.b64encode(projection).decode(),

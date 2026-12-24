@@ -202,11 +202,17 @@ test('routed contexts keep independent tokens and clear open edits', async (t) =
       fixture.state.api.repositories = []
       await page.route('**/_arc/session', (route) =>
         route.fulfill({
-          json: { id, csrf: id, github: true, expires: new Date(Date.now() + 60000) },
+          json: {
+            id,
+            csrf: id,
+            github: true,
+            githubApp: 'example-code',
+            expires: new Date(Date.now() + 60000),
+          },
         }),
       )
       await page.route('**/_arc/github/status', (route) =>
-        route.fulfill({ json: { login: 'demo', projects: ['demo/private'] } }),
+        route.fulfill({ json: { state: 'ready', login: 'demo', projects: ['demo/private'] } }),
       )
     }
     await page.goto(fixture.url)
@@ -222,6 +228,10 @@ test('routed contexts keep independent tokens and clear open edits', async (t) =
   await pages[0].getByText('Sign in to ARC').waitFor()
   await pages[1].locator('#add').click()
   await pages[1].getByText(/Awaiting enrollment and review.*demo.private/).waitFor()
+  assert.equal(
+    await pages[1].locator('#repo-connect').getAttribute('href'),
+    'https://github.com/apps/example-code/installations/new',
+  )
   await pages[1].locator('#editor textarea[name="objective"]').fill('unsaved')
   await pages[1].route('**/api*', (route) => route.fulfill({ status: 401 }))
   await pages[1].getByText('Sign in to ARC').waitFor({ timeout: 20000 })

@@ -103,10 +103,11 @@ class Inventory(unittest.TestCase):
         from provisioner.observer import decode
         import json
         row = dict(uid=A.uid, entitled=True, profile=True, suspended=False, admin=False)
-        doc = dict(version=1, complete=True, issued=100, accounts=[row])
+        row["github"] = None
+        doc = dict(version=2, complete=True, issued=100, accounts=[row])
         self.assertEqual(decode(json.dumps(doc), 110), [replace(A, subject=None)])
         for change in (dict(issued=49), dict(issued=111), dict(complete=False),
-                       dict(accounts=[dict(row, subject="spoofed")]), dict(version=True)):
+                       dict(accounts=[dict(row, subject="spoofed")]), dict(version=True), dict(accounts=[dict(row, github=True)])):
             with self.assertRaises(ValueError):
                 decode(json.dumps(dict(doc, **change)), 110)
 
@@ -208,7 +209,10 @@ class WriterTests(unittest.TestCase):
         self.assertNotIn(routes[0]["Secret"].encode(),db.execute("SELECT sealed FROM envelopes").fetchone()[0])
         self.assertEqual(sources, [])
         writer.sync(db,result,{A.uid})
-        self.assertEqual(sources,[dict(Subject=A.uid, ID=routes[0]["ID"], Ready=True, Source=True)])
+        self.assertEqual(sources, [])
+        linked = plan(ADMIN,[OWNER,replace(A,github=42)],[],[],complete=True)
+        writer.sync(db,linked,{A.uid})
+        self.assertEqual(sources,[dict(Subject=A.uid, ID=routes[0]["ID"], Ready=True, Source=True, GitHub=42)])
         first = routes.copy()
         deactivated = plan(ADMIN,[OWNER],result.bindings,[],complete=True)
         writer.sync(db,deactivated)

@@ -15,13 +15,15 @@ def decode(payload, now):
     doc = json.loads(payload)
     if (set(doc) != {"issued","complete","version","accounts"}
             or doc["complete"] is not True or type(doc["version"]) is not int
-            or doc["version"] != 1 or type(doc["issued"]) is not int
+            or doc["version"] != 2 or type(doc["issued"]) is not int
             or not 0 <= now-doc["issued"] <= 60 or not isinstance(doc["accounts"], list)):
         raise ValueError("invalid directory snapshot")
     records = []
     for row in doc["accounts"]:
-        if set(row) != {"uid","entitled","profile","suspended","admin"}:
+        if set(row) != {"uid","entitled","profile","suspended","admin","github"}:
             raise ValueError("unexpected identity fields")
+        if row["github"] is not None and (type(row["github"]) is not int or row["github"] <= 0):
+            raise ValueError("invalid GitHub identity")
         records.append(Account(**row))
     return records
 
@@ -31,7 +33,7 @@ def fetch(host, port, tls):
     ctx.load_cert_chain(tls/"client.crt", tls/"client.key")
     conn = http.client.HTTPSConnection(host, port, context=ctx, timeout=15)
     try:
-        conn.request("GET", "/v1/arc")
+        conn.request("GET", "/v2/arc")
         response = conn.getresponse()
         if response.status != 200:
             raise ValueError("inventory unavailable")
