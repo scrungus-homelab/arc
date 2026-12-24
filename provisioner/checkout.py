@@ -44,7 +44,7 @@ def inspect_selection(request, snapshot, load, app, jwt, api=github):
     return result
 
 
-def start(directory, load, app):
+def start(directory, load, app, refresh):
     path = directory / "selection.sock"
     path.unlink(missing_ok=True)
 
@@ -53,6 +53,12 @@ def start(directory, load, app):
         def handle(self):
             try:
                 request = json.loads(self.rfile.readline(2048))
+                if request.get("action") == "refresh":
+                    if refresh(request["subject"],request["stack"]):
+                        self.wfile.write(b'{"refreshed":true}\n')
+                    else:
+                        self.wfile.write(b'{}\n')
+                    return
                 snapshot = json.loads((directory / "repositories.json").read_text())
                 jwt = sign(app, Path("/signer/key.pem").read_bytes())
                 reply = inspect_selection(request, snapshot, load, app, jwt)

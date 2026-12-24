@@ -312,6 +312,12 @@ func (a *router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, "https://github.com/apps/"+a.githubApp+"/installations/new", 303)
 			return
 		}
+		if r.Header.Get("X-ARC-Refresh") == "1" && r.Header.Get("X-ARC-CSRF") == s.CSRF && s.CSRF != "" {
+			if !refreshInventory(r.Context(), s.Subject, v.ID) || a.lookup(s.Subject) != v {
+				w.WriteHeader(503)
+				return
+			}
+		}
 		raw, err := os.ReadFile("/inventory/repositories.json")
 		if err != nil || !writeProjects(w, raw, s.Subject, time.Now().Unix()) {
 			w.WriteHeader(503)

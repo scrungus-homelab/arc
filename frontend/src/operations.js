@@ -97,15 +97,27 @@ async function modelOptions(mode, current) {
 }
 dialog.addEventListener('close', () => modelLoad?.abort())
 form.elements.mode.onchange = () => modelOptions(form.elements.mode.value)
-let inventory, projectTimer
+let inventory,
+  projectTimer,
+  refreshUntil = 0
 let connected = [],
   projectIds = {}
-async function refreshProjects() {
+async function refreshProjects(fresh = true) {
   if (!githubApp || !dialog.open || request?.action !== 'create') return
+  if (inventory && (!fresh || inventory.fresh)) return
   inventory?.abort()
+  const button = byId('repo-refresh')
+  button.hidden = false
+  button.disabled = true
+  button.textContent = 'Checking GitHub…'
   const load = (inventory = new AbortController())
+  load.fresh = fresh
   try {
-    const response = await fetch('/_arc/github/status', { signal: load.signal, cache: 'no-store' })
+    const response = await fetch('/_arc/github/status', {
+      signal: load.signal,
+      cache: 'no-store',
+      headers: fresh ? { 'X-ARC-Refresh': '1' } : {},
+    })
     if (!response.ok) throw Error()
     const { state, login, projects, ids } = await response.json()
     if (load !== inventory || !dialog.open || request?.action !== 'create') return
@@ -114,7 +126,7 @@ async function refreshProjects() {
         'No GitHub username is recorded in Accounts. You can still use enrolled repositories.',
       missing:
         'Choose repositories on GitHub to grant ARC access. This list refreshes automatically.',
-      restricted: 'Check the GitHub App installation and choose Only select repositories.',
+      restricted: 'Check whether the GitHub App installation is suspended.',
       unavailable: 'GitHub is unavailable. ARC will retry automatically.',
     }
     const link = byId('repo-connect')
@@ -129,6 +141,12 @@ async function refreshProjects() {
     if (load !== inventory) return
     connected = []
     byId('repo-status').textContent = 'Repository list unavailable. ARC will retry automatically.'
+  } finally {
+    if (inventory === load) {
+      inventory = null
+      button.disabled = false
+      button.textContent = 'Refresh repositories'
+    }
   }
   if (overview) repositoryOptions()
 }
@@ -137,12 +155,22 @@ dialog.addEventListener('close', () => {
   inventory = null
   connected = []
   projectIds = {}
+  refreshUntil = 0
   clearInterval(projectTimer)
   byId('repo-status').textContent = ''
 })
-window.addEventListener('focus', refreshProjects)
-document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) refreshProjects()
+byId('repo-refresh').onclick = () => refreshProjects()
+function returnedToCampaign() {
+  if (!document.hidden && dialog.open && request?.action === 'create') {
+    refreshUntil = Date.now() + 20000
+    refreshProjects()
+  }
+}
+window.addEventListener('focus', returnedToCampaign)
+window.addEventListener('pageshow', returnedToCampaign)
+document.addEventListener('visibilitychange', returnedToCampaign)
+byId('repo-connect').addEventListener('click', () => {
+  refreshUntil = Date.now() + 60000
 })
 
 function repositoryOptions() {
@@ -205,7 +233,7 @@ function repositoryOptions() {
         ? 'Ready for campaign setup.'
         : connect.hidden
           ? 'Choose an available repository.'
-          : 'On GitHub, choose Only select repositories. New selections can take about a minute to appear.'
+          : 'Choose all repositories or specific ones on GitHub. Changes can take about a minute to appear.'
   }
   picker.onchange()
 }
@@ -240,8 +268,7 @@ export function edit(action, c = {}) {
         .join(' · ')
     : 'New campaigns start paused.'
   if (action === 'create' && !overview.fixtures)
-    byId('context').textContent =
-      'First enroll a dedicated product deploy key. New campaigns start paused and require a reviewed policy.'
+    byId('context').textContent = 'New campaigns start paused. Select a repository to begin.'
   byId('error').textContent = ''
   const values = {
     model: overview.fixtures ? 'fixture' : 'subscription-default',
@@ -273,10 +300,31 @@ export function edit(action, c = {}) {
   dialog.showModal()
   if (action === 'create' && githubApp) {
     refreshProjects()
-    projectTimer = setInterval(refreshProjects, 12000)
+    projectTimer = setInterval(() => {
+      if (!document.hidden) refreshProjects(Date.now() < refreshUntil)
+    }, 5000)
   }
 }
 
+// Backdrop events target the dialog itself, as do clicks on its padding.
+function onBackdrop(event) {
+  if (event.target !== dialog) return false
+  const box = dialog.getBoundingClientRect()
+  return (
+    event.clientX < box.left ||
+    event.clientX >= box.right ||
+    event.clientY < box.top ||
+    event.clientY >= box.bottom
+  )
+}
+let backdropPress = false
+dialog.addEventListener('pointerdown', (event) => {
+  backdropPress = event.button === 0 && onBackdrop(event)
+})
+dialog.addEventListener('click', (event) => {
+  if (backdropPress && onBackdrop(event) && !byId('cancel').disabled) dialog.close()
+  backdropPress = false
+})
 dialog.oncancel = (event) => {
   if (byId('confirm').disabled) event.preventDefault()
 }

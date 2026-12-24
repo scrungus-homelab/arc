@@ -113,7 +113,7 @@ def change(db, data, source, fixtures=False, *, project=None):
             ):
                 raise ValueError("backend unavailable")
             repo = data["repository"]
-            if not re.fullmatch(r"[a-zA-Z0-9_-]+/[a-zA-Z0-9_-][a-zA-Z0-9._-]*", repo):
+            if not re.fullmatch(r"[a-zA-Z0-9_-]+/(?![.]{1,2}$)[a-zA-Z0-9._-]+", repo):
                 raise ValueError("expected owner/repository")
             pin = data.get("package", "")
             if project is not None:

@@ -14,7 +14,7 @@ class Repository:
         if any(type(v) is not int or v <= 0
                for v in (self.owner, self.installation, self.repository)):
             raise ValueError("invalid GitHub ID")
-        if not re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9_-][A-Za-z0-9_.-]*", self.full_name):
+        if not re.fullmatch(r"[A-Za-z0-9-]+/(?![.]{1,2}$)[A-Za-z0-9_.-]+", self.full_name):
             raise ValueError("invalid repository")
 
 
@@ -37,7 +37,8 @@ def check_installation(target, info, app_id):
     if (info["app_id"] != app_id or info["id"] != target.installation
             or info["account"]["id"] != target.owner
             or info["account"]["login"].lower() != target.full_name.split("/")[0].lower()
-            or info["repository_selection"] != "selected"
+            or not (info["repository_selection"] == "selected" or
+                    (info["repository_selection"] == "all" and info["account"].get("type") == "User"))
             or info["suspended_at"] is not None):
         raise PermissionError("installation mismatch")
 
