@@ -51,3 +51,12 @@ class Branch(TestCase):
             reconcile(db,load,create)
         create.assert_called_once()
         self.assertEqual(db.execute("SELECT status FROM source_refs").fetchone()[0],"created")
+        other = dict(route,Subject="other",ID="different")
+        doc["Routes"]=[route,other]
+        with self.assertRaises(ValueError):
+            reconcile(db,load,create)
+        doc["Routes"]=[other]
+        reconcile(db,load,create)
+        self.assertEqual(create.call_count,2)
+        self.assertEqual(db.execute("SELECT stack FROM source_refs WHERE github=123").fetchone()[0],"different")
+        self.assertEqual(db.execute("SELECT COUNT(*) FROM source_refs").fetchone()[0],2)

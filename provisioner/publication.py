@@ -74,6 +74,8 @@ class Approval:
     paths: tuple[str, ...]
     base: str
     commit: str
+    main: str = ""
+    integrate: bool = False
 
 
 def publish_accepted(repo, approval, changes, current):
@@ -84,14 +86,20 @@ def publish_accepted(repo, approval, changes, current):
     _pin(approval.commit)
     if current() != approval or approval.commit == approval.base:
         raise PermissionError("missing or stale approval")
-    head = repo.heads().get(BRANCH)
+    heads = repo.heads()
+    head = heads.get(BRANCH)
+    if approval.main and heads.get("refs/heads/main") != _pin(approval.main):
+        raise ValueError("main changed")
     if head == approval.commit:
         return head
     if head != approval.base:
         raise ValueError("unexpected research branch tip")
     view = repo.snapshot(head, approval.paths)
     validate_changes(view["files"], changes, approval.paths)
-    commit = repo.commit_changes(head, changes, approval.operation, approval.stamp)
+    commit = repo.commit_changes(head, changes, approval.operation, approval.stamp,
+                                 upstream=approval.main if approval.integrate else None)
+    if approval.main and repo.heads() != heads:
+        raise ValueError("repository changed during review")
     if commit != approval.commit or current() != approval:
         raise PermissionError("approved candidate changed")
     if repo.publish(head, commit) != commit:

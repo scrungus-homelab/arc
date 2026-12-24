@@ -22,7 +22,8 @@ def eligible(doc, now):
         github = route.get("GitHub")
         if type(github) is not int or github <= 0:
             continue
-        if uid in result or route["ID"] in {r.stack for r in result.values()}:
+        if (uid in result or route["ID"] in {r.stack for r in result.values()}
+                or github in {r.github for r in result.values()}):
             raise ValueError("ambiguous binding")
         result[uid] = Binding(uid, route["ID"], uid, github, True)
     return result
@@ -33,6 +34,10 @@ def reconcile(db, load, create):
               stack TEXT PRIMARY KEY, github INTEGER UNIQUE, status TEXT, revision TEXT)""")
     for uid, binding in load().items():
         with db:
+            # Only the stack owns the permanent ref. An ID explicitly linked
+            # to a different account later cannot inherit a previous stack.
+            db.execute("UPDATE source_refs SET github=NULL WHERE github=? AND stack!=?",
+                       (binding.github,binding.stack))
             reserved = db.execute("INSERT OR IGNORE INTO source_refs VALUES(?,?,?,?)",
                                   (binding.stack, binding.github, "pending", create.revision))
         if not reserved.rowcount:

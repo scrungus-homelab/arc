@@ -115,6 +115,7 @@ CREATE TABLE IF NOT EXISTS arc_review (
     candidate text,
     publishing boolean NOT NULL DEFAULT false
 );
+ALTER TABLE arc_review ADD COLUMN IF NOT EXISTS publication_request jsonb;
 CREATE UNIQUE INDEX IF NOT EXISTS arc_provider_receipt ON arc_usage ((receipt->>'receipt'))
     WHERE role IN ('mastermind','worker') AND receipt ? 'binding';
 

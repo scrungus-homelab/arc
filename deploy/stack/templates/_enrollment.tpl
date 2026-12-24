@@ -1,0 +1,34 @@
+{{/* Only the trusted fleet chart supplies grants. The generator supplies an ID. */}}
+{{- define "arc.enrollment" -}}
+{{- $stack := .Values.personalID -}}
+{{- $seen := dict -}}
+{{- $ids := dict -}}
+{{- range $repo := .Values.reservedRepositories -}}
+  {{- $_ := set $seen (lower $repo) true -}}
+{{- end -}}
+{{- range $id, $grant := .Values.enrollments -}}
+  {{- if or (not (regexMatch "^u[0-9a-f]{19}$" $id)) (not $grant.products) -}}
+    {{- fail "invalid stack enrollment" -}}
+  {{- end -}}
+  {{- $repos := dict -}}
+  {{- $policies := dict -}}
+  {{- range $campaign, $product := $grant.products -}}
+    {{- $name := lower $product.full_name -}}
+    {{- $number := toString $product.repository -}}
+    {{- if or (hasKey $seen $name) (hasKey $ids $number) (not (regexMatch "^[1-9][0-9]*$" $number)) -}}
+      {{- fail "product already reserved or invalid repository ID" -}}
+    {{- end -}}
+    {{- $_ := set $seen $name true -}}
+    {{- $_ := set $ids $number true -}}
+    {{- $_ := set $repos $campaign $name -}}
+    {{- $_ := set $policies $campaign (dict "transport" "mounted-v1" "evaluator" $product.evaluator) -}}
+  {{- end -}}
+  {{- if eq $id $stack -}}
+    {{- $_ := set $.Values "personalDispatch" true -}}
+    {{- $_ := set $.Values "repositories" $repos -}}
+    {{- $_ := set $.Values "campaigns" $policies -}}
+    {{- $_ := set $.Values "privatePolicyDigest" $grant.policy -}}
+    {{- $_ := set $.Values "gitPeers" $grant.gitPeers -}}
+  {{- end -}}
+{{- end -}}
+{{- end -}}

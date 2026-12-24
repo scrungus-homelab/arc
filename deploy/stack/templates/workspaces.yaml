@@ -1,3 +1,4 @@
+{{- include "arc.enrollment" . -}}
 {{- $prefix := ternary (printf "arc-%s" .Values.personalID) "arc" (ne .Values.personalID "") }}
 {{- if and .Values.grmEnabled (or (not .Values.workspaceTransferImage) .Values.workspaceProbeImage) }}
 {{- fail "GRM requires mounted workspaces outside probe mode" }}

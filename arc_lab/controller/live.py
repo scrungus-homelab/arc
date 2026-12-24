@@ -997,7 +997,12 @@ class Live:
             return finish(db, w, c, report)
         with self.repository(c["name"], c["repository"]) as repo:
             if review["publishing"]:
-                if repo.heads().get(BRANCH) != review["candidate"]:
+                head = repo.heads().get(BRANCH)
+                if review.get("publication_request") and head == base:
+                    if c["desired"] != "running":
+                        return finish(db, w, c, dict(report, stale=True))
+                    return  # Only a reviewed management publication may advance the ref.
+                if head != review["candidate"]:
                     return block(db, w, "uncertain Git publication", True)
                 db.execute(
                     """UPDATE arc_upstream SET research=%s,
@@ -1040,6 +1045,19 @@ class Live:
                 return
             if review["candidate"] != candidate or repo.heads().get(BRANCH) != base:
                 return block(db, w, "research ref changed")
+            if os.getenv("ARC_PERSONAL_DISPATCH") == "1":
+                # The management signer independently checks the live grant, paths,
+                # expected tips and operator-confirmed digest before any write.
+                intent = dict(campaign=c["name"], repository=c["repository"],
+                              operation=str(w["operation"]), stamp=w["created"].isoformat(),
+                              base=base, main=report["main"], commit=candidate,
+                              integrate=bool(parent), changes=changes,
+                              policy=os.environ["ARC_POLICY_SHA"])
+                db.execute(
+                    "UPDATE arc_review SET publishing=true,publication_request=%s WHERE operation=%s",
+                    (Jsonb(intent), w["operation"]),
+                )
+                return
             db.execute(
                 "UPDATE arc_review SET publishing=true WHERE operation=%s",
                 (w["operation"],),

@@ -336,6 +336,62 @@ class Research(unittest.TestCase):
             self.assertEqual(self.git("show", "arc/research:lookup.txt"), "indexed")
             self.assertEqual(len(self.runtime.sent), 3)
 
+    def test_personal_publication(self):
+        import sqlite3
+        from provisioner.ledger import publish
+        from provisioner.planner import Binding
+        from provisioner.publication import publish_accepted
+        from unittest.mock import Mock
+
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        stack, uid, policy = "u"+"1"*19, "alice", "a"*64
+        binding = Binding(uid,stack,uid,42,True)
+        grant = dict(stack=stack, campaign="demo", policy=policy, paths=["lookup.txt"],
+                     target=dict(owner=42, installation=1, repository=2, full_name="owner/demo"))
+        grants = dict(reserved=["owner/other"],products=[grant])
+        bindings = {uid:binding}
+        def load():
+            return grants, bindings
+        with patch.dict(os.environ,ARC_PERSONAL_DISPATCH="1",ARC_POLICY_SHA=policy):
+            self.run_cycle()
+            row = self.db.execute("SELECT publication_request FROM arc_review").fetchone()
+            request = row["publication_request"]
+            self.assertEqual(self.git("rev-parse","arc/research"),self.tip)
+            import io
+            from contextlib import redirect_stdout
+            from arc_lab.controller import publication_request as export
+            from contextlib import nullcontext
+            out = io.StringIO()
+            with patch.object(export,"connect",return_value=nullcontext(self.db)), \
+                    patch.object(export.sys,"argv",["export",request["operation"]]), \
+                    patch.object(export.sys,"stdin",io.StringIO("done\n")), redirect_stdout(out):
+                export.main()
+            self.assertEqual(json.loads(out.getvalue()),request)
+            def execute(a,changes,current):
+                with self.jobs.live.repository("demo","owner/demo") as repo:
+                    return publish_accepted(repo,a,changes,current)
+            transport = Mock(side_effect=execute)
+            review = publish(db,load,stack,request,None,transport)["review"]
+            with self.assertRaises(PermissionError):
+                publish(db,load,stack,dict(request,changes={}),review,transport)
+            grants["reserved"].append("OWNER/Demo")
+            with self.assertRaises(PermissionError):
+                publish(db,load,stack,request,review,transport)
+            grants["reserved"].pop()
+            bindings.clear()
+            with self.assertRaises(PermissionError):
+                publish(db,load,stack,request,review,transport)
+            bindings[uid]=binding
+            transport.assert_not_called()
+            for _ in range(2):
+                publish(db,load,stack,request,review,transport)
+            transport.assert_called_once()
+            self.run_cycle()
+            self.assertEqual(self.work()["state"],"finished")
+            self.assertEqual(self.git("rev-parse","arc/research"),request["commit"])
+            self.assertEqual(self.git("rev-parse","main"),self.tip)
+
     def test_lost_publication_response(self):
         from arc_lab.controller.repository import Repository
 

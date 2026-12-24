@@ -45,3 +45,5 @@ mode: running
 tlsSuffix: ""
 personalDispatch: false
 gitPeers: []
+enrollments: {}
+reservedRepositories: []

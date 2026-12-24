@@ -23,6 +23,19 @@ class PersonalChart(unittest.TestCase):
         return subprocess.run(["helm","template","arc","deploy/stack","-n","arc-"+STACK+"-controller",
                                "-f","-"],input=json.dumps(values),capture_output=True,text=True)
 
+    def test_bind_only_the_selected_stack(self):
+        grant=dict(policy="c"*64,gitPeers=["192.0.2.1/32"],products={"demo":dict(
+            full_name="Demo/Product",repository="1234567890",evaluator=PIN.format("evaluator"))})
+        other="u"+"2"*19
+        own=self.render(enrollments={STACK:grant})
+        self.assertEqual(own.returncode,0,own.stderr)
+        self.assertIn("ARC_PERSONAL_DISPATCH",own.stdout)
+        self.assertIn("demo/product",own.stdout)
+        self.assertNotIn("demo/product",self.render(enrollments={other:grant}).stdout)
+        self.assertNotEqual(self.render(enrollments={STACK:grant,other:grant}).returncode,0)
+        self.assertNotEqual(self.render(enrollments={STACK:grant},
+                                       reservedRepositories=["demo/product"]).returncode,0)
+
     def test_dispatch_and_rotation(self):
         base = self.render()
         self.assertEqual(base.returncode,0,base.stderr)

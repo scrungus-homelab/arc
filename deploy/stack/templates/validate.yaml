@@ -1,3 +1,4 @@
+{{- include "arc.enrollment" . -}}
 {{- if .Values.enabled }}
 {{- if and .Values.tlsSuffix (or (not .Values.automated) (not (regexMatch "^-[a-f0-9]{16}$" .Values.tlsSuffix))) }}{{ fail "invalid TLS generation" }}{{ end }}
 {{- if or (not .Values.routed) .Values.privateIngress .Values.fixtures .Values.offlineBundle .Values.workspaceProbeImage }}

@@ -1,3 +1,4 @@
+{{- include "arc.enrollment" . -}}
 {{- $prefix := ternary (printf "arc-%s" .Values.personalID) "arc" (ne .Values.personalID "") }}
 {{- if and (or .Values.subscriptionDispatch .Values.subscriptionImage) (or .Values.fixtures (ne .Release.Namespace (printf "%s-controller" $prefix))) }}
 {{- fail "subscription Jobs require the production controller without fixtures" }}
