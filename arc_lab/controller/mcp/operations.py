@@ -70,7 +70,7 @@ def research(db, t, name, a):
 
 
 def invoke(db, t, name, args):
-    write = registry.check(t["role"], name, args)
+    write = registry.check(registry.profile(t["role"], t.get("spec", {})), name, args)
     c = t["campaign"]
     if name == "artifacts.list":
         return artifacts.page(db, c, args)
@@ -86,6 +86,10 @@ def invoke(db, t, name, args):
         return dict(
             items=rows[:12], next_before=rows[11]["id"] if len(rows) > 12 else None
         )
+    if name == "evaluators.inspect":
+        from .. import evolution
+
+        return evolution.inspect(db, c, args)
     if not write:
         return research(db, t, name, args)
     a = args.copy()
@@ -110,6 +114,12 @@ def invoke(db, t, name, args):
 
 def mutate(db, t, name, a):
     c, op, role = t["campaign"], t["operation"], t["role"]
+    if name.startswith(
+        ("measurements.", "evaluations.", "evaluators.", "methodology.")
+    ):
+        from .. import evolution
+
+        return evolution.stage(db, t, name, a)
     if name in ("investigations.reprioritise", "investigations.exhaust"):
         row = db.execute(
             """UPDATE arc_frontier SET revision=revision+1,status=%s,
@@ -175,7 +185,10 @@ def mutate(db, t, name, a):
             a.setdefault("links", []).append(
                 dict(target=t["investigation"], relation="follows_up")
             )
-    node = graph.add(db, c, dict(a, kind=kind), role, op)
+    author = (
+        "analist" if registry.profile(role, t.get("spec", {})) == "analist" else role
+    )
+    node = graph.add(db, c, dict(a, kind=kind), author, op)
     return dict(
         id=node, status="proposed" if kind == "follow_up" else "committed"
     ), None

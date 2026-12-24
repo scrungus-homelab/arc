@@ -10,7 +10,7 @@ from pathlib import Path
 from psycopg.types.json import Jsonb
 
 from ..role_profiles import selection
-from . import batches, dispatch, graph, resources
+from . import batches, dispatch, evolution, graph, resources
 from .live_jobs import Runtime, template
 from .repository import BRANCH, open_repository, validate_changes
 from .storage import digest, encode, store
@@ -77,6 +77,7 @@ def policy(row):
         if limits["gpu_count"] and os.getenv("ARC_GRM_ENABLED") != "1":
             raise ValueError("GPU isolation has not been enabled")
     batches.validate(p)
+    evolution.validate(p)
     for role in ("mastermind", "worker"):
         selection(role, p["model"], effort(p, role))
     return dict(p, image=image)
@@ -203,6 +204,34 @@ def packet(spec, role, plan=None):
             "Use artifacts.cite_input to cite one. Leave supplementary files in /artifacts-out "
             "(64 flat files, 4 MiB total), separate from source changes."
         )
+    if "evolution" in p:
+        if role == "mastermind":
+            data["instruction"] += (
+                " Commission independent critiques with methodology.commission. Review method proposals and cast your own vote. Tier 2 is advisory."
+            )
+            if p["evolution"]["nomination"] and not snapshot.get("pending"):
+                data["instruction"] += (
+                    " Use evaluations.request_final on a retained promising implementation for primary grading instead of assigning work."
+                )
+        elif spec.get("methodology") == "analist":
+            data["instruction"] = (
+                "Act as the independent analist. Review strategy, claims and evaluator quality. "
+                "Link findings to evidence, state uncertainty and propose falsifiers. Commission "
+                "replications with methodology.commission. Propose and vote on evaluator changes "
+                "after reviewing measured controls. Submit a report only. Put experimental "
+                "evaluator files in /artifacts-out. Changes to source will be ignored. "
+                + COORDINATION
+            )
+        else:
+            data["instruction"] += (
+                " On a report-only turn you can request a shuffled diagnostic using "
+                "measurements.propose for a retained lookup implementation."
+            )
+            if spec.get("methodology") == "replication":
+                data["instruction"] += (
+                    " This is a methodology replication. Report findings and attach outputs only. "
+                    "Changes to source will be ignored."
+                )
     if plan:
         data["plan"] = plan
     return dict(
@@ -264,6 +293,22 @@ def assign(db, w, c):
             (w["campaign"],),
         ).fetchone()
         return finish(db, w, c, dict(head=spec["snapshot"]["base"], idle=not pending))
+    if not spec.get("integration"):
+        task = db.execute(
+            """SELECT purpose,approval FROM arc_method_task
+            WHERE campaign=%s AND investigation=%s""",
+            (c["name"], plan["id"]),
+        ).fetchone()
+        if task:
+            if "evolution" not in spec["live"] or task["approval"] != spec["revision"]:
+                db.execute(
+                    "UPDATE arc_frontier SET status='exhausted',revision=revision+1 WHERE operation=%s",
+                    (w["operation"],),
+                )
+                return finish(
+                    db, w, c, dict(head=spec["snapshot"]["base"], conflict=True)
+                )
+            spec["methodology"] = task["purpose"]
     spec["plan"] = plan
     spec["context"] = graph.context(db, c["name"], plan["id"])
     parents = list(plan["metadata"].get("combine", []))
@@ -529,6 +574,17 @@ class Live:
                 ),
                 "grade",
             )
+            diagnostic = "measurement" in spec
+            if "nomination" in spec:
+                role = "grade"
+            if diagnostic:
+                if role != "grade" or review or "implementation" in spec:
+                    return block(db, w, "ambiguous measurement")
+                review = db.execute(
+                    """SELECT request,job_uid FROM arc_measurement
+                    WHERE operation=%s AND request IS NOT NULL""",
+                    (op,),
+                ).fetchone()
             existing = review if role == "grade" else turns.get(role)
             if not existing and c["desired"] != "running":
                 db.execute(
@@ -558,7 +614,14 @@ class Live:
                 return
             plan = spec.get("plan")
             if role == "grade":
-                if "implementation" not in spec:
+                if "evolution" in p and not existing and not evolution.current(c, spec):
+                    return block(db, w, "changed adaptive approval")
+                exploratory = (
+                    p.get("evolution", {}).get("nomination")
+                    and not spec.get("nomination")
+                    and not spec.get("integration")
+                )
+                if not diagnostic and ("implementation" not in spec or exploratory):
                     return finish(
                         db,
                         w,
@@ -569,10 +632,27 @@ class Live:
                             report=turns["worker"]["receipt"]["value"]["report"],
                         ),
                     )
-                changes = graph.artifact(db, c["name"], spec["implementation"])[
-                    "changes"
-                ]
-                if review and review["result"]:
+                if diagnostic or "nomination" in spec:
+                    node, record = evolution.retained(
+                        db,
+                        c["name"],
+                        spec,
+                        spec["subject"] if diagnostic else spec["implementation"],
+                    )
+                    if (
+                        diagnostic
+                        and node["evidence"]
+                        != spec["measurement"]["implementation_digest"]
+                    ):
+                        return block(
+                            db, w, "changed measurement subject", bool(existing)
+                        )
+                    changes = record["changes"]
+                else:
+                    changes = graph.artifact(db, c["name"], spec["implementation"])[
+                        "changes"
+                    ]
+                if not diagnostic and review and review["result"]:
                     return self.publish(leader, w, c, review, changes, plan)
                 req = dict(
                     operation=str(op),
@@ -584,6 +664,8 @@ class Live:
                     changes=changes,
                     criteria=p.get("criteria", {}),
                 )
+                if diagnostic:
+                    req["measurement"] = spec["measurement"]
                 if "seed_batches" in p:
                     req = batches.request(req, p["seed_batches"], 0)
                 gpu = p.get("resources", {}).get("gpu_count") == 1
@@ -641,7 +723,12 @@ class Live:
                     body = template(image, req, workspace)
                 else:
                     body = template(image, req)
-                if role == "grade":
+                if diagnostic:
+                    db.execute(
+                        "UPDATE arc_measurement SET request=%s WHERE operation=%s",
+                        (Jsonb(body), op),
+                    )
+                elif role == "grade":
                     db.execute(
                         "INSERT INTO arc_review(operation,request) VALUES (%s,%s)",
                         (op, Jsonb(body)),
@@ -691,7 +778,12 @@ class Live:
                 "SELECT * FROM arc_campaign WHERE name=%s FOR UPDATE", (w["campaign"],)
             ).fetchone()
             if state == "submitted":
-                if role == "grade":
+                if diagnostic:
+                    db.execute(
+                        "UPDATE arc_measurement SET job_uid=%s WHERE operation=%s",
+                        (uid, op),
+                    )
+                elif role == "grade":
                     if uid and p.get("overlap_evaluation"):
                         db.execute(
                             "UPDATE arc_work SET evaluating=true WHERE operation=%s",
@@ -728,9 +820,26 @@ class Live:
                 def safe(x):
                     return x if type(x) is int and 0 <= x < 2**63 else None
 
+                compute_role = "measurement" if diagnostic else role
+                if role == "worker" and spec.get("methodology") == "analist":
+                    compute_role = "analist"
                 db.execute(
                     "INSERT INTO arc_compute VALUES (%s,%s,%s,%s) ON CONFLICT DO NOTHING",
-                    (op, role, safe(cpu), safe(wall)),
+                    (op, compute_role, safe(cpu), safe(wall)),
+                )
+            if diagnostic:
+                if not result:
+                    return block(db, w, "unverified measurement", True)
+                try:
+                    with db.transaction():
+                        key = evolution.collect(db, w, uid, result)
+                except (ValueError, TypeError, KeyError):
+                    return block(db, w, "invalid measurement receipt", True)
+                return finish(
+                    db,
+                    w,
+                    c,
+                    dict(head=spec["snapshot"]["base"], plan=plan, measurement=key),
                 )
             if role == "grade":
                 if (
@@ -854,10 +963,11 @@ class Live:
         if c["desired"] == "running":
             try:
                 with db.transaction():
-                    if role == "mastermind":
-                        assign(db, w, c)
-                    else:
+                    if role == "worker" and not w["spec"].get("methodology"):
                         candidate(db, w, report_id, result)
+                    evolution.settle(db, w, c, role, report_id)
+                    if role == "mastermind" and "nomination" not in w["spec"]:
+                        assign(db, w, c)
             except (TypeError, ValueError, KeyError, AttributeError) as exc:
                 block(db, w, "invalid research workspace: " + type(exc).__name__)
 
@@ -871,6 +981,16 @@ class Live:
             plan=plan,
             evaluation=review["result"],
         )
+        if "evolution" in spec["live"] and not review["publishing"]:
+            if (
+                "measurement" in spec
+                or not evolution.current(c, spec)
+                or (
+                    spec["live"]["evolution"]["nomination"]
+                    and not (spec.get("nomination") or spec.get("integration"))
+                )
+            ):
+                return finish(db, w, c, dict(report, stale=True))
         if review["result"]["verdict"] != "passed" or (
             not review["publishing"] and c["desired"] != "running"
         ):

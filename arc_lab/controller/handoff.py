@@ -55,7 +55,9 @@ def allocate(db, identity, files, *, part=0):
             require(m["base"] == m["main"] == p["main"])
             require(
                 db.execute(
-                    """SELECT 1 FROM arc_workspace s JOIN arc_work w USING(operation)
+                    """SELECT 1 FROM arc_workspace s JOIN arc_work w
+                   ON s.operation=coalesce((w.spec->>'nomination')::uuid,w.operation)
+                   JOIN arc_work original ON original.operation=s.operation AND original.campaign=w.campaign
                    JOIN arc_node n ON n.operation=w.operation AND n.campaign=w.campaign
                    WHERE s.attempt=%s AND s.role='worker' AND s.result IS NOT NULL
                      AND w.campaign=%s AND w.state='finished' AND w.evidence=%s
@@ -69,6 +71,12 @@ def allocate(db, identity, files, *, part=0):
                 (m["operation"], m["parent"]),
             ).fetchone()
             expected = {"worker": "mastermind", "grade": "worker"}[m["role"]]
+            if "nomination" in work["spec"]:
+                require(
+                    m["role"] == "grade"
+                    and work["spec"]["live"]["evolution"]["nomination"]
+                )
+                expected = "mastermind"
             require(
                 parent and parent["role"] == expected and parent["state"] == "collected"
             )

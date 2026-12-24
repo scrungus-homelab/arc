@@ -105,3 +105,22 @@ databases created by this test are removed.
 ARC_DEMO_TEST_SOCKET=/path/to/disposable/socket PGUSER=postgres \
   python -B -m unittest -v runner.exploration.test_bootstrap
 ```
+
+## Adaptive lookup rehearsal
+
+The mounted tests use the separate sealed `lookup.txt` fixture. With the
+controller requirements installed and libpq configured for a disposable
+database, run from the repository root.
+
+```sh
+python3 -m unittest discover -s tests -p test_evolution.py -v
+ARC_TEST_POSTGRES=1 python3 -m unittest discover -s tests -p test_mounted.py -k adaptive -v
+```
+
+The tests use a temporary Git repository and scripted agent turns. They
+exercise the MCP handlers, PostgreSQL ledger, workspace handoffs and example
+evaluator. Expect one diagnostic, a new primary review only on nomination,
+and publication to the research branch only for the indexed implementation.
+They simulate losing the Job response and a disconnect after collection.
+The Job transport is a test double. This does not establish Kubernetes image
+admission, socket isolation or permission to run a live campaign.

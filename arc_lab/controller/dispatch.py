@@ -25,7 +25,9 @@ def reserve(db, work, request, image):
         ws.require(role == "grade")
         parent = spec["promotion"]["parent"]
     elif role != "mastermind":
-        previous = "mastermind" if role == "worker" else "worker"
+        previous = (
+            "mastermind" if role == "worker" or "nomination" in spec else "worker"
+        )
         row, _, _, result = handoff.recover(db, op, previous)
         ws.require(row["state"] == "collected")
         parent = str(row["attempt"])
@@ -53,6 +55,10 @@ def reserve(db, work, request, image):
             ids = spec["plan"]["metadata"].get("artifact_ids", [])
             artifacts.attach(db, work["campaign"], ids, attachments)
         api.configure(request)
+        if "evolution" in spec["live"]:
+            from .mcp import registry
+
+            request["mcp"]["profile"] = registry.profile(role, spec)
     key = handoff.allocate(db, identity, mounted.pack(request, attachments), part=part)
     if role != "grade":
         api.issue(db, identity, request)
@@ -118,7 +124,7 @@ def poll(leader, runtime, request, body, resources=None, *, recovered=None):
         with db.transaction():
             leader.fence()
             owner = db.execute(
-                """SELECT c.desired,c.revision,c.blockers,c.unknowns,c.waived_unknowns,w.spec FROM arc_work w JOIN arc_campaign c
+                """SELECT c.desired,c.revision,c.blockers,c.unknowns,c.waived_unknowns,c.approved,c.package,c.approval_binding,w.spec FROM arc_work w JOIN arc_campaign c
                              ON w.campaign=c.name WHERE w.operation=%s FOR UPDATE""",
                 (op,),
             ).fetchone()
@@ -134,6 +140,10 @@ def poll(leader, runtime, request, body, resources=None, *, recovered=None):
                     ws.require(role == "grade" and eligible(owner, owner["spec"]))
                 else:
                     ws.require(owner["desired"] == "running")
+                    if "evolution" in owner["spec"].get("live", {}):
+                        from .evolution import current
+
+                        ws.require(current(owner, owner["spec"]))
                 handoff.record(db, row["workspace"], "dispatching")
         if not intent:
             uid = runtime.dispatch(body)

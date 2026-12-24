@@ -53,7 +53,12 @@ def call(db, token, body):
         if not turn:
             return {"error": "turn inactive"}
         if body == {"ready": True}:
-            return {"ready": True, "contract": registry.contract()}
+            return {
+                "ready": True,
+                "contract": registry.contract(
+                    "evolution" in turn.get("spec", {}).get("live", {})
+                ),
+            }
         if set(body) == {"outputs"}:
             return artifacts.upload(db, turn, body["outputs"])
         require(set(body) == {"name", "arguments"} and len(encode(body)) <= 65536)
@@ -79,7 +84,18 @@ def call(db, token, body):
         if "error" not in result:
             ids.update(
                 args[k]
-                for k in ("id", "node", "report_id", "left", "right")
+                for k in (
+                    "id",
+                    "node",
+                    "report_id",
+                    "left",
+                    "right",
+                    "implementation",
+                    "proposal_id",
+                    "measurement",
+                    "evaluator",
+                    "target",
+                )
                 if k in args
             )
             ids.update(args.get("artifact_ids", []))

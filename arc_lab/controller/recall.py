@@ -12,7 +12,7 @@ MAX_REQUESTS = 8
 PAGE = 12
 # graph.view searches raw evaluator JSON and loads unrelated campaign context.
 # Search only publishable text. Never match a protected field, even indirectly.
-_PUBLIC = """kind NOT IN ('evaluation','diagnostic') AND author <> 'evaluator'"""
+_PUBLIC = """kind NOT IN ('evaluation','diagnostic') AND (author <> 'evaluator' OR kind='measurement')"""
 
 
 def _size(value):
@@ -120,7 +120,7 @@ def _page(db, campaign, action, budget):
             page["artifact"] = _artifact(db, campaign, row)
         if (
             "before" not in action
-            and row["author"] != "evaluator"
+            and (row["author"] != "evaluator" or row["kind"] == "measurement")
             and row["kind"]
             not in (
                 "evaluation",

@@ -12,6 +12,6 @@ if __name__ == "__main__":
     stdio.serve(
         sys.stdin.buffer,
         sys.stdout,
-        request["role"],
+        request["mcp"].get("profile", request["role"]),
         lambda body: client.post(request["mcp"], body),
     )
