@@ -118,7 +118,7 @@ Use disposable PostgreSQL, a temporary Git repository and a deterministic fake r
 ### Subsequent gates
 
 1. **Runtime safety.** Exercise concurrent synthetic Jobs, operation journals, rate limiting, renewal, crashes and lost delivery. Test [session](../tests/test_session.py) and [subscription Job](../tests/test_subscription_jobs.py) recovery. A live provider rehearsal requires its own approved allowance. Demonstrate two simultaneous inference turns and independent settlement before enabling concurrency on that profile.
-2. **Integration.** Repeat the worked example through mounted execution with isolated grading. Exercise two campaigns, queued dependencies, pause, cancellation, stale publication and [seed batch recovery](../tests/test_batches.py). Preserve the independent evaluator boundaries in [0001](0001-adaptive-evaluators.md).
+2. **Integration.** Repeat the worked example through mounted execution with isolated grading. Exercise two campaigns, queued dependencies, pause, cancellation, stale publication and [seed batch recovery](../tests/test_batches.py). Preserve the independent evaluator boundaries in [0001](archive/0001-adaptive-evaluators.md).
 3. **Value.** Compare one versus two slots on matched workloads and equal total token and compute allowances. Measure time to first independently confirmed improvement, useful findings, duplicate investigations, stale candidates, queue delay by campaign and actual spend. Faster dispatch alone is insufficient evidence of better research.
 
 ### Migration and rollback
