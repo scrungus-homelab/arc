@@ -62,7 +62,25 @@ spec:
         {{- if .Values.writeStacks }}
         - {name: writer, secret: {secretName: arc-writer, defaultMode: 0440}}
         {{- end }}
+        {{- if .Values.renewInventory }}
+        - name: tls
+          projected:
+            defaultMode: 0440
+            sources:
+              - configMap:
+                  name: arc-inventory-peer
+                  items: [{key: ca.crt, path: ca.crt}]
+              - secret:
+                  name: arc-inventory-leaf
+                  items:
+                    - {key: tls.crt, path: client.crt}
+                    - {key: tls.key, path: client.key}
+              - secret:
+                  name: arc-inventory
+                  items: [{key: owner.json, path: owner.json}]
+        {{- else }}
         - {name: tls, secret: {secretName: arc-inventory, defaultMode: 0440}}
+        {{- end }}
         - {name: state, persistentVolumeClaim: {claimName: arc-registry}}
 ---
 apiVersion: networking.k8s.io/v1
