@@ -33,6 +33,7 @@ type Config struct {
 	Routes                                             []Route
 }
 type session struct {
+	GitHubReturn                                     bool
 	Epoch                                            string
 	Bridge                                           string
 	State, Nonce, Verifier, Subject, CSRF, Reference string
@@ -180,6 +181,10 @@ func (a *router) callback(w http.ResponseWriter, r *http.Request, s session) {
 		return
 	}
 	a.put(w, next)
+	if s.GitHubReturn && route.Ready {
+		http.Redirect(w, r, "/_arc/github", 303)
+		return
+	}
 	http.Redirect(w, r, "/", 303)
 }
 func (a *router) lookup(sub string) Route {
@@ -211,7 +216,7 @@ func (a *router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		switch path {
 		case "/_arc/login":
 			a.get(k, true)
-			s := session{State: random(), Nonce: random(), Verifier: oauth2.GenerateVerifier(), Until: time.Now().Add(5 * time.Minute)}
+			s := session{GitHubReturn: a.github && r.URL.RawQuery == "github=1", State: random(), Nonce: random(), Verifier: oauth2.GenerateVerifier(), Until: time.Now().Add(5 * time.Minute)}
 			a.put(w, s)
 			http.Redirect(w, r, a.oauth.AuthCodeURL(s.State, oidc.Nonce(s.Nonce), oauth2.S256ChallengeOption(s.Verifier)), 302)
 			return
@@ -247,7 +252,11 @@ func (a *router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if html && !info {
-			http.Redirect(w, r, "/_arc/login", 302)
+			login := "/_arc/login"
+			if github {
+				login += "?github=1"
+			}
+			http.Redirect(w, r, login, 302)
 		} else {
 			w.WriteHeader(401)
 		}

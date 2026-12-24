@@ -51,7 +51,7 @@ def poll(db, tls, writer=None):
     # Management only accepts directory identities. Branch access is independent.
     result = reconcile(db, owner, accounts, [], revision=time.time_ns(), complete=True)
     if writer is not None:
-        return writer.sync(db,result)
+        return writer.sync(db, result, {a.uid for a in accounts if a.profile and a.entitled and not a.suspended and not a.admin})
     return {"accounts":len(accounts), "reservations":len(result.bindings),
             "planned":len(result.steps), "blocked":len(result.blocked)}
 
