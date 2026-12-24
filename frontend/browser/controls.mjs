@@ -274,3 +274,69 @@ test('campaign picker retains the draft and limits selection to enrolled reposit
   assert.equal(await p.locator('#controls input[name=repository]').inputValue(), 'example/project')
   assert.equal(await objective.inputValue(), 'Preserve this draft')
 })
+
+test('two tabs revalidate rotated cookies without losing the active draft or following a different account', async (t) => {
+  const fixture = await serve()
+  t.after(fixture.close)
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const ctx = await browser.newContext()
+  const first = await ctx.newPage()
+  const second = await ctx.newPage()
+  let csrf = 'initial',
+    id = 'personal',
+    writes = 0
+  const reads = []
+  await ctx.route(fixture.url + '/', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({
+      response,
+      body: (await response.text()).replace('<html ', '<html data-routed '),
+    })
+  })
+  await ctx.route('**/_arc/session', (route) =>
+    route.fulfill({ json: { id, csrf, expires: new Date(Date.now() + 60000) } }),
+  )
+  await ctx.route('**/api*', (route) => {
+    const sent = route.request().headers()['x-arc-csrf']
+    if (route.request().frame().page() === first) reads.push(sent)
+    return sent === csrf ? route.continue() : route.fulfill({ status: 403 })
+  })
+  await ctx.route('**/_arc/logout', (route) => {
+    writes++
+    return route.fulfill({ status: 403 })
+  })
+  await first.goto(fixture.url)
+  await first.getByText('Log out · personal').waitFor()
+  await first.locator('#add').click()
+  const objective = first.locator('#editor textarea[name="objective"]')
+  await objective.fill('draft across tabs')
+  csrf = 'rotated'
+  await second.goto(fixture.url)
+  await second.getByText('Log out · personal').waitFor()
+  await first.bringToFront()
+  await first.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  await first.waitForResponse((r) => new URL(r.url()).pathname === '/api' && r.status() === 200, {
+    timeout: 12000,
+  })
+  assert.ok(reads.includes('rotated'))
+  assert.equal(await objective.inputValue(), 'draft across tabs')
+  await first.evaluate(() =>
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })),
+  )
+  await objective.waitFor()
+  assert.equal(await objective.inputValue(), 'draft across tabs')
+  csrf = 'rotated-again'
+  second.on('dialog', (d) => d.dismiss())
+  await second.bringToFront()
+  await second.getByText('Log out · personal').click()
+  await second.waitForTimeout(350)
+  assert.equal(writes, 1)
+  id = 'another'
+  csrf = 'other-account'
+  await first.bringToFront()
+  await first.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  await first.getByText('Sign in to ARC').waitFor({ timeout: 12000 })
+  assert.equal(await first.locator('#editor').count(), 0)
+  assert.equal(await first.getByText('View draft after signing in').count(), 0)
+})
