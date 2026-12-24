@@ -109,3 +109,26 @@ class Inventory(unittest.TestCase):
                        dict(accounts=[dict(row, subject="spoofed")]), dict(version=True)):
             with self.assertRaises(ValueError):
                 decode(json.dumps(dict(doc, **change)), 110)
+
+@unittest.skipUnless(__import__("shutil").which("helm"), "requires Helm and PyYAML")
+class Stacks(unittest.TestCase):
+    def test_render(self):
+        import json
+        from provisioner.stack import IMAGES, render
+        row = plan(ADMIN,[OWNER,A],[],[],complete=True).bindings[0]
+        pins = dict(release="b"*40, **{k:"registry.invalid/arc/"+v+"@sha256:"+"a"*64 for k,v in IMAGES.items()})
+        opts = dict(origin="https://demo.invalid",registry="registry.invalid",
+                    management="arc-management",peers=["10.0.0.1/32"])
+        stack = render(row,pins,**opts)
+        self.assertEqual(stack,render(row,pins,**opts))
+        self.assertEqual(len(stack.policies),9)
+        self.assertEqual(len(stack.namespaces),3)
+        raw = json.dumps(stack.workloads)
+        self.assertNotIn(row.uid,raw)
+        self.assertIn("ARC_PAIRING_REQUIRED",raw)
+        self.assertNotIn("gpu-batch",raw)
+        for change in [dict(privateIngress=True),dict(repositories={}),dict(release="main")]:
+            with self.assertRaises(ValueError):
+                render(row,dict(pins,**change),**opts)
+        with self.assertRaises(ValueError):
+            render(ADMIN, pins, **opts)
