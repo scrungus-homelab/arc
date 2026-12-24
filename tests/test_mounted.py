@@ -1,6 +1,7 @@
 import base64
 import json
 import os
+import subprocess
 import tempfile
 import unittest
 import uuid
@@ -156,6 +157,82 @@ class Cluster:
     def collect(self, row):
         data = self.results[row["manifest"]]
         return data + b"!" if self.corrupt else data
+
+
+class PodmanCluster(Cluster):
+    """Keep simulated Job delivery, but collect actual mounted evaluator output."""
+
+    def __init__(self, image):
+        super().__init__()
+        self.inputs = {}
+        self.headers = {}
+        info = json.loads(
+            subprocess.check_output(["podman", "image", "inspect", image])
+        )[0]
+        self.image_id = info["Id"]
+        self.reference = "registry.lab/arc/evaluator@" + info["Digest"]
+
+    def prepare(self, row, raw, files):
+        if row["role"] == "grade":
+            self.inputs[row["manifest"]] = (
+                transfer.packet(raw, files),
+                str(row["workspace"]),
+            )
+        return super().prepare(row, raw, files)
+
+    def observe(self, body, original):
+        key = body["metadata"]["annotations"]["arc.io/spec"]
+        if key not in self.inputs:
+            return super().observe(body, original)
+        assert original in (None, self.sent[key])
+        container = body["spec"]["template"]["spec"]["containers"][0]
+        assert container["image"] == self.reference
+        assert container["args"] == ["mounted-v1", key]
+        if key not in self.headers:
+            self.run_grade(key, container["args"])
+        return "completed", self.sent[key], self.headers[key]
+
+    def run_grade(self, key, args):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            inputs, outputs, log = root / "input", root / "output", root / "termination"
+            inputs.mkdir()
+            with patch.object(transfer, "ROOT", inputs):
+                transfer.prepare(*self.inputs[key], key)
+            # The unprivileged image user only writes inside this private directory.
+            outputs.mkdir()
+            outputs.chmod(0o777)
+            log.touch()
+            log.chmod(0o666)
+            subprocess.run(
+                [
+                    "podman",
+                    "run",
+                    "--rm",
+                    "--pull=never",
+                    "--network=none",
+                    "--read-only",
+                    "--cap-drop=ALL",
+                    "--security-opt=no-new-privileges",
+                    "--memory=128m",
+                    "--pids-limit=16",
+                    "--user=65532:65532",
+                    "-v",
+                    f"{inputs}:/input:ro,Z",
+                    "-v",
+                    f"{outputs}:/output:Z",
+                    "-v",
+                    f"{log}:/dev/termination-log:Z",
+                    self.image_id,
+                    *args,
+                ],
+                check=True,
+                timeout=30,
+            )
+            self.results[key] = ws.collect(outputs, {"result": mounted.MAX_OUTPUT})[
+                "result"
+            ]
+            self.headers[key] = json.loads(log.read_bytes())
 
 
 @unittest.skipUnless(
@@ -551,6 +628,14 @@ class Mounted(unittest.TestCase):
         import runpy
         from arc_lab.controller import storage, dispatch
 
+        image = os.getenv("ARC_TEST_EVALUATOR_IMAGE")
+        # Corrupt-receipt tests deliberately mutate the in-process grader's result.
+        if image and not (forge or bad_control):
+            self.runtime = self.jobs.live.agent = self.jobs.live.evaluator = (
+                PodmanCluster(image)
+            )
+            self.runtime.db = lambda: self.db
+            self.p["evaluator"] = self.runtime.reference
         grade = runpy.run_path(
             str(Path(__file__).resolve().parents[1] / "runner/native/grade-example.py")
         )["grade"]
@@ -768,6 +853,8 @@ class Mounted(unittest.TestCase):
             self.assertEqual(scalar("SELECT count(*) FROM arc_review"), 0)
             self.assertEqual(self.git("rev-parse", "arc/research"), self.tip)
             return
+        if image:
+            self.assertEqual(len(self.runtime.headers), 2)
         self.assertEqual(restarted, {4, 5, 9, "collected"})
         self.assertEqual(
             scalar("SELECT count(*) FROM arc_work WHERE state='finished'"), 5

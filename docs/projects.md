@@ -235,3 +235,21 @@ still require separate operator action.
 Adaptive operations use director version 4. Drain them before rollback.
 Rehearse the [mounted tests](../tests/test_mounted.py) with disposable
 PostgreSQL and run Linux isolation checks before enabling this experiment.
+
+### Rehearse adaptive grading locally
+
+On Linux, use rootless Podman and point libpq at a disposable PostgreSQL
+database where the test user can create and drop schemas. From the ARC root run
+
+```sh
+podman build -f runner/native/Containerfile.example -t localhost/arc-grade:trial .
+ARC_TEST_POSTGRES=1 ARC_TEST_EVALUATOR_IMAGE=localhost/arc-grade:trial \
+  python3 -m unittest discover -s tests -p test_mounted.py -k adaptive -v
+```
+
+The harness resolves the local image once, binds its digest to the fixture
+and runs by image ID with networking disabled. It checks the controller's
+sealed input, termination receipt and result across restarts. The two
+corruption tests use in-process grading to inject invalid results. Agent
+turns and Kubernetes Job delivery are simulated. Namespace admission and
+network isolation still need separate checks before deployment.
