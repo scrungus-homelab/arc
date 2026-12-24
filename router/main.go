@@ -206,6 +206,10 @@ func (a *router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		a.bridge(w, r, k, origin)
 		return
 	}
+	if origin != a.Origin && r.Method == "GET" && path == "/_arc/login" {
+		http.Redirect(w, r, a.Origin+"/_arc/login", 302)
+		return
+	}
 	if origin == a.Origin && r.Method == "GET" {
 		switch path {
 		case "/_arc/login":
@@ -221,7 +225,7 @@ func (a *router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	info := path == "/_arc/session" && r.Method == "GET"
 	logout := path == "/_arc/logout" && r.Method == "POST"
-	github := a.githubApp != "" && origin == a.Origin && r.Method == "GET" && r.URL.RawPath == "" && r.URL.RawQuery == "" && (path == "/_arc/github/status" || path == "/_arc/github")
+	github := a.githubApp != "" && r.Method == "GET" && r.URL.RawPath == "" && r.URL.RawQuery == "" && (path == "/_arc/github/status" || path == "/_arc/github")
 	if strings.HasPrefix(path, "/_arc") && !info && !logout && !github || path == "/health" || path == "/ready" {
 		http.NotFound(w, r)
 		return
@@ -290,8 +294,7 @@ func (a *router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		status := 409
 		if html {
 			if s.Reference != "" && path == "/" {
-				w.Header().Set("Content-Type", "text/html; charset=utf-8")
-				io.WriteString(w, `<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="15"><title>Setting up ARC</title><main><h1>Setting up your workspace</h1><p>ARC will open your dashboard when it is ready. This page checks every 15 seconds.</p><a href="/">Check again</a></main>`)
+				setupPage(w)
 				return
 			}
 			status = 200
@@ -312,7 +315,7 @@ func (a *router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if info {
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]any{"id": v.ID, "csrf": s.CSRF, "expires": s.Until, "github": a.githubApp != "" && origin == a.Origin, "githubApp": a.githubApp})
+		json.NewEncoder(w).Encode(map[string]any{"id": v.ID, "csrf": s.CSRF, "expires": s.Until, "github": a.githubApp != "", "githubApp": a.githubApp})
 		return
 	}
 	ctx, cancel := context.WithDeadline(r.Context(), s.Until)
@@ -388,6 +391,7 @@ func main() {
 	if slug := os.Getenv("ARC_GITHUB_APP"); slug != "" && len(slug) <= 100 && strings.Trim(slug, "abcdefghijklmnopqrstuvwxyz0123456789-") == "" {
 		a.githubApp = slug
 	}
+	a.isolated = os.Getenv("ARC_ISOLATED_ORIGINS") == "1"
 	a.startFleet(context.Background())
 	srv := http.Server{Addr: ":8080", Handler: a, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: time.Minute, ErrorLog: log.New(io.Discard, "", 0)}
 	log.Fatal(srv.ListenAndServe())

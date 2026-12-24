@@ -60,3 +60,13 @@ func TestOriginBridge(t *testing.T) {
 	call("", "/_arc/session", scoped, "", "", 403)
 	call("unknown", "/_arc/session", scoped, "", "", 400)
 }
+
+func TestSetupPage(t *testing.T) {
+	w := httptest.NewRecorder()
+	setupPage(w)
+	b := w.Body.String()
+	m := regexp.MustCompile(`<style nonce="([^"]+)"`).FindStringSubmatch(b)
+	if len(m) != 2 || !strings.Contains(w.Header().Get("Content-Security-Policy"), "'nonce-"+m[1]+"'") || !strings.Contains(b, `http-equiv="refresh" content="15"`) {
+		t.Fatal("missing protected setup page or refresh")
+	}
+}

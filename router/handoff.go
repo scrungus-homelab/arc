@@ -39,8 +39,10 @@ var transferForm = template.Must(template.New("bridge").Parse(`<!doctype html><m
 
 func bridgeForm(w http.ResponseWriter, to, proof string) {
 	nonce := random()
+	// A no-referrer form POST can send Origin: null. Send only the origin.
+	w.Header().Set("Referrer-Policy", "origin")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action "+to+"; script-src 'nonce-"+nonce+"'")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action "+strings.Split(to, "/_arc/")[0]+"; script-src 'nonce-"+nonce+"'")
 	_ = transferForm.Execute(w, struct{ To, Proof, Nonce string }{to, proof, nonce})
 }
 func bridgeProof(w http.ResponseWriter, r *http.Request) string {
@@ -101,8 +103,8 @@ func (a *router) bridge(w http.ResponseWriter, r *http.Request, k, origin string
 	if path == "/_arc/accept" && from == a.Origin && a.personal(origin) {
 		pending := a.get(k, true)
 		s := a.get("handoff:"+proof, true)
-		v := a.lookup(s.Subject)
-		if pending.Bridge != origin || pending.Subject != "" || pending.Nonce == "" || pending.Nonce != s.Nonce || s.Bridge != origin || !v.Ready || a.destination(v) != origin || !s.Until.After(time.Now()) {
+		v, epoch := a.binding(s.Subject)
+		if epoch != s.Epoch || pending.Bridge != origin || pending.Subject != "" || pending.Nonce == "" || pending.Nonce != s.Nonce || s.Bridge != origin || !v.Ready || a.destination(v) != origin || !s.Until.After(time.Now()) {
 			deny()
 			return
 		}
