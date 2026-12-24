@@ -372,6 +372,7 @@ func main() {
 	if e != nil {
 		log.Fatal("discovery failed")
 	}
+	a.startFleet(context.Background())
 	srv := http.Server{Addr: ":8080", Handler: a, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: time.Minute, ErrorLog: log.New(io.Discard, "", 0)}
 	log.Fatal(srv.ListenAndServe())
 }

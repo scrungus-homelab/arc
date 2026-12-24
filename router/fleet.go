@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -71,12 +72,28 @@ func (a *router) refresh(raw []byte, now time.Time) bool {
 	return ok
 }
 
-func (a *router) watch(file string) {
-	for {
+func (a *router) startFleet(ctx context.Context) {
+	file := os.Getenv("ARC_PERSONAL_ROUTES")
+	if file == "" {
+		return
+	}
+	read := func() {
 		raw, _ := os.ReadFile(file)
 		a.refresh(raw, time.Now())
-		time.Sleep(3 * time.Second)
 	}
+	read()
+	go func() {
+		ticker := time.NewTicker(3 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				read()
+			}
+		}
+	}()
 }
 
 func (a *router) binding(sub string) (Route, string) {

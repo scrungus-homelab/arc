@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"os"
 	"testing"
 	"time"
 )
@@ -15,6 +16,19 @@ func TestFleet(t *testing.T) {
 	id := "70000000-0000-0000-0000-000000000000"
 	key := fmt.Sprintf("u%x", sha256.Sum256([]byte(id)))[:20]
 	r := Route{key, id, "http://arc-controller.arc-" + key + "-controller.svc:8080", random(), true}
+	file := t.TempDir() + "/routes.json"
+	t.Setenv("ARC_PERSONAL_ROUTES", file)
+	raw, _ := json.Marshal(snapshot{time.Now().Unix() - 1, []Route{r}})
+	if err := os.WriteFile(file, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	ctxFleet, stop := context.WithCancel(context.Background())
+	defer stop()
+	initial := &router{Config: a.Config}
+	initial.startFleet(ctxFleet)
+	if initial.lookup(id) != r {
+		t.Fatal("mounted routes missing on startup")
+	}
 	at := time.Now()
 	load := func(n int, routes []Route) bool {
 		now := at.Add(time.Duration(n) * time.Second)
