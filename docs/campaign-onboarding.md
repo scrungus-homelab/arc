@@ -161,3 +161,11 @@ This does not amend budgets, waive unknowns, or authorize inference. Stop on any
 5. On ambiguity, pause and drain. Preserve the namespace, original Job and pod IDs, turn journal, database, source and Git refs. Do not replay a turn, infer a missing receipt, resubmit missing work, or reset a ref. Reconcile evidence before resuming. Roll back the image digest only with a compatible database and one active writer. Restore a backup in isolation first.
 
 Hand off the product and framework pins, key ID, policy digest, branch tips, preflight result, test receipts, approvals, unresolved items, backup location and rollback owner. Report what ran and what remains paused.
+
+## Repository selection in New campaign
+
+The picker lists campaign names with an enrolled repository and all three mounted Git files in this controller. Existing campaigns and their repositories are excluded. The controller checks registration again on submission. Synthetic rehearsals retain manual input.
+
+Create on GitHub opens a separate tab. For a new project, add an initial commit and prepare the reviewed project package before enrollment. If the operator sets ARC_GITHUB_APP_SLUG, Grant GitHub access opens the installation page. Select only the intended repositories. Return to the open draft after enrollment. The picker refreshes with the dashboard.
+
+App installation alone does not enroll a campaign. The existing operator enrollment and launch checks still apply. Never put the shared App key in a campaign or tenant. The management scope helper expects a verified account binding, a fresh installation lookup and an independent authorization check for the operation. It has no public endpoint. GitHub account verification and automated publication are pending.

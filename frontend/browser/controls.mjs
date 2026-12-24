@@ -219,3 +219,36 @@ test('routed contexts keep independent tokens and clear open edits', async (t) =
   await pages[1].getByText('name — unsaved', { exact: false }).waitFor()
   assert.equal(await pages[1].locator('form').count(), 0)
 })
+
+test('campaign picker retains the draft and limits selection to enrolled repositories', async (t) => {
+  const fixture = await serve()
+  t.after(fixture.close)
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const p = await browser.newPage()
+  p.setDefaultTimeout(6000)
+  const { api } = fixture.state
+  api.repositories = []
+  api.githubApp = 'example-code'
+  await p.goto(fixture.url)
+  await p.locator('#add').click()
+  const picker = p.locator('#repo-picker')
+  await picker.waitFor()
+  assert.equal(await picker.evaluate((s) => s.checkValidity()), false)
+  assert.equal(
+    await p.locator('#repo-connect').getAttribute('href'),
+    'https://github.com/apps/example-code/installations/new',
+  )
+  assert.equal(
+    await p.locator('#repo-setup a').last().getAttribute('href'),
+    'https://github.com/new',
+  )
+  const objective = p.locator('#controls textarea[name=objective]')
+  await objective.fill('Preserve this draft')
+  api.repositories = [{ name: 'demo', repository: 'example/project' }]
+  await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  await picker.selectOption('demo')
+  assert.equal(await p.locator('#controls input[name=name]').inputValue(), 'demo')
+  assert.equal(await p.locator('#controls input[name=repository]').inputValue(), 'example/project')
+  assert.equal(await objective.inputValue(), 'Preserve this draft')
+})

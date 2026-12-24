@@ -55,6 +55,8 @@ export interface Gpu {
 }
 export type Page = 'work' | 'audit'
 export interface Overview {
+  repositories?: { name: string; repository: string }[]
+  githubApp?: string | null
   campaigns: Campaign[]
   framework: string
   fixtures: boolean
