@@ -85,6 +85,10 @@ def policy(row):
 
 def admission(row):
     """Use the same policy and reservation threshold for scheduling and display."""
+    if row.get("github_project") and not registration(row["name"],row["repository"]):
+        issue = ("Add a first commit before running a trial." if not row["package"] else
+                 "Set up the evaluator and trial policy before running this campaign.")
+        return None, dict(remaining=remaining(row), required=None, issues=[issue], eligible=False)
     issues = []
     required = None
     try:

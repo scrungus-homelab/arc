@@ -27,6 +27,9 @@ CREATE TABLE IF NOT EXISTS arc_campaign (
     updated timestamptz NOT NULL DEFAULT now(),
     CHECK (desired <> 'running' OR approved IS NOT NULL)
 );
+ALTER TABLE arc_campaign ADD COLUMN IF NOT EXISTS github_project jsonb;
+CREATE UNIQUE INDEX IF NOT EXISTS arc_github_project_id ON arc_campaign ((github_project->>'id'))
+    WHERE github_project IS NOT NULL;
 -- Imported unknowns stay visible. A reviewed historical exception cannot
 -- apply to a later charge, which increments unknowns independently.
 ALTER TABLE arc_campaign ADD COLUMN IF NOT EXISTS waived_unknowns integer

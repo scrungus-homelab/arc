@@ -98,7 +98,8 @@ async function modelOptions(mode, current) {
 dialog.addEventListener('close', () => modelLoad?.abort())
 form.elements.mode.onchange = () => modelOptions(form.elements.mode.value)
 let inventory, projectTimer
-let connected = []
+let connected = [],
+  projectIds = {}
 async function refreshProjects() {
   if (!githubApp || !dialog.open || request?.action !== 'create') return
   inventory?.abort()
@@ -106,7 +107,7 @@ async function refreshProjects() {
   try {
     const response = await fetch('/_arc/github/status', { signal: load.signal, cache: 'no-store' })
     if (!response.ok) throw Error()
-    const { state, login, projects } = await response.json()
+    const { state, login, projects, ids } = await response.json()
     if (load !== inventory || !dialog.open || request?.action !== 'create') return
     const messages = {
       unmapped:
@@ -118,7 +119,10 @@ async function refreshProjects() {
     }
     const link = byId('repo-connect')
     link.hidden = state === 'unmapped'
-    connected = messages[state] ? [] : projects
+    projectIds = ids ?? {}
+    connected = messages[state]
+      ? []
+      : projects.filter((repo) => /^[1-9][0-9]*$/.test(projectIds[repo]))
     byId('repo-status').textContent =
       messages[state] ?? '@' + login + ' · ' + projects.length + ' connected'
   } catch {
@@ -132,6 +136,7 @@ dialog.addEventListener('close', () => {
   inventory?.abort()
   inventory = null
   connected = []
+  projectIds = {}
   clearInterval(projectTimer)
   byId('repo-status').textContent = ''
 })
@@ -159,38 +164,47 @@ function repositoryOptions() {
   const known = new Set(
     [...bindings, ...overview.campaigns].map((b) => b.repository?.toLowerCase()),
   )
-  const pending = connected.filter((repo) => !known.has(repo.toLowerCase()))
+  const personal = connected.filter((repo) => !known.has(repo.toLowerCase()))
   const choice = form.elements.repository.value.toLowerCase()
-  const signature = JSON.stringify([bindings, pending, connect.hidden])
+  const signature = JSON.stringify([bindings, personal, projectIds, connect.hidden])
   if (!picker.disabled && picker.dataset.bindings === signature) return
   picker.dataset.bindings = signature
   const options = bindings.map(({ name, repository }) => new Option(repository, name))
-  for (const repo of pending) options.push(new Option(repo + ' · Setup required', repo))
+  for (const repo of personal) options.push(new Option(repo, repo))
   picker.replaceChildren(
     new Option(options.length ? 'Choose a repository' : 'No available repositories', ''),
     ...options,
   )
   const previous =
     bindings.find((b) => b.repository.toLowerCase() === choice)?.name ??
-    pending.find((repo) => repo.toLowerCase() === choice)
-  picker.value = previous ?? (!choice && !bindings.length && pending.length === 1 ? pending[0] : '')
+    personal.find((repo) => repo.toLowerCase() === choice)
+  picker.value =
+    previous ?? (!choice && !bindings.length && personal.length === 1 ? personal[0] : '')
   picker.required = true
   picker.disabled = false
   form.elements.repository.parentElement.hidden = true
   form.elements.name.readOnly = true
   picker.onchange = () => {
     const selected = bindings.find((b) => b.name === picker.value)
-    const project = pending.find((repo) => repo === picker.value)
+    const project = personal.find((repo) => repo === picker.value)
     form.elements.repository.value = selected?.repository ?? project ?? ''
-    form.elements.name.value = selected?.name ?? ''
-    const help =
-      'Ask your ARC administrator to set up read access and review the project and evaluator before creating a campaign.'
-    picker.setCustomValidity(project ? help : '')
-    byId('repo-help').textContent =
-      project || (connect.hidden && !selected)
-        ? help
-        : selected
-          ? 'Ready for campaign setup.'
+    const slug = project
+      ?.split('/')[1]
+      .toLowerCase()
+      .replace(/[^a-z0-9-]+/g, '-')
+      .replace(/^(?![a-z])/, 'project-')
+      .slice(0, 63)
+    form.elements.name.readOnly = !project
+    if (!project || project.toLowerCase() !== choice || !form.elements.name.value)
+      form.elements.name.value = selected?.name ?? slug ?? ''
+    form.elements.package.disabled = Boolean(project)
+    form.elements.package.parentElement.hidden = Boolean(project)
+    byId('repo-help').textContent = project
+      ? 'ARC will use the default branch. Your campaign starts paused.'
+      : selected
+        ? 'Ready for campaign setup.'
+        : connect.hidden
+          ? 'Choose an available repository.'
           : 'On GitHub, choose Only select repositories. New selections can take about a minute to appear.'
   }
   picker.onchange()
@@ -318,6 +332,12 @@ form.onsubmit = async (event) => {
     )
       return
   }
+  const headers = { 'Content-Type': 'application/json', 'X-ARC-Control': '1' }
+  if (body.action === 'create' && !byId('repo-picker').disabled && form.elements.package.disabled) {
+    body.github_id = projectIds[body.repository]
+    headers['X-ARC-Project'] = body.repository
+    headers['X-ARC-Repository-ID'] = body.github_id
+  }
   const signature = JSON.stringify(body)
   if (request.signature !== signature) {
     request.signature = signature
@@ -328,7 +348,7 @@ form.onsubmit = async (event) => {
   try {
     const r = await fetch('/api', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-ARC-Control': '1' },
+      headers,
       body: JSON.stringify(body),
     })
     if (!r.ok) throw Error((await r.json()).error || 'Request denied')

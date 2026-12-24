@@ -73,6 +73,8 @@ def main():
     def load():
         return eligible(json.loads(Path("/fleet/source.json").read_text()), int(time.time()))
 
+    from .checkout import start
+    start(Path("/inventory"), load, create.app)
     while True:
         try:
             reconcile(db, load, create)

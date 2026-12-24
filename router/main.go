@@ -356,6 +356,17 @@ func (a *router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer func() { a.mu.Lock(); delete(a.active, key); delete(a.streams, key); a.mu.Unlock() }()
+	selection := ""
+	if r.Method == "POST" && path == "/api" && r.Header.Get("X-ARC-Project") != "" {
+		var err error
+		selection, err = verifyProject(ctx, "/inventory/selection.sock", s.Subject, v.ID, r.Header.Get("X-ARC-Project"), r.Header.Get("X-ARC-Repository-ID"))
+		if err != nil || a.lookup(s.Subject) != v {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(409)
+			io.WriteString(w, `{"error":"Could not verify GitHub access. Check the selected repositories and retry."}`)
+			return
+		}
+	}
 	target, _ := url.Parse(v.Target)
 	proxy := httputil.ReverseProxy{Transport: upstreamTransport, ErrorLog: log.New(io.Discard, "", 0),
 		Rewrite: func(p *httputil.ProxyRequest) {
@@ -368,6 +379,9 @@ func (a *router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			p.Out.Header.Set("X-ARC-Upstream", v.Secret)
+			if selection != "" {
+				p.Out.Header.Set("X-ARC-Verified-Project", selection)
+			}
 		},
 		ModifyResponse: func(res *http.Response) error {
 			for _, name := range []string{"Set-Cookie", "Clear-Site-Data", "Service-Worker-Allowed", "Refresh", "Cache-Control", "Content-Security-Policy", "Referrer-Policy"} {
@@ -429,6 +443,11 @@ func writeProjects(w http.ResponseWriter, raw []byte, subject string, now int64)
 		entry = json.RawMessage(`{"state":"unmapped","projects":[]}`)
 	}
 	w.Header().Set("Content-Type", "application/json")
-	w.Write(entry)
+	var public map[string]json.RawMessage
+	if json.Unmarshal(entry, &public) != nil {
+		return false
+	}
+	delete(public, "targets")
+	json.NewEncoder(w).Encode(public)
 	return true
 }

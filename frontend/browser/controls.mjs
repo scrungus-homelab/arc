@@ -232,12 +232,21 @@ test('routed contexts keep independent tokens and clear open edits', async (t) =
   await objective.fill('unsaved')
   const picker = pages[1].locator('#repo-picker')
   await pages[1].route('**/_arc/github/status', (route) =>
-    route.fulfill({ json: { state: 'ready', login: 'demo', projects: ['demo/private'] } }),
+    route.fulfill({
+      json: {
+        state: 'ready',
+        login: 'demo',
+        projects: ['demo/private'],
+        ids: { 'demo/private': '77' },
+      },
+    }),
   )
   await pages[1].evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
-  await pages[1].getByText(/Ask your ARC administrator/).waitFor()
+  await pages[1].getByText(/ARC will use the default branch/).waitFor()
   assert.equal(await picker.inputValue(), 'demo/private')
-  assert.equal(await picker.evaluate((s) => s.checkValidity()), false)
+  assert.equal(await picker.evaluate((s) => s.checkValidity()), true)
+  assert.equal(await pages[1].locator('input[name=name]').inputValue(), 'private')
+  assert.ok(await pages[1].locator('input[name=package]').isHidden())
   assert.equal(await objective.inputValue(), 'unsaved')
   fixture.state.api.repositories = [{ name: 'approved', repository: 'demo/private' }]
   await pages[1].evaluate(() => document.dispatchEvent(new Event('visibilitychange')))

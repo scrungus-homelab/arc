@@ -17,6 +17,7 @@ export interface Campaign {
   eligible?: boolean
   admission?: { remaining: number; required: number | null; issues: string[] }
   synthetic?: boolean
+  github_project?: { id: string; head: string } | null
   key_registered?: boolean
   history_counts?: Record<string, number>
   source_digest?: string
