@@ -248,6 +248,22 @@ test('routed contexts keep independent tokens and clear open edits', async (t) =
   assert.equal(await pages[1].locator('input[name=name]').inputValue(), 'private')
   assert.ok(await pages[1].locator('input[name=package]').isHidden())
   assert.equal(await objective.inputValue(), 'unsaved')
+  await pages[1].route('**/api*', (route) =>
+    route.request().method() === 'POST'
+      ? route.fulfill({ status: 409, json: { error: 'Retry selection' } })
+      : route.fallback(),
+  )
+  await pages[1].locator('#editor [name=reason]').fill('initial setup')
+  const posted = pages[1].waitForRequest(
+    (r) => r.method() === 'POST' && new URL(r.url()).pathname === '/api',
+  )
+  await pages[1].locator('#confirm').click()
+  const creation = await posted
+  assert.equal(creation.headers()['x-arc-project'], 'demo/private')
+  assert.equal(creation.headers()['x-arc-repository-id'], '77')
+  assert.equal(creation.postDataJSON().github_id, '77')
+  assert.equal(creation.postDataJSON().package, undefined)
+  await pages[1].getByText('Retry selection').waitFor()
   fixture.state.api.repositories = [{ name: 'approved', repository: 'demo/private' }]
   await pages[1].evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
   await pages[1].getByText('Ready for campaign setup.').waitFor()
