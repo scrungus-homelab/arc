@@ -16,7 +16,7 @@ from urllib.parse import parse_qs
 
 import psycopg
 
-from . import capacity, catalog, graph, live, recovery, topology
+from . import capacity, catalog, graph, live, pairing, recovery, topology
 from .control import Coordinator, campaigns, change
 from .repository import open_repository
 from .storage import connect, digest, encode, migrate
@@ -192,6 +192,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200 if ready else 503, {"ready": ready})
         if not self.allowed():
             return self.send(403, {})
+        if path == "/codex/status" and getattr(self.server, "pairing", None):
+            return self.send(*self.server.pairing.call(path, {}))
         if path == "/favicon.ico":
             return self.send(204, b"")
         if path in ("/", "/index.html") or path.startswith("/assets/"):
@@ -326,7 +328,7 @@ class Handler(BaseHTTPRequestHandler):
         if (
             not self.allowed()
             or self.path
-            not in ("/api", "/research", "/refresh", "/models", "/package-review")
+            not in ("/api", "/research", "/refresh", "/models", "/package-review", *pairing.ACTIONS)
             or self.headers.get_all("Origin")
             != [self.server.origin.split("://")[0] + "://" + self.headers["Host"]]
             or self.headers.get("Content-Type") != "application/json"
@@ -338,6 +340,10 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < size <= (262144 if self.path == "/research" else 8192):
                 return self.send(413, {})
             data = json.loads(self.rfile.read(size))
+            if self.path in pairing.ACTIONS:
+                if not getattr(self.server, "pairing", None):
+                    return self.send(404, {})
+                return self.send(*self.server.pairing.call(self.path, data))
             with connect() as db:
                 if self.path == "/package-review":
                     if self.server.fixtures:
@@ -403,9 +409,15 @@ def serve():
         migrate(db)
         from .jobs import Kubernetes
 
+        pairing_required = os.getenv("ARC_PAIRING_REQUIRED") == "1"
+        image = os.getenv("ARC_SUBSCRIPTION_IMAGE")
+        if pairing_required:
+            # No ephemeral transfer driver yet. Do not advertise or dispatch turns.
+            os.environ.pop("ARC_SUBSCRIPTION_IMAGE", None)
         scheduling = fixtures or bool(os.getenv("ARC_SUBSCRIPTION_IMAGE"))
         leader = Coordinator(db, release, Kubernetes() if scheduling else None)
         with ThreadingHTTPServer(("0.0.0.0", 8080), Handler) as server:
+            server.pairing = pairing.Pairing(None, image) if pairing_required else None
             server.origin = os.environ["ARC_ORIGIN"]
             server.release = release
             server.fixtures = fixtures
@@ -423,6 +435,8 @@ def serve():
             threading.Thread(target=server.serve_forever, daemon=True).start()
             try:
                 while not done.is_set():
+                    if server.pairing:
+                        server.pairing.tick()
                     if scheduling:
                         leader.tick()
                     else:

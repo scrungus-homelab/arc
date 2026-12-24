@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Connection from './Connection.svelte'
+  import { owner } from './session'
   import { request as fetch } from './session'
   import { onMount } from 'svelte'
   import Inspector from './Inspector.svelte'
@@ -99,6 +101,7 @@
 />
 <div class="dashboard">
   <Header {data} {stale} refresh={() => refresh()} create={() => edit('create')} />
+  {#if owner}<Connection />{/if}
   <main class="workspace">
     <section class="campaigns" aria-label="Campaigns">
       <div class="strip">

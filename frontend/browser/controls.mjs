@@ -182,6 +182,7 @@ test('routed contexts keep independent tokens and clear open edits', async (t) =
       assert.equal(route.request().headers()['x-arc-csrf'], id)
       return route.fulfill({ status: 204 })
     })
+    await page.route("**/codex/status", (route) => route.fulfill({json:{state:"disconnected",available:false}}))
     await page.goto(fixture.url)
     await page.getByText('Log out · ' + id).waitFor()
   }
