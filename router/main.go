@@ -194,6 +194,10 @@ func (a *router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	if supplied := r.Header.Get("X-ARC-CSRF"); supplied != "" && supplied != s.CSRF {
+		w.WriteHeader(403)
+		return
+	}
 	if r.Method != "GET" && r.Method != "HEAD" {
 		if r.Method != "POST" || len(r.Header.Values("Origin")) != 1 || r.Header.Get("Origin") != a.Origin || len(r.Header.Values("X-ARC-CSRF")) != 1 || r.Header.Get("X-ARC-CSRF") != s.CSRF {
 			w.WriteHeader(403)

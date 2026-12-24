@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { request as fetch } from './session'
   import { onMount } from 'svelte'
   import Inspector from './Inspector.svelte'
   import Topology from './Topology.svelte'

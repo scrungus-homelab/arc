@@ -3,6 +3,7 @@
 import ipaddress
 import json
 import os
+import hmac
 import re
 import signal
 import ssl
@@ -166,6 +167,13 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(payload)
 
     def allowed(self):
+        if os.getenv("ARC_ROUTED") == "1":
+            secret = os.getenv("ARC_UPSTREAM", "")
+            supplied = self.headers.get_all("X-ARC-Upstream") or []
+            if len(secret) < 32 or len(supplied) != 1 or not hmac.compare_digest(
+                supplied[0].encode(), secret.encode()
+            ):
+                return False
         if getattr(self.server, "health_only", False):
             return False
         host = self.headers.get_all("Host") or []
@@ -285,6 +293,8 @@ class Handler(BaseHTTPRequestHandler):
             if not file.resolve().is_relative_to(root.resolve()) or not file.is_file():
                 return self.send(404, {})
             payload = file.read_bytes()
+            if file.suffix == ".html" and os.getenv("ARC_ROUTED") == "1":
+                payload = payload.replace(b"<html ", b"<html data-routed ", 1)
         except OSError:
             return self.send(404, {})
         return self.send(
@@ -401,7 +411,7 @@ def serve():
             server.fixtures = fixtures
             server.tick = 0
             private = None
-            if os.environ.get("ARC_TAILNET_TLS") == "1":
+            if os.environ.get("ARC_TAILNET_TLS") == "1" and os.getenv("ARC_ROUTED") != "1":
                 server.health_only = True
                 private = PrivateHTTPS(("0.0.0.0", 8444), Handler)
                 private.reload_certificate()

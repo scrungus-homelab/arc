@@ -159,3 +159,37 @@ test('reviewed limit, start checks and package comparison', async (t) => {
   assert.equal(await budget.evaluate((el) => el.validity.rangeOverflow), true)
   assert.deepEqual(fixture.state.writes, [])
 })
+
+test('routed contexts keep independent tokens and clear open edits', async (t) => {
+  const fixture = await serve()
+  t.after(fixture.close)
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const pages = []
+  for (const id of ['first', 'second']) {
+    const page = await browser.newPage()
+    page.setDefaultTimeout(5000)
+    pages.push(page)
+    await page.route(fixture.url + '/', async (route) => {
+      const response = await route.fetch()
+      const body = (await response.text()).replace('<html ', '<html data-routed ')
+      await route.fulfill({ response, body })
+    })
+    await page.route('**/_arc/session', (route) =>
+      route.fulfill({ json: { id, csrf: id, expires: new Date(Date.now() + 60000) } }),
+    )
+    await page.route('**/_arc/logout', (route) => {
+      assert.equal(route.request().headers()['x-arc-csrf'], id)
+      return route.fulfill({ status: 204 })
+    })
+    await page.goto(fixture.url)
+    await page.getByText('Log out · ' + id).waitFor()
+  }
+  await pages[0].getByText('Log out · first').click()
+  await pages[0].getByText('Sign in to ARC').waitFor()
+  await pages[1].locator('#add').click()
+  await pages[1].locator('#editor input[name="name"]').fill('unsaved')
+  await pages[1].route('**/api*', (route) => route.fulfill({ status: 401 }))
+  await pages[1].getByText('Sign in to ARC').waitFor({ timeout: 20000 })
+  assert.equal(await pages[1].locator('#editor').count(), 0)
+})

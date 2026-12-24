@@ -38,6 +38,13 @@ class Endpoint(unittest.TestCase):
         finally:
             client.close()
 
+    @patch.dict(os.environ, ARC_ROUTED="1", ARC_UPSTREAM="a" * 32)
+    def test_routed(self):
+        for path in ["/", "/assets/main.js", "/api"]:
+            self.request(path, 403)
+            self.request(path, 403, **{"X-ARC-Upstream": "b" * 32})
+        self.request("/favicon.ico", 204, **{"X-ARC-Upstream": "a" * 32})
+
     def test_protection_and_parameters(self):
         with patch.object(self.server, "connect", side_effect=AssertionError):
             for path in ["/", "/assets/main-12345678.js", "/topology?campaign=a"]:

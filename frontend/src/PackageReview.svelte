@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { request as fetch } from './session'
   let { name, pin, repo, changed }: { name: string; pin: string; repo: string; changed: boolean } =
     $props()
   type Review = {

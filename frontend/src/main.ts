@@ -5,4 +5,7 @@ import '@fontsource/inter/latin-400.css'
 import './dashboard.css'
 import { mount } from 'svelte'
 import App from './App.svelte'
-mount(App, { target: document.getElementById('overview')! })
+import { initializeSession } from './session'
+initializeSession().then((ready) => {
+  if (ready) mount(App, { target: document.getElementById('overview')! })
+})

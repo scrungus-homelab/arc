@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { request as fetch, owner, logout } from './session'
   import type { Overview } from './types'
   import { utc, fmt } from './metrics'
   let {
@@ -43,6 +44,7 @@
 </script>
 
 <header class="mast">
+  {#if owner}<button onclick={logout}>Log out · {owner}</button>{/if}
   <h1><b>A</b> ARC <span>Autonomous Research Centre</span></h1>
   <div class="release">Release <span title={data?.framework}>{data?.framework || '—'}</span></div>
   <div class={{ health: true, ready: !stale && f?.controller_ready }} role="status">

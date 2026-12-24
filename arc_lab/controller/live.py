@@ -420,8 +420,8 @@ class Live:
     repository = staticmethod(open_repository)
 
     def __init__(self, tls):
-        self.agent = Runtime(tls, "arc-inference")
-        self.evaluator = Runtime(tls, "arc-evaluation")
+        self.agent = Runtime(tls, os.getenv("ARC_INFERENCE_NAMESPACE", "arc-inference"))
+        self.evaluator = Runtime(tls, os.getenv("ARC_EVALUATION_NAMESPACE", "arc-evaluation"))
         self.gpu = Runtime(tls, "gpu-batch")
 
     def snapshot(self, db, w, c):

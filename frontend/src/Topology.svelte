@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { request as fetch } from './session'
   import { onMount } from 'svelte'
   import { createRenderer } from './graphics/renderer'
   import type { Graph, Layout } from './layout'
