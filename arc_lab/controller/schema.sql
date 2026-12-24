@@ -283,7 +283,8 @@ FROM arc_work w WHERE t.operation=w.operation AND t.slot='subscription'
     AND t.requested_model IS NULL AND w.spec ? 'live';
 
 CREATE OR REPLACE VIEW arc_invocation AS
-SELECT w.campaign,t.operation,t.role,t.investigation,t.requested_model,t.effort,
+SELECT w.campaign,t.operation,CASE WHEN t.role='worker' AND w.spec->>'methodology'='analist'
+    THEN 'analist' ELSE t.role END AS role,t.investigation,t.requested_model,t.effort,
     t.state,t.updated,u.tokens,
     t.receipt->'input_tokens' AS input_tokens,t.receipt->'output_tokens' AS output_tokens,
     t.receipt->'cached_input_tokens' AS cached_input_tokens,
@@ -345,3 +346,47 @@ CREATE TABLE IF NOT EXISTS arc_mcp_call (
 ALTER TABLE arc_worker_output ADD COLUMN IF NOT EXISTS media_type text NOT NULL DEFAULT 'application/octet-stream';
 ALTER TABLE arc_mcp_call ADD COLUMN IF NOT EXISTS request_hash text;
 ALTER TABLE arc_mcp_call ADD COLUMN IF NOT EXISTS reference_ids bigint[] NOT NULL DEFAULT '{}';
+
+-- Opt-in adaptive measurements use a mounted grade workspace but no primary review.
+CREATE TABLE IF NOT EXISTS arc_method (
+    campaign text NOT NULL, id bigint PRIMARY KEY, digest text NOT NULL,
+    tier text NOT NULL DEFAULT 'experimental' CHECK(tier IN ('experimental','validated','suspended')),
+    revision bigint NOT NULL DEFAULT 0,
+    UNIQUE(campaign,digest), UNIQUE(campaign,id),
+    FOREIGN KEY(campaign,id) REFERENCES arc_node(campaign,id)
+);
+CREATE TABLE IF NOT EXISTS arc_measurement (
+    operation uuid PRIMARY KEY REFERENCES arc_work,
+    campaign text NOT NULL, approval bigint NOT NULL, investigation bigint NOT NULL,
+    method bigint NOT NULL, implementation bigint NOT NULL, proposal bigint NOT NULL,
+    request jsonb, job_uid text, result bigint,
+    UNIQUE(campaign,investigation),
+    FOREIGN KEY(campaign,investigation) REFERENCES arc_node(campaign,id),
+    FOREIGN KEY(campaign,implementation) REFERENCES arc_node(campaign,id),
+    FOREIGN KEY(campaign,proposal) REFERENCES arc_node(campaign,id),
+    FOREIGN KEY(campaign,method) REFERENCES arc_method(campaign,id),
+    FOREIGN KEY(campaign,result) REFERENCES arc_node(campaign,id)
+);
+CREATE TABLE IF NOT EXISTS arc_method_decision (
+    campaign text NOT NULL, id bigint PRIMARY KEY, method bigint NOT NULL,
+    revision bigint NOT NULL, action text NOT NULL CHECK(action IN ('promote','demote')),
+    binding text NOT NULL, measurement bigint NOT NULL,
+    status text NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','disputed','applied','stale')),
+    UNIQUE(campaign,id),
+    FOREIGN KEY(campaign,id) REFERENCES arc_node(campaign,id),
+    FOREIGN KEY(campaign,method) REFERENCES arc_method(campaign,id),
+    FOREIGN KEY(campaign,measurement) REFERENCES arc_node(campaign,id)
+);
+CREATE TABLE IF NOT EXISTS arc_method_vote (
+    campaign text NOT NULL, proposal bigint NOT NULL, report bigint NOT NULL,
+    voter text NOT NULL CHECK(voter IN ('analist','mastermind')),
+    decision text NOT NULL CHECK(decision IN ('approve','reject')), reason text NOT NULL,
+    PRIMARY KEY(proposal,voter),
+    FOREIGN KEY(campaign,proposal) REFERENCES arc_method_decision(campaign,id),
+    FOREIGN KEY(campaign,report) REFERENCES arc_node(campaign,id)
+);
+CREATE TABLE IF NOT EXISTS arc_method_task (
+    campaign text NOT NULL, investigation bigint PRIMARY KEY,
+    approval bigint NOT NULL, purpose text NOT NULL CHECK(purpose IN ('analist','replication')),
+    FOREIGN KEY(campaign,investigation) REFERENCES arc_node(campaign,id)
+);

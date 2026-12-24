@@ -6,13 +6,15 @@ def profiles(db, campaign):
     # Keep mixed profiles separate instead of crediting the final profile alone.
     return db.execute(
         """WITH outcomes AS (
-            SELECT operation, bool_or(status='passed') AS passed
-            FROM arc_node WHERE campaign=%s AND kind='evaluation' AND author='evaluator'
-              AND status IN ('passed','failed')
-            GROUP BY operation
+            SELECT coalesce((w.spec->>'nomination')::uuid,n.operation) AS operation,
+                   bool_or(n.status='passed') AS passed
+            FROM arc_node n JOIN arc_work w ON w.operation=n.operation AND w.campaign=n.campaign
+            WHERE n.campaign=%s AND n.kind='evaluation' AND n.author='evaluator'
+              AND n.status IN ('passed','failed')
+            GROUP BY 1
         ), attempts AS (
             SELECT a.*, o.passed, planner.tokens AS planning_tokens,
-                CASE WHEN a.role='worker' THEN investigation END AS direction,
+                CASE WHEN a.role IN ('worker','analist') THEN investigation END AS direction,
                 CASE WHEN a.role='mastermind' OR investigation IS NULL THEN a.operation END AS single
             FROM arc_invocation a LEFT JOIN outcomes o USING(operation)
             LEFT JOIN arc_usage planner ON planner.campaign=a.campaign
