@@ -41,7 +41,7 @@ For example, a worker investigating memory consumption might leave a CPU saturat
 2. **Reconcile.** Find existing claims about the same subject. Merge duplicate evidence, distinguish different conditions and surface genuine disagreement. A newer result does not automatically win.
 3. **Validate.** Check provenance, campaign ownership, evidence quality and scope. Require independent evidence for measured claims. Route unresolved conflicts to a focused investigation. Keep speculative interpretations labelled.
 4. **Publish.** ARC applies a structured, versioned change. Default recall supplies current claims applicable to the investigation, with citations and relevant caveats. Show disputed or stale claims separately as warnings or open questions.
-5. **Revisit.** Trigger review when a dependency changes, contrary evidence arrives or a review date passes. For example, suspending a method from [proposal 0001](0001-adaptive-evaluators.md) should flag claims that relied on it. Retain earlier revisions and explain corrections, supersession or withdrawal.
+5. **Revisit.** Trigger review when a dependency changes, contrary evidence arrives or a review date passes. For example, suspending a method from [proposal 0001](archive/0001-adaptive-evaluators.md) should flag claims that relied on it. Retain earlier revisions and explain corrections, supersession or withdrawal.
 
 In the sorting example, a failure on shuffled inputs narrows the claim to ordered inputs. A failure under the same conditions disputes it. If the only supporting evaluator is withdrawn, remove the claim from current recall until it is revalidated. None of these changes rewrites the original experiment or grants permission to publish code.
 
@@ -109,7 +109,7 @@ A first research question is whether a small CPU workload with a timing-dependen
 - **Authority and recovery.** Should PostgreSQL own canonical claim revisions with vaults as projections, or should the backend own the records? How do we recover from offline edits, partial writes, deletion or a lost vault? What independent backup and retention policy is required?
 - **Vault operation.** Who provisions, enrols, archives and restores per-campaign vaults? Check headless deployment support, Sync capacity, permissions, cost and isolation before choosing automation.
 - **Representation.** One note per claim or subject? Which fields, relationship types, schema versions and human-editable sections should every adapter preserve?
-- **Validation.** Which updates can ARC approve automatically? When is replication, methodologist review or human intervention necessary? How much investigation budget can revalidation consume?
+- **Validation.** Which updates can ARC approve automatically? When is replication, analist review or human intervention necessary? How much investigation budget can revalidation consume?
 - **Recall and sharing.** How should the director rank relevant claims within its context budget? If sharing is later enabled, should another campaign import a snapshot, reference a source or revalidate a proposed claim locally? Define consent, compatibility and revocation first.
 
 ## First testable slice
