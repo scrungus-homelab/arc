@@ -262,6 +262,14 @@ Verify that methodology assignments respect their budget and cannot reorder unre
 
 Test that a worker cannot vote, a failed turn has no vote, a restart between votes preserves the first decision and demotion requires both roles even after automatic suspension. Verify that either endorsement alone, a duplicated endorsement from one role, disagreement, stale evidence or failed checks prevent promotion. With both endorsements and passing checks, replay the decision and confirm exactly one promotion. Test that an unselected candidate consumes no primary grade, a repeated nomination cannot duplicate an active review and a changed base invalidates the prior pass. Run a separate review before enabling this milestone. Demonstrate an allowed supplemental check activating at a drained boundary without a human edit. Test a simultaneous stale promotion, attempted objective change, suspension during evaluation, protected data exhaustion, rollback and fresh grading. Verify that no pathway can convert a measurement-only GPU result into a pass. Rehearse with a synthetic campaign before any product opt-in.
 
+### Local validation on 2026-12-24
+
+The [mounted rehearsal](../docs/projects.md#rehearse-adaptive-grading-locally) exercised implementation `885a0d0` with PostgreSQL 16 and the Linux ARM64 example image `sha256:5b3812862c40502537076eda609e8fe5269eb3f096f004de91d9308e1be7a302`. All seven adaptive tests passed. The [tests](../tests/test_mounted.py) check one measurement charge after recovery, two votes, disagreement, pause, unknown dispatch, forged results and suspension on a failed control.
+
+In a separate 258-case run of the same image, indexed lookup returned zero errors and sorted-only lookup returned 254. As expected, both diagnostics reported measurements. The primary evaluator passed indexed lookup and failed sorted-only lookup. Only the passing nomination advanced the disposable research branch. Product main stayed unchanged.
+
+Linux socket denial passed for the evaluator and its child process. This rehearsal used scripted agent turns and simulated Kubernetes Job delivery. Target namespace admission, live scheduling, comparative campaign performance and mandatory supplemental checks remain unverified.
+
 ## Open questions and decision record
 
 ### Campaign improvement and possible ARC improvements
