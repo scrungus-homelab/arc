@@ -14,7 +14,7 @@ Workers often encounter useful evidence outside their assignment. Let other work
 
 ## Three levels of research information
 
-The [dashboard](../arc_lab/controller/index.html) currently calls the campaign's [research graph](../arc_lab/controller/graph.py) the knowledge graph. Its nodes include decisions, hypotheses, investigations, implementations and evaluator results. The [schema](../arc_lab/controller/schema.sql) scopes nodes and edges to a campaign.
+At the original baseline the [dashboard](https://github.com/scrungus-homelab/arc/blob/591157c3e93c/arc_lab/controller/index.html) called the campaign's [research graph](../arc_lab/controller/graph.py) the knowledge graph. Its nodes include decisions, hypotheses, investigations, implementations and evaluator results. The [schema](../arc_lab/controller/schema.sql) scopes nodes and edges to a campaign.
 
 | Proposed view | Question | Example |
 | --- | --- | --- |
@@ -89,7 +89,7 @@ A first research question is whether a small CPU workload with a timing-dependen
 - **Authority and recovery.** Should PostgreSQL own canonical claim revisions with vaults as projections, or should the backend own the records? How do we recover from offline edits, partial writes, deletion or a lost vault? What independent backup and retention policy is required?
 - **Vault operation.** Who provisions, enrols, archives and restores per-campaign vaults? Check headless deployment support, Sync capacity, permissions, cost and isolation before choosing automation.
 - **Representation.** One note per claim or subject? Which fields, relationship types, schema versions and human-editable sections should every adapter preserve?
-- **Validation.** Which updates can ARC approve automatically? When is replication, methodologist review or human intervention necessary? How much investigation budget can revalidation consume?
+- **Validation.** Which updates can ARC approve automatically? When is replication, analist review or human intervention necessary? How much investigation budget can revalidation consume?
 - **Recall and sharing.** How should the director rank relevant claims within its context budget? If sharing is later enabled, should another campaign import a snapshot, reference a source or revalidate a proposed claim locally? Define consent, compatibility and revocation first.
 
 ## First testable slice
