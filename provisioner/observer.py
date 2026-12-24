@@ -43,13 +43,15 @@ def fetch(host, port, tls):
         conn.close()
 
 
-def poll(db, tls):
+def poll(db, tls, writer=None):
     owner = Binding(**json.loads((tls/"owner.json").read_text()))
     accounts = fetch(os.environ["INVENTORY_HOST"], 9444, tls)
     if [a.uid for a in accounts if a.admin and a.entitled and not a.suspended] != [owner.uid]:
         raise ValueError("owner drift")
-    # No cluster observations or execution rights during shadow operation.
+    # Management only accepts directory identities. Branch access is independent.
     result = reconcile(db, owner, accounts, [], revision=time.time_ns(), complete=True)
+    if writer is not None:
+        return writer.sync(db,result)
     return {"accounts":len(accounts), "reservations":len(result.bindings),
             "planned":len(result.steps), "blocked":len(result.blocked)}
 
@@ -57,10 +59,14 @@ def poll(db, tls):
 def main():
     os.umask(0o077)
     db = sqlite3.connect("/state/registry.db")
+    writer = None
+    if os.environ.get("ARC_WRITE_STACKS") == "1":
+        from .writer import Writer
+        writer = Writer.start()
     last = None
     while True:
         try:
-            summary = poll(db, Path("/config"))
+            summary = poll(db, Path("/config"), writer)
             Path("/state/success").touch()
         except Exception as exc:
             summary = {"unavailable":type(exc).__name__}

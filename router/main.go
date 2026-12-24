@@ -32,6 +32,8 @@ type Config struct {
 	Routes                                             []Route
 }
 type session struct {
+	Epoch                                            string
+	Bridge                                           string
 	State, Nonce, Verifier, Subject, CSRF, Reference string
 	Until                                            time.Time
 }
@@ -39,6 +41,10 @@ type session struct {
 var upstreamTransport = &http.Transport{ResponseHeaderTimeout: 15 * time.Second, DisableCompression: true, IdleConnTimeout: time.Minute}
 
 type router struct {
+	dynamic         map[string]Route
+	epochs, streams map[string]string
+	last            int64
+	isolated        bool
 	Config
 	provider *oidc.Provider
 	oauth    oauth2.Config
@@ -135,7 +141,7 @@ func (a *router) callback(w http.ResponseWriter, r *http.Request, s session) {
 		user = user || g == a.Users
 		admin = admin || g == a.Admins
 	}
-	route := a.lookup(id.Subject)
+	route, epoch := a.binding(id.Subject)
 	if !user || admin != (route.ID == a.Admin) {
 		log.Print("ARC entitlement mismatch")
 		deny()
@@ -164,16 +170,19 @@ func (a *router) callback(w http.ResponseWriter, r *http.Request, s session) {
 			ref = ""
 		}
 	}
-	a.put(w, session{Subject: id.Subject, Reference: ref, CSRF: random(), Until: until})
+	next := session{Epoch: epoch, Subject: id.Subject, Reference: ref, CSRF: random(), Until: until}
+	if dest := a.destination(route); dest != a.Origin && route.Ready {
+		next.Bridge = dest
+		a.put(w, next)
+		http.Redirect(w, r, dest+"/_arc/begin", 303)
+		return
+	}
+	a.put(w, next)
 	http.Redirect(w, r, "/", 303)
 }
 func (a *router) lookup(sub string) Route {
-	for _, v := range a.Routes {
-		if v.Subject == sub {
-			return v
-		}
-	}
-	return Route{}
+	r, _ := a.binding(sub)
+	return r
 }
 func private(h http.Header) {
 	h.Set("Cache-Control", "private, no-store")
@@ -183,7 +192,8 @@ func private(h http.Header) {
 func (a *router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	private(w.Header())
 	path := r.URL.Path
-	if "https://"+r.Host != a.Origin || r.URL.IsAbs() || strings.HasPrefix(path, "//") || strings.Contains(path, "..") || r.Header.Get("Sec-Fetch-Dest") == "serviceworker" || r.Header.Get("Service-Worker") != "" {
+	origin := "https://" + r.Host
+	if (origin != a.Origin && !a.personal(origin)) || r.URL.IsAbs() || strings.HasPrefix(path, "//") || strings.Contains(path, "..") || r.Header.Get("Sec-Fetch-Dest") == "serviceworker" || r.Header.Get("Service-Worker") != "" {
 		w.WriteHeader(400)
 		return
 	}
@@ -191,7 +201,11 @@ func (a *router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if c, e := r.Cookie(cookie); e == nil {
 		k = c.Value
 	}
-	if r.Method == "GET" {
+	if path == "/_arc/begin" || path == "/_arc/issue" || path == "/_arc/accept" {
+		a.bridge(w, r, k, origin)
+		return
+	}
+	if origin == a.Origin && r.Method == "GET" {
 		switch path {
 		case "/_arc/login":
 			a.get(k, true)
@@ -212,7 +226,19 @@ func (a *router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	s := a.get(k, false)
 	html := r.Method == "GET" && strings.Contains(r.Header.Get("Accept"), "text/html")
+	if s.Reference != "" && origin == a.Origin && r.Method == "GET" && path == "/" && a.lookup(s.Subject).Ready {
+		http.Redirect(w, r, "/_arc/login", 302)
+		return
+	}
+	if s.Subject != "" && (s.Bridge != "" || a.destination(a.lookup(s.Subject)) != origin) {
+		w.WriteHeader(403)
+		return
+	}
 	if s.Subject == "" {
+		if html && !info && origin != a.Origin {
+			http.Redirect(w, r, a.Origin+"/_arc/login", 302)
+			return
+		}
 		if html && !info {
 			http.Redirect(w, r, "/_arc/login", 302)
 		} else {
@@ -227,7 +253,7 @@ func (a *router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method != "GET" && r.Method != "HEAD" {
 		single := func(name, want string) bool { return len(r.Header.Values(name)) == 1 && r.Header.Get(name) == want }
 		control := single("Content-Type", "application/json") && single("X-ARC-Control", "1")
-		if r.Method != "POST" || !single("Origin", a.Origin) || !single("X-ARC-CSRF", s.CSRF) || (!logout && !control) {
+		if r.Method != "POST" || !single("Origin", origin) || !single("X-ARC-CSRF", s.CSRF) || (!logout && !control) {
 			w.WriteHeader(403)
 			return
 		}
@@ -249,7 +275,11 @@ func (a *router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(204)
 		return
 	}
-	v := a.lookup(s.Subject)
+	v, epoch := a.binding(s.Subject)
+	if epoch != s.Epoch {
+		w.WriteHeader(401)
+		return
+	}
 	if !v.Ready {
 		if info {
 			w.WriteHeader(401)
@@ -257,6 +287,11 @@ func (a *router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		status := 409
 		if html {
+			if s.Reference != "" && path == "/" {
+				w.Header().Set("Content-Type", "text/html; charset=utf-8")
+				io.WriteString(w, `<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="15"><title>Setting up ARC</title><main><h1>Setting up your workspace</h1><p>ARC will open your dashboard when it is ready. This page checks every 15 seconds.</p><a href="/">Check again</a></main>`)
+				return
+			}
 			status = 200
 		}
 		http.Error(w, strings.TrimSpace("Deployment pending "+s.Reference), status)
@@ -272,7 +307,12 @@ func (a *router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	key := k + "." + random()
 	a.mu.Lock()
 	_, valid, _ := a.store.Find(k)
+	valid = valid && a.epochs[s.Subject] == s.Epoch
 	if valid {
+		if a.streams == nil {
+			a.streams = map[string]string{}
+		}
+		a.streams[key] = s.Subject
 		a.active[key] = cancel
 	}
 	a.mu.Unlock()
@@ -280,7 +320,7 @@ func (a *router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(401)
 		return
 	}
-	defer func() { a.mu.Lock(); delete(a.active, key); a.mu.Unlock() }()
+	defer func() { a.mu.Lock(); delete(a.active, key); delete(a.streams, key); a.mu.Unlock() }()
 	target, _ := url.Parse(v.Target)
 	proxy := httputil.ReverseProxy{Transport: upstreamTransport, ErrorLog: log.New(io.Discard, "", 0),
 		Rewrite: func(p *httputil.ProxyRequest) {
@@ -297,6 +337,11 @@ func (a *router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		ModifyResponse: func(res *http.Response) error {
 			for _, name := range []string{"Set-Cookie", "Clear-Site-Data", "Service-Worker-Allowed", "Refresh", "Cache-Control", "Content-Security-Policy", "Referrer-Policy"} {
 				res.Header.Del(name)
+			}
+			for h := range res.Header {
+				if strings.HasPrefix(strings.ToLower(h), "access-control-") {
+					res.Header.Del(h)
+				}
 			}
 			res.Trailer = nil
 			if loc := res.Header.Get("Location"); loc != "" && (!strings.HasPrefix(loc, "/") || strings.HasPrefix(loc, "//") || strings.Contains(loc, "\\")) {

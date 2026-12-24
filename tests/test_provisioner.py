@@ -157,3 +157,62 @@ class Certificates(unittest.TestCase):
                 self.assertEqual(kid.value.key_identifier,issuer.value.digest)
                 authorities.add(kid.value.key_identifier)
         self.assertEqual(len(authorities),2)
+
+class WriterTests(unittest.TestCase):
+    def test_redelivery_suspension_and_conflict(self):
+        import base64
+        import json
+        try:
+            from provisioner.writer import Writer, Fernet
+        except ModuleNotFoundError as error:
+            if error.name == "cryptography":
+                self.skipTest("install requirements-provisioner.txt")
+            raise
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        stored = {}
+        routes = []
+        fail = True
+
+        def api(method, path, data=None):
+            nonlocal fail
+            if method == "POST":
+                if len(stored) == 2 and fail:
+                    fail = False
+                    raise RuntimeError("interrupted")
+                key = path+"/"+data["metadata"]["name"]
+                self.assertNotIn(key,stored)
+                stored[key] = data
+                return data
+            if method == "GET":
+                if path.endswith("/deployments/arc-controller"):
+                    return dict(metadata=dict(generation=1),
+                                status=dict(observedGeneration=1,updatedReplicas=1,readyReplicas=1))
+                return stored.get(path)
+            self.assertEqual(method,"PATCH")
+            self.assertEqual(path,"/api/v1/namespaces/arc-router/secrets/arc-personal-routes")
+            routes[:] = json.loads(base64.b64decode(data["data"]["routes.json"]))["Routes"]
+
+        key = Fernet.generate_key()
+        writer = Writer(Fernet(key),api)
+        result = plan(ADMIN,[OWNER,A],[],[],complete=True)
+        writer.sync(db,result)
+        self.assertEqual(len(stored),2)
+        self.assertEqual(routes,[])
+        writer = Writer(Fernet(key),api)
+        writer.sync(db,result)
+        self.assertEqual(len(stored),5)
+        self.assertEqual(routes[0]["Subject"],A.uid)
+        self.assertNotIn(routes[0]["Secret"].encode(),db.execute("SELECT sealed FROM envelopes").fetchone()[0])
+        first = routes.copy()
+        deactivated = plan(ADMIN,[OWNER],result.bindings,[],complete=True)
+        writer.sync(db,deactivated)
+        self.assertEqual(routes,[])
+        self.assertEqual(writer.parameters()[0]["mode"],"suspended")
+        writer.sync(db,result)
+        self.assertEqual(first,routes)
+        next(iter(stored.values()))["data"]={}
+        writer.sync(db,result)
+        self.assertEqual(routes,[])
+        writer.sync(db,plan(ADMIN,[OWNER],[],[],complete=True))
+        self.assertEqual(writer.parameters(),[])

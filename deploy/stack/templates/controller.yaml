@@ -21,7 +21,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata: {name: arc-controller, namespace: {{ .Release.Namespace }}}
 spec:
-  replicas: 1
+  replicas: {{ ternary 0 1 (and .Values.automated (eq .Values.mode "suspended")) }}
   strategy: {type: Recreate}
   selector:
     matchLabels: {app: arc-controller}

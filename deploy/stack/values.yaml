@@ -40,3 +40,5 @@ deviceLogin: false
 registry: ""
 origin: ""
 managementNamespace: arc-management
+automated: false
+mode: running

@@ -1,0 +1,75 @@
+{{- if .Values.writeStacks }}
+{{- if or (ne .Release.Namespace "arc-management") (not .Values.observerImage) }}{{ fail "dedicated management deployment required" }}{{ end }}
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: arc-stack-writer, annotations: {argocd.argoproj.io/sync-wave: "-1"}}
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: Service
+metadata: {name: arc-generator}
+spec:
+  selector: {app: arc-provisioner}
+  ports: [{port: 8081, targetPort: 8081}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: arc-route-publisher, namespace: arc-router}
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: [arc-personal-routes]
+    verbs: [patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: arc-route-publisher, namespace: arc-router}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: arc-route-publisher}
+subjects: [{kind: ServiceAccount, name: arc-stack-writer, namespace: arc-management}]
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: arc-writer
+  annotations: {argocd.argoproj.io/sync-wave: "-2"}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        resources: ["secrets"]
+        operations: ["CREATE","UPDATE"]
+  matchConditions:
+    - name: writer
+      expression: "request.userInfo.username == 'system:serviceaccount:arc-management:arc-stack-writer'"
+  validations:
+    - expression: >-
+        !has(object.metadata.ownerReferences) && !has(object.metadata.finalizers) &&
+        (!has(object.metadata.annotations) || object.metadata.annotations.all(k, k=='arc.io/expires')) &&
+        (!has(object.metadata.labels) || size(object.metadata.labels)==0)
+      message: Unexpected metadata
+    - expression: >-
+        request.operation=='UPDATE' ?
+        (request.namespace=='arc-router' && object.metadata.name=='arc-personal-routes' &&
+         object.type=='Opaque' && size(object.data)==1 && 'routes.json' in object.data) :
+        (request.namespace.matches('^arc-u[a-f0-9]{19}-(controller|inference|evaluation)$') &&
+         has(object.immutable) && object.immutable &&
+         ((object.type=='Opaque' && object.metadata.name=='arc-upstream' &&
+           request.namespace.endsWith('-controller') && size(object.data)==1 && 'secret' in object.data) ||
+          (object.type=='kubernetes.io/tls' && size(object.data)==3 &&
+           ['tls.crt','tls.key','ca.crt'].all(k,k in object.data) &&
+           ((request.namespace.endsWith('-controller') && object.metadata.name=='arc-scheduler-tls') ||
+            (request.namespace.endsWith('-inference') && object.metadata.name in ['arc-transfer-tls','arc-pairing-tls']) ||
+            (request.namespace.endsWith('-evaluation') && object.metadata.name=='arc-transfer-tls')))))
+      message: Only immutable personal credentials and the personal route projection are writable
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: arc-writer
+  annotations: {argocd.argoproj.io/sync-wave: "-2"}
+spec:
+  policyName: arc-writer
+  validationActions: [Deny]
+{{- end }}

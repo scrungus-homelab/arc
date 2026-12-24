@@ -7,3 +7,5 @@ controllerNamespaces: []
 registry: ""
 observerImage: ""
 accountsNamespace: ""
+writeStacks: false
+apiPeers: []
