@@ -1,4 +1,4 @@
-import { request as fetch } from './session'
+import { githubLink, request as fetch } from './session'
 import { effectiveLimit } from './metrics'
 import './operations.css'
 
@@ -103,7 +103,11 @@ function repositoryOptions() {
   if (panel.hidden) return
   const connect = byId('repo-connect')
   connect.hidden = !/^[a-z0-9][a-z0-9-]{0,99}$/.test(overview.githubApp ?? '')
-  if (!connect.hidden)
+  if (githubLink) {
+    connect.hidden = false
+    connect.textContent = 'Connect GitHub ↗'
+    connect.href = '/_arc/github'
+  } else if (!connect.hidden)
     connect.href = 'https://github.com/apps/' + overview.githubApp + '/installations/new'
   const picker = byId('repo-picker')
   const bindings = overview.repositories

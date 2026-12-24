@@ -92,3 +92,24 @@ with ThreadingHTTPServer(("127.0.0.1",0),server.Handler) as http:
 	send(srv.URL, "/codex/connect", true, 202)
 	send(srv.URL, "/codex/connect", true, 409)
 }
+
+func TestGitHubBoundary(t *testing.T) {
+	a := &router{github: true, Config: Config{Origin: "https://demo.test"}, store: memstore.New(), active: map[string]context.CancelFunc{}}
+	for _, tc := range []struct {
+		method, path string
+		code         int
+	}{
+		{"GET", "/_arc/github/status", 401}, {"GET", "/_arc/github/connect", 403},
+		{"GET", "/_arc/github/callback?code=x", 401}, {"POST", "/_arc/github", 404},
+		{"GET", "/_arc/github/unlisted", 404}, {"GET", "/_arc/github%2fstatus", 403},
+	} {
+		req := httptest.NewRequest(tc.method, tc.path, nil)
+		req.Host = "demo.test"
+		req.Header.Set("X-ARC-Subject", "forged")
+		w := httptest.NewRecorder()
+		a.ServeHTTP(w, req)
+		if w.Code != tc.code {
+			t.Fatalf("%s: %d", tc.path, w.Code)
+		}
+	}
+}

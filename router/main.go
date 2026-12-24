@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
@@ -45,6 +46,7 @@ type router struct {
 	epochs, streams map[string]string
 	last            int64
 	isolated        bool
+	github          bool
 	Config
 	provider *oidc.Provider
 	oauth    oauth2.Config
@@ -220,7 +222,12 @@ func (a *router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	info := path == "/_arc/session" && r.Method == "GET"
 	logout := path == "/_arc/logout" && r.Method == "POST"
-	if strings.HasPrefix(path, "/_arc") && !info && !logout || path == "/health" || path == "/ready" {
+	github := a.github && origin == a.Origin && r.Method == "GET" && (path == "/_arc/github" || path == "/_arc/github/status" || path == "/_arc/github/connect" || path == "/_arc/github/callback")
+	if github && (r.URL.RawPath != "" || r.ContentLength != 0 || len(r.TransferEncoding) > 0 || len(r.URL.RawQuery) > 4096 || (path == "/_arc/github/connect" && r.Header.Get("Sec-Fetch-Site") != "same-origin")) {
+		w.WriteHeader(403)
+		return
+	}
+	if strings.HasPrefix(path, "/_arc") && !info && !logout && !github || path == "/health" || path == "/ready" {
 		http.NotFound(w, r)
 		return
 	}
@@ -276,7 +283,7 @@ func (a *router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v, epoch := a.binding(s.Subject)
-	if epoch != s.Epoch {
+	if epoch != s.Epoch || github && !v.Ready {
 		w.WriteHeader(401)
 		return
 	}
@@ -299,7 +306,7 @@ func (a *router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if info {
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]any{"id": v.ID, "csrf": s.CSRF, "expires": s.Until})
+		json.NewEncoder(w).Encode(map[string]any{"id": v.ID, "csrf": s.CSRF, "expires": s.Until, "github": a.github && origin == a.Origin})
 		return
 	}
 	ctx, cancel := context.WithDeadline(r.Context(), s.Until)
@@ -322,11 +329,21 @@ func (a *router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	defer func() { a.mu.Lock(); delete(a.active, key); delete(a.streams, key); a.mu.Unlock() }()
 	target, _ := url.Parse(v.Target)
+	if github {
+		target, _ = url.Parse("http://127.0.0.1:8181")
+	}
 	proxy := httputil.ReverseProxy{Transport: upstreamTransport, ErrorLog: log.New(io.Discard, "", 0),
 		Rewrite: func(p *httputil.ProxyRequest) {
 			p.SetURL(target)
 			p.Out.Host = r.Host
 			p.Out.Header = http.Header{}
+			if github {
+				sessionID := sha256.Sum256([]byte(k))
+				p.Out.Header.Set("X-ARC-Session", base64.RawURLEncoding.EncodeToString(sessionID[:]))
+				p.Out.Header.Set("X-ARC-Subject", s.Subject)
+				p.Out.URL.RawQuery = r.URL.RawQuery
+				return
+			}
 			for _, name := range []string{"Accept", "Content-Type", "Origin", "X-ARC-Control", "Range"} {
 				for _, value := range r.Header.Values(name) {
 					p.Out.Header.Add(name, value)
@@ -344,6 +361,9 @@ func (a *router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			res.Trailer = nil
+			if github && path == "/_arc/github/connect" && strings.HasPrefix(res.Header.Get("Location"), "https://github.com/login/oauth/authorize?") {
+				return nil
+			}
 			if loc := res.Header.Get("Location"); loc != "" && (!strings.HasPrefix(loc, "/") || strings.HasPrefix(loc, "//") || strings.Contains(loc, "\\")) {
 				return http.ErrNotSupported
 			}
@@ -372,6 +392,7 @@ func main() {
 	if e != nil {
 		log.Fatal("discovery failed")
 	}
+	a.github = os.Getenv("ARC_GITHUB_LINK") == "1"
 	a.startFleet(context.Background())
 	srv := http.Server{Addr: ":8080", Handler: a, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: time.Minute, ErrorLog: log.New(io.Discard, "", 0)}
 	log.Fatal(srv.ListenAndServe())
