@@ -45,6 +45,26 @@ For example, a worker investigating memory consumption might leave a CPU saturat
 
 In the sorting example, a failure on shuffled inputs narrows the claim to ordered inputs. A failure under the same conditions disputes it. If the only supporting evaluator is withdrawn, remove the claim from current recall until it is revalidated. None of these changes rewrites the original experiment or grants permission to publish code.
 
+## Knowledge and observation tools for MCP
+
+[0004](archive/0004-agent-directed-context.md) supplies the registry and authenticated turn. This proposal owns the following proposed contracts for both roles. Bind every lookup to the turn's campaign and read scope. Apply visibility rules before ranking, counting or paginating. Return stable IDs and bounded pages with opaque continuation cursors. Register each family only when its source exists.
+
+| Proposed call | Result and limits |
+| --- | --- |
+| `knowledge.search(query, filters?, cursor?)` | Return matching claim IDs, short excerpts, applicability, status and revision. Separate disputed or stale matches from current answers. |
+| `knowledge.read(id, revision?)` | Return a permitted claim with conditions, evidence links, review triggers and any superseding revision. Label historical reads. |
+| `knowledge.propose_update(subject, claim, conditions, evidence_ids, reason, request_id, target_id?, expected_revision?)` | Submit a new claim or correction to validation. Require the current revision for corrections. Return a proposal ID and disposition. Repeating the same request returns its original outcome. Reject changed payloads under that ID. |
+| `observations.search(query, filters?, cursor?)` | Search allowlisted events by investigation, revision or source. Return observation IDs, step numbers and permitted snippets with provenance. |
+| `observations.inspect(id, before?, after?)` | Return a bounded window of permitted neighbouring events in the same run. Mark missing or expired context. Never execute a replay or expose a raw transcript. |
+
+### Working memory and growth limits
+
+Use the existing campaign summary and investigation records for unfinished work. For example, “repeat on shuffled input” belongs on the investigation. A supported conclusion about which inputs invalidate a result belongs here. No end-of-turn memory dump or automatic conversion of summaries into claims.
+
+Do not expose a second `notes.*` API to agents. If a backend offers `notes.list`, `notes.read` or `notes.write`, keep those operations inside the adapter. Listing notes alone cannot establish scope or relevance. Only the validated publication step may write a current claim. Reuse claim IDs for corrections, attach duplicate evidence once and retain superseded revisions outside default results.
+
+Bound observation capture by event size, per-run count and campaign retention. At a limit, record a gap and stop capturing excess events. Preserve evidence receipts separately. Limit the number and combined size of claims included in a briefing and retrieve details on demand. Choose initial limits with synthetic workloads.
+
 ## Backend contract and first adapter
 
 ARC owns claim identity, scope, validation, retrieval policy and the audit trail. A backend stores and retrieves knowledge within an authorised campaign. Products can supply domain-specific evidence requirements. Infrastructure provisions storage, access and replication.
@@ -96,6 +116,8 @@ A first research question is whether a small CPU workload with a timing-dependen
 
 Use two synthetic investigations and a small fixture of ordered tool events. No replay engine is required. Start with a disposable in-memory adapter and a temporary Markdown directory. Run the same contract tests against both before connecting to a real vault.
 
+- [ ] Run both roles through search → read → propose correction. Reject stale revisions and direct note writes. Repeated identical proposals produce one effect and repeated handovers produce no claims.
+- [ ] Exceed capture and briefing limits. Check bounded responses, explicit gaps and intact evidence references.
 - [ ] Worker A omits the ordered-input observation from its report. Worker B and the director find it through recall, inspect neighbouring steps and cite it in a follow-up. Searching creates no curated claim.
 - [ ] A protected marker never appears in results, counts or playback. An expired trace returns an explicit gap. Playing back the timeline executes no commands.
 - [ ] Two synthetic campaigns use the same subject. Neither can read, link to or update the other's claims.
