@@ -182,10 +182,31 @@ test('routed contexts keep independent tokens and clear open edits', async (t) =
       assert.equal(route.request().headers()['x-arc-csrf'], id)
       return route.fulfill({ status: 204 })
     })
-    await page.route("**/codex/status", (route) => route.fulfill({json:{state:"disconnected",available:false}}))
+    await page.route('**/codex/*', (route) => {
+      const req = route.request()
+      const action = new URL(req.url()).pathname.split('/').pop()
+      assert.equal(req.headers()['x-arc-csrf'], id)
+      if (action === 'status')
+        return route.fulfill({ json: { state: 'disconnected', available: id === 'first' } })
+      assert.equal(req.method(), 'POST')
+      if (action === 'connect') return route.fulfill({ status: 202, json: { handle: 'opaque' } })
+      assert.deepEqual(req.postDataJSON(), { handle: 'opaque' })
+      return route.fulfill({
+        json:
+          action === 'progress'
+            ? { state: 'connecting', url: 'https://example.invalid/', code: 'DEMO-0000' }
+            : { state: 'disconnected' },
+      })
+    })
     await page.goto(fixture.url)
     await page.getByText('Log out · ' + id).waitFor()
   }
+  assert.ok(await pages[1].getByText('Connect Codex').isDisabled())
+  await pages[0].getByText('Connect Codex').click()
+  await pages[0].getByText('DEMO-0000').waitFor()
+  await pages[0].getByText('Cancel login').click()
+  await pages[0].getByText('Connect Codex').waitFor()
+  assert.equal(await pages[0].getByText('DEMO-0000').count(), 0)
   await pages[0].getByText('Log out · first').click()
   await pages[0].getByText('Sign in to ARC').waitFor()
   await pages[1].locator('#add').click()

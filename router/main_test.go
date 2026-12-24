@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -22,7 +23,7 @@ func TestIsolation(t *testing.T) {
 	var issuer string
 	var mu sync.Mutex
 	codes := map[string]url.Values{}
-	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	provider := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		out := json.NewEncoder(w)
 		switch r.URL.Path {
@@ -38,6 +39,11 @@ func TestIsolation(t *testing.T) {
 			mu.Unlock()
 			http.Redirect(w, r, q.Get("redirect_uri")+"?state="+q.Get("state")+"&code="+code, 302)
 		case "/token":
+			id, secret, ok := r.BasicAuth()
+			if !ok || id != "arc" || secret != "secret" {
+				w.WriteHeader(401)
+				return
+			}
 			code := r.FormValue("code")
 			mu.Lock()
 			q := codes[code]
@@ -54,14 +60,26 @@ func TestIsolation(t *testing.T) {
 			switch sub {
 			case "owner", "fake":
 				groups = append(groups, "admins")
+			case "renamed":
+				sub = "alice"
 			case "removed":
+				sub = "alice"
+
 				groups = nil
+			case "wrong-issuer":
+				q.Set("bad", "true")
+			case "nonce":
+				q.Set("nonce", "invalid")
 			case "wrong":
 				aud = "wrong"
 			case "old":
 				exp -= 700
 			}
-			b, _ := json.Marshal(map[string]any{"aud": aud, "iss": issuer, "sub": sub, "nonce": q.Get("nonce"), "exp": exp, "iat": time.Now().Unix(), "lab_access": groups})
+			iss := issuer
+			if q.Has("bad") {
+				iss += "/other"
+			}
+			b, _ := json.Marshal(map[string]any{"aud": aud, "iss": iss, "sub": sub, "nonce": q.Get("nonce"), "exp": exp, "iat": time.Now().Unix(), "lab_access": groups})
 			sig, _ := signer.Sign(b)
 			token, _ := sig.CompactSerialize()
 			out.Encode(map[string]any{"access_token": "opaque", "token_type": "Bearer", "expires_in": 600, "id_token": token})
@@ -69,6 +87,9 @@ func TestIsolation(t *testing.T) {
 	}))
 	defer provider.Close()
 	issuer = provider.URL
+	original := http.DefaultClient
+	http.DefaultClient = provider.Client()
+	defer func() { http.DefaultClient = original }()
 	closed := make(chan bool, 1)
 	backend := func(name string) *httptest.Server {
 		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -98,14 +119,16 @@ func TestIsolation(t *testing.T) {
 	}
 	srv := httptest.NewServer(a)
 	defer srv.Close()
-	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }, Timeout: 5 * time.Second}
+	client := &http.Client{Transport: provider.Client().Transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }, Timeout: 5 * time.Second}
 	call := func(path, k, csrf string, status int) *http.Response {
 		method := "GET"
 		if csrf != "" {
 			method = "POST"
 		}
-		req, _ := http.NewRequest(method, srv.URL+path, nil)
+		req, _ := http.NewRequest(method, srv.URL+path, strings.NewReader("{}"))
 		req.Host = "demo.test"
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-ARC-Control", "1")
 		req.AddCookie(&http.Cookie{Name: cookie, Value: k})
 		req.Header.Set("Origin", a.Origin)
 		req.Header.Set("X-ARC-CSRF", csrf)
@@ -139,10 +162,13 @@ func TestIsolation(t *testing.T) {
 		}
 		return resp.Cookies()[0].Value
 	}
-	for _, bad := range []string{"fake", "removed", "wrong", "old"} {
+	for _, bad := range []string{"fake", "removed", "wrong", "old", "nonce", "wrong-issuer"} {
 		login(bad, 403)
 	}
 	call("/api", login("changed", 303), "", 409).Body.Close()
+	call("/api", "", "", 401).Body.Close()
+	call("/_arc/unknown", "", "", 404).Body.Close()
+	call("/ready", "", "", 404).Body.Close()
 	x, y := login("owner", 303), login("alice", 303)
 	token := func(k string) string {
 		resp := call("/_arc/session", k, "", 200)
@@ -177,6 +203,20 @@ func TestIsolation(t *testing.T) {
 		t.Fatal("stream open")
 	}
 	call("/api", x, "", 401).Body.Close()
+	renamed := login("renamed", 303)
+	call("/api", renamed, "", 200).Body.Close()
+	short := a.get(renamed, false)
+	short.Until = time.Now().Add(200 * time.Millisecond)
+	data, _ := json.Marshal(short)
+	a.store.Commit(renamed, data, short.Until)
+	expiredStream := call("/stream", renamed, "", 200)
+	defer expiredStream.Body.Close()
+	select {
+	case <-closed:
+	case <-time.After(2 * time.Second):
+		t.Fatal("expired stream open")
+	}
+	call("/api", renamed, "", 401).Body.Close()
 	two.Close()
 	call("/api", y, ty, 503).Body.Close()
 	s := a.get(y, false)
@@ -184,5 +224,15 @@ func TestIsolation(t *testing.T) {
 	b, _ := json.Marshal(s)
 	a.store.Commit(y, b, s.Until)
 	call("/api", y, "", 401).Body.Close()
+	login("removed", 403)
+	first := call("/_arc/login", "", "", 302)
+	red, err := client.Get(first.Header.Get("Location") + "&person=alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	loc, _ := red.Location()
+	first.Body.Close()
+	red.Body.Close()
 	provider.Close()
+	call(loc.RequestURI(), first.Cookies()[0].Value, "", 403).Body.Close()
 }

@@ -20,3 +20,5 @@ Run `python3 -m unittest discover -s tests -v`. Tests cover three synthetic brie
 - The mocked remote API runs in the controller trust domain; this is not validation of remote TLS, remote cancellation, physical power control or exclusive GPU metering. Arbitrary operator shell templates, infrastructure mutation and external targeting are unavailable.
 - The confirmed subscription login is separate from live inference. A blanket no-tools guarantee or an independently reviewed equivalent is needed for the installed CLI; per-feature flags alone are insufficient evidence. No live agent or GPU run was performed.
 - The Apple-silicon Linux VM and an actual preloaded container image were not available for a positive deployment test. Linux CPU tests ran on x86-64. No benchmark claim about project or a target GPU follows from the smoke results.
+
+For isolated routed deployments, see the [router and offline integration tests](router/README.md).

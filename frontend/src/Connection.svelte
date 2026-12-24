@@ -57,7 +57,8 @@
 
 {#if status}
   <section aria-label="Codex connection">
-    Codex · {status} {reason}
+    Codex · {status}
+    {reason}
     {#if code}
       <a href={url} target="_blank" rel="noreferrer">Open device login</a>
       <code>{code}</code>

@@ -32,9 +32,12 @@ type Config struct {
 	Routes                                             []Route
 }
 type session struct {
-	State, Nonce, Verifier, Subject, CSRF string
-	Until                                 time.Time
+	State, Nonce, Verifier, Subject, CSRF, Reference string
+	Until                                            time.Time
 }
+
+var upstreamTransport = &http.Transport{ResponseHeaderTimeout: 15 * time.Second, DisableCompression: true, IdleConnTimeout: time.Minute}
+
 type router struct {
 	Config
 	provider *oidc.Provider
@@ -54,7 +57,26 @@ func newRouter(ctx context.Context, c Config) (*router, error) {
 	if e != nil {
 		return nil, e
 	}
-	return &router{Config: c, provider: p, oauth: oauth2.Config{ClientID: "arc", ClientSecret: c.ClientSecret, Endpoint: p.Endpoint(), Scopes: []string{"openid"}, RedirectURL: c.Origin + "/_arc/callback"}, store: memstore.New(), active: map[string]context.CancelFunc{}}, nil
+	endpoint := p.Endpoint()
+	endpoint.AuthStyle = oauth2.AuthStyleInHeader
+	if strings.HasPrefix(c.Issuer, "https://") {
+		var metadata struct {
+			Keys string `json:"jwks_uri"`
+		}
+		if p.Claims(&metadata) != nil {
+			return nil, http.ErrNotSupported
+		}
+		for _, u := range []string{metadata.Keys, endpoint.AuthURL, endpoint.TokenURL} {
+			if !strings.HasPrefix(u, "https://") {
+				return nil, http.ErrNotSupported
+			}
+		}
+	}
+	return &router{
+		Config: c, provider: p, store: memstore.New(), active: map[string]context.CancelFunc{},
+		oauth: oauth2.Config{ClientID: "arc", ClientSecret: c.ClientSecret, Endpoint: endpoint,
+			Scopes: []string{"openid"}, RedirectURL: c.Origin + "/_arc/callback"},
+	}, nil
 }
 func (a *router) put(w http.ResponseWriter, s session) {
 	k := random()
@@ -81,9 +103,9 @@ func (a *router) get(k string, consume bool) (s session) {
 	return
 }
 func (a *router) callback(w http.ResponseWriter, r *http.Request, s session) {
-	q := r.URL.Query()
+	q, err := url.ParseQuery(r.URL.RawQuery)
 	deny := func() { http.Error(w, "Sign-in denied", 403) }
-	if s.State == "" || len(q["state"]) != 1 || q.Get("state") != s.State || len(q["code"]) != 1 || q.Get("code") == "" || q.Has("error") || (q.Has("iss") && q.Get("iss") != a.Issuer) {
+	if err != nil || s.State == "" || len(q["state"]) != 1 || q.Get("state") != s.State || len(q["code"]) != 1 || q.Get("code") == "" || q.Has("error") || (q.Has("iss") && (len(q["iss"]) != 1 || q.Get("iss") != a.Issuer)) {
 		deny()
 		return
 	}
@@ -96,7 +118,7 @@ func (a *router) callback(w http.ResponseWriter, r *http.Request, s session) {
 	}
 	raw, _ := t.Extra("id_token").(string)
 	id, e := a.provider.Verifier(&oidc.Config{ClientID: "arc"}).Verify(ctx, raw)
-	if e != nil || id.Subject == "" || id.Nonce != s.Nonce || len(id.Audience) != 1 {
+	if e != nil || strings.TrimSpace(id.Subject) == "" || id.Nonce != s.Nonce || len(id.Audience) != 1 {
 		deny()
 		return
 	}
@@ -129,16 +151,20 @@ func (a *router) callback(w http.ResponseWriter, r *http.Request, s session) {
 		deny()
 		return
 	}
+	ref := ""
 	if route.ID == "" {
-		ref := random()
+		ref = random()
 		f, e := os.OpenFile("/enrollment/pending", os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
 		if e == nil {
-			json.NewEncoder(f).Encode([]string{ref, a.Issuer, id.Subject})
+			e = json.NewEncoder(f).Encode([]string{ref, a.Issuer, id.Subject})
 			f.Close()
-			w.Header().Set("X-ARC-Reference", ref)
+		}
+		if e != nil {
+			log.Print("Enrollment reference unavailable")
+			ref = ""
 		}
 	}
-	a.put(w, session{Subject: id.Subject, CSRF: random(), Until: until})
+	a.put(w, session{Subject: id.Subject, Reference: ref, CSRF: random(), Until: until})
 	http.Redirect(w, r, "/", 303)
 }
 func (a *router) lookup(sub string) Route {
@@ -151,13 +177,13 @@ func (a *router) lookup(sub string) Route {
 }
 func private(h http.Header) {
 	h.Set("Cache-Control", "private, no-store")
-	h.Set("Content-Security-Policy", "worker-src 'none'; frame-ancestors 'none'")
+	h.Set("Content-Security-Policy", "default-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'")
 	h.Set("Referrer-Policy", "no-referrer")
 }
 func (a *router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	private(w.Header())
 	path := r.URL.Path
-	if "https://"+r.Host != a.Origin || r.URL.IsAbs() || strings.HasPrefix(path, "//") || strings.Contains(path, "..") || r.Header.Get("Sec-Fetch-Dest") == "serviceworker" {
+	if "https://"+r.Host != a.Origin || r.URL.IsAbs() || strings.HasPrefix(path, "//") || strings.Contains(path, "..") || r.Header.Get("Sec-Fetch-Dest") == "serviceworker" || r.Header.Get("Service-Worker") != "" {
 		w.WriteHeader(400)
 		return
 	}
@@ -199,8 +225,20 @@ func (a *router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method != "GET" && r.Method != "HEAD" {
-		if r.Method != "POST" || len(r.Header.Values("Origin")) != 1 || r.Header.Get("Origin") != a.Origin || len(r.Header.Values("X-ARC-CSRF")) != 1 || r.Header.Get("X-ARC-CSRF") != s.CSRF {
+		single := func(name, want string) bool { return len(r.Header.Values(name)) == 1 && r.Header.Get(name) == want }
+		control := single("Content-Type", "application/json") && single("X-ARC-Control", "1")
+		if r.Method != "POST" || !single("Origin", a.Origin) || !single("X-ARC-CSRF", s.CSRF) || (!logout && !control) {
 			w.WriteHeader(403)
+			return
+		}
+	}
+	if !logout && r.Method == "POST" {
+		limit := int64(8192)
+		if path == "/research" {
+			limit = 262144
+		}
+		if r.ContentLength <= 0 || r.ContentLength > limit {
+			w.WriteHeader(413)
 			return
 		}
 	}
@@ -213,11 +251,15 @@ func (a *router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	v := a.lookup(s.Subject)
 	if !v.Ready {
+		if info {
+			w.WriteHeader(401)
+			return
+		}
 		status := 409
 		if html {
 			status = 200
 		}
-		http.Error(w, "Deployment pending", status)
+		http.Error(w, strings.TrimSpace("Deployment pending "+s.Reference), status)
 		return
 	}
 	if info {
@@ -240,7 +282,7 @@ func (a *router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	defer func() { a.mu.Lock(); delete(a.active, key); a.mu.Unlock() }()
 	target, _ := url.Parse(v.Target)
-	proxy := httputil.ReverseProxy{ErrorLog: log.New(io.Discard, "", 0),
+	proxy := httputil.ReverseProxy{Transport: upstreamTransport, ErrorLog: log.New(io.Discard, "", 0),
 		Rewrite: func(p *httputil.ProxyRequest) {
 			p.SetURL(target)
 			p.Out.Host = r.Host
@@ -256,6 +298,7 @@ func (a *router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			for _, name := range []string{"Set-Cookie", "Clear-Site-Data", "Service-Worker-Allowed", "Refresh", "Cache-Control", "Content-Security-Policy", "Referrer-Policy"} {
 				res.Header.Del(name)
 			}
+			res.Trailer = nil
 			if loc := res.Header.Get("Location"); loc != "" && (!strings.HasPrefix(loc, "/") || strings.HasPrefix(loc, "//") || strings.Contains(loc, "\\")) {
 				return http.ErrNotSupported
 			}
@@ -270,9 +313,7 @@ func main() {
 	if e != nil {
 		log.Fatal("missing configuration")
 	}
-	d := json.NewDecoder(f)
-	d.DisallowUnknownFields()
-	if d.Decode(&c) != nil || d.Decode(&struct{}{}) != io.EOF || !valid(c) {
+	if !decode(f, &c) {
 		log.Fatal("invalid configuration")
 	}
 	pem, _ := os.ReadFile("/config/ca.pem")
