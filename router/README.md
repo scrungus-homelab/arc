@@ -58,20 +58,31 @@ tab for manual copying after fresh same-owner verification. Logout discards it.
 No actions are replayed.
 A restart ends router sessions independently of running work.
 
-## Pairing boundary
+## Device login
 
-ARC_PAIRING_REQUIRED=1 currently disables subscription scheduling and exposes
-a disconnected read-only state. Leave it off on existing connected deployments.
-There is no live driver. The Job builder and mocked driver demonstrate the
-contract only. Existing transfer supports prepare and collect on workspace
-volumes. It cannot transport device challenges without persistence, and the
-current runtime and admission policy intentionally reject login-v1.
+Personal controllers with `ARC_PAIRING_REQUIRED=1` always disable campaign dispatch.
+The separate `ARC_DEVICE_LOGIN=1` switch enables setup only on routed instances.
+Leave it unset until infrastructure and identity checks pass.
 
-Before enabling this path, specify a bounded authenticated in-memory channel
-bound to one Job UID, attempt and namespace. Verify the pinned binary's stdio
-start and completion shapes and login ID correlation. Keep the profile lock
-shared with dispatch, reap orphan Jobs on restart, prove termination before
-unlocking, and run subscription.inspect in a fresh runtime. Verify cancellation,
-local logout after drain, expiry and absence of codes in logs and storage.
-Local detection does not prove refresh or provider access. Those require
-separate authorized checks. Never use a paid turn as an implicit probe.
+Each operation gets a new, tokenless subscription Job. The controller checks its
+pinned spec, namespace, owner reference, Job UID and Pod UID before opening a
+single TLS 1.3 connection on 8443. Use an independent CA per deployment, client
+SAN arc-scheduler and server SAN arc-pairing. The server reads its identity
+from a read-only projection. The start exchange binds mode, operation digest,
+namespace and both UIDs before the profile is opened. Only the opaque progress
+handle held by the initiating page can retrieve the challenge. No general RPC
+or file transfer is accepted.
+
+The launcher takes the same exclusive profile lock as subscription turns. A
+matching device completion and local credential check are required before
+the controller can acknowledge the login. A second probe Job checks the saved
+profile. A disconnected stream aborts the launcher. On restart the controller
+waits for outstanding Jobs to terminate, bounded by their deadlines. A durable
+incomplete marker blocks use of ambiguous credentials. Clear an interrupted
+login explicitly before trying again. Clearing runs local logout against the
+dedicated profile and does not revoke the provider account.
+
+Exercise with `python3 -B -m unittest discover -s tests -p test_pairing.py`
+in the controller test environment with OpenSSL. These tests use synthetic
+provider messages. Local session detection proves neither provider access nor
+renewal. Verify both separately before considering campaign dispatch.

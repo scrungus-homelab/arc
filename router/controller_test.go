@@ -39,10 +39,12 @@ from http.server import ThreadingHTTPServer
 from unittest.mock import Mock
 from arc_lab.controller import pairing,server
 driver = Mock()
-driver.probe.return_value = False
+driver.run.return_value = False
 with ThreadingHTTPServer(("127.0.0.1",0),server.Handler) as http:
     http.origin="https://demo.test"
     http.pairing=pairing.Pairing(driver,"registry.lab/arc/subscription@sha256:"+"f"*64)
+    worker = http.pairing.worker
+    if worker: worker.join(1)
     print(http.server_port)
     http.serve_forever()
 `)

@@ -412,12 +412,12 @@ def serve():
         pairing_required = os.getenv("ARC_PAIRING_REQUIRED") == "1"
         image = os.getenv("ARC_SUBSCRIPTION_IMAGE")
         if pairing_required:
-            # No ephemeral transfer driver yet. Do not advertise or dispatch turns.
+            # Pairing is independent of campaign admission. Never start personal dispatch here.
             os.environ.pop("ARC_SUBSCRIPTION_IMAGE", None)
         scheduling = fixtures or bool(os.getenv("ARC_SUBSCRIPTION_IMAGE"))
         leader = Coordinator(db, release, Kubernetes() if scheduling else None)
         with ThreadingHTTPServer(("0.0.0.0", 8080), Handler) as server:
-            server.pairing = pairing.Pairing(None, image) if pairing_required else None
+            server.pairing = pairing.configured(image) if pairing_required else None
             server.origin = os.environ["ARC_ORIGIN"]
             server.release = release
             server.fixtures = fixtures
@@ -451,6 +451,8 @@ def serve():
                         private.tick = server.tick
                     done.wait(2)
             finally:
+                if server.pairing:
+                    server.pairing.close()
                 server.shutdown()
                 if private:
                     private.shutdown()

@@ -6,7 +6,7 @@
   let available = $state(false)
   let code = $state('')
   let url = $state('')
-  let handle = ''
+  let handle = $state('')
   let timer: ReturnType<typeof setTimeout>
   let busy = $state(false)
   let closed = false
@@ -35,9 +35,18 @@
       code = result.code ?? ''
       url = result.url ?? ''
       handle = result.handle ?? handle
-      if (handle && ['connecting', 'pending'].includes(status)) {
+      if (
+        ['checking', 'disconnecting', 'cancelling'].includes(status) ||
+        (status === 'connecting' && !handle)
+      ) {
+        handle = ''
+        timer = setTimeout(() => run('status'), 2000)
+      } else if (handle && ['connecting', 'pending'].includes(status)) {
         timer = setTimeout(() => run('progress'), 2000)
-      } else handle = ''
+      } else {
+        handle = ''
+        if (action === 'progress') available = true
+      }
     } catch {
       handle = code = url = ''
       status = 'error'
@@ -63,11 +72,16 @@
       <a href={url} target="_blank" rel="noreferrer">Open device login</a>
       <code>{code}</code>
     {/if}
-    {#if status === 'connected'}
+    {#if status === 'error'}
+      <button disabled={busy} onclick={() => run('status')}>Check status</button>
+      <button disabled={!available || busy} onclick={() => run('disconnect')}>
+        Clear incomplete login
+      </button>
+    {:else if status === 'connected'}
       <button disabled={busy} onclick={() => run('disconnect')}>Disconnect Codex</button>
-    {:else if status === 'connecting' || status === 'pending'}
+    {:else if handle && (status === 'connecting' || status === 'pending')}
       <button disabled={busy} onclick={() => run('cancel')}>Cancel login</button>
-    {:else}
+    {:else if status === 'disconnected'}
       <button disabled={!available || busy} onclick={() => run('connect')}>Connect Codex</button>
     {/if}
   </section>

@@ -124,7 +124,7 @@ def run(key, *, catalog=False):
     root.mkdir(mode=0o700, exist_ok=True)
     with (root / "lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        if (root / "pending").exists():
+        if (root / "pending").exists() or (root / "pairing-incomplete").exists():
             return "blocked"
         status = subscription.inspect(session.CLI, session.PROFILE)
         if status == "login_required":

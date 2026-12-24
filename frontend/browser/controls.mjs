@@ -195,7 +195,7 @@ test('routed contexts keep independent tokens and clear open edits', async (t) =
         json:
           action === 'progress'
             ? { state: 'connecting', url: 'https://example.invalid/', code: 'DEMO-0000' }
-            : { state: 'disconnected' },
+            : { state: 'cancelling' },
       })
     })
     await page.goto(fixture.url)

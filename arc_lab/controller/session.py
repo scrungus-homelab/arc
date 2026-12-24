@@ -627,6 +627,8 @@ def execute(spec, *, mounted_key=None):
                 pending.unlink()
                 sync_directory(root)
             return saved
+        if (root / "pairing-incomplete").exists():
+            raise RuntimeError("unfinished device login")
         if pending.exists():
             raise RuntimeError("unresolved subscription usage")
         try:
