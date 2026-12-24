@@ -19,6 +19,7 @@ def migrate(db):
             """SELECT 1 FROM arc_work WHERE spec ? 'live'
                 AND (spec->>'director_version' IS DISTINCT FROM
                     (CASE WHEN spec ? 'promotion' THEN '3'
+                          WHEN (spec->'live') ? 'knowledge' THEN '5'
                           WHEN (spec->'live') ? 'evolution' THEN '4'
                           WHEN (spec->'live') ? 'seed_batches' THEN '2' ELSE '1' END)
                     OR (NOT (spec ? 'promotion') AND spec->>'coordination' IS DISTINCT FROM 'mcp-v1'))

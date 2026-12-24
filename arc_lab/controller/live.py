@@ -10,7 +10,7 @@ from pathlib import Path
 from psycopg.types.json import Jsonb
 
 from ..role_profiles import selection
-from . import batches, dispatch, evolution, graph, resources
+from . import batches, dispatch, evolution, graph, knowledge, resources
 from .live_jobs import Runtime, template
 from .repository import BRANCH, open_repository, validate_changes
 from .storage import digest, encode, store
@@ -78,6 +78,7 @@ def policy(row):
             raise ValueError("GPU isolation has not been enabled")
     batches.validate(p)
     evolution.validate(p)
+    knowledge.validate(p)
     for role in ("mastermind", "worker"):
         selection(role, p["model"], effort(p, role))
     return dict(p, image=image)
@@ -232,6 +233,26 @@ def packet(spec, role, plan=None):
                     " This is a methodology replication. Report findings and attach outputs only. "
                     "Changes to source will be ignored."
                 )
+    if "knowledge" in p:
+        if spec.get("methodology") == "analist":
+            data["instruction"] += (
+                " Act as the analist. Review challenges and scoped claims via knowledge.read "
+                "and knowledge.review. Precommit findings with knowledge.plan_validation. "
+                "Commission replications via methodology.commission. Submit a report only."
+            )
+        elif role == "mastermind":
+            data["instruction"] += (
+                " Check knowledge.search with queue=review. Commission analist reviews "
+                "via methodology.commission targeting the claim ID."
+            )
+        elif spec.get("methodology"):
+            data["instruction"] += " Report replication results only."
+        data["instruction"] += (
+            " Use knowledge.search and observations.search for scoped evidence. Leads are "
+            "unverified. Challenge unsupported conclusions with knowledge.challenge. "
+            "Cite the exact revision, use only applicable current findings as established "
+            "premises, and propose updates with exploration evidence IDs."
+        )
     if plan:
         data["plan"] = plan
     return dict(
@@ -300,7 +321,10 @@ def assign(db, w, c):
             (c["name"], plan["id"]),
         ).fetchone()
         if task:
-            if "evolution" not in spec["live"] or task["approval"] != spec["revision"]:
+            if (
+                not {"knowledge", "evolution"} & spec["live"].keys()
+                or task["approval"] != spec["revision"]
+            ):
                 db.execute(
                     "UPDATE arc_frontier SET status='exhausted',revision=revision+1 WHERE operation=%s",
                     (w["operation"],),
@@ -310,7 +334,7 @@ def assign(db, w, c):
                 )
             spec["methodology"] = task["purpose"]
     spec["plan"] = plan
-    spec["context"] = graph.context(db, c["name"], plan["id"])
+    spec["context"] = knowledge.context(db, c["name"], spec, plan["id"])
     parents = list(plan["metadata"].get("combine", []))
     if plan["metadata"].get("lineage"):
         parents.append(plan["metadata"]["lineage"])
@@ -494,7 +518,8 @@ class Live:
                 snap["package_changed"],
             ),
         )
-        return dict(w["spec"], snapshot=snap, context=graph.context(db, c["name"]))
+        spec = dict(w["spec"], snapshot=snap)
+        return dict(spec, context=knowledge.context(db, c["name"], spec))
 
     def reconcile(self, leader, op):
         db = leader.db
@@ -966,6 +991,7 @@ class Live:
                     if role == "worker" and not w["spec"].get("methodology"):
                         candidate(db, w, report_id, result)
                     evolution.settle(db, w, c, role, report_id)
+                    knowledge.settle(db, w, role, report_id, result)
                     if role == "mastermind" and "nomination" not in w["spec"]:
                         assign(db, w, c)
             except (TypeError, ValueError, KeyError, AttributeError) as exc:

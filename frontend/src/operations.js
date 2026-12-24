@@ -1,3 +1,4 @@
+import { knowledgePanel } from './knowledge'
 import { githubApp, request as fetch } from './session'
 import { effectiveLimit } from './metrics'
 import './operations.css'
@@ -362,6 +363,7 @@ function options(id, values, label) {
 }
 export function openResearch(c) {
   research = { campaign: c.name, q: '', cursors: [''], nodes: [], frontier: [], read: 0 }
+  research.knowledge = knowledgePanel(c.name, (id) => loadResearch('', [''], id))
   byId('overview').hidden = true
   byId('research').hidden = false
   byId('back').focus()
@@ -404,6 +406,7 @@ export function openResearch(c) {
   loadResearch()
 }
 byId('back').onclick = () => {
+  research.knowledge.close()
   research = null
   byId('research').hidden = true
   byId('overview').hidden = false
@@ -472,7 +475,10 @@ lookup.onsubmit = (e) => {
   loadResearch(lookup.elements.q.value.trim())
 }
 byId('clear').onclick = () => loadResearch()
-byId('reload').onclick = () => loadResearch(research.q)
+byId('reload').onclick = () => {
+  research.knowledge.refresh()
+  loadResearch(research.q)
+}
 byId('older').onclick = () => loadResearch(research.q, [...research.cursors, research.next])
 byId('newer').onclick = () => loadResearch(research.q, research.cursors.slice(0, -1))
 byId('phase').onchange = () => renderFrontier()

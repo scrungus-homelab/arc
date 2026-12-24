@@ -38,7 +38,9 @@ def ready(config):
         try:
             reply = post(config, {"ready": True})
             if reply.get("ready") is True:
-                if reply.get("contract") != registry.contract("profile" in config):
+                if reply.get("contract") != registry.contract(
+                    "profile" in config, config.get("profile") in registry.KNOWLEDGE
+                ):
                     raise RuntimeError("incompatible ARC tool contract")
                 return
         except (OSError, ValueError, http.client.HTTPException):

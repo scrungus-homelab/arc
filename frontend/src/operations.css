@@ -577,3 +577,49 @@ dialog:is(#input, #editor)::backdrop {
     max-width: 134px;
   }
 }
+#knowledge {
+  border-block: 1px solid #303336;
+  padding: 0 0 16px;
+  margin-top: 20px;
+  & .bar {
+    margin-top: 12px;
+  }
+  & .bar :is(input, select) {
+    width: auto;
+    min-width: 0;
+    flex: 1 1 160px;
+    margin: 0;
+  }
+  & .claimEdge {
+    display: block;
+    text-align: left;
+    width: 100%;
+    margin-bottom: 5px;
+    border-left: 3px solid #8c9299;
+  }
+  & .claimEdge.current {
+    border-left-color: #92c9a8;
+  }
+  & .claimEdge.warnings {
+    border-left-color: #ff8a5b;
+  }
+  & small {
+    display: block;
+  }
+  & .reviewEntry {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    flex-wrap: wrap;
+    margin-top: 8px;
+  }
+  & .reviewEntry > span {
+    flex: 1;
+  }
+  & pre {
+    white-space: pre-wrap;
+  }
+  & h4 {
+    margin: 14px 0 6px;
+  }
+}

@@ -69,7 +69,7 @@ def retained(db, campaign, spec, key):
 def stage(db, t, name, args):
     spec = t["spec"]
     c = t["campaign"]
-    limits = spec["live"]["evolution"]
+    limits = spec["live"].get("evolution") or spec["live"]["knowledge"]
     if name in ("measurements.propose", "evaluations.request_final"):
         require(not spec.get("integration"))
         _, record = retained(db, c, spec, args["implementation"])
@@ -119,7 +119,12 @@ def commission(db, w, purpose, target, title, body):
                          WHERE campaign=%s AND approval=%s""",
         (c, spec["revision"]),
     ).fetchone()["n"]
-    if used >= spec["live"]["evolution"]["methodology_turns"]:
+    if (
+        used
+        >= (spec["live"].get("evolution") or spec["live"]["knowledge"])[
+            "methodology_turns"
+        ]
+    ):
         return False
     author = "analist" if purpose == "replication" else "controller"
     task = graph.add(
@@ -302,6 +307,15 @@ def collect(db, w, uid, result):
         "UPDATE arc_measurement SET result=%s,job_uid=%s WHERE operation=%s",
         (key, uid, op),
     )
+    if "knowledge" in w["spec"]["live"]:
+        from . import knowledge
+
+        knowledge.observe(
+            db,
+            w,
+            key,
+            [("input_order", "ordered and shuffled"), ("diagnostic", status)],
+        )
     if not valid:
         event = graph.node(
             db,
@@ -502,7 +516,7 @@ def apply(db, w, item, role, report):
     tool, a = item["tool"], item["args"]
     profile = registry.profile(role, spec)
     registry.check(profile, tool, dict(a, request_id="settlement"))
-    author = "analist" if profile == "analist" else role
+    author = "analist" if profile in ("analist", *registry.KNOWLEDGE_ANALISTS) else role
     if tool == "measurements.propose":
         return reserve(db, w, a, report)
     if tool == "evaluations.request_final":
@@ -561,7 +575,7 @@ def apply(db, w, item, role, report):
 
 def settle(db, w, c, role, report):
     spec = w["spec"]
-    if "evolution" not in spec["live"]:
+    if not {"knowledge", "evolution"} & spec["live"].keys():
         return
     require(current(c, spec))
     if role == "worker" and spec.get("integration"):

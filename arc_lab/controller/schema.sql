@@ -391,3 +391,39 @@ CREATE TABLE IF NOT EXISTS arc_method_task (
     approval bigint NOT NULL, purpose text NOT NULL CHECK(purpose IN ('analist','replication')),
     FOREIGN KEY(campaign,investigation) REFERENCES arc_node(campaign,id)
 );
+
+-- Knowledge belongs to a campaign. The exploration node is a stable citation,
+-- never the source of the current status or text.
+CREATE TABLE IF NOT EXISTS arc_claim (
+    campaign text NOT NULL, id bigint PRIMARY KEY,
+    revision integer NOT NULL DEFAULT 0, pending jsonb, challenge jsonb,
+    UNIQUE(campaign,id),
+    FOREIGN KEY(campaign,id) REFERENCES arc_node(campaign,id)
+);
+CREATE TABLE IF NOT EXISTS arc_claim_revision (
+    campaign text NOT NULL, id bigint NOT NULL, revision integer NOT NULL,
+    data jsonb NOT NULL, created timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY(campaign,id,revision),
+    FOREIGN KEY(campaign,id) REFERENCES arc_claim(campaign,id)
+);
+CREATE INDEX IF NOT EXISTS arc_claim_search ON arc_claim_revision USING gin
+    (to_tsvector('simple', (data->>'subject') || ' ' || (data->>'claim')));
+CREATE INDEX IF NOT EXISTS arc_claim_dependencies ON arc_claim_revision USING gin ((data->'dependencies'));
+CREATE TABLE IF NOT EXISTS arc_claim_event (
+    seq bigserial PRIMARY KEY, campaign text NOT NULL, id bigint NOT NULL,
+    revision integer NOT NULL, author text NOT NULL, report bigint, action text NOT NULL,
+    details jsonb NOT NULL, created timestamptz NOT NULL DEFAULT now(),
+    FOREIGN KEY(campaign,id) REFERENCES arc_claim(campaign,id),
+    FOREIGN KEY(campaign,report) REFERENCES arc_node(campaign,id)
+);
+CREATE INDEX IF NOT EXISTS arc_claim_history ON arc_claim_event(campaign,id,seq);
+CREATE TABLE IF NOT EXISTS arc_observation (
+    id bigserial PRIMARY KEY, campaign text NOT NULL, source bigint NOT NULL,
+    investigation bigint, operation uuid NOT NULL REFERENCES arc_work, step integer NOT NULL,
+    event text NOT NULL, summary text NOT NULL, base text NOT NULL, digest text NOT NULL,
+    created timestamptz NOT NULL DEFAULT now(), UNIQUE(campaign,source,step),
+    FOREIGN KEY(campaign,source) REFERENCES arc_node(campaign,id),
+    FOREIGN KEY(campaign,investigation) REFERENCES arc_node(campaign,id)
+);
+CREATE INDEX IF NOT EXISTS arc_observation_page ON arc_observation(campaign,id DESC);
+CREATE INDEX IF NOT EXISTS arc_claim_evidence ON arc_claim_revision USING gin ((data->'evidence_ids'));

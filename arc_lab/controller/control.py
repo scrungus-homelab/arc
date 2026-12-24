@@ -373,7 +373,9 @@ class Coordinator:
                 spec.pop("executor")
                 spec["live"] = live.policy(row)
                 spec["coordination"] = "mcp-v1"
-                if "evolution" in spec["live"]:
+                if "knowledge" in spec["live"]:
+                    spec["director_version"] = 5
+                elif "evolution" in spec["live"]:
                     spec["director_version"] = 4
                 else:
                     spec["director_version"] = (

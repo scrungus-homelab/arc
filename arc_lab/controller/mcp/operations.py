@@ -90,6 +90,12 @@ def invoke(db, t, name, args):
         from .. import evolution
 
         return evolution.inspect(db, c, args)
+    if not write and name.startswith(("knowledge.", "observations.")):
+        from .. import knowledge
+
+        return knowledge.read(
+            db, c, name, args, t["spec"]["live"], t["spec"]["snapshot"]["base"]
+        )
     if not write:
         return research(db, t, name, args)
     a = args.copy()
@@ -114,6 +120,10 @@ def invoke(db, t, name, args):
 
 def mutate(db, t, name, a):
     c, op, role = t["campaign"], t["operation"], t["role"]
+    if name.startswith("knowledge."):
+        from .. import knowledge
+
+        return knowledge.stage(db, t, name, a)
     if name.startswith(
         ("measurements.", "evaluations.", "evaluators.", "methodology.")
     ):
@@ -186,9 +196,13 @@ def mutate(db, t, name, a):
                 dict(target=t["investigation"], relation="follows_up")
             )
     author = (
-        "analist" if registry.profile(role, t.get("spec", {})) == "analist" else role
+        "analist"
+        if registry.profile(role, t.get("spec", {}))
+        in ("analist", *registry.KNOWLEDGE_ANALISTS)
+        else role
     )
     node = graph.add(db, c, dict(a, kind=kind), author, op)
-    return dict(
-        id=node, status="proposed" if kind == "follow_up" else "committed"
-    ), None
+    return (
+        dict(id=node, status="proposed" if kind == "follow_up" else "committed"),
+        None,
+    )

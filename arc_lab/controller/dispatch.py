@@ -55,7 +55,7 @@ def reserve(db, work, request, image):
             ids = spec["plan"]["metadata"].get("artifact_ids", [])
             artifacts.attach(db, work["campaign"], ids, attachments)
         api.configure(request)
-        if "evolution" in spec["live"]:
+        if "evolution" in spec["live"] or "knowledge" in spec["live"]:
             from .mcp import registry
 
             request["mcp"]["profile"] = registry.profile(role, spec)
@@ -140,7 +140,9 @@ def poll(leader, runtime, request, body, resources=None, *, recovered=None):
                     ws.require(role == "grade" and eligible(owner, owner["spec"]))
                 else:
                     ws.require(owner["desired"] == "running")
-                    if "evolution" in owner["spec"].get("live", {}):
+                    if {"evolution", "knowledge"} & owner["spec"].get(
+                        "live", {}
+                    ).keys():
                         from .evolution import current
 
                         ws.require(current(owner, owner["spec"]))

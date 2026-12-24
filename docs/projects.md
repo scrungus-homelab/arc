@@ -253,3 +253,61 @@ sealed input, termination receipt and result across restarts. The two
 corruption tests use in-process grading to inject invalid results. Agent
 turns and Kubernetes Job delivery are simulated. Namespace admission and
 network isolation still need separate checks before deployment.
+
+## Campaign knowledge and observations
+
+The Research panel separates the **Exploration graph** (investigations, decisions, implementations and evaluator receipts) from the **Knowledge graph** (scoped claims, dependencies and review history). Follow a claim's evidence link to the original exploration record. The observation timeline lists permitted events from settled turns. The controller does not reconstruct events missing from older receipts.
+
+### Enabling knowledge
+
+Use a reviewed mounted-v1 subscription campaign. Add this optional field to its policy, include it in the approval binding and deploy matching controller and subscription runtimes. The numbers and source keys below are synthetic examples.
+
+```json
+{
+  "knowledge": {
+    "methodology_turns": 2,
+    "retention": 10000,
+    "sources": {"input-contract": "v2"},
+    "rules": {"executions": 3, "variation": "datasets", "datasets": 2}
+  }
+}
+```
+
+Only `methodology_turns` is required. It must fit within the campaign turn limit. When using [adaptive measurements](#adaptive-lookup-measurements-experimental), set the same methodology allowance in both sections. They share one allowance. A knowledge-only campaign has no evaluator vote or nomination powers. Drain director version 5 operations before rolling back. The schema additions are independent of the primary grading path.
+
+### Proposing and reviewing claims
+
+Workers, the mastermind and the analist use `knowledge.search`, `knowledge.read`, `knowledge.propose_update` and `knowledge.challenge`. Search by text, type, status, exact subject or related claim ID. Use `queue="review"` for review work. A page can be empty after eligibility checks. Continue with `before=next_before` while a cursor exists. A returned claim ID is also its exploration reference. Cite original exploration IDs in `evidence_ids` and claim IDs in `dependencies`. The dashboard accepts operator proposals, corrections and challenges.
+
+The mastermind can assign an analist turn with `methodology.commission` targeting a claim ID. The analist can commission replication and use `knowledge.plan_validation` and `knowledge.review`. A review can validate, dispute, defer, reject or withdraw. Rejecting a pending correction leaves the previous claim in place. Disputed and stale records appear as warnings. Challenges request review without revoking an endorsement. Historical revisions remain available by ID and revision. A proposal awaiting review never overwrites a current finding.
+
+MCP writes settle after a successful, within-reservation receipt. Use unique request IDs and retry identical payloads only. Re-read before modifying a revision. Simultaneous updates against an old revision cannot overwrite a committed change. The controller checks provenance and eligibility. An explicit agent turn interprets the evidence. Search, briefing construction and eligibility checks make no inference calls. A knowledge entry never authorises a grade, acceptance, higher budget or publication.
+
+### Evidence and applicability
+
+- An observation needs a retained event attached to a cited record. A fact or constraint needs a key from the approved source map. The analist reviews the meaning of the statement.
+- A result is scoped to one independently evaluated execution. A finding needs a precommitted validation plan and distinct eligible runs after the plan. Repeated citations of an operation count once. Eligibility alone cannot establish the conclusion.
+- A plan supplies `executions` and `variation` plus any additional minimums. Variation may be `repeatability`, `seeds`, `datasets`, `methods` or `environments`. Each review accepts up to 16 exploration records. Every project rule and plan requirement must pass. Optional `controls` lists required lookup controls. Unsupported dimensions stay unmet. There is no universal statistical confidence threshold.
+- The lookup fixture distinguishes input sets by recipe and size. Its private holdout seed is excluded. Explicit seed batches provide sample IDs. Environment comparisons use the recorded resource profile. Other workloads need reviewed evidence projections for additional dimensions.
+- The controller rechecks policy, evidence, method suspension, source versions and dependencies on read. Changed research bases conservatively invalidate measured conclusions. Opposite verdicts on the same implementation request review. An analist must resolve ambiguous comparisons. Due dates use `review_days` and become visible on retrieval without creating paid work.
+- Hypotheses, theories, heuristics, questions and human assertions remain leads. Submit a scoped finding separately when experiments support one.
+
+Briefings add at most five excerpts within 2 KiB. The controller uses direct graph links, PostgreSQL text matching, warning and review flags, constraints and stable IDs. A worker can search for additional leads. Agents must check applicability and treat all retrieved text as untrusted.
+
+### Observation timeline
+
+Use `observations.search` with optional query, investigation, source and base filters, then `observations.inspect` for a window in the same source. A source is a settled report, decision or evaluator record. The timeline projects fixed tool names and dispositions, command success or failure, file-change indicators, primary verdicts and lookup diagnostics. It excludes arguments, file contents, raw terminal output, protected examples and private reasoning. Tool calls and the bounded runner activity log are separate sequences grouped at settlement. The step is a position within this projection. It cannot reproduce the precise interleaving of the two streams.
+
+Each source has at most 64 events. Gaps indicate truncated capture. The campaign retains 16 to 100,000 events (default 10,000). Expired references return an unavailable window. Retiring observations leaves the exploration receipts in place. Inspecting an event never executes code.
+
+### Markdown and Obsidian
+
+PostgreSQL owns the current revision. To create a read-only snapshot of validated claims, run this from an operator environment with controller database access and the matching campaign policy. Use a private, dedicated directory for one campaign and deployment.
+
+```sh
+python -m arc_lab.controller knowledge-notes "$CAMPAIGN" "$VAULT"
+```
+
+The Markdown adapter writes one file per validated revision with Obsidian links and a campaign binding. New snapshots never overwrite existing files. Open the directory as a vault if desired. The command reports edits, historical files and unrecognised files. A later export can recreate missing current notes. Never infer currency from a file's existence.
+
+To propose an edit, change only the indented text under the Claim heading. Inspect the differences, then repeat the command with `--propose-edits`. This explicit operator action submits a correction against the current revision. Metadata edits, stale copies and competing changes require reconciliation. Vault deletion, replication errors and external edits cannot change the canonical knowledge store. Automatic Sync enrolment and external replication require separate infrastructure setup and permission. Keep credentials, backup paths and private evidence out of notes.

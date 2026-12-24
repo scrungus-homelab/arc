@@ -31,7 +31,7 @@ test("research graph, isolation, pagination and authenticated operator actions",
   t.after(()=>browser.close());
   const page=await browser.newPage();
   page.setDefaultTimeout(4000);
-  const errors=[], posts=[], reads=[], controls=[];
+  const errors=[], posts=[], reads=[], controls=[], reviews=[];
   page.on("pageerror",error=>errors.push(error.message));
   let release, deny=true;
   const delayed=new Promise(resolve=>{release=resolve;});
@@ -53,11 +53,22 @@ test("research graph, isolation, pagination and authenticated operator actions",
     if(pathname==="/api") return json({framework:"test",subscription:"offline",campaigns:["Alpha","Beta"].map(campaign),work:[],audit:[],fixtures:true});
     if(pathname!=="/research") return route.abort();
     if(r.method()==="POST") {
+      if(JSON.parse(r.postData()).action.startsWith("knowledge.")){
+        reviews.push(JSON.parse(r.postData()));
+        return json({id:42});
+      }
       posts.push({header:r.headers()["x-arc-control"],...JSON.parse(r.postData())});
       if(deny) {deny=false;return json({error:"Try again"},409);}
       return json({});
     }
     const query=Object.fromEntries(searchParams);
+    if(query.tool) {
+      const d={id:42,revision:3,type:"result",author:"worker",subject:"Input ordering",claim:"<img src=x>",conditions:"Ordered only",
+        group:"current",status:"validated",dependencies:{},evidence_ids:[2],history:[],base:"a".repeat(40)};
+      if(query.tool==="knowledge.read")return json({enabled:true,record:d});
+      if(query.tool==="knowledge.search")return json({enabled:true,items:[d]});
+      return json({items:[{id:11,source:2,step:1,summary:"Ordered and shuffled",event:"input_order",created:"today"}]})
+    }
     reads.push(query);
     const data={profiles:[{role:'worker',model:'astra',effort:'low',tasks:2,attempts:3,failed:1,finished:2,unresolved:0,tokens:900,passed:1,evaluated:1,samples:2,points:0}],objective:query.campaign+" objective",usage:{
       tokens:10,budget:20,synthetic:query.campaign==="Alpha",cpu_ns:4000000000,wall_ms:null,cpu_samples:2,missing_cpu:3},
@@ -113,6 +124,29 @@ test("research graph, isolation, pagination and authenticated operator actions",
   await click("[data-research]");
   await wait(".neighbor");
   assert.equal(await content("#objective"),"Alpha objective");
+  await page.getByRole("heading",{name:"Exploration graph"}).waitFor();
+  await page.getByRole("heading",{name:"Knowledge graph"}).waitFor();
+  await click("#claims summary");
+  await wait("#claimDetail .hub");
+  assert.equal(await content("#claimDetail .hub"),"K42");
+  assert.equal(await page.$("#claimDetail img"),null);
+  await click("#claimDetail .claimEdge");
+  await page.locator("#record h2").filter({hasText:"Negative result"}).waitFor();
+  assert.equal(reads.at(-1).node,"2");
+  await click("#record > button");
+  await page.locator("#record h2").filter({hasText:"First theory"}).waitFor();
+  await page.getByRole("button",{name:"Challenge",exact:true}).click();
+  await page.fill("#claimDetail input[name=reason]","Check scope");
+  await page.getByRole("button",{name:"Request review"}).click();
+  await wait("#claimDetail .hub");
+  assert.equal(reviews[0].campaign,"Alpha");
+  assert.equal(reviews[0].action,"knowledge.challenge");
+  assert.equal(reviews[0].args.expected_revision,3);
+  await click("#observations summary");
+  await wait("#events button");
+  assert.match(await content("#events"),/Ordered and shuffled/);
+  await click("#observations summary");
+  await click("#claims summary");
   assert.equal(await page.$("#record img"),null);
   assert.equal(await content("#record .prose"),"<img src=x>");
   assert.equal(await page.$$eval(".neighbor",els=>els.length),10);

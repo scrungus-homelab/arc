@@ -14,6 +14,13 @@ def main():
     commands = cli.add_subparsers(dest="command", required=True)
     commands.add_parser("migrate")
     commands.add_parser("serve")
+    notes = commands.add_parser(
+        "knowledge-notes",
+        help="Project reviewed claims into a dedicated Markdown directory",
+    )
+    notes.add_argument("name")
+    notes.add_argument("directory", type=Path)
+    notes.add_argument("--propose-edits", action="store_true")
     workspaces = commands.add_parser(
         "workspaces", help="Report claims and retained evidence"
     )
@@ -86,6 +93,17 @@ def main():
 
         return serve()
     with connect() as db:
+        if args.command == "knowledge-notes":
+            from .knowledge_notes import MarkdownNotes, project
+
+            print(
+                json.dumps(
+                    project(
+                        db, args.name, MarkdownNotes(args.directory), args.propose_edits
+                    )
+                )
+            )
+            return
         if args.command == "review-allowance":
             from .enrollment import allowance
 
