@@ -4,7 +4,7 @@ sidebarTitle: "Worked example"
 description: "See how two investigations combine to produce a better candidate."
 ---
 
-The [offline rehearsal](https://github.com/scrungus/arc/tree/main/runner/exploration) uses a tiny repository and scripted decisions. You can inspect exactly why each decision changes. The benchmark runs real Python programs.
+The [offline rehearsal](https://github.com/scrungus-homelab/arc/tree/main/runner/exploration) uses a tiny repository and scripted decisions. You can inspect exactly why each decision changes. The benchmark runs real Python programs.
 
 ## 1. Set the test before changing the code
 
@@ -51,4 +51,4 @@ failed True 30 1416 1883
 passed True 30 1416 125
 ```
 
-The first line shows why correctness alone was insufficient. The second shows what changed when sorting was removed. This command runs only the grader. The [exploration tests](https://github.com/scrungus/arc/blob/main/tests/test_exploration.py) also exercise the scripted decisions and include optional database-backed checks.
+The first line shows why correctness alone was insufficient. The second shows what changed when sorting was removed. This command runs only the grader. The [exploration tests](https://github.com/scrungus-homelab/arc/blob/main/tests/test_exploration.py) also exercise the scripted decisions and include optional database-backed checks.
