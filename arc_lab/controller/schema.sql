@@ -302,3 +302,42 @@ CREATE TABLE IF NOT EXISTS arc_catalog (
     models text[],
     updated timestamptz NOT NULL DEFAULT now()
 );
+
+-- A capability is minted once, when the immutable agent input is sealed.
+CREATE TABLE IF NOT EXISTS arc_mcp_turn (
+    attempt uuid PRIMARY KEY REFERENCES arc_workspace(attempt),
+    token_hash text UNIQUE NOT NULL,
+    expires timestamptz NOT NULL,
+    calls integer NOT NULL DEFAULT 0,
+    bytes bigint NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS arc_mcp_write (
+    attempt uuid REFERENCES arc_mcp_turn,
+    request_id text NOT NULL,
+    fingerprint text NOT NULL,
+    outcome jsonb NOT NULL,
+    pending jsonb,
+    PRIMARY KEY(attempt,request_id)
+);
+CREATE TABLE IF NOT EXISTS arc_worker_output (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    campaign text NOT NULL REFERENCES arc_campaign,
+    attempt uuid NOT NULL REFERENCES arc_mcp_turn,
+    report bigint,
+    investigation bigint NOT NULL,
+    name text NOT NULL,
+    size integer NOT NULL CHECK(size BETWEEN 0 AND 4194304),
+    digest text NOT NULL REFERENCES arc_artifact,
+    UNIQUE(attempt,name),
+    FOREIGN KEY(campaign,report) REFERENCES arc_node(campaign,id),
+    FOREIGN KEY(campaign,investigation) REFERENCES arc_node(campaign,id)
+);
+CREATE INDEX IF NOT EXISTS arc_worker_files ON arc_worker_output(campaign,report,id);
+CREATE TABLE IF NOT EXISTS arc_mcp_call (
+    attempt uuid REFERENCES arc_mcp_turn,
+    ordinal integer NOT NULL,
+    tool text NOT NULL,
+    failed boolean NOT NULL,
+    bytes integer NOT NULL,
+    PRIMARY KEY(attempt,ordinal)
+);

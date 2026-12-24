@@ -88,7 +88,7 @@ def explore(db, directory):
         with tempfile.TemporaryDirectory() as root:
             yield Repository(root, directory, dict(PATH=os.environ["PATH"], HOME=root))
 
-    runtime = OfflineJobs()
+    runtime = OfflineJobs(lambda: db)
     executor = live.Live(None)
     executor.repository = local
     executor.agent = executor.evaluator = runtime

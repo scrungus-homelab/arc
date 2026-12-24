@@ -17,7 +17,8 @@ MAX = 2**53 - 1
 def campaigns(db):
     rows = db.execute(f"SELECT {VISIBLE} FROM arc_campaign ORDER BY name").fetchall()
     demos = {
-        r["campaign"] for r in db.execute("""SELECT DISTINCT campaign FROM arc_usage
+        r["campaign"]
+        for r in db.execute("""SELECT DISTINCT campaign FROM arc_usage
             WHERE receipt->>'synthetic'='true'""")
     }
     for row in rows:
@@ -326,7 +327,7 @@ class Coordinator:
                 AND (mode='fixture' OR (
                     NOT EXISTS (SELECT FROM arc_cursor x WHERE x.campaign=c.name AND x.approval=c.approved
                        AND NOT EXISTS (SELECT FROM arc_node n WHERE n.campaign=c.name AND n.id>x.seen
-                            AND (n.author<>'mastermind' OR n.kind='recall')))
+                            AND n.author<>'mastermind'))
                     AND NOT EXISTS (SELECT FROM arc_work w WHERE w.campaign=c.name
                         AND w.evaluating AND w.state='submitted'
                         AND (least(c.budget,c.ceiling)-c.spent < 2*(w.spec->'live'->>'reserve')::numeric
@@ -371,6 +372,7 @@ class Coordinator:
                 spec.pop("cost")
                 spec.pop("executor")
                 spec["live"] = live.policy(row)
+                spec["coordination"] = "mcp-v1"
                 spec["director_version"] = 2 if "seed_batches" in spec["live"] else 1
             elif row["config"]["model"] == "native-sandbox":
                 agent = getattr(self.backend, "agent", None)

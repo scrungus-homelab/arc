@@ -46,23 +46,10 @@ class Jobs:
             r.update(verdict=self.verdict, evidence={"tested": True})
         else:
             value = (
-                dict(
-                    report="try indexing",
-                    actions=[
-                        dict(kind="investigation", title="index", body="try indexing")
-                    ],
-                )
+                dict(report="try indexing")
                 if req["role"] == "mastermind"
                 else dict(report="indexed", changes={"lookup.txt": "indexed\n"})
             )
-            if req["role"] == "mastermind" and hasattr(self, "choice"):
-                value["actions"] = [
-                    dict(
-                        kind="upstream:" + self.choice,
-                        main=req["packet"]["snapshot"]["main"],
-                        body="review change",
-                    )
-                ]
             r.update(
                 value=value,
                 input_tokens=2,
@@ -119,6 +106,33 @@ class Research(unittest.TestCase):
         self.jobs.live = Live(None)
         self.jobs.live.repository = opened
         self.runtime = self.jobs.live.agent = self.jobs.live.evaluator = Jobs()
+        # Inline job doubles have no TLS endpoint. Simulate director tool calls
+        # here. The mounted suite runs the real authenticated transaction.
+        from arc_lab.controller import graph
+
+        pending = graph.pending
+
+        def fixture_pending(db, op, role):
+            if not isinstance(self.runtime, Jobs) or role != "mastermind":
+                return pending(db, op, role)
+            if hasattr(self.runtime, "choice"):
+                return [
+                    dict(
+                        kind="upstream:" + self.runtime.choice,
+                        main=self.work()["spec"]["snapshot"]["main"],
+                        body="review change",
+                    )
+                ]
+            graph.add(
+                db,
+                "demo",
+                dict(kind="investigation", title="index", body="try indexing"),
+                role,
+                op,
+            )
+            return []
+
+        self.enterContext(patch.object(graph, "pending", fixture_pending))
         self.p = dict(
             repository="owner/demo",
             base=self.tip,

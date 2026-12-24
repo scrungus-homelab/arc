@@ -104,6 +104,13 @@ def template(image, request, workspace=None):
         if role == "mastermind":
             pod["volumes"].append(dict(name="handoff", emptyDir=dict(sizeLimit="4Mi")))
             c["volumeMounts"].append(dict(name="handoff", mountPath="/handoff"))
+        elif role == "worker":
+            pod["volumes"].append(
+                dict(name="artifacts-out", emptyDir=dict(sizeLimit="4Mi"))
+            )
+            c["volumeMounts"].append(
+                dict(name="artifacts-out", mountPath="/artifacts-out")
+            )
     job = dict(
         apiVersion="batch/v1",
         kind="Job",

@@ -35,12 +35,11 @@ an independently passed child advances only arc/research under a lease.
 
 A director receives the objective, remaining resources, compact evidence,
 recent events and the frontier. Native tools operate inside a projected work
-tree. Prose is unrestricted by a response schema. Optional coordination files
-carry graph additions, investigation priorities and lineage references.
+tree. Prose is unrestricted by a response schema. Role-scoped MCP tools carry graph additions, investigation priorities and lineage references.
 Consolidation summaries point back to the original evidence. Reviewable policy
 bounds resource use. Operator controls do not grant campaign approval.
 
-Use transactional graph writes with receipt settlement. Reconcile by operation
+Reconcile immediate graph writes and receipt-dependent proposals separately. Reconcile by operation
 and Job identity. Coalesce events behind a per-campaign cursor. Serialize
 inference where the single subscription profile requires it. Reuse waiting
 time for independent evaluations. Never blindly retry an unknown charge.
@@ -64,42 +63,59 @@ on a separate Argo CD application before considering a production promotion.
 
 ## Coordination protocol
 
-The native turn takes a projected workspace and a prose objective. It may use
-shell tools, iterate on tests, or produce only a report. The launcher collects
-the final workspace delta and bounded command history. Keep build products in
-the temporary scratch area. Only regular files within reviewed scope can
-be candidates. The optional coordination file is separate from source files.
-
-For example, inside a campaign where node 12 is an earlier finding and 19 is
-an experimental implementation, a director can write this `.arc-actions.json`:
+Each mounted agent starts a required stdio server. Its tools operate within
+one authenticated turn. The director can call `research.search` for “setup
+cost”, follow `research.get_related` to a prior experiment, then call
+`investigations.create` during the same invocation. Example arguments for
+that final call follow.
 
 ```json
-[
-  {"kind":"hypothesis","title":"Setup dominates","body":"Setup may cost more than the work saved."},
-  {"kind":"investigation","title":"Separate setup from steady state","body":"Measure both phases independently.",
-   "lineage":19,"priority":5,"reason":"Resolve a conflict before scaling up.",
-   "links":[{"relation":"motivated_by","target":12}]},
-  {"kind":"recall","query":"setup cost"}
-]
+{
+  "request_id": "separate-setup-1",
+  "title": "Separate setup from steady state",
+  "body": "Measure both phases independently.",
+  "lineage": 19,
+  "priority": 5,
+  "links": [{"relation": "motivated_by", "target": 12}]
+}
 ```
 
-Use existing campaign IDs as link targets. Relations and kinds are extensible.
-A `depends_on` link to another investigation defers selection until completion.
-An explicit `replicates` ID permits intentional repetition of a prior question.
-The fingerprint normalizes case and whitespace, without inferring semantic
-equivalence. `exhaust` with a target and reason in `body` retires a queued
-direction. `conclude` with a body recommends stopping and closes this allowance.
-Use a `combine` array of implementation IDs to join disjoint changes against the same base. Conflicts create a constraint and retain both parents. The director can propose multiple directions per invocation. Priority and queue
-age break ties without an imposed exploration ratio. Worker proposals join
-the same queue. Recording a proposal cannot mark it verified.
+Use `depends_on` for prerequisites, `replicates` for intentional repetition
+and `combine` for compatible implementation IDs. A worker can propose a
+linked follow-up. The director queues work and uses the revision from
+`investigations.list` to reprioritise or exhaust a queued item.
 
-A recall request can ask for a query or a numeric node with optional artifact
-projection. Results arrive in a subsequent packet. Use the returned cursor
-or text offset to continue. An index of 24-record batches preserves IDs and
-confidence alongside summaries. Raw grader evidence and private logs stay
-out of agent context. The human interface uses campaign-scoped artifact IDs.
-Preserve contradictory records by linking corrections and superseding claims.
-Summary text retains the author's trust level.
+Research records and queue writes commit during the turn and survive later
+failure. Retry an uncertain write with the same request ID and arguments.
+Input citations, upstream recommendations and conclusions remain pending
+until a successful receipt. The launcher still collects prose and source
+changes. See [supporting files](projects.md#research-tools-and-supporting-files).
+
+The tool budget is 128 calls and 1 MiB of results per turn, with a 32 KiB
+ceiling per result. Use continuation fields for additional pages. Evaluation
+comparisons provide verdicts and provenance differences. They never expose
+raw grader evidence or infer workload equivalence. The latest campaign summary
+is limited to 2,500 characters. Earlier summaries remain searchable.
+
+### Release checks for MCP
+
+1. Pause and drain all campaigns on the prior revision. Reconcile uncertain
+   attempts, back up PostgreSQL and the Git store, and rehearse migration on a
+   copy. Migration refuses incompatible in-flight work. Historical receipts
+   remain readable. There is no file coordination fallback.
+2. Pin controller, subscription and transfer images together. Use mounted-v1.
+   Provision `arc-tools-tls` in the controller namespace with `tls.crt`,
+   `tls.key` and `ca.crt` for `arc-tools.<controller-namespace>.svc`. Restart
+   on certificate rotation after draining. The private TLS service on 8446
+   accepts a capability bound to the submitted Job UID, approved campaign,
+   role, attempt and expiry. Treat sealed requests and backup copies as private.
+3. Verify a synthetic agent can use the pinned client while its sandbox
+   cannot read `/input/tree/request.json`, the profile or output claim, or
+   open external sockets. Test pause, expiry, failed uploads, interrupted
+   receipts and retries. Confirm no source changes outside scope reach grading.
+4. Review each campaign binding before any separate resume approval. If
+   checks fail, leave campaigns paused and preserve tool records and receipts.
+   Never repeat a paid turn to recreate a missing response.
 
 ## Execution limits and failure semantics
 

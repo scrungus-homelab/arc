@@ -13,8 +13,9 @@ merge base separately. It stops if ancestry cannot be established within
 dashboard shows the latest observation time. The diff covers only approved
 paths and excludes changes already integrated on the research branch.
 
-The mastermind can submit one object in `.arc-actions.json` with a `kind`
-from the table below, the observed `main` SHA and a rationale in `body`.
+The mastermind can call `upstream.recommend` once with a `choice` of `merge`,
+`adapt`, `delegate` or `defer`, the observed `main` SHA, a unique `request_id`
+and a rationale in `body`. The controller rechecks the snapshot at settlement.
 A defer decision leaves main pending. The other three choices consume the
 normal worker reservation. ARC requires every differing target path and
 rejects unrelated edits. Merge requires exact upstream bytes. Adapt permits

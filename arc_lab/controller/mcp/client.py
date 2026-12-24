@@ -1,0 +1,51 @@
+"""Runtime-only HTTPS client. No proxy discovery, redirects or caller-selected URL."""
+
+import http.client
+import json
+import ssl
+import time
+
+
+def post(config, body):
+    ctx = ssl.create_default_context(cadata=config["ca"])
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_3
+    client = http.client.HTTPSConnection(config["host"], 8446, context=ctx, timeout=10)
+    try:
+        client.request(
+            "POST",
+            "/turn",
+            json.dumps(body, allow_nan=False).encode(),
+            {
+                "Authorization": "Bearer " + config["token"],
+                "Content-Type": "application/json",
+            },
+        )
+        response = client.getresponse()
+        raw = response.read(32769)
+        if response.status != 200 or len(raw) > 32768:
+            raise ValueError("turn API unavailable")
+        return json.loads(raw)
+    finally:
+        client.close()
+
+
+def ready(config):
+    """The Job can start a few seconds before its UID is durably observed."""
+    deadline = time.monotonic() + 20
+    while True:
+        try:
+            if post(config, {"ready": True}) == {"ready": True}:
+                return
+        except (OSError, ValueError, http.client.HTTPException):
+            pass
+        if time.monotonic() >= deadline:
+            raise RuntimeError("turn API unavailable")
+        time.sleep(1)
+
+
+def upload(config, files):
+    # One retry is safe because the server compares the whole attempt inventory.
+    try:
+        return post(config, dict(outputs=files))
+    except (OSError, ValueError, http.client.HTTPException):
+        return post(config, dict(outputs=files))

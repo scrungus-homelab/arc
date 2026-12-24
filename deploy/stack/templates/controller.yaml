@@ -113,6 +113,9 @@ spec:
             - {name: ARC_SUBSCRIPTION_IMAGE, value: {{ required "subscription image" .Values.subscriptionImage | quote }}}
             {{- end }}
             {{- if and .Values.workspaceTransferImage (not .Values.workspaceProbeImage) }}
+        {{- if .Values.campaigns }}
+            - {name: ARC_MCP_HOST, value: arc-tools.{{ .Release.Namespace }}.svc}
+        {{- end }}
             - {name: ARC_WORKSPACE_TRANSPORT, value: mounted-v1}
             {{- if .Values.grmEnabled }}
             - {name: ARC_GRM_ENABLED, value: "1"}
@@ -122,6 +125,9 @@ spec:
             {{- end }}
           volumeMounts:
             {{- if and .Values.workspaceTransferImage (not .Values.workspaceProbeImage) }}
+        {{- if .Values.campaigns }}
+            - {name: tools-tls, mountPath: /mcp-tls, readOnly: true}
+        {{- end }}
             - {name: transfer-tls, mountPath: /transfer-tls, readOnly: true}
             {{- end }}
             {{- range $name, $repo := .Values.repositories }}
@@ -137,6 +143,9 @@ spec:
             {{- end }}
       volumes:
         {{- if and .Values.workspaceTransferImage (not .Values.workspaceProbeImage) }}
+        {{- if .Values.campaigns }}
+        - {name: tools-tls, secret: {secretName: arc-tools-tls, defaultMode: 0440}}
+        {{- end }}
         - {name: transfer-tls, secret: {secretName: arc-scheduler-tls, defaultMode: 0440}}
         {{- end }}
         {{- range $name, $repo := .Values.repositories }}

@@ -20,6 +20,7 @@ def uid():
 class Cluster:
     def __init__(self):
         self.workspace = self
+        self.started = set()
         self.sent = {}
         self.ids = {}
         self.requests = {}
@@ -98,11 +99,41 @@ class Cluster:
             )
         if request["role"] == getattr(self, "overspent", None):
             record["input_tokens"] = 5
-        if request["role"] == "worker":
-            record["value"]["actions"] = [
-                dict(kind="cite_artifact", name=n)
-                for n in ("sample.bin", "../request.json", "missing.bin")
-            ]
+        if request["role"] != "grade":
+            if key not in self.started:
+                self.started.add(key)
+                return "submitted", self.sent[key], None
+            from arc_lab.controller.mcp import api
+
+            token = request["mcp"]["token"]
+
+            def call(name, **args):
+                return api.call(self.db(), token, dict(name=name, arguments=args))
+
+            if request["role"] == "mastermind":
+                args = dict(title="index", body="try indexing", request_id="queue")
+                first = call("investigations.create", **args)
+                assert first["status"] == "committed"
+                assert first == call("investigations.create", **args)
+                assert "error" in call(
+                    "investigations.create", **dict(args, title="different")
+                )
+            else:
+                assert "error" in call(
+                    "campaign.conclude", body="stop", request_id="forbidden"
+                )
+                assert "error" in call(
+                    "artifacts.cite_input", name="missing.bin", request_id="missing"
+                )
+                assert "status" in call(
+                    "artifacts.cite_input", name="sample.bin", request_id="citation"
+                )
+                outputs = {
+                    "sample.bin": base64.b64encode(b"unique-output-marker").decode()
+                }
+                assert api.call(self.db(), token, dict(outputs=outputs)) == {
+                    "stored": 1
+                }
         if request["role"] == "mastermind":
             record["attachments"] = {
                 "sample.bin": base64.b64encode(bytes(range(256))).decode()
@@ -139,6 +170,13 @@ class Mounted(unittest.TestCase):
         self.change("pause", revision=2)
         self.change("approve", revision=3)
         self.runtime = self.jobs.live.agent = self.jobs.live.evaluator = Cluster()
+        self.runtime.db = lambda: self.db
+        from arc_lab.controller.mcp import api
+
+        certs = self.enterContext(tempfile.TemporaryDirectory())
+        (Path(certs) / "ca.crt").write_text("synthetic")
+        self.enterContext(patch.object(api, "CERTS", Path(certs)))
+        self.enterContext(patch.dict(os.environ, ARC_MCP_HOST="offline.invalid"))
 
     def benchmark(self, stale=False, smoke=False):
         from argparse import Namespace
@@ -545,6 +583,36 @@ class Mounted(unittest.TestCase):
         self.assertEqual(refs[0]["sha256"], ws.digest(bytes(range(256))))
         self.assertEqual(refs[0]["size"], 256)
         report = next(r["id"] for r in nodes if r["kind"] == "report")
+        from arc_lab.controller.mcp import api, artifacts
+
+        ctx = graph.context(self.db, "demo")
+        self.assertNotIn("unique-output-marker", str(ctx))
+        self.assertEqual(
+            next(n for n in ctx["nodes"] if n["id"] == report)["metadata"][
+                "file_count"
+            ],
+            1,
+        )
+        (item,) = artifacts.page(self.db, "demo", dict(report_id=report))["files"]
+        self.assertEqual(
+            artifacts.read(self.db, "demo", dict(id=item["id"], limit=6))["text"],
+            "unique",
+        )
+        with self.assertRaises(ValueError):
+            artifacts.content(self.db, "foreign", item["id"])
+        files = {}
+        artifacts.attach(self.db, "demo", [item["id"]], files)
+        self.assertEqual(files, {"sample.bin": b"unique-output-marker"})
+        for req in self.runtime.requests.values():
+            if "mcp" in req:
+                self.assertIn(
+                    "error",
+                    api.call(
+                        self.db,
+                        req["mcp"]["token"],
+                        dict(name="investigations.list", arguments={}),
+                    ),
+                )
         with self.assertRaises(ValueError):
             graph.public_artifact(self.db, "demo", report)
 

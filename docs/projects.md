@@ -68,14 +68,32 @@ digests. Block on drift, unsupported versions or expiry. Independently reconstru
 grading input from the accepted snapshot and allowed patch, then add the reviewed
 package and protected data. Never mount the worker's output volume in the grader.
 
-A mounted worker can cite a handoff file in `.arc-actions.json` alongside a
-scoped patch. For example, use `[{"kind":"cite_artifact","name":"sample.bin"}]`.
-The controller resolves the name against that worker's sealed input and checks
-its digest. A successful citation links the report to a record containing the
-attempt ID, file name, SHA-256 and byte count. Unknown names and traversal are
-invalid proposals. The dashboard serves the verified reference, implementation
-delta or evaluation record by campaign and node. It does not serve raw turn
-journals, handoff bytes or arbitrary blobs by digest through this endpoint.
+### Research tools and supporting files
+
+Keep `.arc/project.json` and `.arc/project.py` at the reviewed revision. The
+controller supplies the role-specific MCP tools. The product package cannot
+register servers, override permissions or select another campaign.
+
+The director writes files under `/handoff`. ARC supplies them read-only under
+`/input/tree/artifacts` to the worker. Use `artifacts.cite_input` with the
+filename and a request ID to reference an input. ARC checks its digest and
+links the citation to the report on settlement.
+
+A worker can submit supplementary files under `/artifacts-out`. Keep source
+changes in the working tree and scratch files under `/tmp/arc`. Each handoff
+allows up to 64 regular, single-link files in a flat directory and 4 MiB
+combined. ARC stores successful submissions by SHA-256 in PostgreSQL. The
+256 MiB campaign quota counts logical bytes, including staged uploads. A
+collection failure is flagged on the report and leaves source grading intact.
+
+Only the count accompanies the report in the briefing. Use `artifacts.list`
+with the report ID to get names, sizes, digests and output IDs. Use
+`artifacts.read` for a bounded text excerpt. A director can pass selected
+`artifact_ids` to `investigations.create` without reading their contents.
+They travel with that investigation. Avoid collisions with new handoff names.
+The combined input must fit the same handoff limits. Files are untrusted
+and carry no verification status. Graders receive the independently rebuilt
+candidate without these files.
 
 ### Mounted evaluator isolation
 

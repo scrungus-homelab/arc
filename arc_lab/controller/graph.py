@@ -93,6 +93,8 @@ def add(db, campaign, item, author, op=None, parent=None):
                 raise ValueError("not an investigation")
             meta[field] = target["id"]
     if kind == "investigation":
+        if item.get("artifact_ids") and author == "mastermind":
+            meta["artifact_ids"] = sorted(set(item["artifact_ids"]))
         parents = item.get("combine", [])
         if not isinstance(parents, list) or len(parents) > 16:
             raise ValueError("invalid lineage list")
@@ -156,6 +158,8 @@ def add(db, campaign, item, author, op=None, parent=None):
     if parent:
         edge(db, campaign, key, parent, "derived_from")
     for field, target in meta.items():
+        if field == "artifact_ids":
+            continue
         if field == "combine":
             for implementation in target:
                 edge(db, campaign, key, implementation, "combines")
@@ -466,6 +470,11 @@ def context(db, campaign, focus=None):
         known = {n["id"] for n in page["nodes"]}
         page["nodes"].extend(n for n in near["nodes"] if n["id"] not in known)
         page["edges"].extend(near["edges"])
+    page["nodes"] = [n for n in page["nodes"] if n["kind"] != "summary"]
+    visible = {n["id"] for n in page["nodes"]}
+    page["edges"] = [
+        e for e in page["edges"] if e["source"] in visible and e["target"] in visible
+    ]
     for row in page["nodes"]:
         row["body"] = (
             "" if row["kind"] in ("evaluation", "diagnostic") else row["body"][:1200]
@@ -473,7 +482,7 @@ def context(db, campaign, focus=None):
         row["metadata"] = {
             k: v
             for k, v in row["metadata"].items()
-            if k in ("lineage", "verdict", "head")
+            if k in ("lineage", "verdict", "head", "file_count", "output_error")
         }
     page["frontier"] = [
         {k: v for k, v in f.items() if k not in ("body", "reason")}
@@ -489,16 +498,44 @@ def context(db, campaign, focus=None):
             {k: v for k, v in n.items() if k in ("id", "kind", "title", "confidence")}
             for n in batch["content"]["sources"]
         ]
-    asks = db.execute(
-        """SELECT metadata FROM arc_node WHERE campaign=%s AND kind='recall'
-        AND id>coalesce((SELECT max(id) FROM arc_node WHERE campaign=%s AND kind='decision' AND author='mastermind'
-        AND id<(SELECT coalesce(max(id),0) FROM arc_node WHERE campaign=%s AND kind='decision' AND author='mastermind')),0)
-        ORDER BY id DESC LIMIT 8""",
-        (campaign, campaign, campaign),
-    ).fetchall()
-    if asks:
-        page["recall"] = recall.expand(db, campaign, [a["metadata"] for a in asks])
     return json.loads(json.dumps(page, default=str))
+
+
+def check_upstream(snapshot, item):
+    choice = item["kind"].split(":")[1]
+    reason = item["body"].strip()
+    if (
+        not reason
+        or len(reason) > 2000
+        or not snapshot["pending"]
+        or item["main"] != snapshot["main"]
+    ):
+        raise ValueError("invalid upstream decision")
+    if choice != "defer" and (
+        snapshot["truncated"]
+        or snapshot["outside_scope"]
+        or snapshot["package_changed"]
+        or not snapshot["targets"]
+        or (choice == "merge" and snapshot["conflicts"])
+        or (
+            choice == "delegate"
+            and (len(snapshot["conflicts"]) != 1 or len(snapshot["targets"]) != 1)
+        )
+    ):
+        raise ValueError("unsupported upstream scope")
+    return choice, reason
+
+
+def pending(db, op, role):
+    return [
+        r["pending"]
+        for r in db.execute(
+            """SELECT m.pending FROM arc_mcp_write m
+        JOIN arc_workspace s USING(attempt) WHERE s.operation=%s AND s.role=%s
+        AND s.state='collected' AND m.pending IS NOT NULL ORDER BY m.request_id""",
+            (op, role),
+        ).fetchall()
+    ]
 
 
 def capture(db, w, role, result):
@@ -523,23 +560,26 @@ def capture(db, w, role, result):
     plan = w["spec"].get("plan")
     if plan:
         edge(db, campaign, key, plan["id"], "investigates")
+    # Link immediate tool writes, even if the subsequent model turn failed.
+    db.execute(
+        """INSERT INTO arc_edge(campaign,source,target,relation)
+        SELECT campaign,id,%s,'derived_from' FROM arc_node WHERE operation=%s
+        AND author=%s AND id<>%s AND kind NOT IN ('report','implementation')
+        ON CONFLICT DO NOTHING""",
+        (key, op, role, key),
+    )
     if result.get("state") != "finished":
         return key
-    proposals = value.get("actions") or []
-    if not isinstance(proposals, list):
-        proposals = [None]
-    if len(proposals) > 128:
-        node(
-            db,
-            campaign,
-            "diagnostic",
-            "Proposal batch exceeds transaction limit",
-            "Only the first 128 proposals were applied. Remaining proposals are in the receipt.",
-            author="controller",
-            operation=op,
-            evidence=store(db, encode(result)),
-        )
-    for item in proposals[:128]:
+    if role == "worker":
+        from .mcp import artifacts
+
+        artifacts.publish(db, op, key)
+        if result.get("output_status", {}).get("error"):
+            db.execute(
+                "UPDATE arc_node SET metadata=metadata || %s WHERE id=%s",
+                (Jsonb(dict(output_error=result["output_status"]["error"])), key),
+            )
+    for item in pending(db, op, role):
         try:
             with db.transaction():
                 if role == "worker" and item.get("kind") == "cite_artifact":
@@ -551,30 +591,7 @@ def capture(db, w, role, result):
                     "upstream:delegate",
                 ):
                     snapshot = w["spec"]["snapshot"]
-                    choice = item["kind"].split(":")[1]
-                    reason = item["body"].strip()
-                    if (
-                        not reason
-                        or len(reason) > 2000
-                        or not snapshot["pending"]
-                        or item["main"] != snapshot["main"]
-                    ):
-                        raise ValueError("invalid upstream decision")
-                    if choice != "defer" and (
-                        snapshot["truncated"]
-                        or snapshot["outside_scope"]
-                        or snapshot["package_changed"]
-                        or not snapshot["targets"]
-                        or (choice == "merge" and snapshot["conflicts"])
-                        or (
-                            choice == "delegate"
-                            and (
-                                len(snapshot["conflicts"]) != 1
-                                or len(snapshot["targets"]) != 1
-                            )
-                        )
-                    ):
-                        raise ValueError("unsupported upstream scope")
+                    choice, reason = check_upstream(snapshot, item)
                     if db.execute(
                         "SELECT 1 FROM arc_node WHERE operation=%s AND metadata ? 'upstream_action'",
                         (op,),
@@ -608,38 +625,15 @@ def capture(db, w, role, result):
                         operation=op,
                     )
                     edge(db, campaign, end, key, "derived_from")
-                elif item.get("kind") == "recall":
-                    ref = node(
-                        db,
-                        campaign,
-                        "recall",
-                        "Requested historical context",
-                        "",
-                        author=role,
-                        operation=op,
-                        metadata=item,
-                    )
-                    edge(db, campaign, ref, key, "motivated_by")
-                elif role == "mastermind" and item.get("kind") == "exhaust":
-                    if not isinstance(item["body"], str) or not item["body"].strip():
-                        raise ValueError("expected reason")
-                    target = lookup(db, campaign, item["target"])
-                    if not db.execute(
-                        """UPDATE arc_frontier SET revision=revision+1,status='exhausted',reason=%s
-                        WHERE id=%s AND status='queued' RETURNING id""",
-                        (item["body"], target["id"]),
-                    ).fetchone():
-                        raise ValueError("not queued")
-                    edge(db, campaign, key, target["id"], "exhausts")
                 else:
-                    add(db, campaign, item, role, op, key)
+                    raise ValueError("unexpected pending operation")
         except (KeyError, ValueError, TypeError, AttributeError):
             node(
                 db,
                 campaign,
                 "diagnostic",
                 "Invalid coordination proposal",
-                "See the original turn receipt.",
+                "See the pending tool request.",
                 author="controller",
                 operation=op,
                 evidence=store(db, encode(item)),
@@ -680,7 +674,7 @@ def wake(db, c):
     name = c["name"]
     latest = db.execute(
         """SELECT coalesce(max(id),0) AS id FROM arc_node WHERE campaign=%s
-           AND (author<>'mastermind' OR kind='recall')""",
+           AND author<>'mastermind'""",
         (name,),
     ).fetchone()["id"]
     return db.execute(

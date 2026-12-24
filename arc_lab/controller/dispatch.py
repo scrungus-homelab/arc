@@ -46,7 +46,16 @@ def reserve(db, work, request, image):
         limit=spec["live"].get("workspace_bytes", mounted.MAX_INPUT),
     )
     part = request.get("seed_batch", {}).get("part", 0) if role == "grade" else 0
+    if role != "grade":
+        from .mcp import api, artifacts
+
+        if role == "worker":
+            ids = spec["plan"]["metadata"].get("artifact_ids", [])
+            artifacts.attach(db, work["campaign"], ids, attachments)
+        api.configure(request)
     key = handoff.allocate(db, identity, mounted.pack(request, attachments), part=part)
+    if role != "grade":
+        api.issue(db, identity, request)
     return dict(
         workspace=identity["workspace"],
         manifest=key,

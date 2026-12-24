@@ -323,7 +323,7 @@ spec:
             (quantity(v.emptyDir.sizeLimit).compareTo(quantity('16Mi'))>=0 &&
              quantity(v.emptyDir.sizeLimit).compareTo(quantity('8Gi'))<=0))) ||
           (variables.agent && v.name=='profile' && v.persistentVolumeClaim.claimName=='subscription-profile') ||
-          (variables.agent && v.name=='handoff' && has(v.emptyDir) && v.emptyDir.sizeLimit=='4Mi') ||
+          (variables.agent && v.name in ['handoff','artifacts-out'] && has(v.emptyDir) && v.emptyDir.sizeLimit=='4Mi') ||
           (v.name=='input' && v.persistentVolumeClaim.readOnly && v.persistentVolumeClaim.claimName.matches('^w-[a-f0-9-]{36}$')) ||
           (v.name=='output' && v.persistentVolumeClaim.claimName.matches('^o-[a-f0-9-]{36}$'))))
       message: Transfer and execution mounts must be separate
@@ -412,4 +412,38 @@ spec:
     namespaceSelector:
       matchLabels: {kubernetes.io/metadata.name: gpu-batch}
 {{- end }}
+{{- end }}
+
+{{- if and .Values.workspaceTransferImage .Values.campaigns }}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: arc-tools, namespace: {{ .Release.Namespace }}}
+spec:
+  selector: {app: arc-controller}
+  ports: [{port: 8446, targetPort: 8446}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: turn-tools, namespace: {{ .Release.Namespace }}}
+spec:
+  podSelector: {matchLabels: {app: arc-controller}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{ $prefix }}-inference}}
+          podSelector: {matchLabels: {app: arc-subscription}}
+      ports: [{protocol: TCP, port: 8446}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: turn-tools, namespace: {{ $prefix }}-inference}
+spec:
+  podSelector: {matchLabels: {app: arc-subscription}}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{ .Release.Namespace }}}}
+          podSelector: {matchLabels: {app: arc-controller}}
+      ports: [{protocol: TCP, port: 8446}]
 {{- end }}

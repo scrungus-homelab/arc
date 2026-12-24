@@ -170,8 +170,10 @@ class Handler(BaseHTTPRequestHandler):
         if os.getenv("ARC_ROUTED") == "1":
             secret = os.getenv("ARC_UPSTREAM", "")
             supplied = self.headers.get_all("X-ARC-Upstream") or []
-            if len(secret) < 32 or len(supplied) != 1 or not hmac.compare_digest(
-                supplied[0].encode(), secret.encode()
+            if (
+                len(secret) < 32
+                or len(supplied) != 1
+                or not hmac.compare_digest(supplied[0].encode(), secret.encode())
             ):
                 return False
         if getattr(self.server, "health_only", False):
@@ -328,7 +330,14 @@ class Handler(BaseHTTPRequestHandler):
         if (
             not self.allowed()
             or self.path
-            not in ("/api", "/research", "/refresh", "/models", "/package-review", *pairing.ACTIONS)
+            not in (
+                "/api",
+                "/research",
+                "/refresh",
+                "/models",
+                "/package-review",
+                *pairing.ACTIONS,
+            )
             or self.headers.get_all("Origin")
             != [self.server.origin.split("://")[0] + "://" + self.headers["Host"]]
             or self.headers.get("Content-Type") != "application/json"
@@ -422,8 +431,14 @@ def serve():
             server.release = release
             server.fixtures = fixtures
             server.tick = 0
+            from .mcp import api
+
+            tools = api.start() if os.getenv("ARC_MCP_HOST") else None
             private = None
-            if os.environ.get("ARC_TAILNET_TLS") == "1" and os.getenv("ARC_ROUTED") != "1":
+            if (
+                os.environ.get("ARC_TAILNET_TLS") == "1"
+                and os.getenv("ARC_ROUTED") != "1"
+            ):
                 server.health_only = True
                 private = PrivateHTTPS(("0.0.0.0", 8444), Handler)
                 private.reload_certificate()
@@ -453,6 +468,9 @@ def serve():
             finally:
                 if server.pairing:
                     server.pairing.close()
+                if tools:
+                    tools.shutdown()
+                    tools.server_close()
                 server.shutdown()
                 if private:
                     private.shutdown()

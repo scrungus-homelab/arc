@@ -67,8 +67,9 @@ class Session(unittest.TestCase):
 
     def test_mounted_receipt_lookup_is_offline(self):
         self.enterContext(patch.object(session, "BASE", session.BASE.copy()))
-        spec = dict(self.spec, role="worker")
-        result = session.execute(spec, mounted_key="f" * 64)
+        spec = dict(self.spec, role="worker", mcp={})
+        with patch("arc_lab.controller.mcp.client.ready"):
+            result = session.execute(spec, mounted_key="f" * 64)
         self.assertEqual(result["state"], "finished")
         self.assertTrue((self.work / ".git" / "HEAD").is_file())
         self.assertNotIn("remote", (self.work / ".git" / "config").read_text())
@@ -211,7 +212,7 @@ print(json.dumps(dict(id=2,result=dict(rateLimits=dict(
         result = session.execute(self.spec)
         self.assertEqual(
             result["value"],
-            dict(report="No evidence of an improvement.", changes={}, actions=[]),
+            dict(report="No evidence of an improvement.", changes={}),
         )
 
     def test_subprocess_multiple_changes_and_tools(self):
@@ -257,7 +258,6 @@ emit(type="turn.completed",usage=dict(input_tokens=31,output_tokens=7))
                     "test.py": "from lib.a import v\nassert v==2\n",
                     "remove.me": None,
                 },
-                actions=[{"kind": "investigate"}],
             ),
         )
         self.assertEqual(len(result["log"]), 64)
@@ -299,7 +299,7 @@ emit(type="turn.completed",usage=dict(input_tokens=31,output_tokens=7))
             output.unlink()
         for text in ("{}", "[42]", '[{"x":NaN}]', '[{"x":"\\u0000"}]'):
             (self.work / session.ACTIONS).write_text(text)
-            self.assertEqual(session.result(self.events, 0, {})["state"], "failed")
+            self.assertEqual(session.result(self.events, 0, {})["state"], "finished")
 
     def test_duplicate_usage_and_failure_log(self):
         events = self.events + [
@@ -357,7 +357,7 @@ emit(type="turn.completed",usage=dict(input_tokens=31,output_tokens=7))
         result = session.execute(self.spec)
         self.assertEqual(result["state"], "failed")
         self.assertEqual(result["value"]["changes"], {"trial.py": "incomplete"})
-        self.assertEqual(result["value"]["actions"], [])
+        self.assertNotIn("actions", result["value"])
         self.assertEqual(result["input_tokens"], 30)
 
     def test_timeout_keeps_pending(self):
