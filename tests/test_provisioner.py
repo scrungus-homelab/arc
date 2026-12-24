@@ -1,0 +1,99 @@
+from dataclasses import replace
+import sqlite3
+import tempfile
+import unittest
+from uuid import UUID
+
+from provisioner.planner import Account, Binding, Observed, plan
+from provisioner.registry import reconcile
+
+ADMIN = Binding(str(UUID(int=1)), "owner", "owner-sub")
+OWNER = Account(ADMIN.uid, True, admin=True, subject=ADMIN.subject)
+A = Account(str(UUID(int=2)), True, profile=True, subject="aaa")
+B = Account(str(UUID(int=3)), True, profile=True, subject="bbb", github=71)
+
+
+class Planner(unittest.TestCase):
+    def run_plan(self, a=A, saved=(), seen=(), **kwargs):
+        return plan(ADMIN, [OWNER, a], saved, seen, complete=True, **kwargs)
+
+    def test_reserve_and_replay(self):
+        initial = self.run_plan()
+        self.assertEqual([s.action for s in initial.steps], ["prepare"])
+        self.assertEqual(initial.blocked[0][1], "await GitHub link")
+        retry = self.run_plan(saved=initial.bindings)
+        self.assertEqual(initial, retry)
+        stack = initial.bindings[0].stack
+        ready = Observed(stack, A.uid, True, True)
+        release = self.run_plan(saved=initial.bindings, seen=[ready])
+        self.assertEqual([s.action for s in release.steps], ["publish"])
+        done = self.run_plan(saved=initial.bindings, seen=[replace(ready, routed=True)])
+        self.assertFalse(done.steps)
+
+    def test_two_users_and_stable_ids(self):
+        result = plan(ADMIN, [OWNER, A, B], [], [], complete=True)
+        self.assertEqual(len({b.stack for b in result.bindings}), 2)
+        self.assertEqual(result, plan(ADMIN, [B, A, OWNER], result.bindings, [], complete=True))
+        self.assertFalse(any(step.stack == "owner" for step in result.steps))
+        self.assertFalse(any(step.action in ("branch","grant") for step in result.steps))
+
+    def test_incomplete_then_suspension_and_restore(self):
+        row = self.run_plan(B).bindings[0]
+        seen = Observed(row.stack, B.uid, True, True, True, True, B.github)
+        partial = plan(ADMIN, [], [row], [seen], complete=False)
+        self.assertFalse(partial.steps)
+        for accounts in ([OWNER], [OWNER, replace(B, suspended=True)]):
+            lost = plan(ADMIN, accounts, [row], [seen], complete=True)
+            self.assertEqual([s.action for s in lost.steps], ["withdraw","revoke","drain","suspend"])
+            withdraw, _, drain, suspend = lost.steps
+            self.assertEqual(drain.requires, (withdraw.key,))
+            self.assertEqual(suspend.requires, (drain.key,))
+            restored = self.run_plan(B, lost.bindings)
+            self.assertEqual(restored.bindings[0], replace(row, generation=3))
+
+    def test_grant_sources(self):
+        row = self.run_plan(B).bindings[0]
+        seen = Observed(row.stack, B.uid, True, True, True, True, B.github)
+        explicit = self.run_plan(replace(B, profile=False), [row], [seen])
+        self.assertEqual([s.action for s in explicit.steps], ["revoke"])
+        for branch, action in [(False,"branch"), (True,"grant")]:
+            result = self.run_plan(B, [row], [replace(seen, grant=None, branch=branch)],
+                                   source_enabled=True)
+            self.assertEqual([s.action for s in result.steps], [action])
+
+    def test_reject_adoption_and_crossed_ids(self):
+        row = self.run_plan().bindings[0]
+        for saved, uid in [([], A.uid), ([row], B.uid), ([row], None)]:
+            result = self.run_plan(saved=saved, seen=[Observed(row.stack, uid)])
+            self.assertFalse(result.steps)
+            self.assertTrue(result.blocked)
+        for account in [replace(A, subject=ADMIN.subject), replace(A, github=True),
+                        replace(A, entitled="yes"), replace(A, github=B.github)]:
+            with self.assertRaises(ValueError):
+                plan(ADMIN, [OWNER, account, B], [], [], complete=True)
+
+    def test_login_gate(self):
+        row = self.run_plan().bindings[0]
+        state = Observed(row.stack, row.uid, True, True)
+        pending = self.run_plan(replace(A, subject=None), [replace(row, subject=None)], [state])
+        self.assertFalse(pending.steps)
+        mismatch = self.run_plan(replace(A, subject="other"), [row], [replace(state, routed=True)])
+        self.assertEqual(mismatch.steps[0].action, "withdraw")
+        self.assertEqual(mismatch.bindings[0].subject, A.subject)
+
+    def test_restart_and_stale_snapshot(self):
+        with tempfile.TemporaryDirectory() as root:
+            for revision in [1, 2]:
+                db = sqlite3.connect(root + "/registry.db")
+                try:
+                    result = reconcile(db, ADMIN, [OWNER, A], [], revision=revision, complete=True)
+                    if revision == 1:
+                        initial = result
+                    self.assertEqual(result, initial)
+                    with self.assertRaises(ValueError):
+                        reconcile(db, ADMIN, [], [], revision=revision, complete=True)
+                    with self.assertRaises(ValueError):
+                        reconcile(db, replace(ADMIN,subject="changed"), [], [],
+                                  revision=revision+1, complete=True)
+                finally:
+                    db.close()
