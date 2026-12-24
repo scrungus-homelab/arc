@@ -107,7 +107,7 @@ class Cluster:
 
             token = request["mcp"]["token"]
 
-            def call(name, **args):
+            def call(name, /, **args):
                 return api.call(self.db(), token, dict(name=name, arguments=args))
 
             if request["role"] == "mastermind":
@@ -565,6 +565,71 @@ class Mounted(unittest.TestCase):
             (row["desired"], row["spent"], row["unknowns"]), ("paused", 3, 0)
         )
         self.assertEqual(len(self.runtime.sent), 1)
+
+    def test_interactive_history(self):
+        from arc_lab.controller import graph
+        from arc_lab.controller.mcp import api
+
+        with self.db.transaction():
+            old = graph.add(
+                self.db,
+                "demo",
+                dict(kind="finding", title="Earlier result", body="unordered samples"),
+                "worker",
+            )
+            grade = graph.node(
+                self.db,
+                "demo",
+                "evaluation",
+                "Independent evaluation",
+                "protected grader marker",
+                author="evaluator",
+                status="passed",
+            )
+            graph.edge(self.db, "demo", grade, old, "tests")
+            for i in range(30):
+                graph.add(
+                    self.db, "demo", dict(kind="question", title=f"Other {i}"), "worker"
+                )
+
+        for role in ("mastermind", "worker"):
+            for _ in range(12):
+                self.leader.tick()
+                if self.db.execute(
+                    "SELECT 1 FROM arc_turn WHERE role=%s AND state='submitted'",
+                    (role,),
+                ).fetchone():
+                    break
+            else:
+                self.fail(f"{role} did not start")
+            request = next(
+                r for r in self.runtime.requests.values() if r["role"] == role
+            )
+            self.assertNotIn("unordered samples", json.dumps(request["packet"]))
+            token = request["mcp"]["token"]
+
+            def call(tool, **arguments):
+                return api.call(self.db, token, dict(name=tool, arguments=arguments))
+
+            (match,) = call("research.search", query="unordered")["matches"]
+            self.assertEqual(match["id"], old)
+            self.assertEqual(
+                call("research.get_node", node=old)["node"]["body"], "unordered samples"
+            )
+            (result,) = call("research.get_related", node=old)["matches"]
+            self.assertEqual(result["id"], grade)
+            evidence = call("research.get_evidence", node=grade)
+            self.assertEqual(evidence["node"]["status"], "passed")
+            self.assertNotIn("protected grader marker", json.dumps(evidence))
+            self.assertEqual(call("research.search", query="protected")["matches"], [])
+            self.assertIn(
+                "error",
+                api.call(
+                    self.db,
+                    "0" * 64,
+                    dict(name="research.search", arguments=dict(query="unordered")),
+                ),
+            )
 
     def test_citations(self):
         from arc_lab.controller import graph

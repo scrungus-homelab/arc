@@ -26,10 +26,7 @@ if role == "mastermind":
     (m.HANDOFF / "sample.bin").write_bytes(bytes(range(256)))
     record.update(
         attachments=m.attachments(),
-        value=dict(
-            report="try indexing",
-            actions=[dict(kind="investigation", title="index", body="try indexing")],
-        ),
+        value=dict(report="try indexing"),
     )
 else:
     m.ws.require(

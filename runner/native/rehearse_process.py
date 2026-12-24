@@ -15,6 +15,7 @@ def run(stack, config):
     # This file is the harness. Resolve all controller imports in the selected snapshot.
     tree = Path(config["tree"]).resolve()
     sys.path.insert(0, str(tree))
+    from arc_lab.controller.mcp import api
     from arc_lab.controller.repository import Repository
     from arc_lab.controller.workspace import require
     from mounted_rehearsal import local_api, offline_template
@@ -35,6 +36,10 @@ def run(stack, config):
     )
     root = Path(config["root"])
     local_api(stack, root, namespaces)
+    # Seal the standard binding with the disposable CA. This fixture opens
+    # no listener and its scripted agent never contacts the controller.
+    stack.enter_context(patch.object(api, "CERTS", root))
+    stack.enter_context(patch.dict(os.environ, ARC_MCP_HOST="offline.invalid"))
     stack.enter_context(patch.object(transfer, "CERTS", root / "arc-scheduler"))
     for module in (live, dispatch):
         stack.enter_context(patch.object(module, "template", offline_template))
