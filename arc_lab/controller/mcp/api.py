@@ -1,0 +1,151 @@
+"""Private turn API. Separate TLS listener, no dashboard routes or browser auth."""
+
+import json
+import logging
+import os
+import re
+import secrets
+import ssl
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from ..storage import connect, digest, encode
+from ..workspace import require
+from . import artifacts, operations, registry
+
+CERTS = Path("/mcp-tls")
+LOG = logging.getLogger(__name__)
+
+
+def configure(request):
+    token = secrets.token_hex(32)
+    request["mcp"] = dict(
+        token=token, host=os.environ["ARC_MCP_HOST"], ca=(CERTS / "ca.crt").read_text()
+    )
+
+
+def issue(db, identity, request):
+    token = request["mcp"]["token"]
+    db.execute(
+        """INSERT INTO arc_mcp_turn(attempt,token_hash,expires)
+        VALUES (%s,%s,to_timestamp(%s))""",
+        (identity["attempt"], digest(token.encode()), identity["expires"]),
+    )
+
+
+def call(db, token, body):
+    require(re.fullmatch("[0-9a-f]{64}", token))
+    with db.transaction():
+        db.execute("SET LOCAL statement_timeout='4s'")
+        turn = db.execute(
+            """SELECT s.attempt,s.operation,s.role,w.campaign,w.spec,t.investigation,m.calls,m.bytes
+            FROM arc_mcp_turn m JOIN arc_workspace s USING(attempt)
+            JOIN arc_work w ON w.operation=s.operation JOIN arc_campaign c ON c.name=w.campaign
+            JOIN arc_turn t ON t.operation=s.operation AND t.role=s.role
+            WHERE m.token_hash=%s AND m.expires>clock_timestamp()
+            AND s.state='consuming' AND s.job_uid::text=t.job_uid AND t.state='submitted'
+            AND w.state='submitted' AND w.spec->>'coordination'='mcp-v1' AND c.desired='running' AND c.approved::text=w.spec->>'revision'
+            AND c.blockers='[]' AND c.unknowns=c.waived_unknowns
+            FOR UPDATE OF c,w,t,s,m""",
+            (digest(token.encode()),),
+        ).fetchone()
+        if not turn:
+            return {"error": "turn inactive"}
+        if body == {"ready": True}:
+            return {"ready": True, "contract": registry.contract()}
+        if set(body) == {"outputs"}:
+            return artifacts.upload(db, turn, body["outputs"])
+        require(set(body) == {"name", "arguments"} and len(encode(body)) <= 65536)
+        if turn["calls"] >= 128 or turn["bytes"] >= 1024 * 1024:
+            return {"error": "turn tool budget exhausted"}
+        try:
+            with db.transaction():
+                result = operations.invoke(db, turn, body["name"], body["arguments"])
+                if len(encode(result)) > min(32768, 1024 * 1024 - turn["bytes"]):
+                    raise ValueError("oversize")
+        except (KeyError, ValueError, TypeError, OverflowError, AttributeError):
+            result = {"error": "invalid request or inaccessible record"}
+        db.execute(
+            "UPDATE arc_mcp_turn SET calls=calls+1,bytes=bytes+%s WHERE attempt=%s",
+            (len(encode(result)), turn["attempt"]),
+        )
+        name = body.get("name")
+
+        # Only retain verified object IDs and a digest of the caller-supplied ID.
+        args = body.get("arguments")
+        request = args.get("request_id") if isinstance(args, dict) else None
+        ids = set()
+        if "error" not in result:
+            ids.update(
+                args[k]
+                for k in ("id", "node", "report_id", "left", "right")
+                if k in args
+            )
+            ids.update(args.get("artifact_ids", []))
+            ids.update(link["target"] for link in args.get("links", []))
+            if "id" in result:
+                ids.add(result["id"])
+            for key in ("items", "matches", "files"):
+                ids.update(row["id"] for row in result.get(key, []))
+        db.execute(
+            """INSERT INTO arc_mcp_call(attempt,ordinal,tool,failed,bytes,request_hash,reference_ids)
+            VALUES (%s,%s,%s,%s,%s,%s,%s)""",
+            (
+                turn["attempt"],
+                turn["calls"] + 1,
+                name if isinstance(name, str) and name in registry.TOOLS else "invalid",
+                "error" in result,
+                len(encode(result)),
+                digest(encode(request)) if isinstance(request, str) else None,
+                sorted(ids),
+            ),
+        )
+        return result
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_POST(self):
+        try:
+            require(self.path == "/turn" and "Transfer-Encoding" not in self.headers)
+            size = int(self.headers["Content-Length"])
+            require(0 < size <= 6 << 20)
+            auth = self.headers.get("Authorization", "")
+            require(auth.startswith("Bearer "))
+            data = json.loads(self.rfile.read(size))
+            require(type(data) is dict)
+            with connect() as db:
+                raw = encode(call(db, auth[7:], data))
+        except (ValueError, TypeError, RecursionError):
+            return self.send_error(400)
+        except Exception as exc:
+            LOG.warning("Turn API failed (%s)", type(exc).__name__)
+            return self.send_error(503)
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+
+class Server(ThreadingHTTPServer):
+    def get_request(self):
+        sock, addr = super().get_request()
+        sock.settimeout(10)
+        return (
+            self.tls.wrap_socket(sock, server_side=True, do_handshake_on_connect=False),
+            addr,
+        )
+
+
+def start():
+    tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    tls.minimum_version = ssl.TLSVersion.TLSv1_3
+    tls.load_cert_chain(CERTS / "tls.crt", CERTS / "tls.key")
+    server = Server(("0.0.0.0", 8446), Handler)
+    server.tls = tls
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server

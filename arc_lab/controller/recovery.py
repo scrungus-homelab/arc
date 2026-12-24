@@ -1,7 +1,7 @@
-"""Operator-requested recovery of an existing subscription. No turn replay."""
+"""Single-attempt recovery of an existing subscription. No turn replay."""
 
 import os
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from psycopg.types.json import Jsonb
 
@@ -30,6 +30,8 @@ def view(db, profile):
         return dict(status=recent["status"], allowed=False)
     if not retry:
         return None
+    if profile["status"] == "expired_session" and not same:
+        return dict(status="renewing", allowed=False, observed=str(stamp))
     return dict(
         status=recent["status"] if same else None,
         observed=str(stamp),
@@ -84,7 +86,29 @@ def tick(leader):
         row = db.execute("""SELECT *,updated<now()-interval '5 minutes' AS stale
                            FROM arc_refresh WHERE status IN ('queued','submitted')""").fetchone()
         if not row:
-            return False
+            if not enabled() or not getattr(leader.backend, "live", None):
+                return False
+            profile = capacity.profile(db)
+            if (
+                profile["status"] != "expired_session"
+                or profile.get("state") != "failed"
+            ):
+                return False
+            observed = profile["updated"]
+            # A settled failure gets one silent attempt. Any previous intent,
+            # including a lost POST or an operator request, precludes replay.
+            if db.execute(
+                "SELECT 1 FROM arc_refresh WHERE observed=%s", (observed,)
+            ).fetchone():
+                return False
+            ref = uuid4()
+            job = refresh_job(os.environ["ARC_SUBSCRIPTION_IMAGE"], str(ref))
+            db.execute(
+                """INSERT INTO arc_refresh(request,observed,source,job,status)
+                   VALUES (%s,%s,'automatic',%s,'queued')""",
+                (ref, observed, Jsonb(job)),
+            )
+            return True
         if not enabled():
             return True
         runtime = leader.backend.live.agent
@@ -95,6 +119,7 @@ def tick(leader):
                 row["stale"]
                 or current.get("updated") != row["observed"]
                 or current.get("state") != "failed"
+                or current.get("status") not in ("login_required", "expired_session")
                 or job
                 != refresh_job(
                     os.environ["ARC_SUBSCRIPTION_IMAGE"], str(row["request"])

@@ -1,0 +1,53 @@
+{
+  "$schema": "https://mintlify.com/docs.json",
+  "theme": "mint",
+  "name": "ARC Research",
+  "colors": {
+    "primary": "#0F766E",
+    "light": "#5EEAD4",
+    "dark": "#115E59"
+  },
+  "navigation": {
+    "groups": [
+      {
+        "group": "Start here",
+        "pages": [
+          "index",
+          "walkthrough",
+          "first-evaluation"
+        ]
+      },
+      {
+        "group": "Research campaigns",
+        "pages": [
+          "campaigns",
+          "architecture",
+          "review"
+        ]
+      },
+      {
+        "group": "Local CPU tutorial",
+        "pages": [
+          "quickstart",
+          "experiments",
+          "evidence"
+        ]
+      },
+      {
+        "group": "Reference",
+        "pages": [
+          "projects",
+          "cli"
+        ]
+      }
+    ]
+  },
+  "navbar": {
+    "links": [
+      {
+        "label": "GitHub",
+        "href": "https://github.com/scrungus-homelab/arc"
+      }
+    ]
+  }
+}

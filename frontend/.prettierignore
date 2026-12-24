@@ -1,0 +1,4 @@
+dist
+node_modules
+browser/test-results
+package-lock.json

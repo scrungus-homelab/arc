@@ -10,7 +10,7 @@ from .storage import audit, digest, encode, store
 
 LEADER = 12401655
 VISIBLE = """name,repository,package,mode,desired,activity,config,blockers,revision,
-             approved,budget,ceiling,spent,unknowns,source_digest,updated,last_turn,report->'counts' AS history_counts"""
+             approved,budget,ceiling,spent,unknowns,waived_unknowns,source_digest,updated,last_turn,report->'counts' AS history_counts"""
 MAX = 2**53 - 1
 
 
@@ -24,19 +24,37 @@ def campaigns(db):
     for row in rows:
         row["synthetic"] = row["name"] in demos
         if row["mode"] == "subscription":
-            row["eligible"] = live.ready(row)
+            policy, checks = live.admission(row)
+            if row["desired"] == "paused" and active(db, row["name"]):
+                checks["issues"].append(
+                    "An outstanding operation must finish or be reconciled."
+                )
+                checks["eligible"] = False
+            row["eligible"] = checks.pop("eligible")
+            row["admission"] = checks
+            row["proposal"] = db.execute(
+                """SELECT action,changes->>'research' AS research,changes->>'url' AS url,
+                          created FROM arc_audit WHERE campaign=%s AND source='cli'
+                   AND action IN ('draft-intent','draft-opened') ORDER BY id DESC LIMIT 1""",
+                (row["name"],),
+            ).fetchone()
+            row["benchmark"] = db.execute(
+                """SELECT w.state,w.evidence,w.updated,
+                   w.spec->'promotion'->>'main' AS main,
+                   w.spec->'promotion'->>'research' AS research,
+                   r.result->'qualified' AS qualified
+                   FROM arc_work w JOIN arc_review r USING(operation)
+                   WHERE w.campaign=%s AND w.spec ? 'promotion'
+                   ORDER BY w.created DESC LIMIT 1""",
+                (row["name"],),
+            ).fetchone()
             row["upstream"] = db.execute(
                 "SELECT * FROM arc_upstream WHERE campaign=%s", (row["name"],)
             ).fetchone()
-            try:
-                policy = live.policy(row)
-                if "resource_ceiling" in policy:
-                    row["capacity"] = dict(
-                        ceiling=policy["resource_ceiling"],
-                        effective=policy["resources"],
-                    )
-            except (ValueError, TypeError, KeyError):
-                pass
+            if policy and "resource_ceiling" in policy:
+                row["capacity"] = dict(
+                    ceiling=policy["resource_ceiling"], effective=policy["resources"]
+                )
             row["key_registered"] = live.registration(row["name"], row["repository"])
     return rows
 
@@ -130,6 +148,10 @@ def change(db, data, source, fixtures=False):
                 if action == "budget":
                     if amount(data) < row["spent"]:
                         raise ValueError("budget below known usage")
+                    if row["ceiling"] is not None and amount(data) > row["ceiling"]:
+                        raise ValueError(
+                            "Increase the reviewed allowance before raising this limit"
+                        )
                     row["budget"] = amount(data)
                 else:
                     previous = row["config"].get("resources", {})
@@ -150,7 +172,7 @@ def change(db, data, source, fixtures=False):
                 if (
                     desired != "paused"
                     or row["blockers"]
-                    or row["unknowns"]
+                    or row["unknowns"] != row["waived_unknowns"]
                     or active(db, name)
                     or (row["mode"] == "fixture" and not fixtures)
                     or (row["mode"] == "subscription" and not live.ready(row))
@@ -298,14 +320,14 @@ class Coordinator:
                 return
             row = self.db.execute(
                 """SELECT * FROM arc_campaign c WHERE desired='running'
-                AND ((mode='fixture' AND %s) OR (mode='subscription' AND %s)) AND blockers='[]' AND unknowns=0 AND approved IS NOT NULL
+                AND ((mode='fixture' AND %s) OR (mode='subscription' AND %s)) AND blockers='[]' AND unknowns=waived_unknowns AND approved IS NOT NULL
                 AND spent<least(budget,ceiling)
                 AND NOT EXISTS (SELECT 1 FROM arc_work w WHERE w.campaign=c.name
                     AND (NOT w.evaluating OR w.state='unknown') AND w.state NOT IN ('finished','failed'))
                 AND (mode='fixture' OR (
                     NOT EXISTS (SELECT FROM arc_cursor x WHERE x.campaign=c.name AND x.approval=c.approved
                        AND NOT EXISTS (SELECT FROM arc_node n WHERE n.campaign=c.name AND n.id>x.seen
-                            AND (n.author<>'mastermind' OR n.kind='recall')))
+                            AND n.author<>'mastermind'))
                     AND NOT EXISTS (SELECT FROM arc_work w WHERE w.campaign=c.name
                         AND w.evaluating AND w.state='submitted'
                         AND (least(c.budget,c.ceiling)-c.spent < 2*(w.spec->'live'->>'reserve')::numeric
@@ -350,6 +372,7 @@ class Coordinator:
                 spec.pop("cost")
                 spec.pop("executor")
                 spec["live"] = live.policy(row)
+                spec["coordination"] = "mcp-v1"
                 spec["director_version"] = 2 if "seed_batches" in spec["live"] else 1
             elif row["config"]["model"] == "native-sandbox":
                 agent = getattr(self.backend, "agent", None)
@@ -378,7 +401,12 @@ class Coordinator:
         ).fetchone()
         if row and "live" in row["spec"]:
             if getattr(self.backend, "live", None):
-                self.backend.live.reconcile(self, op)
+                if "promotion" in row["spec"]:
+                    from . import qualification
+
+                    qualification.advance(self, op, self.backend.live)
+                else:
+                    self.backend.live.reconcile(self, op)
             return
         if row and row["state"] == "reserved" and "agent" in row["spec"]:
             from .native import advance
@@ -492,10 +520,10 @@ class Coordinator:
             )
 
     def tick(self):
-        from . import recovery
+        from . import catalog, recovery
 
         try:
-            recovering = recovery.tick(self)
+            recovering = recovery.tick(self) or catalog.tick(self)
         except OSError:
             recovering = True
         outstanding = self.db.execute(

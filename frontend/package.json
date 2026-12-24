@@ -1,0 +1,30 @@
+{
+  "name": "arc-dashboard",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "check": "svelte-check --tsconfig ./tsconfig.json",
+    "test": "vitest run",
+    "lint": "prettier --check src tests browser index.html vite.config.ts",
+    "test:browser": "node --test ../tests/research-ui.cjs browser/controls.mjs && node browser/review.mjs",
+    "postbuild": "cp node_modules/@fontsource/inter/LICENSE dist/assets/inter-license.txt && cp node_modules/@fontsource/ibm-plex-mono/LICENSE dist/assets/plex-license.txt",
+    "demo": "npm run build && node browser/preview.mjs"
+  },
+  "dependencies": {
+    "@fontsource/ibm-plex-mono": "^5.3.2",
+    "@fontsource/inter": "^5.3.2",
+    "svelte": "^5.63.0"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^6.2.4",
+    "playwright": "^1.66.1",
+    "prettier": "^3.10.3",
+    "prettier-plugin-svelte": "^4.2.0",
+    "svelte-check": "^4.8.2",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.8",
+    "vitest": "^4.1.12"
+  }
+}

@@ -12,8 +12,8 @@ from pathlib import Path
 from . import session, subscription
 
 
-def account(process):
-    deadline = time.monotonic() + 35
+def _read(process, *, quota=False, catalog=False):
+    deadline = time.monotonic() + (5 if quota else 35)
     buf = b""
 
     def send(**message):
@@ -42,21 +42,89 @@ def account(process):
     )
     receive(1)
     send(method="initialized")
+    if catalog:
+        models = {}
+        params = {"includeHidden": False}
+        for number in range(2, 22):
+            send(id=number, method="model/list", params=params)
+            page = receive(number)
+            for entry in page["data"]:
+                slug = entry.get("model")
+                if not entry.get("hidden") and valid_model(slug):
+                    models[slug] = None
+            cursor = page.get("nextCursor")
+            if cursor is None:
+                return list(models)
+            if not isinstance(cursor, str) or not cursor:
+                raise ValueError
+            params["cursor"] = cursor
+        raise ValueError
+    if quota:
+        send(id=2, method="account/rateLimits/read", params={})
+        return receive(2)["rateLimits"]
     send(id=2, method="account/read", params=dict(refreshToken=True))
-    info = receive(2)["account"]
+    return receive(2)["account"]
+
+
+def account(process):
+    info = _read(process)
     if info is None:
         return "login_required"
     return "account_detected" if info.get("type") == "chatgpt" else "unavailable"
 
 
-def run(key):
+def weekly(snapshot):
+    """Only the default account bucket. Discard identity, credit and plan fields."""
+    bucket = snapshot.get("limitId") or "codex"
+    if bucket != "codex":
+        return None
+    for name in ("primary", "secondary"):
+        window = snapshot.get(name) or {}
+        used, reset = window.get("usedPercent"), window.get("resetsAt")
+        if (
+            window.get("windowDurationMins") == 10080
+            and type(used) is int
+            and 0 <= used <= 100
+            and type(reset) is int
+            and 0 < reset < 10**11
+        ):
+            return dict(used=used, reset=reset, sampled=int(time.time()))
+
+
+def sample_weekly():
+    # Called under the exclusive profile lock, outside the agent workspace.
+    try:
+        with subprocess.Popen(
+            session.BASE + ["app-server"],
+            cwd="/",
+            env=session.ENV,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        ) as process:
+            try:
+                return weekly(_read(process, quota=True))
+            finally:
+                session.stop_group(process.pid)
+    except (OSError, KeyError, TypeError, ValueError, AttributeError, RecursionError):
+        return None
+
+
+def valid_model(slug):
+    return isinstance(slug, str) and bool(
+        re.fullmatch("[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}", slug)
+    )
+
+
+def run(key, *, catalog=False):
     if not re.fullmatch("[0-9a-f]{64}", key):
         raise ValueError
     root = session.PROFILE.parent / "turns"
     root.mkdir(mode=0o700, exist_ok=True)
     with (root / "lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        if (root / "pending").exists():
+        if (root / "pending").exists() or (root / "pairing-incomplete").exists():
             return "blocked"
         status = subscription.inspect(session.CLI, session.PROFILE)
         if status == "login_required":
@@ -65,8 +133,9 @@ def run(key):
             return "unavailable"
         Path(session.ENV["TMPDIR"]).mkdir(mode=0o700, exist_ok=True)
         # A replacement Pod cannot repeat even a partially completed refresh.
-        (root / ("renew-" + key)).touch(mode=0o600, exist_ok=False)
-        session.sync_directory(root)
+        if not catalog:
+            (root / ("renew-" + key)).touch(mode=0o600, exist_ok=False)
+            session.sync_directory(root)
         with subprocess.Popen(
             [str(session.CLI), "-c", 'forced_login_method="chatgpt"', "app-server"],
             cwd=session.ENV["TMPDIR"],
@@ -76,13 +145,25 @@ def run(key):
             stderr=subprocess.DEVNULL,
         ) as process:
             try:
-                return account(process)
+                return _read(process, catalog=True) if catalog else account(process)
             finally:
                 process.terminate()
                 try:
                     process.wait(3)
                 except subprocess.TimeoutExpired:
                     process.kill()
+
+
+def model_report(key):
+    try:
+        models = run(key, catalog=True)
+        if isinstance(models, list) and models:
+            frame = session.encode(dict(binding=key, models=models))
+            if len(frame) <= 4096:
+                return frame
+    except Exception:
+        pass
+    return session.encode(dict(binding=key, models=[]))
 
 
 def report(key):

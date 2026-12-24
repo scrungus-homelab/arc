@@ -1,0 +1,54 @@
+---
+title: "Follow a failed experiment"
+sidebarTitle: "Worked example"
+description: "See how two investigations combine to produce a better candidate."
+---
+
+The [offline rehearsal](https://github.com/scrungus-homelab/arc/tree/main/runner/exploration) uses a tiny repository and scripted decisions. You can inspect exactly why each decision changes. The benchmark runs real Python programs.
+
+## 1. Set the test before changing the code
+
+The baseline checks each item until it finds a match or reaches the end. The evaluator asks 30 membership questions across five lists, including an empty list and lists with duplicates. Each candidate must answer every question correctly and use strictly fewer key comparisons than the baseline.
+
+## 2. Keep the unsuccessful change
+
+The first candidate sorts the list before each binary search. The search itself is efficient, but sorting counts too. The grader rejects the change. ARC keeps the implementation so a later investigation can pick it up.
+
+## 3. Investigate the input
+
+A second investigation inspects the lists without editing the code. It finds the inputs are ordered. The director combines that observation with the first result and asks for a follow-up starting from the rejected version.
+
+## 4. Change one assumption and measure again
+
+The follow-up keeps binary search and removes the repeated sort. Here are the results for the bundled grader at scale 257.
+
+| Implementation | Correct answers | Key comparisons | Decision |
+| --- | ---: | ---: | --- |
+| Linear scan | 30/30 | 1,416 | Baseline |
+| Sort before every search | 30/30 | 1,883 | Reject |
+| Search the ordered input directly | 30/30 | 125 | Pass |
+
+This measures comparisons on ordered inputs. It tells you nothing about elapsed time on your own data. To test a broader claim, include unsorted inputs or enforce an ordering guarantee at the boundary.
+
+## Reproduce the result
+
+From the [ARC checkout](/first-evaluation), run the same grader against the three bundled source trees.
+
+```bash
+python3 - <<'PY'
+from runner.exploration.benchmark import BASE, TRIAL, REFINED
+from runner.exploration.campaign import grade
+
+for files in (TRIAL, REFINED):
+    result = grade(dict(files=BASE, changes=files))
+    e = result["evidence"]
+    print(result["verdict"], e["correct"], e["queries"], e["incumbent"], e["candidate"])
+PY
+```
+
+```text
+failed True 30 1416 1883
+passed True 30 1416 125
+```
+
+The first line shows why correctness alone was insufficient. The second shows what changed when sorting was removed. This command runs only the grader. The [exploration tests](https://github.com/scrungus-homelab/arc/blob/main/tests/test_exploration.py) also exercise the scripted decisions and include optional database-backed checks.

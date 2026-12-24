@@ -21,7 +21,10 @@ def reserve(db, work, request, image):
     op = str(work["operation"])
     parent = None
     attachments = {}
-    if role != "mastermind":
+    if "promotion" in spec:
+        ws.require(role == "grade")
+        parent = spec["promotion"]["parent"]
+    elif role != "mastermind":
         previous = "mastermind" if role == "worker" else "worker"
         row, _, _, result = handoff.recover(db, op, previous)
         ws.require(row["state"] == "collected")
@@ -43,7 +46,16 @@ def reserve(db, work, request, image):
         limit=spec["live"].get("workspace_bytes", mounted.MAX_INPUT),
     )
     part = request.get("seed_batch", {}).get("part", 0) if role == "grade" else 0
+    if role != "grade":
+        from .mcp import api, artifacts
+
+        if role == "worker":
+            ids = spec["plan"]["metadata"].get("artifact_ids", [])
+            artifacts.attach(db, work["campaign"], ids, attachments)
+        api.configure(request)
     key = handoff.allocate(db, identity, mounted.pack(request, attachments), part=part)
+    if role != "grade":
+        api.issue(db, identity, request)
     return dict(
         workspace=identity["workspace"],
         manifest=key,
@@ -106,7 +118,7 @@ def poll(leader, runtime, request, body, resources=None, *, recovered=None):
         with db.transaction():
             leader.fence()
             owner = db.execute(
-                """SELECT c.desired FROM arc_work w JOIN arc_campaign c
+                """SELECT c.desired,c.revision,c.blockers,c.unknowns,c.waived_unknowns,w.spec FROM arc_work w JOIN arc_campaign c
                              ON w.campaign=c.name WHERE w.operation=%s FOR UPDATE""",
                 (op,),
             ).fetchone()
@@ -116,7 +128,12 @@ def poll(leader, runtime, request, body, resources=None, *, recovered=None):
                 (row["workspace"],),
             ).fetchone()
             if not intent:
-                ws.require(owner["desired"] == "running")
+                if "promotion" in owner["spec"]:
+                    from .qualification import eligible
+
+                    ws.require(role == "grade" and eligible(owner, owner["spec"]))
+                else:
+                    ws.require(owner["desired"] == "running")
                 handoff.record(db, row["workspace"], "dispatching")
         if not intent:
             uid = runtime.dispatch(body)

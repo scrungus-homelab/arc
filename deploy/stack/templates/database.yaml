@@ -1,0 +1,27 @@
+{{- if or .Values.enabled .Values.prepareDatabase }}
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: arc-state
+  namespace: {{ .Release.Namespace }}
+spec:
+  securityContext:
+    appArmorProfile: {type: RuntimeDefault}
+    seccompProfile: {type: RuntimeDefault}
+    runAsNonRoot: true
+    allowPrivilegeEscalation: false
+    capabilities: {drop: [ALL]}
+    privileged: false
+    readOnlyRootFilesystem: true
+  instances: 1
+  imageName: {{ .Values.databaseImage }}
+  bootstrap:
+    initdb:
+      database: arc
+      owner: arc
+  storage:
+    size: 2Gi
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {cpu: "1", memory: 768Mi}
+{{- end }}

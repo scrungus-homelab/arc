@@ -1,0 +1,22 @@
+---
+title: "Review a research result"
+sidebarTitle: "Review and promotion"
+description: "Decide whether a candidate is useful beyond the experiment that produced it."
+---
+
+A passing result applies to one candidate under one set of criteria. Before proposing it for production, check that those criteria cover the behavior people rely on.
+
+## Inspect the evidence
+
+1. **Identify the comparison.** Find the baseline, candidate and evaluator revisions. Make sure the report refers to the code you are reviewing.
+2. **Check the workload.** Look for inputs the experiment excluded. In the [search example](/walkthrough), a sorted list is essential. An unsorted list can make the faster implementation silently return the wrong answer.
+3. **Separate measured results from explanations.** A lower comparison count supports a claim about comparisons. To claim a latency improvement, measure latency under representative conditions.
+4. **Read the failed attempts.** A previous regression or a discarded workaround may explain a constraint that the final diff hides.
+
+## Follow a change into Git
+
+In a connected campaign the controller can advance the accepted research branch, `arc/research`, after independent evaluation and a check that the branch still points where expected. Workers operate on snapshots. The product's `main` branch stays unchanged.
+
+To propose a production change, the operator pauses the campaign, checks the current branch tips and runs the approved promotion benchmark. The review ties the outcome to those revisions and the reviewed policy. If the baseline or candidate changes, recheck the comparison before proceeding.
+
+An authorized proposal creates a draft pull request from a fixed snapshot. A human reviewer decides whether to merge. A local CPU campaign ends with its own [report and replay bundle](/evidence), without a production pull request.

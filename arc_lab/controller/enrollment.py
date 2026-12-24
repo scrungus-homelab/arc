@@ -85,6 +85,7 @@ def preflight(db, name):
         revision=c["revision"],
         package=c["package"],
         unknowns=c["unknowns"],
+        waived_unknowns=c["waived_unknowns"],
         remaining=live.remaining(c),
         blockers=c["blockers"],
         source=c["source_digest"],
@@ -217,7 +218,7 @@ def bind_package(db, args):
         return dict(name=args.name, package=args.package, revision=args.revision + 1)
 
 
-def promotion_check(db, name):
+def promotion_check(db, name, *, inputs=None):
     """Read-only review of the full delta. This never grants publication authority."""
     from .. import promotion
     from .repository import validate_changes
@@ -227,7 +228,11 @@ def promotion_check(db, name):
     if not c or c["repository"] != refs["repository"] or c["mode"] != "subscription":
         raise ValueError("repository binding mismatch")
     result = dict(refs, revision=c["revision"], package=c["package"], publishable=False)
-    if c["desired"] != "paused" or c["blockers"] or c["unknowns"]:
+    if (
+        c["desired"] != "paused"
+        or c["blockers"]
+        or c["unknowns"] != c["waived_unknowns"]
+    ):
         return dict(result, stage="blocked", reason="pause and reconcile campaign")
     if db.execute(
         """SELECT FROM arc_work WHERE campaign=%s
@@ -238,7 +243,7 @@ def promotion_check(db, name):
     policy = live.policy(c)
     main, tip = refs["main"], refs["research"]
     accepted = db.execute(
-        """SELECT n.body,w.spec,w.evidence FROM arc_node n
+        """SELECT n.body,w.spec,w.evidence,w.operation FROM arc_node n
         JOIN arc_work w ON n.operation=w.operation AND n.campaign=w.campaign
         WHERE n.campaign=%s AND n.kind='acceptance' AND n.author='controller'
           AND w.state='finished' ORDER BY n.id DESC LIMIT 1""",
@@ -277,7 +282,14 @@ def promotion_check(db, name):
         ):
             raise ValueError("proposal includes unreviewed changes")
         snapshot = promotion.inspect(git.git, git.remote, main, tip)
-    return dict(
+    if inputs is not None:
+        inputs.update(
+            policy=policy,
+            files=before,
+            changes=changes,
+            accepted=str(accepted["operation"]),
+        )
+    summary = dict(
         result,
         stage="benchmark_required",
         files=len(changes),
@@ -289,3 +301,118 @@ def promotion_check(db, name):
             )
         ),
     )
+
+    row = db.execute(
+        """SELECT w.evidence,a.data FROM arc_work w JOIN arc_artifact a ON a.digest=w.evidence
+           WHERE w.campaign=%s AND w.spec->'promotion'->>'comparison'=%s
+           AND w.spec->'promotion'->>'revision'=%s AND w.state='finished'
+           ORDER BY w.created DESC LIMIT 1""",
+        (name, summary["comparison"], str(c["revision"])),
+    ).fetchone()
+    if row:
+        raw = bytes(row["data"])
+        if digest(raw) != row["evidence"]:
+            raise ValueError("benchmark receipt corrupted")
+        report = json.loads(raw)
+        summary.update(
+            stage="review_required" if report["qualified"] is True else "not_qualified",
+            benchmark_receipt=row["evidence"],
+        )
+    return summary
+
+
+def allowance(db, args):
+    """Apply one owner decision to a documented waiver in a frozen import."""
+    if (
+        not re.fullmatch("[0-9a-f]{64}", args.evidence)
+        or not 1 <= len(args.reason.strip()) <= 500
+    ):
+        raise ValueError("provide review evidence and a reason")
+    refs = verify(args.name)
+    with db.transaction():
+        c = db.execute(
+            "SELECT * FROM arc_campaign WHERE name=%s FOR UPDATE", (args.name,)
+        ).fetchone()
+        if (
+            not c
+            or c["mode"] != "subscription"
+            or c["desired"] != "paused"
+            or c["revision"] != args.revision
+            or c["repository"] != refs["repository"]
+            or c["approved"] is not None
+            or c["source_digest"] != args.source
+            or digest(encode(c["report"])) != args.source
+            or c["unknowns"] != 1
+            or c["waived_unknowns"] != 0
+            or c["report"]["unknowns"] != 1
+            or c["spent"] != args.spent
+            or c["report"]["spent"] != args.spent
+            or c["ceiling"] is None
+            or c["ceiling"] != c["report"]["ceiling"]
+            or not max(c["spent"], c["ceiling"])
+            < args.ceiling
+            <= min(c["budget"], c["report"]["budget"])
+            or db.execute(
+                "SELECT 1 FROM arc_work WHERE campaign=%s", (args.name,)
+            ).fetchone()
+        ):
+            raise ValueError(
+                "expected an unchanged paused import and a bounded new allowance"
+            )
+        usage = db.execute(
+            """SELECT coalesce(sum(tokens),0) AS spent,
+               array_agg(operation) FILTER(WHERE tokens IS NULL) AS missing
+               FROM arc_usage WHERE campaign=%s""",
+            (args.name,),
+        ).fetchone()
+        waivers = db.execute(
+            """SELECT path,record FROM arc_history WHERE campaign=%s AND relation='receipt_waivers'
+               AND record->>'operation'=%s AND record->>'campaign'=%s""",
+            (args.name, args.operation, c["original_id"]),
+        ).fetchall()
+        if (
+            usage["missing"] != [args.operation]
+            or usage["spent"] != args.spent
+            or len(waivers) != 1
+            or waivers[0]["record"].get("measured_ceiling") != c["ceiling"]
+        ):
+            raise ValueError("missing matching historical waiver")
+        # Recheck the original archived SQLite row, independently of the JSON index.
+        from . import handoff, legacy
+
+        with legacy.open_snapshot(
+            handoff.read(db, c["report"]["files"][waivers[0]["path"]])
+        ) as snapshot:
+            rows = snapshot.execute(
+                "SELECT * FROM receipt_waivers WHERE operation=? AND campaign=?",
+                (args.operation, c["original_id"]),
+            ).fetchall()
+            if len(rows) != 1 or dict(rows[0]) != waivers[0]["record"]:
+                raise ValueError("waiver archive mismatch")
+        db.execute(
+            """UPDATE arc_campaign SET ceiling=%s,waived_unknowns=1,
+               approval_binding=NULL,revision=revision+1,updated=now() WHERE name=%s""",
+            (args.ceiling, args.name),
+        )
+        after = dict(ceiling=args.ceiling, waived_unknowns=1)
+        audit(
+            db,
+            str(uuid.uuid4()),
+            args.name,
+            "review-allowance",
+            "operator",
+            args.reason,
+            dict(
+                before=dict(ceiling=c["ceiling"], waived_unknowns=0),
+                after=after,
+                evidence=args.evidence,
+                operation=args.operation,
+                source=args.source,
+                refs=refs,
+                revision=args.revision,
+                spent=args.spent,
+            ),
+        )
+        return dict(
+            after, revision=args.revision + 1, remaining=args.ceiling - args.spent
+        )

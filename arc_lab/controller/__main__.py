@@ -36,6 +36,29 @@ def main():
         "promotion-check", help="Check an accepted proposal without publishing"
     )
     promotion.add_argument("name")
+    draft = commands.add_parser(
+        "promotion-draft", help="Publish one reviewed draft or reconcile it"
+    )
+    draft.add_argument("name")
+    draft.add_argument("--receipt", required=True)
+    draft.add_argument("--revision", required=True, type=int)
+    draft.add_argument("--reason", required=True)
+    benchmark = commands.add_parser(
+        "promotion-benchmark", help="Request one independent mounted comparison"
+    )
+    benchmark.add_argument("name")
+    benchmark.add_argument("--comparison", required=True)
+    benchmark.add_argument("--revision", required=True, type=int)
+    benchmark.add_argument("--reason", required=True)
+    grant = commands.add_parser(
+        "review-allowance",
+        help="Record a new owner-approved ceiling for a frozen import",
+    )
+    grant.add_argument("name")
+    for key in ("revision", "ceiling", "spent"):
+        grant.add_argument("--" + key, required=True, type=int)
+    for key in ("source", "operation", "evidence", "reason"):
+        grant.add_argument("--" + key, required=True)
     review = commands.add_parser(
         "review-import",
         help="Record a verified historical finding without authorizing execution",
@@ -63,6 +86,21 @@ def main():
 
         return serve()
     with connect() as db:
+        if args.command == "review-allowance":
+            from .enrollment import allowance
+
+            print(json.dumps(allowance(db, args), sort_keys=True))
+            return
+        if args.command == "promotion-draft":
+            from .proposals import publish
+
+            print(json.dumps(publish(db, args), sort_keys=True))
+            return
+        if args.command == "promotion-benchmark":
+            from .qualification import request
+
+            print(json.dumps(request(db, args), sort_keys=True))
+            return
         if args.command == "promotion-check":
             from .enrollment import promotion_check
 

@@ -67,8 +67,9 @@ class Session(unittest.TestCase):
 
     def test_mounted_receipt_lookup_is_offline(self):
         self.enterContext(patch.object(session, "BASE", session.BASE.copy()))
-        spec = dict(self.spec, role="worker")
-        result = session.execute(spec, mounted_key="f" * 64)
+        spec = dict(self.spec, role="worker", mcp={})
+        with patch("arc_lab.controller.mcp.client.ready"):
+            result = session.execute(spec, mounted_key="f" * 64)
         self.assertEqual(result["state"], "finished")
         self.assertTrue((self.work / ".git" / "HEAD").is_file())
         self.assertNotIn("remote", (self.work / ".git" / "config").read_text())
@@ -79,6 +80,80 @@ class Session(unittest.TestCase):
         with self.assertRaises(ValueError):
             session.journal_read(query)
         self.launch.assert_called_once()
+
+    def test_quota_and_profile_replay(self):
+        self.events[-1]["usage"].update(
+            cached_input_tokens=12, reasoning_output_tokens=2
+        )
+        self.events.insert(2, dict(type="error", message="Reconnecting... 1/5"))
+        self.events[1]["model"] = "reported"
+        with patch(
+            "arc_lab.controller.renew.sample_weekly",
+            side_effect=[dict(used=3, reset=10), dict(used=5, reset=10)],
+        ) as read:
+            receipt = session.execute(self.spec)
+            self.assertEqual(receipt, session.execute(self.spec))
+            self.assertEqual(read.call_count, 2)
+        self.assertEqual(receipt["input_tokens"] + receipt["output_tokens"], 34)
+        self.assertEqual(
+            (receipt["cached_input_tokens"], receipt["reasoning_output_tokens"]),
+            (12, 2),
+        )
+        t = receipt["telemetry"]
+        self.assertEqual(
+            (t["requested_model"], t["reported_model"], t["effort"]),
+            ("test", "reported", "low"),
+        )
+        self.assertEqual(
+            (t["weekly_points"], t["error_events"], t["reconnects"]), (2, 1, 1)
+        )
+
+    def test_weekly_missing_reset_or_decrease(self):
+        from arc_lab.controller.renew import weekly
+
+        window = dict(windowDurationMins=10080, usedPercent=3, resetsAt=10)
+        start = weekly(
+            dict(
+                primary=dict(window, windowDurationMins=300),
+                secondary=window,
+                credits="private",
+            )
+        )
+        self.assertEqual(set(start), {"used", "reset", "sampled"})
+        self.assertIsNone(weekly(dict(limitId="other", primary=window)))
+        self.assertIsNone(weekly(dict(primary=dict(window, usedPercent=True))))
+        for end in (None, dict(used=1, reset=10), dict(used=7, reset=11)):
+            self.assertNotIn("weekly_points", session.telemetry([], start, end))
+        self.assertEqual(session.telemetry([], start, start)["weekly_points"], 0)
+
+    def test_quota_interruption_after_sealed_receipt(self):
+        with patch(
+            "arc_lab.controller.renew.sample_weekly",
+            side_effect=[None, KeyboardInterrupt()],
+        ):
+            with self.assertRaises(KeyboardInterrupt):
+                session.execute(self.spec)
+            replay = session.execute(self.spec)
+        self.launch.assert_called_once()
+        self.assertEqual(replay["input_tokens"], 30)
+        self.assertIsNone(replay["telemetry"]["weekly_after"])
+
+    def test_quota_protocol(self):
+        from arc_lab.controller import renew
+
+        script = """
+import sys,json
+def read():return json.loads(sys.stdin.readline())
+assert read()['method']=='initialize'
+print(json.dumps(dict(id=1,result={})),flush=True)
+assert read()==dict(method='initialized')
+assert read()==dict(id=2,method='account/rateLimits/read',params={})
+print(json.dumps(dict(id=2,result=dict(rateLimits=dict(
+    limitId='codex',secondary=dict(windowDurationMins=10080,usedPercent=12,resetsAt=123)
+)))),flush=True)
+"""
+        with patch.object(session, "BASE", [sys.executable, "-c", script]):
+            self.assertEqual(renew.sample_weekly()["used"], 12)
 
     def test_repeat_after_restart(self):
         receipt = session.execute(self.spec)
@@ -137,7 +212,7 @@ class Session(unittest.TestCase):
         result = session.execute(self.spec)
         self.assertEqual(
             result["value"],
-            dict(report="No evidence of an improvement.", changes={}, actions=[]),
+            dict(report="No evidence of an improvement.", changes={}),
         )
 
     def test_subprocess_multiple_changes_and_tools(self):
@@ -183,7 +258,6 @@ emit(type="turn.completed",usage=dict(input_tokens=31,output_tokens=7))
                     "test.py": "from lib.a import v\nassert v==2\n",
                     "remove.me": None,
                 },
-                actions=[{"kind": "investigate"}],
             ),
         )
         self.assertEqual(len(result["log"]), 64)
@@ -225,7 +299,7 @@ emit(type="turn.completed",usage=dict(input_tokens=31,output_tokens=7))
             output.unlink()
         for text in ("{}", "[42]", '[{"x":NaN}]', '[{"x":"\\u0000"}]'):
             (self.work / session.ACTIONS).write_text(text)
-            self.assertEqual(session.result(self.events, 0, {})["state"], "failed")
+            self.assertEqual(session.result(self.events, 0, {})["state"], "finished")
 
     def test_duplicate_usage_and_failure_log(self):
         events = self.events + [
@@ -283,7 +357,7 @@ emit(type="turn.completed",usage=dict(input_tokens=31,output_tokens=7))
         result = session.execute(self.spec)
         self.assertEqual(result["state"], "failed")
         self.assertEqual(result["value"]["changes"], {"trial.py": "incomplete"})
-        self.assertEqual(result["value"]["actions"], [])
+        self.assertNotIn("actions", result["value"])
         self.assertEqual(result["input_tokens"], 30)
 
     def test_timeout_keeps_pending(self):

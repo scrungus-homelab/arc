@@ -62,11 +62,12 @@ def read(key, roles):
     return request
 
 
-def attachments():
+def attachments(root=None):
+    root = HANDOFF if root is None else root
     # Flat files only. Reject a whole handoff if any entry cannot be admitted.
     names = []
     total = 0
-    with os.scandir(HANDOFF) as entries:
+    with os.scandir(root) as entries:
         for entry in entries:
             ws.require(
                 len(names) < 64 and ws.path_allowed("artifacts/" + entry.name, "worker")
@@ -76,7 +77,7 @@ def attachments():
             names.append(entry.name)
     return {
         k: base64.b64encode(v).decode()
-        for k, v in ws.collect(HANDOFF, {k: MAX_HANDOFF for k in names}).items()
+        for k, v in ws.collect(root, {k: MAX_HANDOFF for k in names}).items()
     }
 
 

@@ -20,6 +20,7 @@ def uid():
 class Cluster:
     def __init__(self):
         self.workspace = self
+        self.started = set()
         self.sent = {}
         self.ids = {}
         self.requests = {}
@@ -79,6 +80,13 @@ class Cluster:
             }
         }
         _, _, record = live.Jobs().observe(legacy, self.sent[key])
+        if "promotion" in request and not getattr(self, "smoke", False):
+            record["evidence"] = dict(
+                comparison=request["promotion"]["comparison"],
+                checks_passed=True,
+                baseline=dict(ms=10),
+                candidate=dict(ms=7),
+            )
         if "seed_batch" in request:
             record.update(
                 verdict="measured",
@@ -89,11 +97,45 @@ class Cluster:
                     ],
                 ),
             )
-        if request["role"] == "worker":
-            record["value"]["actions"] = [
-                dict(kind="cite_artifact", name=n)
-                for n in ("sample.bin", "../request.json", "missing.bin")
-            ]
+        if request["role"] == getattr(self, "overspent", None):
+            record["input_tokens"] = 5
+        if request["role"] != "grade":
+            if key not in self.started:
+                self.started.add(key)
+                return "submitted", self.sent[key], None
+            from arc_lab.controller.mcp import api
+
+            token = request["mcp"]["token"]
+
+            def call(name, /, **args):
+                return api.call(self.db(), token, dict(name=name, arguments=args))
+
+            if request["role"] == "mastermind":
+                args = dict(title="index", body="try indexing", request_id="queue")
+                first = call("investigations.create", **args)
+                assert first["status"] == "committed"
+                assert first == call("investigations.create", **args)
+                assert "error" in call(
+                    "investigations.create", **dict(args, title="different")
+                )
+            else:
+                assert "error" in call(
+                    "campaign.conclude", body="stop", request_id="forbidden"
+                )
+                assert "error" in call(
+                    "artifacts.cite_input", name="missing.bin", request_id="missing"
+                )
+                assert "status" in call(
+                    "artifacts.cite_input", name="sample.bin", request_id="citation"
+                )
+                outputs = {
+                    "sample.bin": base64.b64encode(b"unique-output-marker").decode()
+                }
+                outputs.update(getattr(self, "extra_outputs", {}))
+                for _ in range(2):
+                    assert api.call(self.db(), token, dict(outputs=outputs)) == {
+                        "stored": len(outputs)
+                    }
         if request["role"] == "mastermind":
             record["attachments"] = {
                 "sample.bin": base64.b64encode(bytes(range(256))).decode()
@@ -130,6 +172,135 @@ class Mounted(unittest.TestCase):
         self.change("pause", revision=2)
         self.change("approve", revision=3)
         self.runtime = self.jobs.live.agent = self.jobs.live.evaluator = Cluster()
+        self.runtime.db = lambda: self.db
+        from arc_lab.controller.mcp import api
+
+        certs = self.enterContext(tempfile.TemporaryDirectory())
+        (Path(certs) / "ca.crt").write_text("synthetic")
+        self.enterContext(patch.object(api, "CERTS", Path(certs)))
+        self.enterContext(patch.dict(os.environ, ARC_MCP_HOST="offline.invalid"))
+
+    def benchmark(self, stale=False, smoke=False):
+        from argparse import Namespace
+        from arc_lab.controller import enrollment, qualification, storage
+
+        self.p["promotion_criteria"] = dict(min_gain=0.15)
+        os.environ["ARC_CAMPAIGNS"] = json.dumps({"demo": self.p})
+        os.environ["ARC_RELEASE"] = "test"
+        self.change("pause", revision=4)
+        self.change("approve", revision=5)
+        self.runtime.lost = False
+        for _ in range(30):
+            self.leader.tick()
+        self.assertEqual(self.work()["state"], "finished")
+        tip = self.git("rev-parse", "arc/research")
+        refs = dict(repository="owner/demo", main=self.tip, research=tip)
+        with (
+            patch.object(enrollment, "verify", return_value=refs),
+            patch.object(enrollment, "open_repository", self.jobs.live.repository),
+        ):
+            check = enrollment.promotion_check(self.db, "demo")
+            args = Namespace(
+                name="demo",
+                reason="review",
+                revision=check["revision"],
+                comparison="bad",
+            )
+            with self.assertRaises(ValueError):
+                qualification.request(self.db, args)
+            args.comparison = check["comparison"]
+            work = qualification.request(self.db, args)
+            self.assertEqual(work, qualification.request(self.db, args))
+            self.runtime.lost = True
+            self.runtime.smoke = smoke
+            for _ in range(3):
+                self.leader.tick()
+            self.assertEqual(len(self.runtime.sent), 4)
+            if stale:
+                live.Research.move_main(self, "new baseline\n")
+            self.db.close()
+            self.db = self.connection()
+            storage.migrate(self.db)
+            self.leader = self.control.Coordinator(self.db, "new", self.jobs)
+            for _ in range(6):
+                self.leader.tick()
+            done = qualification.request(self.db, args)
+            self.assertEqual(done["state"], "finished")
+            self.assertEqual(work["operation"], done["operation"])
+            result = self.db.execute(
+                "SELECT result FROM arc_review WHERE operation=%s", (done["operation"],)
+            ).fetchone()["result"]
+            self.assertEqual(result["qualified"], not (stale or smoke))
+            self.assertEqual(len(self.runtime.sent), 4)
+            self.assertEqual(self.git("rev-parse", "arc/research"), tip)
+            self.assertEqual(self.git("branch", "--list", "arc/proposal-*"), "")
+            c = self.control.campaigns(self.db)[0]
+            self.assertEqual((c["desired"], c["spent"]), ("paused", 6))
+            self.assertEqual(c["benchmark"]["qualified"], not (stale or smoke))
+            after = enrollment.promotion_check(self.db, "demo")
+            expected = (
+                "blocked" if stale else "not_qualified" if smoke else "review_required"
+            )
+            self.assertEqual(after["stage"], expected)
+            self.assertFalse(after["publishable"])
+            if not stale and not smoke:
+                self.draft(args, after)
+
+    def draft(self, args, check):
+        from arc_lab.controller import proposals
+
+        args.receipt = check["benchmark_receipt"]
+        records = []
+        posts = []
+
+        def github(query="", data=None):
+            if not data:
+                return records
+            posts.append(data)
+            repo = dict(full_name="owner/demo")
+            records.append(
+                dict(
+                    number=42,
+                    draft=data["draft"],
+                    state="open",
+                    body=data["body"],
+                    base=dict(repo=repo, ref=data["base"], sha=self.tip),
+                    head=dict(repo=repo, ref=data["head"], sha=check["research"]),
+                )
+            )
+            raise OSError("response lost")
+
+        with (
+            patch.dict(os.environ, ARC_ORIGIN="https://arc.invalid"),
+            patch.object(proposals, "Pulls") as api,
+        ):
+            api.return_value.call.side_effect = github
+            with self.assertRaises(OSError):
+                proposals.publish(self.db, args)
+            saved = records.pop()
+            with self.assertRaises(ValueError):
+                proposals.publish(self.db, args)
+            records.append(saved)
+            for _ in range(2):
+                self.assertEqual(
+                    proposals.publish(self.db, args)["url"],
+                    "https://github.com/owner/demo/pull/42",
+                )
+            saved["draft"] = False
+            with self.assertRaises(ValueError):
+                proposals.publish(self.db, args)
+            self.assertEqual(len(posts), 1)
+            self.assertEqual(self.git("rev-parse", "main"), self.tip)
+            self.assertEqual(self.git("rev-parse", posts[0]["head"]), check["research"])
+
+    def test_recover_benchmark(self):
+        self.benchmark()
+
+    def test_stale_benchmark(self):
+        self.benchmark(stale=True)
+
+    def test_smoke_only_benchmark(self):
+        self.benchmark(smoke=True)
 
     def test_resume_seed_batches(self):
         from arc_lab.controller import capacity, storage
@@ -253,6 +424,97 @@ class Mounted(unittest.TestCase):
         self.assertIsNone(result["receipt"])
         self.assertEqual(self.git("show", "arc/research:lookup.txt"), "linear")
 
+    def saved(self, role, both=False):
+        from argparse import Namespace
+        from arc_lab.controller import saved_plan
+
+        self.runtime.lost = False
+        self.runtime.overspent = role
+        for _ in range(20):
+            self.leader.tick()
+        w = self.work()
+        self.assertEqual(w["state"], "failed")
+        c = self.db.execute("select * from arc_campaign").fetchone()
+        node = self.db.execute("select id from arc_frontier").fetchone()["id"]
+        args = Namespace(
+            name="demo",
+            operation=str(w["operation"]),
+            policy=c["approval_binding"],
+            revision=c["revision"],
+            node=node,
+            reserve=4 if role == "mastermind" else 0,
+            acknowledge_overrun=0,
+            reason="test",
+        )
+        refs = dict(main=self.tip, research=self.tip, repository="owner/demo")
+        with (
+            patch.object(saved_plan.enrollment, "verify", return_value=refs),
+            patch.dict(os.environ, ARC_RELEASE=w["spec"]["framework"]),
+        ):
+            for bad in [
+                dict(revision=1),
+                dict(node=node + 1),
+                dict(reserve=5),
+                dict(policy="stale"),
+            ]:
+                with self.assertRaises(ValueError):
+                    saved_plan.resume(self.db, Namespace(**(vars(args) | bad)))
+            refs["main"] = "f" * 40
+            with self.assertRaises(ValueError):
+                saved_plan.resume(self.db, args)
+            refs["main"] = self.tip
+            with self.db.transaction(force_rollback=True):
+                self.db.execute(
+                    "DELETE FROM arc_usage WHERE operation=%s",
+                    (args.operation + ":" + role,),
+                )
+                with self.assertRaises(ValueError):
+                    saved_plan.resume(self.db, args)
+            with self.db.transaction(force_rollback=True):
+                saved_plan.resume(self.db, args)
+            self.assertEqual(self.work()["state"], "failed")
+            saved_plan.resume(self.db, args)
+            with self.assertRaises(ValueError):
+                saved_plan.resume(self.db, args)
+            if both:
+                self.runtime.overspent = "worker"
+                for _ in range(20):
+                    self.leader.tick()
+                c = self.db.execute("select * from arc_campaign").fetchone()
+                self.assertEqual(
+                    (c["desired"], c["spent"], len(self.runtime.sent)),
+                    ("paused", 12, 2),
+                )
+                args.revision = c["revision"]
+                args.reserve = 0
+                with self.assertRaises(ValueError):
+                    saved_plan.resume(self.db, args)
+                args.acknowledge_overrun = 2
+                with self.db.transaction(force_rollback=True):
+                    self.db.execute("delete from arc_audit where action='resume-plan'")
+                    with self.assertRaises(ValueError):
+                        saved_plan.resume(self.db, args)
+                saved_plan.resume(self.db, args)
+        for _ in range(20):
+            self.leader.tick()
+        self.assertEqual(self.work()["state"], "finished")
+        self.assertEqual(len(self.runtime.sent), 3)
+        c = self.db.execute("select * from arc_campaign").fetchone()
+        self.assertEqual(c["budget"], 10)
+        self.assertEqual(
+            (c["desired"], c["spent"], c["approved"]),
+            ("paused", 12 if both else 9, None),
+        )
+
+    def test_saved_double_overrun(self):
+        self.saved("mastermind", both=True)
+
+    def test_saved_plan(self):
+        self.saved("mastermind")
+
+    def test_saved_patch(self):
+        self.saved("worker")
+
     def test_recover(self):
         for i in range(25):
             self.leader.tick()
@@ -306,6 +568,152 @@ class Mounted(unittest.TestCase):
         )
         self.assertEqual(len(self.runtime.sent), 1)
 
+    def test_interactive_history(self):
+        from arc_lab.controller import graph
+        from arc_lab.controller.mcp import api
+
+        with self.db.transaction():
+            old = graph.add(
+                self.db,
+                "demo",
+                dict(kind="finding", title="Earlier result", body="unordered samples"),
+                "worker",
+            )
+            grade = graph.node(
+                self.db,
+                "demo",
+                "evaluation",
+                "Independent evaluation",
+                "protected grader marker",
+                author="evaluator",
+                status="passed",
+            )
+            graph.edge(self.db, "demo", grade, old, "tests")
+            for i in range(30):
+                graph.add(
+                    self.db, "demo", dict(kind="question", title=f"Other {i}"), "worker"
+                )
+
+        for role in ("mastermind", "worker"):
+            for _ in range(12):
+                self.leader.tick()
+                if self.db.execute(
+                    "SELECT 1 FROM arc_turn WHERE role=%s AND state='submitted'",
+                    (role,),
+                ).fetchone():
+                    break
+            else:
+                self.fail(f"{role} did not start")
+            request = next(
+                r for r in self.runtime.requests.values() if r["role"] == role
+            )
+            self.assertNotIn("unordered samples", json.dumps(request["packet"]))
+            token = request["mcp"]["token"]
+
+            def call(tool, **arguments):
+                return api.call(self.db, token, dict(name=tool, arguments=arguments))
+
+            (match,) = call("research.search", query="unordered")["matches"]
+            self.assertEqual(match["id"], old)
+            self.assertEqual(
+                call("research.get_node", node=old)["node"]["body"], "unordered samples"
+            )
+            (result,) = call("research.get_related", node=old)["matches"]
+            self.assertEqual(result["id"], grade)
+            evidence = call("research.get_evidence", node=grade)
+            self.assertEqual(evidence["node"]["status"], "passed")
+            self.assertNotIn("protected grader marker", json.dumps(evidence))
+            self.assertEqual(call("research.search", query="protected")["matches"], [])
+            self.assertIn(
+                "error",
+                api.call(
+                    self.db,
+                    "0" * 64,
+                    dict(name="research.search", arguments=dict(query="unordered")),
+                ),
+            )
+
+    def test_briefing_with_many_summaries_and_queued_items(self):
+        from arc_lab.controller import graph
+        from arc_lab.controller.mcp import operations
+
+        with self.db.transaction():
+            for i in range(30):
+                graph.add(
+                    self.db,
+                    "demo",
+                    dict(kind="investigation", title=f"Task {i}"),
+                    "mastermind",
+                )
+            bare = graph.context(self.db, "demo")
+            self.assertFalse(bare["summary"])
+            self.assertEqual(bare["frontier_count"], 30)
+            self.assertEqual(len(bare["frontier"]), 20)
+            for role in ("mastermind", "worker"):
+                turn = dict(role=role, campaign="demo")
+                hint = bare["frontier_more"]
+                page = operations.invoke(self.db, turn, hint["tool"], hint["arguments"])
+                found = list(page["items"])
+                while page["next_before"]:
+                    page = operations.invoke(
+                        self.db, turn, hint["tool"], dict(before=page["next_before"])
+                    )
+                    found.extend(page["items"])
+                self.assertEqual(len({item["id"] for item in found}), 30)
+            for i in range(30):
+                graph.add(
+                    self.db,
+                    "demo",
+                    dict(kind="summary", title="Past summary", body=f"obsolete {i}"),
+                    "mastermind",
+                )
+            graph.add(
+                self.db,
+                "demo",
+                dict(kind="summary", title="Latest", body="x" * 3000),
+                "mastermind",
+            )
+            ctx = graph.context(self.db, "demo")
+            self.assertEqual(ctx["summary"], "x" * 2500)
+            self.assertNotIn("obsolete", json.dumps(ctx))
+
+    def test_full_output_inventory(self):
+        from arc_lab.controller import graph
+        from arc_lab.controller.mcp import artifacts
+
+        self.runtime.extra_outputs = {
+            f"binary-{i}.bin": base64.b64encode(bytes([0, i])).decode()
+            for i in range(63)
+        }
+        for _ in range(25):
+            self.leader.tick()
+        ctx = graph.context(self.db, "demo")
+        report = next(n for n in ctx["nodes"] if n["kind"] == "report")
+        self.assertEqual(report["metadata"]["file_count"], 64)
+        self.assertNotIn("binary-", json.dumps(ctx))
+        args = dict(report_id=report["id"])
+        files = {}
+        for _ in range(8):
+            page = artifacts.page(self.db, "demo", args)
+            self.assertEqual(len(page["files"]), 8)
+            files.update({r["name"]: r for r in page["files"]})
+            args["before"] = page["next_before"]
+        self.assertIsNone(args["before"])
+        self.assertEqual(len(files), 64)
+        self.assertEqual(files["sample.bin"]["media_type"], "text/plain")
+        binary = files["binary-12.bin"]
+        self.assertEqual(binary["media_type"], "application/octet-stream")
+        handoff = {}
+        artifacts.attach(self.db, "demo", [binary["id"]], handoff)
+        self.assertEqual(handoff, {"binary-12.bin": bytes([0, 12])})
+        retries = self.db.execute(
+            "SELECT request_hash,reference_ids FROM arc_mcp_call WHERE tool='investigations.create' AND NOT failed"
+        ).fetchall()
+        self.assertEqual(len(retries), 2)
+        self.assertEqual(retries[0], retries[1])
+        self.assertEqual(len(retries[0]["reference_ids"]), 1)
+        self.assertNotIn("queue", retries[0]["request_hash"])
+
     def test_citations(self):
         from arc_lab.controller import graph
 
@@ -323,6 +731,36 @@ class Mounted(unittest.TestCase):
         self.assertEqual(refs[0]["sha256"], ws.digest(bytes(range(256))))
         self.assertEqual(refs[0]["size"], 256)
         report = next(r["id"] for r in nodes if r["kind"] == "report")
+        from arc_lab.controller.mcp import api, artifacts
+
+        ctx = graph.context(self.db, "demo")
+        self.assertNotIn("unique-output-marker", str(ctx))
+        self.assertEqual(
+            next(n for n in ctx["nodes"] if n["id"] == report)["metadata"][
+                "file_count"
+            ],
+            1,
+        )
+        (item,) = artifacts.page(self.db, "demo", dict(report_id=report))["files"]
+        self.assertEqual(
+            artifacts.read(self.db, "demo", dict(id=item["id"], limit=6))["text"],
+            "unique",
+        )
+        with self.assertRaises(ValueError):
+            artifacts.content(self.db, "foreign", item["id"])
+        files = {}
+        artifacts.attach(self.db, "demo", [item["id"]], files)
+        self.assertEqual(files, {"sample.bin": b"unique-output-marker"})
+        for req in self.runtime.requests.values():
+            if "mcp" in req:
+                self.assertIn(
+                    "error",
+                    api.call(
+                        self.db,
+                        req["mcp"]["token"],
+                        dict(name="investigations.list", arguments={}),
+                    ),
+                )
         with self.assertRaises(ValueError):
             graph.public_artifact(self.db, "demo", report)
 

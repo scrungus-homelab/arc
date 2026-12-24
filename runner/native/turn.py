@@ -9,11 +9,22 @@ from arc_lab.controller import session
 
 
 def main():
-    if len(sys.argv) == 3 and sys.argv[1] == "refresh-v1":
+    if len(sys.argv) == 4 and sys.argv[1] == "login-v1":
+        from arc_lab.controller import device
+
+        session.ENV["HTTPS_PROXY"] = "http://arc-provider:3128"
+        try:
+            device.main(*sys.argv[2:])
+        except Exception:
+            # Never serialize provider exceptions into Job logs or termination data.
+            raise SystemExit(1) from None
+        return
+    if len(sys.argv) == 3 and sys.argv[1] in ("refresh-v1", "models-v1"):
         from arc_lab.controller import renew
 
         session.ENV["HTTPS_PROXY"] = "http://arc-provider:3128"
-        Path("/dev/termination-log").write_bytes(renew.report(sys.argv[2]))
+        report = renew.model_report if sys.argv[1] == "models-v1" else renew.report
+        Path("/dev/termination-log").write_bytes(report(sys.argv[2]))
         return
     if len(sys.argv) == 3 and sys.argv[1] == "mounted-v1":
         from arc_lab.controller import mounted

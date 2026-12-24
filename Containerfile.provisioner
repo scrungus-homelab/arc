@@ -1,0 +1,8 @@
+FROM docker.io/library/python@sha256:f184ac0582d6fbb935f7398493e0e2dc0a378afb0ee0ce9fe9cf42529e419f76
+WORKDIR /app
+COPY requirements-provisioner.txt .
+RUN python -m pip install --disable-pip-version-check --no-cache-dir --only-binary=:all: --require-hashes -r requirements-provisioner.txt
+COPY provisioner/ /app/provisioner/
+RUN chmod -R a+rX /app/provisioner
+USER 65532:65532
+CMD ["python3","-B","-m","provisioner.observer"]

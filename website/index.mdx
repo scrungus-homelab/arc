@@ -1,0 +1,36 @@
+---
+title: "Autonomous Research Centre"
+sidebarTitle: "Overview"
+description: "ARC coordinates research agents, tests their changes against a baseline and keeps the evidence for the next investigation."
+---
+
+Give ARC a question, a codebase and a way to judge an answer. Across a series of experiments, agents can propose changes, inspect failures and build on earlier attempts. You decide what the agents may change, how much work they can do and whether a result belongs in your product.
+
+## How a failed experiment becomes useful
+
+Imagine a team asking **can we search these lists with fewer comparisons while returning exactly the same answers?**
+
+In ARC's [scripted example](/walkthrough), the first attempt uses binary search. It gets every answer right but spends more work sorting the input than the original search spent scanning it. ARC keeps the rejected code. A separate investigation finds that the lists already arrive sorted. The next attempt reuses the search and removes the sort.
+
+The team can now review the change, the earlier failure and the assumption that made the improvement possible. If the product also accepts unsorted lists, the team has a reason to ask for another test before merging.
+
+## Where to start
+
+<CardGroup cols={2}>
+  <Card title="Follow an investigation" icon="magnifying-glass" href="/walkthrough">
+    Trace the two attempts and reproduce the measurements on your computer.
+  </Card>
+  <Card title="Run your first evaluation" icon="terminal" href="/first-evaluation">
+    Compare two Git revisions with a small Python example. No account or cluster required.
+  </Card>
+  <Card title="Design a campaign" icon="flask" href="/campaigns">
+    Define the question, acceptance criteria and limits for a research agent.
+  </Card>
+  <Card title="Connect a project" icon="code-branch" href="/projects">
+    Supply the evaluator and choose the exact version ARC will trust.
+  </Card>
+</CardGroup>
+
+## What runs where?
+
+The local examples teach individual parts of ARC with fixed inputs. The [campaign controller](/architecture) coordinates ongoing investigations, separate evaluation jobs and a persistent research history. Running a local example leaves your product repository and any live campaigns untouched.

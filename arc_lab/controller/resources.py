@@ -1,4 +1,5 @@
 """Reviewed evaluator limits and the homelab GRM submission contract."""
+import os
 
 from .workspace import require
 
@@ -146,7 +147,7 @@ def check_quota(limits):
 
     gpu = limits["gpu_count"]
     ns, name = (
-        ("gpu-batch", "grm-one-worker") if gpu else ("arc-evaluation", "evaluation")
+        ("gpu-batch", "grm-one-worker") if gpu else (os.getenv("ARC_EVALUATION_NAMESPACE", "arc-evaluation"), "evaluation")
     )
     status = read_quota(ns, name)
     hard = status["hard"]

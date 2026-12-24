@@ -75,7 +75,7 @@ class Exploration(unittest.TestCase):
 
     def setUp(self):
         live.Research.setUp(self)
-        self.jobs.live.agent = self.jobs.live.evaluator = self.runtime = OfflineJobs()
+        self.jobs.live.agent = self.jobs.live.evaluator = self.runtime = OfflineJobs(lambda: self.db)
         self.p.update(
             paths=list(TRIAL),
             turns=3,

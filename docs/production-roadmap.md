@@ -1,6 +1,8 @@
 # ARC production roadmap
 
-**Status — in progress, 22 December 2026.** Production uses mounted workspaces. The CPU and GPU synthetic checks passed. Both product campaigns remain paused. This is the implementation backlog following the [single-controller rollout](controller-plan.md). The [operations guide](controller-production.md) describes what runs today. This plan grants no permission to start a campaign, spend tokens, change an allowance, publish a product change or interrupt the shared host.
+**Status — in progress, 22 December 2026.** Production uses mounted workspaces. The CPU and GPU synthetic checks passed. Both product trials finished and automatically paused. See the [qualification record](qualification-2026-12-22.md). This is the implementation backlog following the [single-controller rollout](controller-plan.md). The [operations guide](controller-production.md) describes what runs today. This plan grants no permission to start a campaign, spend tokens, change an allowance, publish a product change or interrupt the shared host.
+
+See the [dated qualification record](qualification-2026-12-22.md) for release pins, approved controls, rollback ownership and remaining checks.
 
 ## What success looks like
 
@@ -10,7 +12,7 @@ An operator can enroll a project, review its constraints, approve a bounded tria
 
 - One production controller runs in Kubernetes with PostgreSQL, a private dashboard, dedicated product deploy keys and a subscription-backed Codex runtime. Argo CD applies pinned GitOps changes. Trusted builds publish release events. Homelab Actions updates changed digest pins.
 - JEV and Dendrite have already been imported paused. Both have an accepted research branch. Preserve their existing identities, original package pins, evidence and ledgers. Neither has an approved active production policy. Planning stays outside scope.
-- A two-turn synthetic subscription trial exercised planning, editing, grading and disposable Git publication. Separate checks exercised both product evaluators, synthetic upgrades and database restoration. Neither product has run an autonomous production trial.
+- A two-turn synthetic subscription trial exercised planning, editing, grading and disposable Git publication. Separate checks exercised both product evaluators, synthetic upgrades and database restoration. At import neither product had run an autonomous production trial.
 - The first implementation still embeds source in Job arguments, limits input to 90,000 bytes and uses a small termination message for results. Agent and evaluator resources are fixed. Product GPU diagnostics used a separate submission path.
 
 ### Ownership and sequencing
@@ -51,7 +53,7 @@ The 171-test Linux run included dropped dispatch responses, corrupted results
 and interrupted cleanup. The GitOps admission test covered valid and forbidden
 Jobs, Pods and claims. Offline product controls rejected out-of-scope changes,
 passed the permitted field edit and returned measurement-only on the CPU smoke
-trial. The [mounted subscription qualification](controller-validation.md#mounted-subscription-qualification) passed both file checks after the prompt correction. Deployment replacement remains open.
+trial. The [mounted subscription qualification](controller-validation.md#mounted-subscription-qualification) passed both file checks after the prompt correction. The combined replacement rehearsal is recorded in phase 4.
 The product adapters and GitOps changes require review and rollout.
 
 **First deliverable.** Run a synthetic mastermind, worker and evaluator in separate Jobs with a source tree larger than the current limit and a binary artifact. Restart the controller between producer exit and consumer launch. Recover the original handoff with matching hashes and no repeated turn. Search rendered and observed Job and Pod objects, events and logs for a unique test marker.
@@ -99,27 +101,35 @@ The [mounted CUDA run](controller-validation.md#mounted-cuda-and-cpu-overlap) pa
 
 - [x] Reuse [research integration](research-integration.md) in the production coordinator. Poll product main on resume and before planning. Persist observed, reviewed and integrated tips separately. Show pending changes, conflicts and package changes to the mastermind. Review package activation independently.
 - [x] Support clean merge, scoped adaptation, metered conflict delegation and explicit deferral. Use the existing worker patch acceptance path. Keep deferred changes visible. Stop on rewritten history, missing evidence or a competing writer.
-- [ ] Maintain one writer and one persistent `arc/research` branch per product. Journal publication intent and reconcile the expected remote SHA after interruption. For promotion, rerun checks and benchmarks against current main, freeze a snapshot and open one evidence-linked draft PR. Provision narrowly scoped PR authorization separately from SSH deploy keys. Require human review for product main.
+- [x] Maintain one writer and one persistent `arc/research` branch per product. Journal publication intent and reconcile the expected remote SHA after interruption. For promotion, rerun checks and benchmarks against current main, freeze a snapshot and open one evidence-linked draft PR. Provision narrowly scoped PR authorization separately from SSH deploy keys. Require human review for product main.
 
 **Development evidence, 22 December.** The Linux suite passed 188 tests with
 PostgreSQL. The coordinator tests exercised all four choices against disposable
 Git remotes, rejected incorrect merge bytes, withheld a stale result and
 recovered a lost publication response with one push. Repository tests covered
 rewrites and package exclusion. See [scope limits](research-integration.md#kubernetes-coordinator-candidate).
-No product branch was written. Draft PR credentials, benchmark qualification
-and proposal reconciliation remain open.
+No product branch was written. The [mounted promotion workflow](research-integration.md#promotion-of-a-paused-campaign)
+was tested with disposable PostgreSQL and Git using
+`python3 -m unittest discover -s tests -p test_mounted.py -k benchmark`.
+The original Job survived a simulated lost response and leader change.
+Stale main and smoke-only results did not qualify. A simulated GitHub
+response loss yielded one draft request across retries. The dashboard
+shows the recorded outcome and evidence. The [live credential check](qualification-2026-12-22.md#draft-pr-access) passed for both products.
+A private synthetic repository passed the live draft test with one POST
+and two lookup-only recoveries. Product benchmarks and draft publication
+still require a current integrated baseline and separate authorization.
 
 **Pass when** disposable remotes exercise all four choices, a changed upstream invalidates stale evidence, and interrupted publication or PR creation produces no duplicate commit or proposal.
 
 ### 2.2 Subscription health and recovery
 
 - [x] Distinguish login required, provider unavailable, rate limited, expired session and unknown cost. Expose last verified health and next action. Preserve single-writer profile locking. Never fall back to API billing.
-- [ ] Let Codex renew the existing session silently. Show manual refresh only after a recorded authentication failure with settled usage. Keep account pairing outside the browser. Verify recovery against the real provider separately. Exclude credentials, codes and raw provider events from durable logs and audit records.
+- [x] Let Codex renew the existing session silently. Show manual refresh only after a recorded authentication failure with settled usage. Keep account pairing outside the browser. Verify recovery against the real provider separately. Exclude credentials, codes and raw provider events from durable logs and audit records.
 - [x] Reconcile the original operation, receipt and reservation before resuming. Only previously approved, still eligible work may continue. Preserve deliberate pauses and exhausted allowances. Keep ambiguous charges blocked until separately resolved.
 
 The [subscription state tests](controller-validation.md#subscription-state)
 passed with PostgreSQL on 22 December. Login initiation remains disabled on
-the unauthenticated private dashboard. One authorized live refresh detected the existing account without inference or provider output in logs. Forced expiry was outside the test. No automatic retry of ambiguous usage
+the unauthenticated private dashboard. The [automatic recovery rehearsal](qualification-2026-12-22.md#automatic-recovery) combined an isolated settled expiry with the real provider, restart and duplicate suppression. Forced expiry was outside the test. No automatic retry of ambiguous usage
 is permitted.
 
 **Pass when** simulated expiry, interrupted login, concurrent arrivals, restart after provider completion and lost delivery cannot cause a second charge. Record a separately authorized real renewal test when available.
@@ -148,18 +158,25 @@ Use the existing private HTTPS route and shared controller policy checks. Build 
 | 3.6 Usage and capacity | See token trends, reservations, unknown charges, effective ceilings, GPU estimates, GRM queue state and resource use. |
 | 3.7 Controls | Create and configure paused campaigns, adjust approved resources and budgets, approve first runs, pause, resume, stop, request recovery of a failed session and review unresolved work. |
 
-- [ ] Implement 3.1–3.7 with paginated APIs, accessible navigation and links from findings to evidence. Show before and after values for sensitive changes. Enforce revision checks, idempotency, origin checks and audit reasons. Never expose secrets or claim individual attribution under network-only access.
-- [ ] Test from a tailnet browser, LAN client and unrelated pod. Exercise stale edits, duplicate submissions, cross-origin writes, unsafe downloads, restart persistence and unavailable dependencies.
+- [x] Implement 3.1–3.7 with paginated APIs, accessible navigation and links from findings to evidence. Show before and after values for sensitive changes. Enforce revision checks, idempotency, origin checks and audit reasons. Never expose secrets or claim individual attribution under network-only access.
+- [ ] **Deferred in part by the owner.** Test from a tailnet browser, LAN client and unrelated pod. Exercise stale edits, duplicate submissions, cross-origin writes, unsafe downloads, restart persistence and unavailable dependencies.
+
+The [operator handoff](controller-validation.md#operator-handoff-on-22-december) covers dashboard evidence. The separate physical LAN client check was deferred on 22 December. Retain the tailnet ingress restriction. A timeout from a different network does not establish the expected HTTP 403 from the ingress subnet.
 
 **Pass when** an operator can explain a campaign's last week of progress, verify a result, identify a blocker and safely resolve an authorized action without querying PostgreSQL.
 
 ## Phase 4 — Production qualification
 
-- [ ] **JEV.** Reconcile the historical unknown receipt with its waiver, repair-specific allowance and incomplete or unbound journals. Verify research tip, external artifacts, field checks, offline builds and lookup benchmarks. Known spend exceeded the effective ceiling at import. Obtain a separate allowance decision before further inference.
-- [ ] **Dendrite.** Investigate the missing historical GPU attempt without resubmitting it. Retain unresolved status if proof is unavailable. The accepted branch transition is verified. Review objective, budget, thresholds, paired seeds and independent confirmation before autonomous trials.
-- [ ] **Both products.** Follow [campaign onboarding](campaign-onboarding.md). Verify dedicated keys, package and image digests, scope, protected inputs, positive and negative controls, backups and rollback ownership. Activate reviewed evaluator packages while paused. Preserve import reports. Never recreate campaigns to clear blockers.
+- [x] **JEV.** Reconcile the historical unknown receipt with its waiver, repair-specific allowance and incomplete or unbound journals. Verify research tip, external artifacts, field checks, offline builds and lookup benchmarks. Known spend exceeded the effective ceiling at import. Obtain a separate allowance decision before further inference.
+- [x] **Dendrite.** Investigate the missing historical GPU attempt without resubmitting it. Retain unresolved status if proof is unavailable. The accepted branch transition is verified. Review objective, budget, thresholds, paired seeds and independent confirmation before autonomous trials.
+- [x] **Both products.** Follow [campaign onboarding](campaign-onboarding.md). Verify dedicated keys, package and image digests, scope, protected inputs, positive and negative controls, backups and rollback ownership. Activate reviewed evaluator packages while paused. Preserve import reports. Never recreate campaigns to clear blockers.
 - [x] **Upgrade rehearsal.** Follow the [validation matrix](controller-validation.md) with two disposable campaigns on the production execution path. Hold one evaluation in flight and one completed turn before settlement. Upgrade A to B through Argo, verify one writer, original execution identities, single settlement and subsequent planning on B. Repeat with paused, exhausted and incompatible campaigns. Roll back to A and compare Git refs, evidence and spend. Restore separately from off-node backup.
-- [ ] **Live canaries.** Present each owner with the exact import report, objective, policy digest, models, budget, effective allowance, resource limits and proposed single trial. Obtain separate approval for each campaign. Verify actual receipts, evidence, Git state and pause at the trial limit. Obtain authorization for continuing research. Observe the next compatible upgrade under approved work.
+- [x] **Live canaries and synthetic upgrade.** Present each owner with the exact import report, objective, policy digest, models, budget, effective allowance, resource limits and proposed single trial. Obtain separate approval for each campaign. Verify actual receipts, evidence, Git state and pause at the trial limit. Use the owner-approved synthetic campaigns for the in-flight upgrade check. Require separate authorization before continuing product research.
+
+The [first live trials](qualification-2026-12-22.md#first-live-trials)
+verified one accepted patch and one rejection, matching usage receipts,
+remote Git state and automatic pauses. Neither campaign has continuing
+approval. The [synthetic upgrade and rollback](qualification-2026-12-22.md#in-flight-synthetic-upgrade) passed with the previous and current production releases.
 
 The [release rehearsal](controller-validation.md#release-evidence-for-fab8494) passed
 with two separate checks. Argo replaced Deployments during fixture Jobs.
@@ -175,13 +192,13 @@ An isolated restore of the off-node production dump on 22 December passed
 the deployed, candidate and deployed schema scripts in sequence. Each step
 preserved both paused campaign summaries, 906 history rows, zero active work
 rows and 572 verified artifacts totaling 49,661,792 bytes. This check used no
-scheduler and did not exercise a Deployment rollback. Detailed evidence stays in the private recovery archive. Both imports remain paused.
+scheduler and did not exercise a Deployment rollback. Detailed evidence stays in the private recovery archive. Both imports were paused during this rehearsal.
 
 **Pass when** each campaign has its own signed-off evidence record. Report pending approvals or failed checks individually. A healthy deployment or a successful import alone cannot close this phase.
 
 ## Phase 5 — Cleanup and handoff
 
-**2026-12-22 cleanup record.** The roadmap is on main. Closed review branches and duplicate local checkouts were archived. The Planning observer review and the synthetic installation remain active. An isolated staging restore reproduced both imports, 906 history rows and 572 artifact checksums. The hibernated staging database and its three namespaces were then retired. The four standalone test namespaces and their admission policies were retired after archiving completed runs. Optional test charts now own their submitter permissions. Production retains only its scheduler identity for dispatch. The mounted upgrade and rollback passed. Product canaries remain open. Preserve the recovery archives through qualification.
+**2026-12-22 cleanup record.** The roadmap is on main. Closed review branches and duplicate local checkouts were archived. The Planning observer review and the synthetic installation remain active. An isolated staging restore reproduced both imports, 906 history rows and 572 artifact checksums. The hibernated staging database and its three namespaces were then retired. The four standalone test namespaces and their admission policies were retired after archiving completed runs. Optional test charts now own their submitter permissions. Production retains only its scheduler identity for dispatch. The mounted upgrade and rollback passed. Both product canaries have since finished and paused. Preserve the recovery archives through qualification.
 
 **Inventory recheck, 22 December.** One canonical framework checkout remains.
 The research director landed on main. The Planning observer draft and separately pinned synthetic installation are retained.
@@ -197,4 +214,4 @@ or volumes were retired during this verification.
 - [x] Inventory launchers, scripts, branches, credentials, namespaces, volumes and old execution paths. Verify ownership and replacement coverage. Keep recovery assets until the controller upgrade, rollback, restore and relevant product canary pass.
 - [x] Retire superseded writers and redundant paths in reversible steps. Check staging retention before removing hibernated storage. Preserve unrelated projects and historical evidence. Obtain approval before irreversible deletion.
 - [x] Update the project API, onboarding runbook, operator guide, release checklist, GitOps documentation and agent instructions. Verify intended changes are merged, account for remaining branches and local edits, and record tested rollback pins.
-- [ ] Publish a redacted sign-off with repository SHAs, running digests, test evidence, backup and restore results, outstanding risks and ownership. Confirm that another agent can onboard a synthetic campaign from the runbook alone.
+- [x] Publish a redacted sign-off with repository SHAs, running digests, test evidence, backup and restore results, outstanding risks and ownership. Confirm that another agent can onboard a synthetic campaign from the runbook alone.

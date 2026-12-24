@@ -1,0 +1,317 @@
+"""Controller side of a one-profile, single-flight device login."""
+
+import ipaddress
+import os
+import secrets
+import socket
+import ssl
+import threading
+import time
+import uuid
+
+from . import device, transfer
+from .device import check, receive, send
+from .jobs import SERVICE
+from .live_jobs import Runtime, refresh_job
+from .native import matches
+from .storage import digest, encode
+
+ACTIONS = ("/codex/connect", "/codex/progress", "/codex/cancel", "/codex/disconnect")
+
+
+def login_job(image, mode="connect"):
+    check(mode in device.MODES)
+    operation = str(uuid.uuid4())
+    job = refresh_job(image, operation)
+    key = digest(encode(["login-v1", mode, operation, image]))
+    job["metadata"]["name"] = "arc-login-" + operation
+    job["metadata"]["annotations"]["arc.io/spec"] = key
+    job["metadata"]["labels"] = {"arc.io/login": "v1"}
+    job["spec"]["activeDeadlineSeconds"] = 300
+    template = job["spec"]["template"]
+    template["metadata"]["labels"]["arc.io/login"] = "v1"
+    pod = template["spec"]
+    # Keep CLI scratch data in bounded memory, separate from the profile.
+    pod["volumes"][0]["emptyDir"]["medium"] = "Memory"
+    c = pod["containers"][0]
+    c["args"] = ["login-v1", mode, key]
+    items = [
+        dict(path=name, fieldRef=dict(apiVersion="v1", fieldPath=path))
+        for name, path in device.FIELDS.items()
+    ]
+    pod["volumes"].append(
+        dict(
+            name="identity",
+            projected=dict(
+                defaultMode=0o440,
+                sources=[
+                    dict(secret=dict(name="arc-pairing-tls")),
+                    dict(downwardAPI=dict(items=items)),
+                ],
+            ),
+        )
+    )
+    c["volumeMounts"].append(
+        dict(name="identity", mountPath="/transfer-tls", readOnly=True)
+    )
+    return job
+
+
+def exchange(channel, binding, cancel, publish):
+    check(receive(channel) == binding and not cancel.is_set())
+    send(channel, {"start": binding})
+    if binding[1] == "connect":
+        data = receive(channel)
+        safe = device.challenge(
+            dict(
+                type="chatgptDeviceCode",
+                verificationUrl=data["url"],
+                userCode=data["code"],
+            )
+        )
+        publish(safe)
+        check(receive(channel) == {"verified": True} and not cancel.is_set())
+        publish(None)
+        send(channel, {"commit": binding[2]})
+    result = receive(channel)
+    check(type(result.get("connected")) is bool)
+    return result["connected"]
+
+
+def terminal(job):
+    return any(
+        c["type"] in ("Complete", "Failed") and c["status"] == "True"
+        for c in job.get("status", {}).get("conditions", ())
+    )
+
+
+class Driver:
+    """Only this deployment's inference namespace and profile are addressable."""
+
+    def __init__(self, runtime):
+        self.runtime = runtime
+
+    def idle(self):
+        jobs = self.runtime.request("?labelSelector=arc.io%2Flogin%3Dv1")
+        return all(terminal(job) for job in jobs["items"])
+
+    def run(self, image, mode, cancel, publish):
+        rt = self.runtime
+        # On controller restart an orphan loses its socket. Wait for Job
+        # termination, including its deadline, before touching the profile.
+        until = time.monotonic() + 315
+        while not self.idle():
+            check(time.monotonic() < until and not cancel.wait(1))
+        check(not cancel.is_set())
+        body = login_job(image, mode)
+        key = body["metadata"]["annotations"]["arc.io/spec"]
+        uid = str(uuid.UUID(rt.dispatch(body)))
+        path = "/" + body["metadata"]["name"]
+        until = time.monotonic() + 300
+        pod_id = None
+        while time.monotonic() < until and not cancel.is_set():
+            job = rt.request(path)
+            check(
+                matches(job, body)
+                and job["metadata"]["uid"] == uid
+                and not terminal(job)
+            )
+            pods = rt.pods(uid)
+            check(len(pods) <= 1)
+            if not pods or pods[0]["status"]["phase"] == "Pending":
+                cancel.wait(1)
+                continue
+            pod = pods[0]
+            meta = pod["metadata"]
+            check(
+                meta["namespace"] == rt.namespace
+                and pod["status"]["phase"] == "Running"
+            )
+            check(
+                any(
+                    owner.get("controller")
+                    and owner["uid"] == uid
+                    and owner["kind"] == "Job"
+                    for owner in meta["ownerReferences"]
+                )
+            )
+            check(matches(pod["spec"], body["spec"]["template"]["spec"]))
+            if pod_id is None:
+                pod_id = str(uuid.UUID(meta["uid"]))
+            check(meta["uid"] == pod_id)
+            ip = str(ipaddress.ip_address(pod["status"]["podIP"]))
+            try:
+                sock = socket.create_connection((ip, 8443), timeout=4)
+            except ConnectionRefusedError:
+                cancel.wait(0.5)
+                continue
+            with sock, transfer.context(False).wrap_socket(
+                sock, server_hostname="arc-pairing"
+            ) as channel:
+                binding = ["login-v1", mode, key, rt.namespace, uid, pod_id]
+                channel.settimeout(max(1, until - time.monotonic()))
+
+                def interrupt():
+                    try:
+                        channel.shutdown(socket.SHUT_RDWR)
+                    except OSError:
+                        pass
+
+                cancel.attach(interrupt)
+                try:
+                    result = exchange(channel, binding, cancel, publish)
+                finally:
+                    cancel.detach()
+            while time.monotonic() < until:
+                job = rt.request(path)
+                check(job and job["metadata"]["uid"] == uid)
+                if terminal(job):
+                    check(job["status"].get("succeeded") == 1)
+                    return result
+                time.sleep(0.5)
+            break
+        raise TimeoutError
+
+
+class Cancellation(threading.Event):
+    def __init__(self):
+        super().__init__()
+        self.interrupt = None
+        self.guard = threading.Lock()
+
+    def attach(self, interrupt):
+        with self.guard:
+            check(not self.is_set())
+            self.interrupt = interrupt
+
+    def detach(self):
+        with self.guard:
+            self.interrupt = None
+
+    def set(self):
+        with self.guard:
+            super().set()
+            if self.interrupt:
+                self.interrupt()
+
+
+class Pairing:
+    def __init__(self, driver, image, clock=time.monotonic):
+        self.driver, self.image, self.clock = driver, image, clock
+        self.lock = threading.Lock()
+        self.handle = self.challenge = self.worker = None
+        self.state = "disconnected"
+        if driver:
+            self.start("probe")
+
+    def start(self, mode):
+        self.state = {
+            "probe": "checking",
+            "connect": "connecting",
+            "disconnect": "disconnecting",
+        }[mode]
+        self.cancel = Cancellation()
+        self.closing = False
+        self.deadline = self.clock() + (360 if mode == "probe" else 300)
+        self.handle = secrets.token_urlsafe(32) if mode == "connect" else None
+        self.worker = threading.Thread(target=self.run, args=(mode,), daemon=True)
+        self.worker.start()
+
+    def publish(self, data):
+        with self.lock:
+            check(not self.cancel.is_set())
+            self.challenge = data
+
+    def run(self, mode):
+        state = "error"
+        try:
+            connected = self.driver.run(self.image, mode, self.cancel, self.publish)
+            if mode == "connect":
+                check(connected and not self.cancel.is_set())
+                connected = self.driver.run(
+                    self.image, "probe", self.cancel, self.publish
+                )
+                check(connected)
+            if mode == "disconnect":
+                check(not connected)
+            state = "connected" if connected else "disconnected"
+        except Exception:
+            # Recheck an abandoned challenge in a separate Job. Never log out
+            # automatically or accept a credential racing with cancellation.
+            with self.lock:
+                recover = (
+                    mode == "connect"
+                    and not self.closing
+                    and (self.cancel.is_set() or self.challenge is not None)
+                )
+                if recover:
+                    self.cancel = Cancellation()
+                    self.challenge = None
+                    self.state = "checking"
+                    self.deadline = self.clock() + 300
+            if recover:
+                try:
+                    if (
+                        self.driver.run(self.image, "probe", self.cancel, self.publish)
+                        is False
+                    ):
+                        state = "disconnected"
+                except Exception:
+                    pass
+        with self.lock:
+            self.state = "error" if self.cancel.is_set() else state
+            self.challenge = self.worker = None
+
+    def tick(self):
+        with self.lock:
+            if self.worker and self.clock() >= self.deadline:
+                self.cancel.set()
+                self.challenge = None
+
+    def close(self):
+        with self.lock:
+            self.closing = True
+            if self.worker:
+                self.cancel.set()
+
+    def call(self, path, body):
+        self.tick()
+        with self.lock:
+            if not self.driver:
+                return (200 if path == "/codex/status" else 503), dict(
+                    state="disconnected",
+                    available=False,
+                    reason="Device pairing is unavailable on this release.",
+                )
+            if path == "/codex/status":
+                return 200, dict(state=self.state, available=self.worker is None)
+            if path in ("/codex/connect", "/codex/disconnect"):
+                if (
+                    body != {}
+                    or self.worker
+                    or (path == "/codex/connect" and self.state != "disconnected")
+                ):
+                    return 409, {}
+                self.start(path.split("/")[-1])
+                return 202, (
+                    dict(handle=self.handle) if self.handle else dict(state=self.state)
+                )
+            if not self.handle or body != {"handle": self.handle}:
+                return 409, {}
+            if path == "/codex/cancel" and self.worker:
+                self.cancel.set()
+                self.handle = self.challenge = None
+                return 202, dict(state="cancelling")
+            if path != "/codex/progress":
+                return 409, {}
+            if not self.worker:
+                self.handle = None
+            return 200, dict(state=self.state, **(self.challenge or {}))
+
+
+def configured(image):
+    if os.getenv("ARC_DEVICE_LOGIN") != "1":
+        return Pairing(None, image)
+    check(os.getenv("ARC_ROUTED") == "1" and image)
+    tls = ssl.create_default_context(cafile=str(SERVICE / "ca.crt"))
+    return Pairing(Driver(Runtime(tls, os.environ["ARC_INFERENCE_NAMESPACE"])), image)

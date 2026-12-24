@@ -3,9 +3,11 @@
 import ipaddress
 import json
 import os
+import hmac
 import re
 import signal
 import ssl
+import subprocess
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -14,17 +16,58 @@ from urllib.parse import parse_qs
 
 import psycopg
 
-from . import capacity, graph, recovery
+from . import capacity, catalog, connections, graph, live, pairing, recovery, topology
 from .control import Coordinator, campaigns, change
+from .repository import open_repository
 from .storage import connect, digest, encode, migrate
 
-STATIC = {
-    "/": "index.html",
-    "/index.html": "index.html",
-    "/app.js": "app.js",
-    "/style.css": "style.css",
+# Serialize temporary Git fetches independently of polling and the scheduler.
+_review_slot = threading.Lock()
+
+
+def package_review(db, data):
+    if (
+        not isinstance(data, dict)
+        or set(data) != {"name"}
+        or not isinstance(data["name"], str)
+    ):
+        raise ValueError("invalid campaign")
+    row = db.execute(
+        "SELECT name,repository,package FROM arc_campaign WHERE name=%s AND mode='subscription'",
+        (data["name"],),
+    ).fetchone()
+    if not row or not live.registration(row["name"], row["repository"]):
+        raise ValueError("repository not registered")
+    if not _review_slot.acquire(blocking=False):
+        raise ValueError("Another package check is running. Retry shortly.")
+    try:
+        with open_repository(row["name"], row["repository"]) as repo:
+            return repo.package_review(row["package"])
+    except (OSError, KeyError, ValueError, subprocess.SubprocessError):
+        raise ValueError(
+            "Could not verify package history. Check repository access and revisions."
+        ) from None
+    finally:
+        _review_slot.release()
+
+
+PACKAGED = Path(__file__).with_name("dist")
+LOCAL = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+TYPES = {
+    ".html": "text/html",
+    ".txt": "text/plain",
+    ".css": "text/css",
+    ".js": "text/javascript",
+    ".mjs": "text/javascript",
+    ".woff": "font/woff",
+    ".woff2": "font/woff2",
+    ".ttf": "font/ttf",
+    ".otf": "font/otf",
+    ".svg": "image/svg+xml",
+    ".png": "image/png",
+    ".webp": "image/webp",
+    ".wasm": "application/wasm",
 }
-TYPES = {"html": "text/html", "css": "text/css", "js": "text/javascript"}
 
 
 class PrivateHTTPS(ThreadingHTTPServer):
@@ -96,23 +139,43 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-    def send(self, code, payload, mime="application/json"):
+    def send(
+        self, code, payload, mime="application/json", *, cache="no-store", etag=None
+    ):
         if not isinstance(payload, bytes):
             payload = json.dumps(payload, default=str).encode()
+        if etag:
+            tags = self.headers.get("If-None-Match", "").split(",")
+            if any(tag.strip().removeprefix("W/") in ("*", etag) for tag in tags):
+                code = 304
         self.send_response(code)
-        self.send_header("Content-Type", mime + "; charset=utf-8")
-        self.send_header("Content-Length", str(len(payload)))
-        self.send_header("Cache-Control", "no-store")
+        if etag:
+            self.send_header("ETag", etag)
+        if code != 304:
+            if mime.startswith("text/") or mime == "application/json":
+                mime += "; charset=utf-8"
+            self.send_header("Content-Type", mime)
+            self.send_header("Content-Length", str(len(payload)))
+        self.send_header("Cache-Control", cache)
         self.send_header(
             "Content-Security-Policy",
-            "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'",
+            "default-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'",
         )
         self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
-        if self.command != "HEAD":
+        if code != 304 and self.command != "HEAD":
             self.wfile.write(payload)
 
     def allowed(self):
+        if os.getenv("ARC_ROUTED") == "1":
+            secret = os.getenv("ARC_UPSTREAM", "")
+            supplied = self.headers.get_all("X-ARC-Upstream") or []
+            if (
+                len(secret) < 32
+                or len(supplied) != 1
+                or not hmac.compare_digest(supplied[0].encode(), secret.encode())
+            ):
+                return False
         if getattr(self.server, "health_only", False):
             return False
         host = self.headers.get_all("Host") or []
@@ -131,11 +194,14 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200 if ready else 503, {"ready": ready})
         if not self.allowed():
             return self.send(403, {})
+        if path == "/codex/status" and getattr(self.server, "pairing", None):
+            return self.send(*self.server.pairing.call(path, {}))
         if path == "/favicon.ico":
             return self.send(204, b"")
-        if path in STATIC:
-            p = Path(__file__).with_name(STATIC[path])
-            return self.send(200, p.read_bytes(), TYPES[p.suffix[1:]])
+        if path in ("/", "/index.html") or path.startswith("/assets/"):
+            return self.dashboard(path)
+        if path == "/topology":
+            return self.topology()
         if path == "/research":
             try:
                 args = {
@@ -193,6 +259,8 @@ class Handler(BaseHTTPRequestHandler):
                 200,
                 dict(
                     campaigns=rows,
+                    repositories=connections.available(rows, live.registration),
+                    githubApp=connections.github_app(),
                     fleet=fleet,
                     profile=profile,
                     gpu=gpu,
@@ -214,10 +282,64 @@ class Handler(BaseHTTPRequestHandler):
         except psycopg.Error:
             self.send(503, {"error": "state unavailable"})
 
+    def dashboard(self, path):
+        root = PACKAGED if PACKAGED.is_dir() else LOCAL
+        cache = "private, no-cache"
+        if path in ("/", "/index.html"):
+            file = root / "index.html"
+        else:
+            if not re.fullmatch(r"/assets/[A-Za-z0-9_][A-Za-z0-9_.-]*", path):
+                return self.send(404, {})
+            file = root / path[1:]
+            if file.suffix not in TYPES or file.suffix == ".html":
+                return self.send(404, {})
+            if re.search(r"-[A-Za-z0-9_-]{8,}$", file.stem):
+                cache = "private, max-age=31536000, immutable"
+        try:
+            if not file.resolve().is_relative_to(root.resolve()) or not file.is_file():
+                return self.send(404, {})
+            payload = file.read_bytes()
+            if file.suffix == ".html" and os.getenv("ARC_ROUTED") == "1":
+                payload = payload.replace(b"<html ", b"<html data-routed ", 1)
+        except OSError:
+            return self.send(404, {})
+        return self.send(
+            200, payload, TYPES[file.suffix], cache=cache, etag=f'"{digest(payload)}"'
+        )
+
+    def topology(self):
+        try:
+            args = parse_qs(
+                self.path.partition("?")[2], keep_blank_values=True, max_num_fields=1
+            )
+            campaign = args["campaign"][0]
+            if not campaign.strip() or len(campaign) > 255 or "\x00" in campaign:
+                raise ValueError
+            with connect() as db:
+                data = topology.snapshot(db, campaign)
+        except (KeyError, ValueError, psycopg.DataError):
+            return self.send(400, {"error": "invalid topology query"})
+        except psycopg.Error:
+            return self.send(503, {"error": "state unavailable"})
+        if data is None:
+            return self.send(404, {"error": "unknown campaign"})
+        payload = encode(data)
+        return self.send(
+            200, payload, cache="private, no-cache", etag=f'"{digest(payload)}"'
+        )
+
     def do_POST(self):
         if (
             not self.allowed()
-            or self.path not in ("/api", "/research", "/refresh")
+            or self.path
+            not in (
+                "/api",
+                "/research",
+                "/refresh",
+                "/models",
+                "/package-review",
+                *pairing.ACTIONS,
+            )
             or self.headers.get_all("Origin")
             != [self.server.origin.split("://")[0] + "://" + self.headers["Host"]]
             or self.headers.get("Content-Type") != "application/json"
@@ -229,8 +351,20 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < size <= (262144 if self.path == "/research" else 8192):
                 return self.send(413, {})
             data = json.loads(self.rfile.read(size))
+            if self.path in pairing.ACTIONS:
+                if not getattr(self.server, "pairing", None):
+                    return self.send(404, {})
+                return self.send(*self.server.pairing.call(self.path, data))
             with connect() as db:
-                if self.path == "/refresh":
+                if self.path == "/package-review":
+                    if self.server.fixtures:
+                        return self.send(403, {})
+                    result = package_review(db, data)
+                elif self.path == "/models":
+                    if self.server.fixtures or data != {}:
+                        return self.send(403, {})
+                    result = catalog.request(db)
+                elif self.path == "/refresh":
                     if self.server.fixtures or not isinstance(data, dict):
                         return self.send(403, {})
                     result = recovery.request(db, data, self.client_address[0])
@@ -286,15 +420,27 @@ def serve():
         migrate(db)
         from .jobs import Kubernetes
 
+        pairing_required = os.getenv("ARC_PAIRING_REQUIRED") == "1"
+        image = os.getenv("ARC_SUBSCRIPTION_IMAGE")
+        if pairing_required:
+            # Pairing is independent of campaign admission. Never start personal dispatch here.
+            os.environ.pop("ARC_SUBSCRIPTION_IMAGE", None)
         scheduling = fixtures or bool(os.getenv("ARC_SUBSCRIPTION_IMAGE"))
         leader = Coordinator(db, release, Kubernetes() if scheduling else None)
         with ThreadingHTTPServer(("0.0.0.0", 8080), Handler) as server:
+            server.pairing = pairing.configured(image) if pairing_required else None
             server.origin = os.environ["ARC_ORIGIN"]
             server.release = release
             server.fixtures = fixtures
             server.tick = 0
+            from .mcp import api
+
+            tools = api.start() if os.getenv("ARC_MCP_HOST") else None
             private = None
-            if os.environ.get("ARC_TAILNET_TLS") == "1":
+            if (
+                os.environ.get("ARC_TAILNET_TLS") == "1"
+                and os.getenv("ARC_ROUTED") != "1"
+            ):
                 server.health_only = True
                 private = PrivateHTTPS(("0.0.0.0", 8444), Handler)
                 private.reload_certificate()
@@ -306,6 +452,8 @@ def serve():
             threading.Thread(target=server.serve_forever, daemon=True).start()
             try:
                 while not done.is_set():
+                    if server.pairing:
+                        server.pairing.tick()
                     if scheduling:
                         leader.tick()
                     else:
@@ -320,6 +468,11 @@ def serve():
                         private.tick = server.tick
                     done.wait(2)
             finally:
+                if server.pairing:
+                    server.pairing.close()
+                if tools:
+                    tools.shutdown()
+                    tools.server_close()
                 server.shutdown()
                 if private:
                     private.shutdown()

@@ -27,6 +27,10 @@ CREATE TABLE IF NOT EXISTS arc_campaign (
     updated timestamptz NOT NULL DEFAULT now(),
     CHECK (desired <> 'running' OR approved IS NOT NULL)
 );
+-- Imported unknowns stay visible. A reviewed historical exception cannot
+-- apply to a later charge, which increments unknowns independently.
+ALTER TABLE arc_campaign ADD COLUMN IF NOT EXISTS waived_unknowns integer
+    NOT NULL DEFAULT 0 CHECK (waived_unknowns >= 0 AND waived_unknowns <= unknowns);
 CREATE TABLE IF NOT EXISTS arc_artifact (
     digest text PRIMARY KEY CHECK (length(digest)=64),
     data bytea NOT NULL
@@ -266,3 +270,78 @@ BEGIN
         ADD PRIMARY KEY(operation,part,phase);
   END IF;
 END $$;
+
+-- Keep the historical request separate from the account's reported model.
+-- These columns avoid reading large Job payloads on dashboard requests.
+ALTER TABLE arc_turn ADD COLUMN IF NOT EXISTS requested_model text;
+ALTER TABLE arc_turn ADD COLUMN IF NOT EXISTS effort text;
+ALTER TABLE arc_turn ADD COLUMN IF NOT EXISTS investigation bigint;
+UPDATE arc_turn t SET requested_model=w.spec#>>'{live,model}',
+    effort=w.spec#>>'{live,effort}',
+    investigation=CASE WHEN t.role='worker' THEN (w.spec#>>'{plan,id}')::bigint END
+FROM arc_work w WHERE t.operation=w.operation AND t.slot='subscription'
+    AND t.requested_model IS NULL AND w.spec ? 'live';
+
+CREATE OR REPLACE VIEW arc_invocation AS
+SELECT w.campaign,t.operation,t.role,t.investigation,t.requested_model,t.effort,
+    t.state,t.updated,u.tokens,
+    t.receipt->'input_tokens' AS input_tokens,t.receipt->'output_tokens' AS output_tokens,
+    t.receipt->'cached_input_tokens' AS cached_input_tokens,
+    t.receipt->'reasoning_output_tokens' AS reasoning_output_tokens,
+    t.receipt->>'provider_status' AS provider_status,
+    t.receipt->'telemetry' AS telemetry
+FROM arc_turn t JOIN arc_work w USING(operation)
+LEFT JOIN arc_usage u ON u.campaign=w.campaign AND u.operation=t.operation::text||':'||t.role
+WHERE t.slot='subscription';
+
+CREATE TABLE IF NOT EXISTS arc_catalog (
+    singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
+    image text NOT NULL,
+    operation uuid NOT NULL,
+    uid text,
+    models text[],
+    updated timestamptz NOT NULL DEFAULT now()
+);
+
+-- A capability is minted once, when the immutable agent input is sealed.
+CREATE TABLE IF NOT EXISTS arc_mcp_turn (
+    attempt uuid PRIMARY KEY REFERENCES arc_workspace(attempt),
+    token_hash text UNIQUE NOT NULL,
+    expires timestamptz NOT NULL,
+    calls integer NOT NULL DEFAULT 0,
+    bytes bigint NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS arc_mcp_write (
+    attempt uuid REFERENCES arc_mcp_turn,
+    request_id text NOT NULL,
+    fingerprint text NOT NULL,
+    outcome jsonb NOT NULL,
+    pending jsonb,
+    PRIMARY KEY(attempt,request_id)
+);
+CREATE TABLE IF NOT EXISTS arc_worker_output (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    campaign text NOT NULL REFERENCES arc_campaign,
+    attempt uuid NOT NULL REFERENCES arc_mcp_turn,
+    report bigint,
+    investigation bigint NOT NULL,
+    name text NOT NULL,
+    size integer NOT NULL CHECK(size BETWEEN 0 AND 4194304),
+    digest text NOT NULL REFERENCES arc_artifact,
+    UNIQUE(attempt,name),
+    FOREIGN KEY(campaign,report) REFERENCES arc_node(campaign,id),
+    FOREIGN KEY(campaign,investigation) REFERENCES arc_node(campaign,id)
+);
+CREATE INDEX IF NOT EXISTS arc_worker_files ON arc_worker_output(campaign,report,id);
+CREATE TABLE IF NOT EXISTS arc_mcp_call (
+    attempt uuid REFERENCES arc_mcp_turn,
+    ordinal integer NOT NULL,
+    tool text NOT NULL,
+    failed boolean NOT NULL,
+    bytes integer NOT NULL,
+    PRIMARY KEY(attempt,ordinal)
+);
+
+ALTER TABLE arc_worker_output ADD COLUMN IF NOT EXISTS media_type text NOT NULL DEFAULT 'application/octet-stream';
+ALTER TABLE arc_mcp_call ADD COLUMN IF NOT EXISTS request_hash text;
+ALTER TABLE arc_mcp_call ADD COLUMN IF NOT EXISTS reference_ids bigint[] NOT NULL DEFAULT '{}';

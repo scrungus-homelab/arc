@@ -1,0 +1,72 @@
+---
+title: "Connect a project"
+sidebarTitle: "Project API"
+description: "Register a reviewed evaluator and compare two commits from your own repository."
+---
+
+ARC supplies the comparison record. Your project supplies the meaning of a good result. Start by reading the [runnable example](https://github.com/scrungus-homelab/arc/blob/main/examples/onboard.py), which builds the following files in a temporary product repository.
+
+## Define the project
+
+Commit a manifest at `.arc/project.json` in the product repository.
+
+```json
+{
+  "api": 1,
+  "name": "demo",
+  "evaluator": "answer@1"
+}
+```
+
+Add `.arc/project.py` in the same commit. It provides two entry points.
+
+| Function | Responsibility |
+| --- | --- |
+| `run(context, argv)` | Handle project-specific commands. |
+| `evaluate(context, baseline, candidate, argv)` | Compare the two full Git commit IDs and return a verdict with evidence. |
+
+The context provides the state directory (`home`), product checkout (`repo`), approved revision (`revision`) and parsed manifest (`manifest`).
+
+## Write the evaluator
+
+For the example, commit an `answer` file and check its exact contents. This test reads bytes from Git. It never runs the candidate program.
+
+```python
+from arc_lab.project import git
+
+def run(context, argv):
+    print(context.revision)
+
+def evaluate(context, baseline, candidate, argv):
+    answer = git(context.repo, "show", candidate + ":answer")
+    correct = answer == b"42"
+    return {
+        "verdict": "passed" if correct else "failed",
+        "evidence": {"exact_answer": correct},
+    }
+```
+
+This example uses a fixed expected answer. A trailing newline fails the check. For a performance comparison, measure both revisions under the same conditions and check correctness first.
+
+<Warning>
+  The registered Python package runs with controller privileges. Review the pinned package before registration. If your evaluator executes candidate code, provide isolation appropriate to that code.
+</Warning>
+
+## Register and compare
+
+From the ARC checkout, choose a state directory outside your product repository. Set `APPROVED_SHA`, `BASE_SHA` and `CANDIDATE_SHA` to full 40-character Git commit IDs in the product repository. The approved revision supplies the evaluator, even when the candidate changes its own copy.
+
+```bash
+export ARC_HOME="$HOME/.local/share/arc-demo"
+./arc project register demo /path/to/product --revision "$APPROVED_SHA"
+./arc project inspect demo
+./arc project evaluate demo "$BASE_SHA" "$CANDIDATE_SHA"
+```
+
+Check the revision printed by `inspect` before evaluating. Registering the same name again replaces its binding. Keep the approved commit available in the product repository.
+
+## Interpret the receipt
+
+The evaluator must return a nonempty JSON object in `evidence`. A verdict of `passed` satisfies the evaluator's criteria. A verdict of `failed` records the evidence and exits with status 1. Use `measured` when the result describes a measurement without a pass decision.
+
+Copy the receipt identifier from the output and use [the CLI](/cli) to read it again. Registration and evaluation leave any decision to merge with the reviewer.

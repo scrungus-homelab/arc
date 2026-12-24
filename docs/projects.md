@@ -68,14 +68,34 @@ digests. Block on drift, unsupported versions or expiry. Independently reconstru
 grading input from the accepted snapshot and allowed patch, then add the reviewed
 package and protected data. Never mount the worker's output volume in the grader.
 
-A mounted worker can cite a handoff file in `.arc-actions.json` alongside a
-scoped patch. For example, use `[{"kind":"cite_artifact","name":"sample.bin"}]`.
-The controller resolves the name against that worker's sealed input and checks
-its digest. A successful citation links the report to a record containing the
-attempt ID, file name, SHA-256 and byte count. Unknown names and traversal are
-invalid proposals. The dashboard serves the verified reference, implementation
-delta or evaluation record by campaign and node. It does not serve raw turn
-journals, handoff bytes or arbitrary blobs by digest through this endpoint.
+### Research tools and supporting files
+
+Keep `.arc/project.json` and `.arc/project.py` at the reviewed revision. The
+controller supplies the role-specific MCP tools. The product package cannot
+register servers, override permissions or select another campaign.
+
+The director writes files under `/handoff`. ARC supplies them read-only under
+`/input/tree/artifacts` to the worker. Use `artifacts.cite_input` with the
+filename and a request ID to reference an input. ARC checks its digest and
+links the citation to the report on settlement.
+
+A worker can submit supplementary files under `/artifacts-out`. Keep source
+changes in the working tree and scratch files under `/tmp/arc`. Each handoff
+allows up to 64 regular, single-link files in a flat directory and 4 MiB
+combined. ARC stores successful submissions by SHA-256 in PostgreSQL. The
+256 MiB campaign quota counts logical bytes, including staged uploads. A
+collection failure is flagged on the report and leaves source grading intact.
+
+Only the count accompanies the report in the briefing. Use `artifacts.list`
+with the report ID to get names, sizes, digests, media types and output IDs.
+The media type indicates whether ARC can return a UTF-8 excerpt. Treat both
+text and binary files as untrusted. Use
+`artifacts.read` for a bounded text excerpt. A director can pass selected
+`artifact_ids` to `investigations.create` without reading their contents.
+They travel with that investigation. Avoid collisions with new handoff names.
+The combined input must fit the same handoff limits. Files carry no
+verification status. Graders receive the independently rebuilt
+candidate without these files.
 
 ### Mounted evaluator isolation
 
@@ -114,3 +134,25 @@ Only the controller authorizes the next Job. Recovery continues from the
 stored batch after replacement. A missing Job, changed seed, bad receipt or
 uncertain result requires review. A pause stops further batches after the
 current measurement. It does not grant permission to replay any measurement.
+
+## Promotion benchmarks
+
+A promotion is a new mounted grade operation with the original accepted
+worker attempt as its provenance. The controller verifies that attempt
+against the campaign acceptance record. The new workspace contains a fresh
+snapshot of current main and the entire validated delta to the research tip.
+It reuses no worker files. Both manifest base and main identify current main.
+
+The grade request adds `promotion.comparison` and `promotion.research`.
+Its criteria come from the separately reviewed `promotion_criteria` policy.
+Run the protected checks and a fresh baseline and candidate benchmark in the
+same evaluator. Enforce the reviewed thresholds in the product evaluator.
+Return `verdict="passed"` only if all checks and thresholds pass. The evidence
+must include the original `comparison`, boolean `checks_passed` and nonempty
+`baseline` and `candidate` measurement objects. Include units, paired seeds and
+environment information appropriate to the project. Keep secrets and source
+files out of evidence. Unsupported evaluators must fail closed.
+
+A measured result alone cannot qualify a proposal. Independent seed batches
+are measurement-only and cannot use this path. Drain director version 3
+operations before rolling back to a controller without promotion support.

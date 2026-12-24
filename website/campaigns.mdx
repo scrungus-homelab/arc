@@ -1,0 +1,47 @@
+---
+title: "Design a research campaign"
+sidebarTitle: "Campaigns and investigations"
+description: "Turn an open question into a sequence of experiments with clear limits."
+---
+
+A **campaign** keeps the objective, evidence and resource limits for one line of research. An **investigation** tackles one question within it. Some investigations produce code. Others produce observations that change which experiment is worth running.
+
+## Check whether a campaign can start
+
+The dashboard uses the lower of the campaign budget and any reviewed spending ceiling. The remaining allowance must cover two turns, one for planning and one for a worker. If spending has already exceeded the limit, the displayed shortfall includes the overage. Changing the budget cannot override a reviewed ceiling.
+
+Select **Compare .arc with main** to check for incoming package changes. The comparison uses the registered package revision. A research branch may still need to integrate product changes even when the package is current. Checking the files leaves the campaign and its approvals unchanged.
+
+## Choose a model
+
+In **New campaign** or **Configure**, open **Model** to choose from the models Codex lists for the subscription. **Subscription default** lets Codex choose. A saved model stays selected even if the list is unavailable. Reopen the dialog to retry.
+
+The model must match the reviewed campaign policy. Changing the configuration clears the previous approval. Synthetic rehearsals have separate offline choices.
+
+## Write a brief
+
+Before starting a campaign, write down the decisions a reviewer will need to make. Here is a brief for the [search example](/walkthrough).
+
+| Decision | Example |
+| --- | --- |
+| What should improve? | Reduce the number of key comparisons per batch. |
+| What must stay true? | Every membership answer must match the reference, including duplicates and empty inputs. |
+| What is the baseline? | The linear scan at a specific Git commit. |
+| What may change? | Search code and its selector. Keep the test inputs and grader fixed. |
+| When should work stop? | Stop at the approved trial or resource limit and report what remains uncertain. |
+
+A brief describes intent. The project evaluator enforces the test, and the approved campaign policy controls the work that may run. Changing a prompt alone cannot add a new workload or authorize more resources.
+
+## Follow the research history
+
+The **director** chooses among open investigations using the objective, existing observations and remaining resources. A worker can inspect the project, test an idea or propose an implementation. A separate evaluator measures eligible candidates.
+
+ARC links these records in a **research graph**. You can trace a claim back to the investigation that made it, the implementation it used and the measurement that tested it. A chain of related implementations is a **lineage**. A child can build on a rejected parent while the accepted version stays unchanged.
+
+## Decide what to do next
+
+- **The answers changed.** Find a failing case and preserve it before trying to improve the score.
+- **The answers agree but cost increased.** Check whether the comparison includes setup work, then inspect which assumptions could remove it.
+- **The score improved.** Review the exact workload, revision and evidence before deciding whether to [propose the change](/review).
+
+If you want to run a first bounded example yourself, use the [local CPU campaign](/quickstart). Its planner follows fixed rules. The [controller](/architecture) supports longer investigations across multiple workers.

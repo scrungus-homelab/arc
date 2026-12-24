@@ -193,7 +193,18 @@ def exercise(stack, root, agent, grade):
     controller.change(
         "create", name="second", mode="subscription", package="a" * 40, model="demo"
     )
-    from arc_lab.controller import storage
+    from arc_lab.controller import graph, storage
+
+    # This storage rehearsal uses a deterministic launcher without model tools.
+    # Supply the investigation before dispatch, independently of the turn receipt.
+    with controller.db.transaction():
+        for name in repos:
+            graph.add(
+                controller.db,
+                name,
+                dict(kind="investigation", title="index", body="try indexing"),
+                "operator",
+            )
 
     previous = os.getenv("ARC_REHEARSAL_PREVIOUS")
     current = Path(__file__).resolve().parents[2]

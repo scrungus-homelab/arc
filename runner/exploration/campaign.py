@@ -96,15 +96,15 @@ def direct(packet):
 def investigate(packet):
     """Use the same snapshot staging and filesystem diff as native workers."""
     files = packet["snapshot"]["files"]
-    with tempfile.TemporaryDirectory() as directory, patch.object(
-        session, "WORK", Path(directory)
+    with (
+        tempfile.TemporaryDirectory() as directory,
+        patch.object(session, "WORK", Path(directory)),
     ):
         session.stage(files)
         value = experiment(packet)
         for name, text in value["changes"].items():
             session.workspace_path(name).write_text(text)
-        (session.WORK / session.ACTIONS).write_text(json.dumps(value["actions"]))
-        return session.collect(files, value["report"])
+        return dict(session.collect(files, value["report"]), actions=value["actions"])
 
 
 def experiment(packet):
@@ -182,7 +182,8 @@ def grade(request):
 
 
 class OfflineJobs:
-    def __init__(self):
+    def __init__(self, connection):
+        self.connection = connection
         self.dispatched = {}
         self.pending = False
 
@@ -213,9 +214,28 @@ class OfflineJobs:
             result.update(grade(request))
         else:
             agent = {"mastermind": direct, "worker": investigate}[role]
+            from arc_lab.controller.mcp import registry, operations
+
+            value = agent(request["packet"])
+            db = self.connection()
+            with db.transaction():
+                turn = db.execute(
+                    "SELECT campaign,operation,spec FROM arc_work WHERE operation=%s",
+                    (request["operation"],),
+                ).fetchone()
+                turn["role"] = role
+                for i, item in enumerate(value.pop("actions")):
+                    kind = item.pop("kind")
+                    name = (
+                        "investigations.create"
+                        if kind == "investigation"
+                        else "research.record_" + kind
+                    )
+                    registry.check(role, name, dict(item, request_id=str(i)))
+                    operations.mutate(db, turn, name, item)
             # Synthetic ledger units exercise settlement only.
             result.update(
-                value=agent(request["packet"]),
+                value=value,
                 state="finished",
                 input_tokens=2,
                 output_tokens=1,

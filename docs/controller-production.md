@@ -14,12 +14,28 @@ The [research director](research-director.md) supports multi-file candidates. Ea
 
 The subscription Job uses the dedicated login, a pinned CLI and a file lock. Native shell commands use Bubblewrap. The outer agent container needs user namespaces, unmasked procfs and scoped seccomp and AppArmor exceptions. Admission checks the workload. Egress is limited to cluster DNS and an HTTPS tunnel for the approved provider hosts. Only the controller has product SSH keys. Evaluation Jobs have neither network access nor a login. Database containers use the enforced runtime profile.
 
+## Dashboard model catalog
+
+Release the controller and subscription runtime together with admission for
+`models-v1` under the same confined profile as `refresh-v1`. Opening a
+subscription editor sends an origin-checked `POST /models` with an empty
+JSON object. On a cache miss the scheduler starts one bounded lookup Job
+when the subscription is idle. New reservations wait while it owns the profile.
+The launcher calls Codex `model/list` without starting a turn or requesting
+token renewal. Only validated model IDs and a Job binding leave the runtime.
+
+The cache is shared across editors for 15 minutes per image. Busy or failed
+lookups return an empty list for 30 seconds. Reopen the editor after the
+runtime is idle. The saved value and subscription default remain available.
+Check the reviewed model and effort before changing a campaign. Resource
+validation and approval still enforce the reviewed policy.
+
 ## Evidence and limitations
 
 - An approved two-turn synthetic trial in a separate schema completed in Kubernetes with 22,693 reported tokens, one isolated evaluation and a disposable research branch update. An earlier attempt without a verifiable receipt remains permanently unknown. Operator approval released that synthetic reservation. No product ledger was charged.
 - The production import reconciled two paused histories, 906 historical rows and 572 artifact checksums. A production dump restored into an isolated database with the same counts and balances.
 - Product evaluator checks ran separately with fixed edits, without campaign inference. A positive CLI edit passed, a paired smoke measurement stayed measurement-only and both graders rejected out-of-scope edits.
-- Provider renewal through expiry and the first live product cycles remain unverified. Do not infer eligibility from a healthy deployment. A login failure must block the affected work. No API fallback is configured.
+- Provider renewal through actual expiry remains unverified. See the [single-trial record](qualification-2026-12-22.md) for product results. Do not infer eligibility from a healthy deployment. A login failure must block the affected work. No API fallback is configured.
 - The subscription CLI can exceed its per-turn reservation. Receipts settle actual spend. An unknown receipt is never zero. Back up the profile separately from the database using protected operator storage. Never place login data in repository files or dashboard evidence.
 - Retain release, policy, database, Git refs and evidence together. Back up after each review and release. Verify restores outside the live namespace. The staging database was retired after a verified restore. Keep the archived dump offline and never attach a second scheduler to restored state.
 
@@ -28,8 +44,8 @@ The subscription Job uses the dedicated login, a pinned CLI and a file lock. Nat
 Production uses [mounted workspaces](projects.md#mounted-workspace-v1).
 The controller sends a manifest digest to each role. Source and artifacts
 travel over authenticated transfer to separate input and output volumes.
-Keep legacy inline images out of mounted campaigns. Product dispatch remains
-paused pending package review, budget decisions and individual approval.
+Keep legacy inline images out of mounted campaigns. Each product received individual approval for one trial only.
+Further dispatch requires fresh approval.
 
 ### Enabling mounted transport
 
@@ -111,8 +127,11 @@ journal and block new inference pending operator reconciliation.
 ### Session recovery
 
 Leave routine session renewal to Codex. There is no timer that spends tokens
-to test a login. The dashboard offers **Refresh existing session** only after
-a failed turn reports expired credentials or missing login with known accounting.
+to test a login. After a settled turn reports expired credentials,
+the leader silently queues one refresh for that observation. A restart
+recovers its original Job. The dashboard offers **Refresh existing session**
+for a failed login check or after that automatic attempt is unavailable
+and its cooldown has elapsed.
 An unresolved charge takes priority. Investigate the original operation first.
 
 The button submits the observation timestamp and a unique request ID.
@@ -159,3 +178,57 @@ workspace and event keys. Never collapse multiple parts into one legacy row.
 Use the batch-aware controller for archive and retention work on these
 records. No product policy has enabled batching. Qualify the selected
 evaluator and its actual GPU deadline before activation.
+
+### Reviewing historical allowances
+
+Use `review-allowance` only for an owner-authorized change to the general
+ceiling of a paused, unused import with exactly one documented waiver. Supply
+the campaign name and `--source`, `--revision`, `--spent`, `--operation`,
+`--ceiling`, `--evidence` and `--reason`. Check the archived waiver, repair
+restrictions, original totals and new cumulative ceiling with the owner first.
+The evidence argument is the SHA-256 of the private decision record.
+
+The command compares the frozen report with the source digest, the ledger
+with known spend, and the indexed waiver with the original SQLite row. It
+requires the exact operation and original campaign. The original unknown
+receipt and its null charge remain visible. A later unknown blocks work.
+The new ceiling cannot exceed the original or current budget. This operation
+does not remove blockers, change the original report or grant permission to
+start. Inspect the audit entry and recheck each finding independently.
+
+The Research page groups metered controller turns, unknown charges,
+evaluations and accepted commits by UTC date for seven days, including
+today. The series uses settlement timestamps. Lifetime usage includes the
+frozen import. An empty daily series cannot establish historical zero spend.
+
+
+### Settled reservation overruns
+
+A finished turn can exceed its reservation. Keep the receipt and actual
+charge. Inspect the original approval and back up the database before
+recovery. Never retry the turn. Leave unresolved usage, failed provider
+calls and changed refs blocked. An exhausted allowance blocks inference.
+
+For one mounted trial on the original release, preview the next step
+inside the controller with the reviewed policy digest and investigation ID.
+
+```sh
+python -m arc_lab.controller.saved_plan "$campaign" --revision "$revision" \
+  --operation "$operation" --policy "$digest" --node "$investigation" \
+  --reserve "$tokens" --reason "$reason"
+```
+
+The preview rolls back. After confirming authorization, repeat with
+`--apply`. A positive reservation dispatches the original plan to one
+worker. Obtain approval for the changed reservation first. Zero permits
+only grading an already returned patch. When actual usage exceeded the
+effective allowance, supply `--acknowledge-overrun N` on preview and apply,
+where N is the exact excess in tokens. Use this only for already approved
+evaluation and publication. Both receipts must be settled. If the original
+planner also exceeded its reservation, the worker allowance must match the
+audited recovery and have fit the balance before dispatch. The extra usage
+stays charged. This action grants no new tokens or inference attempts.
+The command checks mounted results against their Job identities and
+charges, locks the campaign and work, and records the transition in the
+audit log. Confirm the same operation completes and pauses. Verify the
+evidence and both remote refs. A further overrun requires separate review.

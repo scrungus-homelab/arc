@@ -5,6 +5,7 @@ import fcntl
 import hashlib
 import json
 import os
+import re
 import resource
 import signal
 import stat
@@ -105,6 +106,9 @@ grep -Eq '^CapEff:[[:space:]]+0+$' /proc/self/status
 grep -Eq '^Seccomp:[[:space:]]+2$' /proc/self/status"""
     if Path("/output").is_dir():
         check += "\ntest ! -w /output\ntest ! -w /input/tree"
+        check += "\ntest ! -r /input/tree/request.json"
+        if Path("/artifacts-out").is_dir():
+            check += "\ntest -w /artifacts-out"
         if Path("/handoff").is_dir():
             check += "\ntest -w /handoff"
     subprocess.run(
@@ -204,7 +208,6 @@ def raise_scan_error(error):
 def collect(files, report):
     """Read untrusted output relative to pinned directories, never through links."""
     changes = dict.fromkeys(files)
-    actions = []
     remaining = MAX_REQUEST + MAX_RESULT
     entries = 0
     for root, dirs, names, fd in os.fwalk(WORK, onerror=raise_scan_error):
@@ -245,18 +248,14 @@ def collect(files, report):
                 raise ValueError("oversized or binary workspace")
             text = data.decode()
             if key == ACTIONS:
-                actions = json.loads(text)
-                if not isinstance(actions, list) or not all(
-                    isinstance(a, dict) for a in actions
-                ):
-                    raise ValueError("invalid coordination actions")
-            elif files.get(key) != text:
+                continue
+            if files.get(key) != text:
                 changes[key] = text
             else:
                 changes.pop(key)
-    value = dict(report=report, changes=changes, actions=actions)
+    value = dict(report=report, changes=changes)
     raw = encode(value)
-    # Reject invalid Unicode and NUL even in escaped JSON supplied via actions.
+    # Reject invalid Unicode and NUL in the final report.
     if len(raw) > MAX_RESULT or b"\\u0000" in raw:
         raise ValueError("invalid or oversized result")
     json.dumps(value, ensure_ascii=False).encode()
@@ -356,18 +355,24 @@ def invoke(spec):
     model = (
         [] if spec["model"] == "subscription-default" else ["--model", spec["model"]]
     )
-    args = BASE + [
-        "-c",
-        "model_reasoning_effort=" + json.dumps(spec["effort"]),
-        "exec",
-        *model,
-        "--ephemeral",
-        "--json",
-        "--ignore-rules",
-        "--ignore-user-config",
-        "--skip-git-repo-check",
-        "-",
-    ]
+    from .mcp.registry import launcher
+
+    args = (
+        BASE
+        + launcher(spec["role"])
+        + [
+            "-c",
+            "model_reasoning_effort=" + json.dumps(spec["effort"]),
+            "exec",
+            *model,
+            "--ephemeral",
+            "--json",
+            "--ignore-rules",
+            "--ignore-user-config",
+            "--skip-git-repo-check",
+            "-",
+        ]
+    )
     with tempfile.TemporaryFile() as request:
         request.write(prompt(spec))
         request.seek(0)
@@ -416,6 +421,37 @@ def provider_status(message):
         if any(h in message for h in hints):
             return status
     return "unknown"
+
+
+def telemetry(events, start, end):
+    # Only structured CLI envelopes. Error events are not proof of a retry.
+    stats = dict(weekly_before=start, weekly_after=end)
+    if (
+        start
+        and end
+        and start["reset"] == end["reset"]
+        and end["used"] >= start["used"]
+    ):
+        stats["weekly_points"] = end["used"] - start["used"]
+    if events:
+        errors = [e for e in events if e.get("type") == "error"]
+        stats["error_events"] = len(errors)
+        stats["reconnects"] = sum(
+            bool(
+                re.match(r"reconnecting\.{0,3}\s+\d+/\d+", str(e.get("message")), re.I)
+            )
+            for e in errors
+        )
+        models = {
+            e["model"]
+            for e in events
+            if e.get("type") in ("thread.started", "turn.started", "turn.completed")
+            and isinstance(e.get("model"), str)
+            and re.fullmatch(r"[A-Za-z0-9._-]{1,80}", e["model"])
+        }
+        if len(models) == 1:
+            stats["reported_model"] = models.pop()
+    return stats
 
 
 def result(events, code, files):
@@ -479,6 +515,9 @@ def result(events, code, files):
         output_tokens=usage[1],
         receipt=hashlib.sha256(receipt["thread"].encode()).hexdigest(),
     )
+    for key in ("cached_input_tokens", "reasoning_output_tokens"):
+        if key in receipt["usage"]:
+            record[key] = receipt["usage"][key]
     if code:
         return record
     reports = [
@@ -494,7 +533,7 @@ def result(events, code, files):
         value = collect(files, reports[-1])
         record.update(state="finished", value=value)
     except (OSError, ValueError, TypeError, RecursionError, OverflowError):
-        record["diagnostic"] = ["invalid_workspace_or_actions"]
+        record["diagnostic"] = ["invalid_workspace"]
     return record
 
 
@@ -517,9 +556,11 @@ def save(path, record):
 
 
 def configure_mounts(role):
-    extra = ',"/output"="deny"'
+    extra = ',"/output"="deny","/input/tree/request.json"="deny"'
     if role == "mastermind":
         extra += ',"/handoff"="write"'
+    elif role == "worker":
+        extra += ',"/artifacts-out"="write"'
     for i, option in enumerate(BASE):
         if option.startswith("permissions.arc.filesystem="):
             BASE[i] = (
@@ -561,7 +602,10 @@ def journal_read(spec):
 
 def execute(spec, *, mounted_key=None):
     """Run only after controller admission. A lost result must never launch a second turn."""
-    if set(spec) != {"operation", "role", "model", "effort", "packet", "timeout"}:
+    expected = {"operation", "role", "model", "effort", "packet", "timeout"}
+    if mounted_key:
+        expected.add("mcp")
+    if set(spec) != expected:
         raise ValueError("invalid turn fields")
     selection(spec["role"], spec["model"], spec["effort"])
     op = spec["operation"]
@@ -592,6 +636,8 @@ def execute(spec, *, mounted_key=None):
                 pending.unlink()
                 sync_directory(root)
             return saved
+        if (root / "pairing-incomplete").exists():
+            raise RuntimeError("unfinished device login")
         if pending.exists():
             raise RuntimeError("unresolved subscription usage")
         try:
@@ -611,10 +657,17 @@ def execute(spec, *, mounted_key=None):
             )
             save(target, record)
             return record
+        if mounted_key:
+            from .mcp.client import ready
+
+            ready(spec["mcp"])
         files = spec["packet"]["snapshot"]["files"]
         stage(files)
         if mounted_key:
             scratch_git()
+        from .renew import sample_weekly
+
+        weekly_start = sample_weekly()
         save(pending, key)
         start = time.monotonic_ns()
         before = resource.getrusage(resource.RUSAGE_CHILDREN)
@@ -631,7 +684,6 @@ def execute(spec, *, mounted_key=None):
                     record["value"] = dict(
                         report="Incomplete investigation",
                         changes=partial["changes"],
-                        actions=[],
                     )
             except (OSError, ValueError, TypeError, RecursionError, OverflowError):
                 pass
@@ -654,8 +706,39 @@ def execute(spec, *, mounted_key=None):
             ),
         )
         record["wall_ms"] = elapsed // 1000000
+        record["telemetry"] = dict(
+            requested_model=spec["model"],
+            effort=spec["effort"],
+            **telemetry(events, weekly_start, None),
+        )
         if record["state"] != "unknown":
+            # Seal the charge before any optional network I/O. Replay after
+            # interruption returns this receipt with an absent second sample.
             save(target, record)
+            if (
+                mounted_key
+                and spec["role"] == "worker"
+                and record["state"] == "finished"
+            ):
+                from .mounted import attachments
+                from .mcp.client import upload
+
+                try:
+                    outputs = attachments(Path("/artifacts-out"))
+                    if outputs:
+                        record["output_status"] = upload(spec["mcp"], outputs)
+                except Exception:
+                    # A failed supplementary upload cannot invalidate source or usage.
+                    record["output_status"] = {
+                        "error": "supplementary collection failed"
+                    }
+                save(target, record)
+        weekly_end = sample_weekly()
+        if weekly_end:
+            record["telemetry"].update(telemetry(events, weekly_start, weekly_end))
+        if record["state"] != "unknown":
+            if weekly_end:
+                save(target, record)
             pending.unlink()
             sync_directory(root)
         return record

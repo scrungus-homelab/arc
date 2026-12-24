@@ -1,0 +1,45 @@
+{{- if .Values.automated }}
+{{- if or (not .Values.enabled) (not .Values.deviceLogin) (not (regexMatch "^u[a-f0-9]{19}$" .Values.personalID)) (not (has .Values.mode (list "running" "suspended"))) }}{{ fail "expected a reserved personal stack and approved mode" }}{{ end }}
+{{- $prefix := printf "arc-%s" .Values.personalID }}
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ .Release.Namespace }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-3"
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    arc.io/controller: personal
+{{- range $role := list "controller" "inference" "evaluation" }}
+{{- $ns := printf "%s-%s" $prefix $role }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {namespace: {{ $ns }}, name: arc-bootstrap}
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [create]
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [get]
+    {{- if eq $role "controller" }}
+    resourceNames: [arc-upstream, arc-scheduler-tls]
+  - apiGroups: [apps]
+    resources: [deployments]
+    verbs: [get]
+    resourceNames: [arc-controller]
+    {{- else if eq $role "inference" }}
+    resourceNames: [arc-transfer-tls, arc-pairing-tls]
+    {{- else }}
+    resourceNames: [arc-transfer-tls]
+    {{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {namespace: {{ $ns }}, name: arc-bootstrap}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: arc-bootstrap}
+subjects: [{kind: ServiceAccount, name: arc-stack-writer, namespace: arc-management}]
+{{- end }}
+{{- end }}

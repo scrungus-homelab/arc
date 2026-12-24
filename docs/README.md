@@ -15,6 +15,8 @@ For Kubernetes research campaigns, follow the [campaign onboarding runbook](camp
 
 ## Kubernetes controller
 
+- [Instrument Split](instrument/README.md) covers the operator dashboard, visual evidence and browser tests.
+
 - [Research director](research-director.md) describes the feature branch, evidence model, staging rehearsal and rollout gates.
 
 - [Production operations](controller-production.md) covers release promotion, execution, verification and outstanding gates.

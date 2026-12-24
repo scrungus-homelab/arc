@@ -66,6 +66,13 @@ def main(port):
 
         observed = fixture.db.execute("SELECT now() AS stamp").fetchone()["stamp"]
 
+        fixture.db.execute(
+            """INSERT INTO arc_refresh(request,observed,source,job,status,updated)
+               VALUES(gen_random_uuid(),%s,'automatic','{}','unavailable',
+                      now()-interval '6 minutes')""",
+            (observed,),
+        )
+
         def session_view(db):
             if (
                 db.execute(

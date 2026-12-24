@@ -17,9 +17,10 @@ def migrate(db):
         db.execute(Path(__file__).with_name("schema.sql").read_text())
         if db.execute(
             """SELECT 1 FROM arc_work WHERE spec ? 'live'
-                AND spec->>'director_version' IS DISTINCT FROM
-                    (CASE WHEN (spec->'live') ? 'seed_batches' THEN '2' ELSE '1' END)
-                AND state IN ('reserved','dispatching','submitted') LIMIT 1"""
+                AND (spec->>'director_version' IS DISTINCT FROM
+                    (CASE WHEN spec ? 'promotion' THEN '3' WHEN (spec->'live') ? 'seed_batches' THEN '2' ELSE '1' END)
+                    OR (NOT (spec ? 'promotion') AND spec->>'coordination' IS DISTINCT FROM 'mcp-v1'))
+                AND state IN ('reserved','dispatching','submitted','unknown') LIMIT 1"""
         ).fetchone():
             raise ValueError("drain legacy subscription work before migrating")
         if db.execute("SELECT version FROM arc_version").fetchone()["version"] != 1:

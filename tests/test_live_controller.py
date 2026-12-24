@@ -46,23 +46,10 @@ class Jobs:
             r.update(verdict=self.verdict, evidence={"tested": True})
         else:
             value = (
-                dict(
-                    report="try indexing",
-                    actions=[
-                        dict(kind="investigation", title="index", body="try indexing")
-                    ],
-                )
+                dict(report="try indexing")
                 if req["role"] == "mastermind"
                 else dict(report="indexed", changes={"lookup.txt": "indexed\n"})
             )
-            if req["role"] == "mastermind" and hasattr(self, "choice"):
-                value["actions"] = [
-                    dict(
-                        kind="upstream:" + self.choice,
-                        main=req["packet"]["snapshot"]["main"],
-                        body="review change",
-                    )
-                ]
             r.update(
                 value=value,
                 input_tokens=2,
@@ -119,6 +106,33 @@ class Research(unittest.TestCase):
         self.jobs.live = Live(None)
         self.jobs.live.repository = opened
         self.runtime = self.jobs.live.agent = self.jobs.live.evaluator = Jobs()
+        # Inline job doubles have no TLS endpoint. Simulate director tool calls
+        # here. The mounted suite runs the real authenticated transaction.
+        from arc_lab.controller import graph
+
+        pending = graph.pending
+
+        def fixture_pending(db, op, role):
+            if not isinstance(self.runtime, Jobs) or role != "mastermind":
+                return pending(db, op, role)
+            if hasattr(self.runtime, "choice"):
+                return [
+                    dict(
+                        kind="upstream:" + self.runtime.choice,
+                        main=self.work()["spec"]["snapshot"]["main"],
+                        body="review change",
+                    )
+                ]
+            graph.add(
+                db,
+                "demo",
+                dict(kind="investigation", title="index", body="try indexing"),
+                role,
+                op,
+            )
+            return []
+
+        self.enterContext(patch.object(graph, "pending", fixture_pending))
         self.p = dict(
             repository="owner/demo",
             base=self.tip,
@@ -153,6 +167,114 @@ class Research(unittest.TestCase):
         for _ in range(10):
             self.leader.tick()
 
+    def test_dashboard_admission(self):
+        self.change("pause", revision=2)
+        self.db.execute("UPDATE arc_campaign SET spent=4,ceiling=9")
+        (row,) = self.control.campaigns(self.db)
+        self.assertFalse(row["eligible"])
+        self.assertEqual(row["admission"], dict(required=10, remaining=5, issues=[]))
+        with self.assertRaisesRegex(ValueError, "reviewed allowance"):
+            self.change("budget", revision=3, budget=10)
+        self.db.execute("UPDATE arc_campaign SET config='{}',spent=11,unknowns=1")
+        (row,) = self.control.campaigns(self.db)
+        self.assertFalse(row["eligible"])
+        checks = row["admission"]
+        self.assertEqual((checks["required"], checks["remaining"]), (10, -2))
+        for field in ("model", "turns", "objective", "receipts"):
+            self.assertIn(field, " ".join(checks["issues"]))
+
+    def test_role_policy_and_analytics(self):
+        from arc_lab.controller import analytics, graph
+        import uuid
+
+        self.change("pause", revision=2)
+        self.p.update(model="gpt-6.3-astra", effort="medium", worker_effort="low")
+        os.environ["ARC_CAMPAIGNS"] = json.dumps({"demo": self.p})
+        self.change("configure", revision=3, model=self.p["model"], turns=1)
+        self.change("approve", revision=4)
+        self.run_cycle()
+        packets = [
+            json.loads(
+                base64.b64decode(
+                    body["spec"]["template"]["spec"]["containers"][0]["args"][0]
+                )
+            )
+            for body in self.runtime.sent[:2]
+        ]
+        self.assertEqual(
+            [(x["role"], x["model"], x["effort"]) for x in packets],
+            [
+                ("mastermind", "gpt-6.3-astra", "medium"),
+                ("worker", "gpt-6.3-astra", "low"),
+            ],
+        )
+        data = graph.view(self.db, "demo")
+        report = next(n for n in data["nodes"] if n["kind"] == "report")
+        self.assertEqual(len(report["invocations"]), 2)
+        self.assertEqual([a["tokens"] for a in report["invocations"]], [3, 3])
+        worker = next(r for r in data["profiles"] if r["role"] == "worker")
+        self.assertEqual(worker["combined_tokens"], 6)
+        self.assertEqual(
+            (worker["attempts"], worker["passed"], worker["tokens"]), (1, 1, 3)
+        )
+        self.assertNotIn("profiles", graph.view(self.db, "demo", dashboard=False))
+        # Reconstruct a failed earlier attempt on the same direction.
+        op = uuid.uuid4()
+        self.db.execute(
+            """INSERT INTO arc_work(operation,campaign,generation,spec,state)
+              VALUES (%s,'demo',1,'{}','failed')""",
+            (op,),
+        )
+        self.db.execute(
+            """INSERT INTO arc_turn(operation,role,slot,spec,state,requested_model,effort,investigation,receipt)
+             SELECT %s,role,slot,'{}','failed',requested_model,effort,investigation,
+             '{"telemetry":{"weekly_points":0,"reconnects":2}}'
+             FROM arc_turn WHERE role='worker'""",
+            (op,),
+        )
+        self.db.execute(
+            """INSERT INTO arc_usage VALUES ('demo',%s,'worker',7,'{}')""",
+            (str(op) + ":worker",),
+        )
+
+        def profile():
+            return next(
+                r for r in analytics.profiles(self.db, "demo") if r["role"] == "worker"
+            )
+
+        w = profile()
+        self.assertEqual(
+            (w["tasks"], w["attempts"], w["failed"], w["tokens"], w["passed"]),
+            (1, 2, 1, 10, 1),
+        )
+        self.assertEqual((w["points"], w["samples"], w["reconnects"]), (0, 1, 2))
+        self.db.execute("UPDATE arc_turn SET effort='medium' WHERE operation=%s", (op,))
+        self.assertEqual(profile()["model"], "mixed")
+        self.db.execute(
+            "DELETE FROM arc_usage WHERE operation=%s", (str(op) + ":worker",)
+        )
+        self.assertEqual(profile()["missing"], 1)
+
+    def test_legacy_profiles(self):
+        from arc_lab.controller import storage, live
+
+        self.run_cycle()
+        self.db.execute(
+            "UPDATE arc_turn SET requested_model=NULL,effort=NULL,investigation=NULL"
+        )
+        storage.migrate(self.db)
+        storage.migrate(self.db)
+        rows = self.db.execute("SELECT * FROM arc_invocation ORDER BY role").fetchall()
+        self.assertEqual(
+            [(r["requested_model"], r["effort"], r["telemetry"]) for r in rows],
+            [("demo", "low", None)] * 2,
+        )
+        self.assertTrue(rows[1]["investigation"])
+        self.p["worker_effort"] = "light"
+        os.environ["ARC_CAMPAIGNS"] = json.dumps({"demo": self.p})
+        with self.assertRaisesRegex(ValueError, "invalid role"):
+            live.policy(self.db.execute("SELECT * FROM arc_campaign").fetchone())
+
     def test_restart(self):
         self.runtime.pending = True
         for _ in range(3):
@@ -167,6 +289,19 @@ class Research(unittest.TestCase):
         self.assertEqual(self.git("show", "arc/research:lookup.txt"), "indexed")
         self.assertEqual(self.git("show", "main:lookup.txt"), "linear")
         self.assertEqual(self.control.campaigns(self.db)[0]["spent"], 6)
+
+    def test_week_uses_receipts_not_search_matches(self):
+        from arc_lab.controller import graph
+
+        self.run_cycle()
+        week = graph.view(self.db, "demo", q="nohits")["week"]
+        self.assertEqual(len(week), 7)
+        self.assertEqual(sum(d["tokens"] for d in week), 6)
+        self.assertEqual(sum(d["receipts"] for d in week), 2)
+        self.assertEqual(sum(d["accepted"] for d in week), 1)
+        self.assertEqual(sum(d["evaluations"] for d in week), 1)
+        self.assertEqual(sum(d["unresolved"] for d in week), 0)
+        self.assertNotIn("week", graph.view(self.db, "demo", dashboard=False))
 
     def move_main(self, content):
         (self.repo_path / "lookup.txt").write_text(content)
@@ -375,6 +510,84 @@ class Research(unittest.TestCase):
                 ],
                 0,
             )
+
+    def test_expired_session_renews_once_before_manual_recovery(self):
+        from arc_lab.controller import capacity, recovery
+
+        self.runtime.no_login = True
+        self.run_cycle()
+        self.db.execute("""UPDATE arc_turn SET receipt=jsonb_set(receipt,
+             '{provider_status}','"expired_session"') WHERE state='failed'""")
+        with patch.dict(os.environ, ARC_WORKSPACE_TRANSPORT="mounted-v1"):
+            profile = capacity.profile(self.db)
+            self.assertEqual(profile["status"], "expired_session")
+            self.assertFalse(recovery.view(self.db, profile)["allowed"])
+            self.leader.tick()
+            record = self.db.execute("SELECT * FROM arc_refresh").fetchone()
+            self.assertEqual(record["source"], "automatic")
+            with patch.object(self.runtime, "dispatch", return_value="first") as sent:
+                self.leader.tick()
+                self.db.close()
+                self.db = self.connection()
+                self.leader = self.control.Coordinator(self.db, "next", self.jobs)
+                key = record["job"]["metadata"]["annotations"]["arc.io/spec"]
+                with patch.object(
+                    self.runtime,
+                    "observe",
+                    return_value=(
+                        "completed",
+                        "first",
+                        dict(binding=key, status="unavailable"),
+                    ),
+                ):
+                    self.leader.tick()
+                self.assertFalse(recovery.view(self.db, profile)["allowed"])
+                self.db.execute(
+                    "UPDATE arc_refresh SET updated=now()-interval '6 minutes'"
+                )
+                self.leader.tick()
+                self.assertTrue(recovery.view(self.db, profile)["allowed"])
+                sent.assert_called_once()
+                self.assertEqual(
+                    self.db.execute("SELECT count(*) AS n FROM arc_refresh").fetchone()[
+                        "n"
+                    ],
+                    1,
+                )
+                self.assertEqual(
+                    self.control.campaigns(self.db)[0]["desired"], "paused"
+                )
+
+    def test_model_catalog(self):
+        from arc_lab.controller import catalog
+
+        with patch.dict(os.environ, ARC_WORKSPACE_TRANSPORT="mounted-v1"):
+            self.assertIsNone(catalog.request(self.db)["models"])
+            self.assertTrue(catalog.tick(self.leader))
+            self.assertIsNone(catalog.request(self.db)["models"])
+            (job,) = self.runtime.sent
+            key = job["metadata"]["annotations"]["arc.io/spec"]
+            agent = job["spec"]["template"]["spec"]["containers"][0]
+            self.assertEqual(agent["args"], ["models-v1", key])
+            self.assertNotIn("procMount", agent["securityContext"])
+            result = dict(binding=key, models=["demo", "extra"], private="discard")
+            with patch.object(
+                self.runtime, "observe", return_value=("completed", "uid", result)
+            ):
+                self.assertFalse(catalog.tick(self.leader))
+            self.assertEqual(catalog.request(self.db), dict(models=["demo", "extra"]))
+            self.assertFalse(catalog.tick(self.leader))
+            self.assertIsNone(self.work())
+            self.db.execute(
+                "UPDATE arc_catalog SET updated=now()-interval '16 minutes'"
+            )
+            self.assertIsNone(catalog.request(self.db)["models"])
+            self.assertTrue(catalog.tick(self.leader))
+            with patch.object(
+                self.runtime, "observe", return_value=("completed", "uid", result)
+            ):
+                self.assertFalse(catalog.tick(self.leader))
+            self.assertEqual(catalog.request(self.db), dict(models=[]))
 
     def test_refresh_request_is_fenced(self):
         from uuid import uuid4

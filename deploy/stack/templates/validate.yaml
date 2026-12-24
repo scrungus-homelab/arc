@@ -1,0 +1,9 @@
+{{- if .Values.enabled }}
+{{- if or (not .Values.routed) .Values.privateIngress .Values.fixtures .Values.offlineBundle .Values.workspaceProbeImage }}
+{{- fail "only routed releases are supported" }}
+{{- end }}
+{{- if not (regexMatch "^[a-z0-9][a-z0-9.-]*(:[0-9]+)?$" .Values.registry) }}{{ fail "registry required" }}{{ end }}
+{{- if not (regexMatch "^https://[a-z0-9][a-z0-9.-]*$" .Values.origin) }}{{ fail "HTTPS origin required" }}{{ end }}
+{{- if not (regexMatch (printf "^%s/arc/controller@sha256:[a-f0-9]{64}$" (regexQuoteMeta .Values.registry)) .Values.controllerImage) }}{{ fail "pin controller image" }}{{ end }}
+{{- if not (regexMatch "^[a-f0-9]{40}$" .Values.release) }}{{ fail "release commit required" }}{{ end }}
+{{- end }}

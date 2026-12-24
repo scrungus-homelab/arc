@@ -13,8 +13,9 @@ merge base separately. It stops if ancestry cannot be established within
 dashboard shows the latest observation time. The diff covers only approved
 paths and excludes changes already integrated on the research branch.
 
-The mastermind can submit one object in `.arc-actions.json` with a `kind`
-from the table below, the observed `main` SHA and a rationale in `body`.
+The mastermind can call `upstream.recommend` once with a `choice` of `merge`,
+`adapt`, `delegate` or `defer`, the observed `main` SHA, a unique `request_id`
+and a rationale in `body`. The controller rechecks the snapshot at settlement.
 A defer decision leaves main pending. The other three choices consume the
 normal worker reservation. ARC requires every differing target path and
 rejects unrelated edits. Merge requires exact upstream bytes. Adapt permits
@@ -34,13 +35,52 @@ binding, unresolved work, most recent accepted tip, evaluator and package
 agreement, integration of the current main tip and the full changed file set.
 It rechecks both refs and rejects an existing snapshot that points elsewhere.
 The comparison fingerprint binds the entire baseline, delta and reviewed policy.
-It never returns the source files. The strongest successful result is
-`benchmark_required`. It grants no publication authority.
+It never returns the source files. A fresh candidate returns
+`benchmark_required`. The command always reports `publishable=false`.
 
-A production draft still requires a fresh isolated benchmark on those refs
-and separate, repository-scoped PR authorization. Never use the product SSH
-deploy key as a PR credential. Neither an accepted change nor a smoke test
-is sufficient for promotion.
+### Promotion of a paused campaign
+
+Keep campaign execution paused. Run these commands inside the scheduler with
+operator access. Each step has a separate purpose and authorization.
+
+1. Run `python -m arc_lab.controller promotion-check NAME`. Record the revision,
+   comparison digest, main and research tips, package and acceptance receipt.
+2. Review a nonempty `promotion_criteria` object in the registered policy with
+   the product owner. The mounted evaluator must support the
+   [promotion contract](projects.md#promotion-benchmarks). Recheck after a
+   policy change. With explicit compute approval run
+   `python -m arc_lab.controller promotion-benchmark NAME --revision REV --comparison SHA256 --reason TEXT`.
+   Repeating the same request returns the existing operation. It consumes
+   evaluator resources only. A campaign cannot resume while the Job is active.
+3. Inspect Git review and Research in the dashboard. Repeat the read-only
+   check. A `review_required` result binds the benchmark receipt to the same
+   policy and branch tips. Inspect the checks and both sets of measurements.
+   A stale result, smoke test or `not_qualified` cannot open a PR.
+4. For an authorized draft only, use a private GitHub App installed on
+   selected product repositories with pull requests read/write permission.
+   For private refs, review Contents read-only access with the owner.
+   When the installation grants this permission, ARC requests it for the
+   selected repository. Keep Contents write disabled. Verify the installation
+   permissions after saving the App settings. A successful PR list request
+   alone cannot verify draft creation.
+   Mount its numeric ID and private key under `/proposal-keys/NAME/` as
+   `app-id` and `app.pem`. ARC obtains a short-lived token scoped to the
+   single repository and rejects additional permissions. For an existing
+   static setup mount a dedicated repository-scoped GitHub token with pull request read/write access read-only at
+   `/proposal-keys/NAME/token` on the controller. Keep this separate from the
+   SSH deploy key and every evaluator and agent. Without this mount the command
+   stops before snapshot publication. Confirm that disclosing the internal
+   receipt link and commit IDs to the repository audience is appropriate.
+5. Run `python -m arc_lab.controller promotion-draft NAME --revision REV --receipt SHA256 --reason TEXT`
+   with the reviewed benchmark receipt digest. ARC journals intent, creates
+   the fixed snapshot if needed and requests a draft against main. Reviewers
+   must recheck the refs and evidence before merging. ARC never merges it.
+
+After any uncertain response, repeat the same draft command for lookup only.
+ARC requires one open draft on the same repository, matching head and base,
+exact evidence body and unchanged snapshot. If GitHub has no matching PR,
+inspect the remote and audit record manually. Never delete an intent to retry.
+The dashboard displays the last verified event and links to GitHub for live status.
 
 ## Local Research interface
 

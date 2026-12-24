@@ -1,0 +1,18 @@
+name: Documentation
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check the published reference against the code
+        run: |
+          python3 tools/update_reference.py
+          git diff --exit-code -- website/

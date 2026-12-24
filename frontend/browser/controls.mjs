@@ -1,0 +1,266 @@
+// Intercept control requests at the browser boundary. Nothing leaves loopback.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { chromium } from 'playwright'
+import { serve } from './fixture.mjs'
+test('live-mode eligibility, confirmations, telemetry recovery and immutable cursors', async (t) => {
+  const fixture = await serve()
+  t.after(fixture.close)
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const p = await browser.newPage()
+  p.setDefaultTimeout(5000)
+  const { api } = fixture.state
+  const campaign = api.campaigns[3]
+  const button = (name) => p.getByRole('button', { name, exact: true })
+  campaign.approved = null
+  api.older.work = api.work.at(-1).operation
+  api.older.audit = '123'
+  api.profile.recovery = { allowed: true, observed: '2026-01-01', status: 'login_required' }
+  const calls = [],
+    queries = [],
+    errors = []
+  p.on('pageerror', (e) => errors.push(e.message))
+  await p.route('**/*', async (route) => {
+    const r = route.request()
+    const url = new URL(r.url())
+    if (url.origin !== fixture.url) {
+      errors.push('External request')
+      return route.abort()
+    }
+    if (r.method() === 'POST') {
+      if (url.pathname === '/models') {
+        assert.equal(r.headers()['x-arc-control'], '1')
+        assert.deepEqual(r.postDataJSON(), {})
+        return route.fulfill({ json: { models: ['demo', 'extra'] } })
+      }
+      calls.push({
+        path: url.pathname,
+        body: r.postDataJSON(),
+        header: r.headers()['x-arc-control'],
+      })
+      return route.fulfill({ json: {} })
+    }
+    if (url.pathname === '/api') queries.push(Object.fromEntries(url.searchParams))
+    return route.continue()
+  })
+  await p.goto(fixture.url + '/?campaign=' + campaign.name)
+  await button('Refresh existing session').click()
+  await p.waitForFunction(() => !document.querySelector('.warning button')?.disabled)
+  assert.equal(calls[0].path, '/refresh')
+  assert.equal(calls[0].body.observed, api.profile.recovery.observed)
+  await button('Older').click()
+  await p.getByText('Page 2').waitFor()
+  await button('Operator history').click()
+  await button('Older').click()
+  await p.getByText('Page 2').waitFor()
+  assert.deepEqual(queries.at(-1), api.older)
+  await button('Newer').click()
+  await p.getByText('Page 1').waitFor()
+  assert.deepEqual(queries.at(-1), { work: api.older.work })
+  const refresh = async () => {
+    const pending = p.waitForResponse(fixture.url + '/api?work=' + api.older.work)
+    await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await pending
+  }
+  async function action(label, action) {
+    await button(label).click()
+    await p.fill('#controls input[name=reason]', 'Review')
+    await p.click('#confirm')
+    await p.locator('#editor').waitFor({ state: 'hidden' })
+    assert.equal(calls.at(-1).body.action, action)
+    assert.equal(calls.at(-1).body.revision, campaign.revision)
+    assert.equal(calls.at(-1).body.name, campaign.name)
+  }
+  await action('Approve and start', 'approve')
+  campaign.approved = 5
+  await refresh()
+  await action('Resume', 'resume')
+  await button('Configure').click()
+  const model = p.locator('select[name=model]')
+  await model.locator('option[value=extra]').waitFor({ state: 'attached' })
+  assert.equal(await model.inputValue(), campaign.config.model)
+  await model.selectOption('extra')
+  const input = p.locator('#controls [name=resources]')
+  await input.fill('{"cpu":3}')
+  await p.fill('#controls input[name=reason]', 'Testing')
+  campaign.revision = 6
+  await refresh()
+  assert.equal(await input.inputValue(), '{"cpu":3}')
+  p.once('dialog', (dialog) => dialog.accept())
+  await p.click('#confirm')
+  await p.locator('#editor').waitFor({ state: 'hidden' })
+  assert.equal(calls.at(-1).body.model, 'extra')
+  assert.deepEqual(calls.at(-1).body.resources, { cpu: 3 })
+  assert.equal(calls.at(-1).body.revision, 5)
+  campaign.desired = 'running'
+  await refresh()
+  await action('Pause', 'pause')
+  await action('Stop permanently', 'stop')
+  assert.ok(calls.every((c) => c.header === '1' && c.body.request))
+  assert.equal(new Set(calls.map((c) => c.body.request)).size, 6)
+  await p.click('[data-campaign=jev]')
+  assert.equal(await button('Resume').count(), 0)
+  assert.equal(await button('Approve and start').count(), 0)
+  await p.goBack()
+  await p.locator('[data-campaign=talon-sched][aria-pressed=true]').waitFor()
+  assert.deepEqual(errors, [])
+  assert.deepEqual(fixture.state.writes, [])
+})
+
+test('reviewed limit, start checks and package comparison', async (t) => {
+  const fixture = await serve()
+  t.after(fixture.close)
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const p = await browser.newPage()
+  p.setDefaultTimeout(6000)
+  const c = fixture.state.api.campaigns[3]
+  c.ceiling = 630000
+  c.eligible = false
+  c.admission = { issues: ['Set model in Configure.'], remaining: 10000, required: 160000 }
+  c.upstream.package_changed = true
+  let ahead = true
+  await p.route('**/package-review', (route) => {
+    assert.deepEqual(route.request().postDataJSON(), { name: c.name })
+    assert.equal(route.request().headers()['x-arc-control'], '1')
+    return route.fulfill({
+      json: {
+        main: 'a'.repeat(40),
+        package: c.package,
+        relation: ahead ? 'ahead' : 'behind',
+        different: 1,
+        paths: ahead ? [] : ['.arc/example.py'],
+        total: ahead ? 0 : 1,
+      },
+    })
+  })
+  await p.goto(fixture.url + '/?campaign=' + c.name)
+  const details = p.locator('.inspector')
+  await details.getByText('Set model in Configure.').waitFor()
+  const text = await details.innerText()
+  assert.match(text, /620,000 \/ 630,000/)
+  assert.match(text, /10,000 tokens/)
+  assert.match(text, /160,000 required/)
+  assert.match(text, /150,000 tokens/)
+  assert.doesNotMatch(text, /1,000,000/)
+  const compare = details.getByRole('button', { name: 'Compare .arc with main' })
+  await compare.click()
+  await details.getByText(/ahead of main/).waitFor()
+  ahead = false
+  await compare.click()
+  await details.getByText('.arc/example.py').waitFor()
+  await details.getByRole('button', { name: 'Change budget' }).click()
+  const budget = p.locator('input[name=budget]')
+  assert.equal(await budget.inputValue(), '630000')
+  assert.equal(await budget.getAttribute('max'), '630000')
+  assert.doesNotMatch(await p.locator('#context').innerText(), /1,000,000/)
+  await budget.fill('630001')
+  assert.equal(await budget.evaluate((el) => el.validity.rangeOverflow), true)
+  assert.deepEqual(fixture.state.writes, [])
+})
+
+test('routed contexts keep independent tokens and clear open edits', async (t) => {
+  const fixture = await serve()
+  t.after(fixture.close)
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const pages = []
+  for (const id of ['first', 'second']) {
+    const page = await browser.newPage()
+    page.setDefaultTimeout(5000)
+    pages.push(page)
+    await page.route(fixture.url + '/', async (route) => {
+      const response = await route.fetch()
+      const body = (await response.text()).replace('<html ', '<html data-routed ')
+      await route.fulfill({ response, body })
+    })
+    await page.route('**/_arc/session', (route) =>
+      route.fulfill({ json: { id, csrf: id, expires: new Date(Date.now() + 60000) } }),
+    )
+    await page.route('**/_arc/logout', (route) => {
+      assert.equal(route.request().headers()['x-arc-csrf'], id)
+      return route.fulfill({ status: 204 })
+    })
+    await page.route('**/codex/*', (route) => {
+      const req = route.request()
+      const action = new URL(req.url()).pathname.split('/').pop()
+      assert.equal(req.headers()['x-arc-csrf'], id)
+      if (action === 'status')
+        return route.fulfill({ json: { state: 'disconnected', available: id === 'first' } })
+      assert.equal(req.method(), 'POST')
+      if (action === 'connect') return route.fulfill({ status: 202, json: { handle: 'opaque' } })
+      assert.deepEqual(req.postDataJSON(), { handle: 'opaque' })
+      return route.fulfill({
+        json:
+          action === 'progress'
+            ? { state: 'connecting', url: 'https://example.invalid/', code: 'DEMO-0000' }
+            : { state: 'cancelling' },
+      })
+    })
+    if (id === 'second') {
+      fixture.state.api.repositories = []
+      await page.route('**/_arc/session', (route) =>
+        route.fulfill({
+          json: { id, csrf: id, github: true, expires: new Date(Date.now() + 60000) },
+        }),
+      )
+      await page.route('**/_arc/github/status', (route) =>
+        route.fulfill({ json: { login: 'demo', projects: ['demo/private'] } }),
+      )
+    }
+    await page.goto(fixture.url)
+    await page.getByText('Log out · ' + id).waitFor()
+  }
+  assert.ok(await pages[1].getByText('Connect Codex').isDisabled())
+  await pages[0].getByText('Connect Codex').click()
+  await pages[0].getByText('DEMO-0000').waitFor()
+  await pages[0].getByText('Cancel login').click()
+  await pages[0].getByText('Connect Codex').waitFor()
+  assert.equal(await pages[0].getByText('DEMO-0000').count(), 0)
+  await pages[0].getByText('Log out · first').click()
+  await pages[0].getByText('Sign in to ARC').waitFor()
+  await pages[1].locator('#add').click()
+  await pages[1].getByText(/Awaiting enrollment and review.*demo.private/).waitFor()
+  await pages[1].locator('#editor textarea[name="objective"]').fill('unsaved')
+  await pages[1].route('**/api*', (route) => route.fulfill({ status: 401 }))
+  await pages[1].getByText('Sign in to ARC').waitFor({ timeout: 20000 })
+  assert.equal(await pages[1].locator('#editor').count(), 0)
+  assert.equal(await pages[1].getByText('unsaved').count(), 0)
+  await pages[1].getByText('View draft after signing in').click()
+  await pages[1].getByText('objective — unsaved', { exact: false }).waitFor()
+  assert.equal(await pages[1].locator('form').count(), 0)
+})
+
+test('campaign picker retains the draft and limits selection to enrolled repositories', async (t) => {
+  const fixture = await serve()
+  t.after(fixture.close)
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const p = await browser.newPage()
+  p.setDefaultTimeout(6000)
+  const { api } = fixture.state
+  api.repositories = []
+  api.githubApp = 'example-code'
+  await p.goto(fixture.url)
+  await p.locator('#add').click()
+  const picker = p.locator('#repo-picker')
+  await picker.waitFor()
+  assert.equal(await picker.evaluate((s) => s.checkValidity()), false)
+  assert.equal(
+    await p.locator('#repo-connect').getAttribute('href'),
+    'https://github.com/apps/example-code/installations/new',
+  )
+  assert.equal(
+    await p.locator('#repo-setup a').last().getAttribute('href'),
+    'https://github.com/new',
+  )
+  const objective = p.locator('#controls textarea[name=objective]')
+  await objective.fill('Preserve this draft')
+  api.repositories = [{ name: 'demo', repository: 'example/project' }]
+  await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  await picker.selectOption('demo')
+  assert.equal(await p.locator('#controls input[name=name]').inputValue(), 'demo')
+  assert.equal(await p.locator('#controls input[name=repository]').inputValue(), 'example/project')
+  assert.equal(await objective.inputValue(), 'Preserve this draft')
+})
