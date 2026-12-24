@@ -65,7 +65,9 @@ ARC can enforce these distinctions in search results, automatic context, structu
 
 ### Minimum evidence requirements
 
-“Fixed” means versioned rules that an agent cannot waive during a review. Combine the ARC baseline, approved project requirements and the analist's committed plan. Require every applicable rule. Take the largest minimum count and the union of required controls. Block incompatible rules, missing required metadata and unknown policy versions. Return the unmet checks so the agent knows what would close the gap. A stricter project policy may require more evidence for a particular metric or workload. For example, if ARC requires two runs, the project requires five and the analist requests eight, the controller requires eight. Neither an agent nor a vault edit can lower the project minimum to three.
+**Agreed boundary.** ARC enforces evidence integrity, provenance and the distinction between a recorded result and a generalised finding. A single-run receipt alone cannot establish general applicability. ARC sets no universal experiment count, statistical threshold or required axis of variation. The approved project policy and the analist’s plan specify those scientific requirements. Without an applicable rule for generalisation, keep the result scoped to its run and request a plan.
+
+“Fixed” means versioned rules that an agent cannot waive during a review. Combine the ARC baseline, approved project requirements and the analist's committed plan. Require every applicable rule. Take the largest minimum count and the union of required controls. Block incompatible rules, missing required metadata and unknown policy versions. Return the unmet checks so the agent knows what would close the gap. A stricter project policy may require more evidence for a particular metric or workload. For example, if the project requires five runs and the analist requests eight, the controller requires eight. Neither an agent nor a vault edit can lower the project minimum to three.
 
 For every validation, check the authenticated role, campaign, exact claim revision, approved policy version, evidence provenance, declared scope and current eligibility. Require the analist's recorded decision and rationale. The controller resolves evidence IDs itself. Agent-supplied counts, status labels and assertions of independence carry no authority. Passing the checks makes endorsement possible. It never produces an endorsement automatically.
 
@@ -75,11 +77,11 @@ For every validation, check the authenticated role, campaign, exact claim revisi
 | Architectural fact | A resolvable source reference at the named revision and path. The analist checks the interpretation. |
 | Documented constraint | A reference to the applicable approved specification and version. |
 | Single-run experimental result, positive or negative | One eligible independent evaluator receipt matching the implementation, metric, workload and attempt. Restrict the finding to that run. |
-| Generalised experimental finding, positive or negative | At least two distinct qualifying original executions, the required variation for that claim and all declared controls. Require an explicit independence rule. |
+| Generalised experimental finding, positive or negative | Require an explicit independence rule, qualifying evidence across the declared scope and all required controls. For the synthetic trial only, use two distinct original executions with different input orders. |
 | Hypothesis, theory, heuristic or open question | Record rationale and a test or supporting references as appropriate. No replication is required to retain a lead. It cannot satisfy a factual evidence requirement. |
 | Human assertion | An authenticated author and revision. Apply the corresponding factual or experimental rules before treating its contents as established. |
 
-The two-execution threshold is a proposed lower bound for the demonstration. It cannot establish statistical significance or prove a universal claim. An agent proposes a type and scope. The analist checks whether the prose overstates them. ARC can reject a request for general applicability backed only by a single-run record. It cannot detect a sweeping sentence disguised as a narrow finding. Retain the classification decision, show the machine-checked scope alongside the prose and permit challenges.
+The two-execution example belongs to the synthetic project policy. It cannot establish statistical significance or prove a universal claim. An agent proposes a type and scope. The analist checks whether the prose overstates them. ARC can reject a request for general applicability backed only by a single-run record. It cannot detect a sweeping sentence disguised as a narrow finding. Retain the classification decision, show the machine-checked scope alongside the prose and permit challenges.
 
 ### Independence and validation plans
 
