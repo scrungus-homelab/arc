@@ -15,6 +15,7 @@ def bundle(namespaces, *, pairing=False):
     def cert(key, name, days):
         return (x509.CertificateBuilder()
                 .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, name)]))
+                .add_extension(x509.SubjectKeyIdentifier.from_public_key(key.public_key()),critical=False)
                 .public_key(key.public_key()).serial_number(x509.random_serial_number())
                 .not_valid_before(now-dt.timedelta(minutes=5)).not_valid_after(now+dt.timedelta(days=days)))
     issuer = ec.generate_private_key(ec.SECP256R1())
@@ -32,6 +33,7 @@ def bundle(namespaces, *, pairing=False):
         client = name == "arc-scheduler"
         key = ec.generate_private_key(ec.SECP256R1())
         leaf = (cert(key, name, 365).issuer_name(ca.subject)
+                .add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(issuer.public_key()),critical=False)
                 .add_extension(x509.BasicConstraints(ca=False,path_length=None),critical=True)
                 .add_extension(x509.SubjectAlternativeName([x509.DNSName(name)]), critical=False)
                 .add_extension(x509.ExtendedKeyUsage([Usage.CLIENT_AUTH if client else Usage.SERVER_AUTH]),critical=True)

@@ -132,3 +132,28 @@ class Stacks(unittest.TestCase):
                 render(row,dict(pins,**change),**opts)
         with self.assertRaises(ValueError):
             render(ADMIN, pins, **opts)
+
+class Certificates(unittest.TestCase):
+    def test_isolated_issuers_and_key_ids(self):
+        from base64 import b64decode
+        try:
+            from provisioner.certificates import bundle, x509
+        except ModuleNotFoundError as error:
+            if error.name == "cryptography":
+                self.skipTest("install cryptography for credential checks")
+            raise
+        authorities = set()
+        for name in ("a","b"):
+            entries = list(bundle([f"arc-{name}-{role}" for role in
+                                   ("controller","inference","evaluation")], pairing=True))
+            self.assertEqual(len(entries),4)
+            self.assertEqual(len({obj["data"]["ca.crt"] for obj in entries}),1)
+            for obj in entries:
+                ca, cert = (x509.load_pem_x509_certificate(b64decode(obj["data"][k]))
+                            for k in ("ca.crt","tls.crt"))
+                cert.verify_directly_issued_by(ca)
+                issuer = ca.extensions.get_extension_for_class(x509.SubjectKeyIdentifier)
+                kid = cert.extensions.get_extension_for_class(x509.AuthorityKeyIdentifier)
+                self.assertEqual(kid.value.key_identifier,issuer.value.digest)
+                authorities.add(kid.value.key_identifier)
+        self.assertEqual(len(authorities),2)
