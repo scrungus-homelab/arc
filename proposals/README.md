@@ -11,6 +11,7 @@ Use this directory for design decisions that need review before implementation. 
 | 0003 | [Concurrent autonomous research](0003-concurrent-research.md) | Proposed | Keep one mastermind per campaign and let independent workers and evaluators progress without waiting for a whole round. |
 | 0004 | [Agent-directed context and persistent working memory](0004-agent-directed-context.md) | Proposed | Give both roles interactive MCP tools and optional notes, starting with same-turn research retrieval. |
 | 0006 | [Multi-tenancy with independently editable ARC deployments](0006-multi-tenancy.md) | Proposed | Use Kanidm SSO at arc.lab to route each user to an independent deployment in the same cluster. |
+| 0008 | [From campaign findings to ARC improvements](0008-framework-improvement.md) | Proposed | Trial private extraction and synthetic reproduction before considering a dedicated ARC research campaign. |
 
 ## Archive
 
