@@ -64,3 +64,22 @@ class Linking(unittest.TestCase):
             link.finish(self.db,self.cfg,"abc","session",self.begin(),self.request)
         revoke.assert_called_once()
         self.assertIsNone(link.status(self.db,"abc")["login"])
+
+
+class LinkPage(unittest.TestCase):
+    def test_dashboard_states(self):
+        from provisioner.link_page import page
+        empty = page({}, "test-app")
+        self.assertIn('/_arc/github/assets/dashboard.css', empty)
+        self.assertIn('href="/_arc/github/connect"', empty)
+        self.assertIn('No verified repositories', empty)
+        self.assertIn('https://github.com/apps/test-app/installations/new', empty)
+        linked = page(dict(login="user", observed=1234567890,
+                           projects=["user/project"]), "test-app")
+        self.assertIn("Refresh repositories", linked)
+        self.assertIn('href="https://github.com/user/project"', linked)
+        self.assertNotIn('No verified repositories', linked)
+        self.assertIn('Verification failed', page({}, "test-app", failed=True))
+        hostile = page(dict(login="<script>", observed=1234567890,
+                            projects=['user/<script>']), "test-app")
+        self.assertNotIn("<script>", hostile)

@@ -227,7 +227,7 @@ func (a *router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	info := path == "/_arc/session" && r.Method == "GET"
 	logout := path == "/_arc/logout" && r.Method == "POST"
-	github := a.github && origin == a.Origin && r.Method == "GET" && (path == "/_arc/github" || path == "/_arc/github/status" || path == "/_arc/github/connect" || path == "/_arc/github/callback")
+	github := a.github && origin == a.Origin && r.Method == "GET" && (path == "/_arc/github" || path == "/_arc/github/status" || path == "/_arc/github/connect" || path == "/_arc/github/callback" || strings.HasPrefix(path, "/_arc/github/assets/"))
 	if github && (r.URL.RawPath != "" || r.ContentLength != 0 || len(r.TransferEncoding) > 0 || len(r.URL.RawQuery) > 4096 || (path == "/_arc/github/connect" && r.Header.Get("Sec-Fetch-Site") != "same-origin")) {
 		w.WriteHeader(403)
 		return

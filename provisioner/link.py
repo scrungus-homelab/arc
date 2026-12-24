@@ -1,7 +1,6 @@
 """Loopback companion to the trusted ARC router. Never stores user tokens."""
 import base64
 import hashlib
-import html
 import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -14,6 +13,7 @@ import time
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 from .github import personal_repository
+from .link_page import ASSETS, page
 from .planner import Binding
 
 ROOT = "/_arc/github"
@@ -161,15 +161,20 @@ class Handler(BaseHTTPRequestHandler):
         if location:
             self.send_header("Location", location)
         self.end_headers()
-        self.wfile.write(body.encode())
+        self.wfile.write(body if isinstance(body, bytes) else body.encode())
 
     def do_GET(self):
+        path = urlsplit(self.path)
+        asset = path.path.removeprefix(ROOT + "/assets/")
+        if path.path.startswith(ROOT + "/assets/"):
+            if asset not in ASSETS:
+                return self.reply(404, "Unknown asset", "text/plain")
+            return self.reply(200, (Path("/app/assets") / asset).read_bytes(), ASSETS[asset])
         db = sqlite3.connect("/state/links.db")
         try:
             uid, session = self.headers["X-ARC-Subject"], self.headers["X-ARC-Session"]
             if not uid or not session:
                 raise ValueError()
-            path = urlsplit(self.path)
             cfg = self.server.cfg
             if path.path == ROOT + "/callback":
                 finish(db, cfg, uid, session, path.query)
@@ -179,21 +184,10 @@ class Handler(BaseHTTPRequestHandler):
             info = status(db, uid)
             if path.path == ROOT + "/status":
                 return self.reply(200, json.dumps(info), "application/json")
-            login = html.escape(info["login"] or "No account linked")
-            repos = "".join("<li>" + html.escape(s) + "</li>" for s in info["projects"])
-            app = "https://github.com/apps/" + cfg["slug"] + "/installations/new"
-            self.reply(200, f"""<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">
-<title>GitHub · ARC</title><main><h1>GitHub · ARC</h1><p>{login}</p>
-<p><a href="{ROOT}/connect">Verify account and refresh repositories</a></p>
-<p><a href="{app}" target="_blank" rel="noopener noreferrer">Choose personal repositories on GitHub</a>
- · <a href="https://github.com/new" target="_blank" rel="noopener noreferrer">Create a repository</a></p>
-<p>Choose Only select repositories. Return here and verify again after changing access.</p>
-<h2>Last verified personal repositories</h2><ul>{repos}</ul>
-<p>Campaigns require a reviewed project and an enrolled Git connection. Linking alone does not start work.</p>
-<a href="/">Return to ARC</a></main>""")
+            self.reply(200, page(info, cfg["slug"]))
         except Exception as exc:
             print("GitHub link failed", type(exc).__name__, flush=True)
-            self.reply(409, 'Could not verify this account. <a href="/_arc/github">Retry with the same GitHub account</a>')
+            self.reply(409, page({}, self.server.cfg["slug"], failed=True))
         finally:
             db.close()
 
