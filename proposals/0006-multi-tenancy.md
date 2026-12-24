@@ -134,6 +134,12 @@ After success, verify the profile in a fresh runtime with the [existing login pr
 
 Before enabling real users, record evidence for the pinned CLI device flow, the cluster's isolation checks and repository write restrictions. These are implementation checks. This proposal grants no deployment or campaign authorization.
 
+### Remaining acceptance checks
+
+- [ ] Verify Codex sign-in, logout and session renewal with a real regular user.
+- [ ] Upgrade and roll back one personal deployment while confirming the owner's deployment remains available and unchanged.
+- [ ] Verify end-to-end execution of a personal campaign after separate first-run approval.
+
 ## Overnight implementation handoff
 
 **Assignment when explicitly started.** Implement the offline portions of this proposal in both repositories. Work through code, tests and documentation, including runnable synthetic end-to-end evidence. Keep working across independent slices if a dependency is missing. Leave reviewable commits and report what remains. This is a build and test task. Live rollout requires a separate instruction.
