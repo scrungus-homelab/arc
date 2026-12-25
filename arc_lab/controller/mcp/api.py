@@ -34,6 +34,49 @@ def issue(db, identity, request):
     )
 
 
+def chat_profile(row):
+    from .. import live
+
+    try:
+        policy = live.policy(row) if row["approved"] == row["revision"] else {}
+    except ValueError:
+        policy = {}
+    return ("chat_knowledge" if "knowledge" in policy else "chat"), policy
+
+
+def chat_call(db, token, body):
+    # Scope is resolved only from the active reply. There is no planning
+    # attempt, upload capability or user-selected campaign on this path.
+    active = db.execute(
+        """UPDATE arc_message m SET tool_calls=tool_calls+1 FROM arc_chat t
+        WHERE m.thread=t.id AND m.state='running' AND m.tool_hash=%s
+        AND m.updated>clock_timestamp()-interval '120 seconds'
+        AND t.campaign IS NOT NULL AND m.tool_calls<24
+        RETURNING t.campaign,t.revision""",
+        (digest(token.encode()),),
+    ).fetchone()
+    if not active:
+        return {"error": "turn inactive"}
+    try:
+        with db.transaction():
+            require(set(body) == {"name", "arguments"} and len(encode(body)) <= 65536)
+            row = db.execute(
+                "SELECT * FROM arc_campaign WHERE name=%s", (active["campaign"],)
+            ).fetchone()
+            profile, policy = chat_profile(row)
+            require(not registry.check(profile, body["name"], body["arguments"]))
+            turn = dict(
+                role="mastermind",
+                campaign=active["campaign"],
+                spec=dict(live=policy, snapshot=dict(base=active["revision"])),
+            )
+            result = operations.invoke(db, turn, body["name"], body["arguments"])
+            require(len(encode(result)) <= 32768)
+            return result
+    except (KeyError, ValueError, TypeError, OverflowError, AttributeError):
+        return {"error": "invalid request or inaccessible record"}
+
+
 def call(db, token, body):
     require(re.fullmatch("[0-9a-f]{64}", token))
     with db.transaction():
@@ -51,7 +94,7 @@ def call(db, token, body):
             (digest(token.encode()),),
         ).fetchone()
         if not turn:
-            return {"error": "turn inactive"}
+            return chat_call(db, token, body)
         if body == {"ready": True}:
             return {
                 "ready": True,

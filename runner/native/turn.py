@@ -9,9 +9,10 @@ from arc_lab.controller import session
 
 
 def main():
-    if len(sys.argv)==3 and sys.argv[1]=="chat-v1":
+    if len(sys.argv) == 3 and sys.argv[1] == "chat-v1":
         from arc_lab.controller import chat_session
-        session.ENV["HTTPS_PROXY"]="http://arc-provider:3128"
+
+        session.ENV["HTTPS_PROXY"] = "http://arc-provider:3128"
         try:
             chat_session.serve(sys.argv[2])
         except Exception:

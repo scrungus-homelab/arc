@@ -27,7 +27,7 @@ function download(text) {
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
-export function chat(root, scope, { form, close, inspect, selected } = {}) {
+export function chat(root, scope, { form, ready, close, inspect, selected, applyChecks } = {}) {
   root.replaceChildren()
   root.classList.add('arc-chat')
   const header = item(root, 'header')
@@ -55,6 +55,17 @@ export function chat(root, scope, { form, close, inspect, selected } = {}) {
   )
   const submit = button(actions, 'Send', () => send('question', input.value), 'chat-send')
   const meter = item(box, 'small', 'Chat counts towards the campaign token budget.')
+  if (form) {
+    const label = item(box, 'label', 'Campaign token budget ')
+    const budget = item(label, 'input')
+    const target = form.elements.budget
+    budget.type = 'number'
+    budget.min = '0'
+    budget.value = target.value
+    budget.oninput = () => {
+      target.value = budget.value
+    }
+  }
   const status = item(box, 'small')
   status.setAttribute('role', 'status')
   const signal = new AbortController()
@@ -77,6 +88,20 @@ export function chat(root, scope, { form, close, inspect, selected } = {}) {
       const compare = item(review, 'details')
       item(compare, 'summary', 'Compare with previous revision')
       item(compare, 'p', old.answer)
+      let start = 0,
+        end = 0
+      while (start < Math.min(text.length, old.answer.length) && text[start] === old.answer[start])
+        start++
+      while (
+        end < Math.min(text.length, old.answer.length) - start &&
+        text.at(-end - 1) === old.answer.at(-end - 1)
+      )
+        end++
+      const diff = item(compare, 'p')
+      diff.append(text.slice(0, start))
+      item(diff, 'del', old.answer.slice(start, old.answer.length - end))
+      item(diff, 'ins', text.slice(start, text.length - end))
+      if (end) diff.append(text.slice(-end))
     }
     const field = item(review, 'textarea')
     field.readOnly = true
@@ -120,9 +145,19 @@ export function chat(root, scope, { form, close, inspect, selected } = {}) {
       }
       send(m.kind, feedback.items.join('\n'), m.request)
     })
-    if (!objective) button(row, 'Download', () => download(text))
+    const stale = !objective && m.objective !== (form?.elements.objective.value ?? dataObjective)
+    if (stale) item(review, 'small', 'Objective changed. Revise this evaluator before accepting.')
+    if (!objective) {
+      button(row, 'Download', () => download(text))
+      if (m.checks && applyChecks && dataPortable)
+        item(
+          review,
+          'small',
+          'Review the proposed checks in the form before saving. No check has been run.',
+        )
+    }
     button(row, 'Reject', () => call({ verb: 'rejected', request: m.request }))
-    if (objective && !form) return
+    if (stale || (objective && !form)) return
     button(
       row,
       'Accept',
@@ -144,6 +179,17 @@ export function chat(root, scope, { form, close, inspect, selected } = {}) {
         )
           return
         if (!(await call({ verb: 'accepted', request: m.request }))) return
+        if (
+          !objective &&
+          form &&
+          m.checks &&
+          applyChecks &&
+          dataPortable &&
+          !signal.signal.aborted
+        ) {
+          applyChecks(m.checks)
+          return
+        }
         if (objective && !signal.signal.aborted) {
           target.value = text
           target.dispatchEvent(new Event('input', { bubbles: true }))
@@ -154,16 +200,22 @@ export function chat(root, scope, { form, close, inspect, selected } = {}) {
       'chat-send',
     )
   }
+  let dataPortable = false,
+    dataObjective
   function render(data) {
+    dataPortable = data.portable
+    dataObjective = data.objective
     const previous = log.scrollTop
     const end = log.scrollHeight - previous <= log.clientHeight + 80
     log.replaceChildren()
+    ready?.()
     thread = data.thread
     meter.textContent =
       data.status +
       ' · ' +
       data.spent.toLocaleString() +
-      ' chat tokens · Counts towards the campaign budget'
+      ' chat tokens · Counts towards the campaign budget' +
+      (data.remaining == null ? '' : ' · ' + data.remaining.toLocaleString() + ' available')
     pending = data.messages.some((m) => ['waiting', 'starting', 'running'].includes(m.state))
     if (!data.messages.length) {
       item(log, 'strong', form ? 'Let’s define success.' : 'What would you like to know?')
@@ -218,6 +270,13 @@ export function chat(root, scope, { form, close, inspect, selected } = {}) {
             'small',
             'Saved for review. Apply and validate separately before registration.',
           )
+          if (
+            dataPortable &&
+            applyChecks &&
+            m.checks &&
+            m.objective === (form?.elements.objective.value ?? dataObjective)
+          )
+            button(reply, 'Review checks in form', () => applyChecks(m.checks))
           button(reply, 'Download evaluator', () => download(m.answer))
         }
       }
@@ -282,7 +341,7 @@ export function chat(root, scope, { form, close, inspect, selected } = {}) {
     if (!body.trim() || busy || pending) return
     const budget = Number(form?.elements.budget.value)
     if (form && budget <= 0) {
-      status.textContent = 'Set a token budget in New campaign before sending a message.'
+      status.textContent = 'Set a campaign token budget before sending a message.'
       return
     }
     const payload = {

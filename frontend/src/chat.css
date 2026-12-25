@@ -152,3 +152,14 @@
     font-size: 12px;
   }
 }
+#draft-chat:not([open]) {
+  display: none;
+}
+.arc-chat del {
+  color: #ffac89;
+  background: #492920;
+}
+.arc-chat ins {
+  color: #acf3ce;
+  background: #143b29;
+}

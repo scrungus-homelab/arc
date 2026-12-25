@@ -156,11 +156,17 @@ def change(db, data, source, fixtures=False, *, project=None):
                     Jsonb(project) if project is not None else None,
                 ),
             )
+            if data.get("checks") is not None:
+                created=db.execute("SELECT * FROM arc_campaign WHERE name=%s",(name,)).fetchone()
+                if not execution.portable(created):
+                    raise ValueError("Portable checks unavailable.")
+                cfg=dict(created["config"],checks=checks.validate(data["checks"]))
+                db.execute("UPDATE arc_campaign SET config=%s WHERE name=%s",(Jsonb(cfg),name))
             if discovery:
                 onboarding(db, data, pin, project)
             if mode == "subscription":
                 from .chat import attach
-                attach(db,name,repo.lower(),project,amount(data))
+                attach(db,name,repo.lower(),project,amount(data),data.get("draft"))
             before = {}
         else:
             if row is None or row["revision"] != data["revision"]:
@@ -419,6 +425,9 @@ class Coordinator:
                 executor=self.backend.identity,
             )
             if row["mode"] == "subscription":
+                if row["chat_reserved"] and not live.ready(row) and live.ready(dict(row,chat_reserved=0)):
+                    # A temporary chat hold must never revoke an approval.
+                    return
                 if (
                     not live.ready(row)
                     or digest(encode(live.policy(row))) != row["approval_binding"]

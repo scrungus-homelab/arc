@@ -488,4 +488,6 @@ ALTER TABLE arc_campaign ADD COLUMN IF NOT EXISTS chat_reserved bigint NOT NULL 
 ALTER TABLE arc_chat ADD COLUMN IF NOT EXISTS budget bigint NOT NULL DEFAULT 0;
 ALTER TABLE arc_message ADD COLUMN IF NOT EXISTS reserved bigint NOT NULL DEFAULT 0;
 ALTER TABLE arc_message ADD COLUMN IF NOT EXISTS tokens bigint;
-CREATE UNIQUE INDEX IF NOT EXISTS arc_draft_repo ON arc_chat(audience,repository) WHERE campaign IS NULL;
+ALTER TABLE arc_message ADD COLUMN IF NOT EXISTS tool_hash text;
+ALTER TABLE arc_message ADD COLUMN IF NOT EXISTS tool_calls int NOT NULL DEFAULT 0;
+CREATE UNIQUE INDEX IF NOT EXISTS arc_chat_token ON arc_message(tool_hash) WHERE state='running';

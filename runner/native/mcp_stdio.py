@@ -8,6 +8,18 @@ sys.path.insert(0, "/opt/arc")
 from arc_lab.controller.mcp import client, stdio
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["chat"]:
+
+        def config():
+            return json.loads(Path("/tmp/arc-chat/config.json").read_bytes())
+
+        stdio.serve(
+            sys.stdin.buffer,
+            sys.stdout,
+            config()["profile"],
+            lambda body: client.post(config(), body),
+        )
+        sys.exit(0)
     request = json.loads(Path("/input/tree/request.json").read_bytes())
     stdio.serve(
         sys.stdin.buffer,

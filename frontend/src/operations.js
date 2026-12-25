@@ -240,6 +240,11 @@ function repositoryOptions() {
     form.elements.package.disabled = Boolean(project)
     form.elements.package.parentElement.hidden = Boolean(project)
     if (draft.open) dismiss()
+    if (choice !== form.elements.repository.value.toLowerCase()) {
+      delete request.draft
+      byId('check-list').replaceChildren()
+      byId('checks').hidden = true
+    }
     selectRepository({
       repository: form.elements.repository.value,
       github_id: project ? projectIds[project] : undefined,
@@ -270,16 +275,40 @@ byId('chat-launch').onclick = () => {
     return
   }
   byId('error').textContent = ''
+  const draftId = request.draft || crypto.randomUUID()
   draft.showModal()
   closeDraft = chat(
     draft,
     {
       repository,
+      draft: draftId,
       name: form.elements.name.value,
       github_id: form.elements.package.disabled ? projectIds[repository] : undefined,
     },
-    { form, close: dismiss },
+    {
+      form,
+      ready: () => (request.draft = draftId),
+      close: dismiss,
+      applyChecks: (rules) => {
+        if (showChecks(rules)) {
+          dismiss()
+          byId('check-list').querySelector('input')?.focus()
+        }
+      },
+    },
   )
+}
+function showChecks(rules) {
+  const list = byId('check-list')
+  if (
+    list.childElementCount &&
+    !confirm('Replace the checks currently in this form with the reviewed draft?')
+  )
+    return false
+  list.replaceChildren()
+  byId('checks').hidden = false
+  rules.forEach(addCheck)
+  return true
 }
 function addCheck(rule = {}) {
   const list = byId('check-list')
@@ -480,6 +509,7 @@ form.onsubmit = async (event) => {
   }
   if (body.action === 'create') {
     try {
+      if (request.draft) body.draft = request.draft
       attachDiscovery(body)
     } catch (e) {
       byId('error').textContent = e.message
@@ -551,7 +581,20 @@ export function openResearch(c) {
         ? chat(
             byId('campaign-conversation'),
             { campaign: c.name },
-            { inspect, selected: () => research.selected ? Number(research.selected) : undefined },
+            {
+              inspect,
+              applyChecks:
+                c.desired === 'paused' && c.execution_policy?.portable
+                  ? (rules) => {
+                      const current = overview.campaigns.find((row) => row.name === c.name)
+                      if (!current?.execution_policy?.portable || current.desired !== 'paused')
+                        return
+                      edit('configure', current)
+                      showChecks(rules)
+                    }
+                  : null,
+              selected: () => (research.selected ? Number(research.selected) : undefined),
+            },
           )
         : null
   }

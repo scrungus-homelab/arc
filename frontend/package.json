@@ -8,7 +8,7 @@
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "test": "vitest run",
     "lint": "prettier --check src tests browser index.html vite.config.ts",
-    "test:browser": "node --test ../tests/research-ui.cjs browser/controls.mjs && node browser/review.mjs",
+    "test:browser": "node --test ../tests/research-ui.cjs browser/controls.mjs browser/chat.mjs && node browser/review.mjs",
     "postbuild": "cp node_modules/@fontsource/inter/LICENSE dist/assets/inter-license.txt && cp node_modules/@fontsource/ibm-plex-mono/LICENSE dist/assets/plex-license.txt",
     "demo": "npm run build && node browser/preview.mjs"
   },
