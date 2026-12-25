@@ -427,8 +427,21 @@ def progress(leader, op):
             resolve(db, row["campaign"], TRANSIENT, operation=op)
 
 
-def drain_publications(leader):
-    """No pairing required to check an already dispatched, immutable publication."""
+def drain_effects(leader):
+    """Observe only previously journalled jobs and immutable publication attempts."""
+    jobs = leader.db.execute("""SELECT DISTINCT w.operation FROM arc_work w
+       JOIN arc_workspace s USING(operation)
+       JOIN arc_workspace_event e USING(workspace)
+       LEFT JOIN arc_turn t ON t.operation=w.operation AND t.role=s.role
+       LEFT JOIN arc_review r ON r.operation=w.operation
+       WHERE w.state IN ('submitted','dispatching') AND w.spec ? 'intent_epoch'
+       AND (w.retry_at IS NULL OR w.retry_at<=now()) AND e.state='dispatching'
+       AND (t.state IN ('dispatching','submitted') OR
+            (s.role='grade' AND r.operation IS NOT NULL AND r.result IS NULL
+             AND r.request->'metadata'->'annotations'->>'arc.io/spec'=s.manifest))
+       ORDER BY w.operation LIMIT 4""").fetchall()
+    for job in jobs:
+        leader.backend.live.reconcile(leader, job["operation"], observe_only=True)
     row = leader.db.execute(
         """SELECT w.operation FROM arc_work w JOIN arc_review r USING(operation)
         WHERE r.publish_attempted AND r.publishing AND r.result IS NOT NULL

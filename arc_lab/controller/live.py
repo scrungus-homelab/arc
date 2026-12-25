@@ -572,10 +572,10 @@ class Live:
         spec = dict(w["spec"], snapshot=snap)
         return dict(spec, context=knowledge.context(db, c["name"], spec))
 
-    def reconcile(self, leader, op):
+    def reconcile(self, leader, op, *, observe_only=False):
         db = leader.db
         try:
-            pending = self.advance(leader, op)
+            pending = self.advance(leader, op, observe_only=observe_only)
             if incidents.enabled():
                 incidents.progress(leader,op)
             if isinstance(pending,dict):
@@ -647,7 +647,7 @@ class Live:
                         w["state"] != "reserved",
                     )
 
-    def advance(self, leader, op):
+    def advance(self, leader, op, *, observe_only=False):
         db = leader.db
         with db.transaction():
             leader.fence()
@@ -688,6 +688,9 @@ class Live:
                     (op,),
                 ).fetchone()
             existing = review if role == "grade" else turns.get(role)
+            if observe_only and (not existing or (role=="grade" and review["result"])
+                    or p.get("transport")!="mounted-v1"):
+                return
             if (not existing and c["desired"]=="running" and "intent_epoch" in spec and
                     (c["intent_epoch"]!=spec["intent_epoch"] or c["run_intent"]!="running"
                      or c["approved"]!=spec["revision"] or c["approval_binding"]!=digest(encode(policy(c))))):
@@ -881,7 +884,7 @@ class Live:
             if existing:
                 req, recovered = dispatch.restore(db, op, role, body, uid)
             outcome = dispatch.poll(
-                leader, runtime, req, body, p.get("resources"), recovered=recovered
+                leader, runtime, req, body, p.get("resources"), recovered=recovered, observe_only=observe_only
             )
             if outcome is None:
                 return
@@ -1088,9 +1091,27 @@ class Live:
             "UPDATE arc_campaign SET spent=spent+%s WHERE name=%s",
             (sum(counts), c["name"]),
         )
-        if (state == "failed" and sum(counts) <= w["spec"].get("turn_reserve", 0)
-                and retry_turn(db, w, dict(c, spent=c["spent"]+sum(counts)), role+" failed with verified usage")):
-            return
+        if state == "failed" and sum(counts) <= w["spec"].get("turn_reserve", 0):
+            charged = dict(c, spent=c["spent"] + sum(counts))
+            if (incidents.enabled() and w["spec"]["live"].get("portable")
+                    and sum(counts) <= remaining(c)
+                    and (c["desired"] != "running" or
+                         remaining(dict(charged, chat_reserved=0)) < execution.minimum(w["spec"]["live"]))):
+                # A terminal metered failure can use up the last allowance.
+                # Preserve the receipt without requiring an administrator to unblock a top-up.
+                db.execute("UPDATE arc_work SET state='failed',updated=now() WHERE operation=%s", (op,))
+                db.execute("""UPDATE arc_frontier SET revision=revision+1,status='paused',operation=NULL
+                              WHERE operation=%s""", (op,))
+                if c["desired"] == "running":
+                    db.execute("""UPDATE arc_campaign SET desired='paused',run_intent='paused',
+                        activity='completed',approved=NULL,revision=revision+1,updated=now()
+                        WHERE name=%s""",(c["name"],))
+                    incidents.observe(db,c,"budget")
+                else:
+                    db.execute("UPDATE arc_campaign SET activity=desired WHERE name=%s",(c["name"],))
+                return
+            if retry_turn(db,w,charged,role+" failed with verified usage"):
+                return
         if (
             state != "finished"
             or sum(counts) > remaining(c)

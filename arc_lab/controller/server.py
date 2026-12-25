@@ -525,7 +525,7 @@ def serve():
                             incidents.watch(leader,expected[0],subject=expected[1])
                         if not server.pairing.dispatch(leader.tick,expected):
                             if incidents.enabled():
-                                incidents.drain_publications(leader)
+                                incidents.drain_effects(leader)
                             db.execute("SELECT 1")
                     elif scheduling:
                         leader.tick()
