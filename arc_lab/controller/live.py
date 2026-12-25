@@ -1277,22 +1277,16 @@ class Live:
             "UPDATE arc_campaign SET spent=spent+%s WHERE name=%s",
             (sum(counts), c["name"]),
         )
-        if (
-            w.get("cancel_reason")
-            and state == "failed"
-            and sum(counts)
-            <= min(
-                remaining(c),
-                w["spec"].get("turn_reserve", w["spec"]["live"]["reserve"]),
-            )
-        ):
+        # A verified charge settles the hold even when the provider ran over.
+        # Unknown usage returned above and must keep its reservation.
+        db.execute("UPDATE arc_work SET reserved_tokens=0 WHERE operation=%s", (op,))
+        if w.get("cancel_reason"):
             return cancelled(db, w, c)
-        if state == "failed" and sum(counts) <= w["spec"].get("turn_reserve", 0):
+        if state == "failed":
             charged = dict(c, spent=c["spent"] + sum(counts))
             if (
                 incidents.enabled()
                 and w["spec"]["live"].get("portable")
-                and sum(counts) <= remaining(c)
                 and (
                     c["desired"] != "running"
                     or remaining(dict(charged, chat_reserved=0))
@@ -1326,21 +1320,19 @@ class Live:
                 return
             if retry_turn(db,w,charged,role+" failed with verified usage"):
                 return
-        if (
-            state != "finished"
-            or sum(counts) > remaining(c)
-            or sum(counts) > w["spec"].get("turn_reserve", w["spec"]["live"]["reserve"])
-        ):
-            return block(db, w, role + " failed or exceeded reservation")
+            return block(db, w, role + " failed with verified usage")
+        self.apply_finished(db, w, c, role, report_id, result)
+
+    def apply_finished(self, db, w, c, role, report_id, result):
+        """Apply a verified result in the settlement transaction, even at exhaustion."""
+        op = w["operation"]
         db.execute(
-            "UPDATE arc_work SET submitted_since=NULL,state='reserved',lane='grade',reserved_tokens=0,updated=now() WHERE operation=%s",
+            "UPDATE arc_work SET submitted_since=NULL,state='reserved',lane='grade',updated=now() WHERE operation=%s",
             (op,),
         )
         db.execute(
             "UPDATE arc_frontier SET revision=revision+1 WHERE operation=%s", (op,)
         )
-        if w.get("cancel_reason"):
-            return cancelled(db, w, c)
         if c["desired"] == "running":
             try:
                 with db.transaction():

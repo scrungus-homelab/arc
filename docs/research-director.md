@@ -30,7 +30,8 @@ equal the lower of budget and ceiling less settled usage, research holds and
 chat holds. The start check still allows for an initial planning and worker
 pair. An already running campaign can spend its last single-turn allowance
 on a review or a ready worker. A reservation is an admission estimate. ARC
-records actual usage, blocks overruns and holds uncertain charges for review.
+records actual usage once, processes verified results even above the estimate
+and holds uncertain charges for review.
 
 ### Review and cancellation
 
