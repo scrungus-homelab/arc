@@ -125,7 +125,7 @@ def template(image, request, workspace=None):
             template=dict(metadata=dict(labels={"app": "arc-" + prefix}), spec=pod),
         ),
     )
-    if workspace and role == "grade" and "seed_batch" in request:
+    if workspace and role == "grade" and ("seed_batch" in request or "grade_retry" in request):
         job["metadata"]["name"] = "arc-grade-" + str(workspace["workspace"])
     if workspace and role == "grade" and workspace.get("resources"):
         return resources.configure(job, workspace["resources"])
@@ -188,6 +188,11 @@ class Runtime(AgentJobs):
             if item.get("status") == "True"
         }
         if "Failed" in conditions:
+            # A terminal, identified offline check can be rerun in a new workspace.
+            if (body["spec"]["template"]["spec"]["containers"][0]["name"] == "evaluator"
+                    and "Complete" not in conditions and not job["status"].get("active")
+                    and observed and self.namespace != "gpu-batch"):
+                return "grade_failed", observed, None
             return "unknown", observed, None
         if "Complete" not in conditions:
             return "submitted", observed, None

@@ -152,9 +152,9 @@ def check_quota(limits):
     status = read_quota(ns, name)
     hard = status["hard"]
 
-    def capacity(key):
+    def capacity(key, source=hard):
         value = re.fullmatch(
-            r"([0-9]+)(m|Ki|Mi|Gi|Ti|K|M|G|T)?", str(hard.get(key, ""))
+            r"([0-9]+)(m|Ki|Mi|Gi|Ti|K|M|G|T)?", str(source.get(key, ""))
         )
         if not value:
             raise ValueError("unsupported or missing cluster quota")
@@ -184,4 +184,7 @@ def check_quota(limits):
             continue
         if capacity(key) < amount:
             raise ValueError("cluster quota insufficient for " + key)
-    return dict(namespace=ns, name=name, hard=hard, used=status.get("used"))
+    used = status.get("used") or {}
+    busy = any(key in used and key in hard and capacity(key) - capacity(key, used) < amount
+               for key, amount in needs.items())
+    return dict(namespace=ns, name=name, hard=hard, used=status.get("used"), busy=busy)

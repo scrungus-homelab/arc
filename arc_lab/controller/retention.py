@@ -46,7 +46,7 @@ def disposition(db, row, io):
         )
     )
     meta = ws.open_manifest(raw, row["manifest"], at=0)
-    if time.time() < meta["expires"]:
+    if not row.get("disposable") and time.time() < meta["expires"]:
         return "retained"
     if io.busy(row):
         return "in-use"
@@ -129,3 +129,15 @@ def inventory(db, live, apply=False):
                 yield dict(
                     workspace=wid, namespace=rt.namespace, status="orphan-review"
                 )
+
+
+def sweep_one(db, live):
+    """After receipts are archived, reclaim one idle portable scratch pair per tick."""
+    row = db.execute("""SELECT s.workspace,s.operation,s.role,s.state,s.claim_uid,s.output_uid,
+        s.job_uid,s.manifest,w.campaign,w.state AS work_state,true AS disposable
+        FROM arc_workspace s JOIN arc_work w USING(operation)
+        WHERE s.state IN ('collected','cleaning') AND s.result IS NOT NULL
+        AND w.state IN ('finished','failed') AND w.spec->'live'->>'portable'='true'
+        ORDER BY w.updated,s.workspace LIMIT 1""").fetchone()
+    if row:
+        retire(db,row,(live.evaluator if row["role"]=="grade" else live.agent).workspace)

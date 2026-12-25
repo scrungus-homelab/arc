@@ -72,7 +72,7 @@ def fleet(db):
         (SELECT count(*) FROM arc_work WHERE state='unknown') AS unresolved,
         (SELECT extract(epoch FROM now()-min(created))::bigint FROM arc_work
          WHERE state='reserved') AS oldest_seconds,
-        (SELECT sum((w.spec->'live'->>'reserve')::bigint) FROM arc_turn t JOIN arc_work w USING(operation)
+        (SELECT sum(coalesce(w.spec->>'turn_reserve',w.spec->'live'->>'reserve')::bigint) FROM arc_turn t JOIN arc_work w USING(operation)
          WHERE t.slot IN ('subscription','subscription:2') AND t.state IN ('dispatching','submitted')) AS token_reservation
         """).fetchone()
 

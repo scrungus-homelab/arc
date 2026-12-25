@@ -85,6 +85,22 @@ class RepositoryChanges(unittest.TestCase):
         self.assertEqual(self.git("rev-parse", "trunk"), self.base)
         self.assertEqual(self.git("rev-parse", "arc/research"), candidate)
 
+    def test_personal_clean_fast_forward(self):
+        self.git("branch","-D","arc/research")
+        self.repo.personal_base = self.base
+        def advance(path):
+            (self.remote/path).write_text("new")
+            self.git("add",".")
+            self.git("-c","user.name=T","-c","user.email=t@example.invalid","commit","-qm","advance")
+            return self.git("rev-parse","HEAD")
+        tip = advance("new.txt")
+        self.assertEqual(self.repo.initial_tip(self.base),tip)
+        self.assertEqual(self.repo.snapshot(tip,["**"])["base"],tip)
+        (self.remote/".arc").mkdir()
+        advance(".arc/evaluator")
+        with self.assertRaises(ValueError):
+            self.repo.initial_tip(tip)
+
     def test_empty_start_and_first_publication(self):
         from arc_lab.controller.repository import EMPTY_BASE
         from provisioner.publication import Approval, publish_accepted

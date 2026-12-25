@@ -20,7 +20,11 @@ def automatic(row):
 
 
 def portable(row):
-    return bool(os.getenv("ARC_CHECKS_IMAGE") and automatic(row) and installed(row["name"]) is None)
+    return bool(
+        os.getenv("ARC_CHECKS_IMAGE")
+        and automatic(row)
+        and installed(row["name"]) is None
+    )
 
 
 def minimum(policy):

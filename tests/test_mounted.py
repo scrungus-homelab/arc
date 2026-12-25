@@ -259,6 +259,54 @@ class Mounted(unittest.TestCase):
         self.enterContext(patch.object(api, "CERTS", Path(certs)))
         self.enterContext(patch.dict(os.environ, ARC_MCP_HOST="offline.invalid"))
 
+    def test_personal_automatic_publication(self):
+        """Run both roles, lose a Job response, fail one grade, then lose the push reply."""
+        from arc_lab.controller import checks
+        from provisioner.publication import Approval, publish_accepted
+        from provisioner.github import Repository as Target
+        self.change("pause",revision=4)
+        opened = self.jobs.live.repository
+        self.jobs.live.repository = lambda name,repo,project: opened(name,repo)
+        self.enterContext(patch.dict(os.environ, ARC_CHECKS_IMAGE=self.p["evaluator"],
+            ARC_CAMPAIGNS="{}", ARC_GIT_STACK="u"+"a"*19,ARC_PERSONAL_DISPATCH="1",
+            ARC_UPSTREAM="x"*32,ARC_GIT_CA="ca",ARC_GIT_PROJECTS="{}"))
+        self.enterContext(patch("arc_lab.controller.resources.check_quota", return_value={}))
+        self.enterContext(patch("arc_lab.controller.retention.sweep_one"))
+        self.db.execute("""UPDATE arc_campaign SET github_project=jsonb_build_object(
+            'repository',repository,'owner','9','id','77','installation','4','head',%s::text),
+            package=%s,budget=32000""",(self.tip,self.tip))
+        self.change("configure",revision=5,model="demo",
+                    checks=[dict(path="lookup.txt",test="contains",value="indexed")])
+        self.change("approve",revision=6)
+        def publish(c,intent):
+            a=Approval("uid",Target(9,4,77,c["repository"]),"demo",intent["operation"],
+                       intent["stamp"],("**",),intent["base"],intent["commit"],intent["main"])
+            with opened("demo",c["repository"]) as repo:
+                self.assertEqual(publish_accepted(repo,a,intent["changes"],lambda:a),a.commit)
+            raise OSError("lost publication response")
+        def verify(req,record,call):
+            if req["role"]=="grade":
+                record.update(checks.grade(req))
+        self.runtime.adaptive=verify
+        observe=self.runtime.observe
+        def fail_once(body,original):
+            key=body["metadata"]["annotations"]["arc.io/spec"]
+            req=self.runtime.requests[key]
+            if req["role"]=="grade" and "grade_retry" not in req:
+                return "grade_failed",self.runtime.sent[key],None
+            return observe(body,original)
+        self.runtime.observe=fail_once
+        with patch("arc_lab.controller.live.publish_accepted",side_effect=publish) as sent:
+            for _ in range(42):
+                self.db.execute("UPDATE arc_work SET retry_at=NULL")
+                self.leader.tick()
+            self.assertEqual(self.work()["state"],"finished",str(self.control.campaigns(self.db)))
+            sent.assert_called_once()
+        self.assertEqual(len(self.runtime.sent),4)
+        self.assertEqual(self.git("rev-parse","main"),self.tip)
+        self.assertEqual(self.git("show","arc/research:lookup.txt"),"indexed")
+        self.assertEqual(self.control.campaigns(self.db)[0]["spent"],6)
+
     def test_concurrent_subscription_slots(self):
         from arc_lab.controller import capacity, control
 

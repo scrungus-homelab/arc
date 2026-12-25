@@ -133,6 +133,23 @@ class Repository:
             refs[ref] = value
         return refs
 
+    def initial_tip(self, base):
+        """Follow a clean default-branch fast forward before the first ARC push."""
+        if not self.personal_base or self.empty_start:
+            return base
+        refs = self._personal_refs()
+        head = refs.get("HEAD")
+        if BRANCH in refs or not head or head == base:
+            self.personal_base = base
+            return base
+        self.git("fetch", "--no-tags", "--depth=512", self.remote, head)
+        if self.git("merge-base", base, head).decode().strip() != base:
+            raise ValueError("upstream history changed")
+        if self.git("diff", "--no-renames", "--name-only", base, head, "--", ".arc/"):
+            raise ValueError("upstream evaluator changed")
+        self.personal_base = head
+        return head
+
     def heads(self):
         if self.empty_start:
             refs = self.git("ls-remote", "--refs", self.remote).decode().splitlines()

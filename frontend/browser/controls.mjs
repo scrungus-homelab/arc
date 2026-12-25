@@ -512,3 +512,52 @@ test('two tabs revalidate rotated cookies without losing the active draft or fol
   assert.equal(await first.locator('#editor').count(), 0)
   assert.equal(await first.getByText('View draft after signing in').count(), 0)
 })
+
+test('portable campaigns configure checks, start once and cancel queued work', async (t) => {
+  const fixture = await serve()
+  t.after(fixture.close)
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const p = await browser.newPage()
+  p.setDefaultTimeout(5000)
+  const c = fixture.state.api.campaigns[3]
+  Object.assign(c, {
+    approved: null,
+    desired: 'paused',
+    activity: 'paused',
+    eligible: true,
+    github_project: { id: '77', head: '' },
+    execution_policy: {
+      portable: true,
+      paths: ['**'],
+      branch: 'arc/research',
+      resources: { cpu_milli: 4000, memory_mib: 8192, deadline: 7200 },
+    },
+  })
+  await p.route('**/api*', (route) =>
+    route.request().method() === 'POST' ? route.fulfill({ json: {} }) : route.continue(),
+  )
+  const post = () =>
+    p.waitForRequest((r) => r.method() === 'POST' && new URL(r.url()).pathname === '/api')
+  const button = (name) => p.getByRole('button', { name, exact: true })
+  await p.goto(fixture.url + '/?campaign=' + c.name)
+  await button('Configure').click()
+  await button('Add check').click()
+  await p.getByLabel('File path', { exact: true }).fill('result.json')
+  await p.getByLabel('Expected text or JSON').fill('done')
+  const config = post()
+  await p.locator('#confirm').click()
+  assert.deepEqual((await config).postDataJSON().checks, [
+    { path: 'result.json', test: 'contains', value: 'done' },
+  ])
+  await p.locator('#editor').waitFor({ state: 'hidden' })
+  const start = post()
+  await button('Start').click()
+  assert.equal((await start).postDataJSON().action, 'approve')
+  assert.ok(await p.locator('#editor').isHidden())
+  c.activity = 'queued'
+  await p.reload()
+  const cancel = post()
+  await button('Cancel start').click()
+  assert.equal((await cancel).postDataJSON().action, 'pause')
+})

@@ -1,4 +1,5 @@
 """Portable personal evaluator. No shell, repository imports or executable hooks."""
+
 import json
 from pathlib import Path
 
@@ -7,7 +8,11 @@ from .repository import _path, validate_changes
 
 
 def validate(rules):
-    if not isinstance(rules, list) or not 1 <= len(rules) <= 32 or len(workspace.encode(rules)) > 8192:
+    if (
+        not isinstance(rules, list)
+        or not 1 <= len(rules) <= 32
+        or len(workspace.encode(rules)) > 8192
+    ):
         raise ValueError("Supply 1–32 evaluator checks within 8 KiB.")
     for rule in rules:
         if not isinstance(rule, dict) or set(rule) != {"path", "test", "value"}:
@@ -49,20 +54,40 @@ def grade(request):
     rules = validate(request["criteria"]["checks"])
     files = request["files"]
     changes = request["changes"]
-    validate_changes(files, changes, request["paths"])
+    candidate = validate_changes(files, changes, request["paths"])
     results = [
-        dict(path=r["path"], test=r["test"], passed=matches(r, changes.get(r["path"], files.get(r["path"]))))
+        dict(
+            path=r["path"], test=r["test"], passed=matches(r, candidate.get(r["path"]))
+        )
         for r in rules
     ]
-    return dict(operation=request["operation"], role="grade",
-                binding=workspace.digest(workspace.encode(request)),
-                verdict="passed" if all(r["passed"] for r in results) else "failed",
-                evidence={"checks": results})
+    return dict(
+        operation=request["operation"],
+        role="grade",
+        binding=workspace.digest(workspace.encode(request)),
+        verdict="passed" if all(r["passed"] for r in results) else "failed",
+        evidence={"checks": results},
+    )
 
 
+def isolate():
+    import errno
+    import socket
+
+    mounted.isolate_network()
+    for kind in (socket.SOCK_STREAM, socket.SOCK_DGRAM):
+        try:
+            with socket.socket(socket.AF_INET, kind):
+                raise RuntimeError("evaluator socket filter missing")
+        except PermissionError as exc:
+            workspace.require(exc.errno == errno.EPERM)
+
+
+@mounted.private_output()
 def main():
     import sys
-    mounted.isolate_network()
+
+    isolate()
     mode, key = sys.argv[1:]
     workspace.require(mode == "mounted-v1")
     request = mounted.read(key, ("grade",))

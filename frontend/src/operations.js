@@ -191,7 +191,9 @@ function repositoryOptions() {
   const picker = byId('repo-picker')
   const bindings = overview.repositories
   const known = new Set(
-    [...bindings, ...overview.campaigns].map((b) => b.repository?.toLowerCase()),
+    [...bindings, ...overview.campaigns.filter((c) => !c.execution_policy?.portable)].map((b) =>
+      b.repository?.toLowerCase(),
+    ),
   )
   const personal = connected.filter((repo) => !known.has(repo.toLowerCase()))
   const choice = form.elements.repository.value.toLowerCase()
@@ -217,12 +219,20 @@ function repositoryOptions() {
     const selected = bindings.find((b) => b.name === picker.value)
     const project = personal.find((repo) => repo === picker.value)
     form.elements.repository.value = selected?.repository ?? project ?? ''
-    const slug = project
+    let slug = project
       ?.split('/')[1]
       .toLowerCase()
       .replace(/[^a-z0-9-]+/g, '-')
       .replace(/^(?![a-z])/, 'project-')
       .slice(0, 63)
+    if (slug) {
+      const names = new Set(overview.campaigns.map((c) => c.name))
+      const base = slug
+      for (let n = 2; names.has(slug); n++) {
+        const suffix = '-' + n
+        slug = base.slice(0, 63 - suffix.length) + suffix
+      }
+    }
     form.elements.name.readOnly = !project
     if (!project || project.toLowerCase() !== choice || !form.elements.name.value)
       form.elements.name.value = selected?.name ?? slug ?? ''
@@ -268,6 +278,7 @@ function addCheck(rule = {}) {
 }
 byId('add-check').onclick = () => addCheck()
 export function edit(action, c = {}) {
+  if (byId('confirm').disabled) return
   byId('check-list').replaceChildren()
   byId('checks').hidden = action !== 'configure' || !c.execution_policy?.portable
   if (!byId('checks').hidden) (c.config.checks || []).forEach(addCheck)
@@ -336,6 +347,10 @@ export function edit(action, c = {}) {
   }
   const connection = byId('codex-connection')
   if (connection && action === 'create' && !overview.fixtures) byId('codex-slot').append(connection)
+  if (overview && c.execution_policy?.portable && ['approve', 'resume', 'pause'].includes(action)) {
+    form.requestSubmit()
+    return
+  }
   dialog.showModal()
   if (action === 'create' && githubApp) {
     refreshProjects()
@@ -459,6 +474,7 @@ form.onsubmit = async (event) => {
     dialog.close()
     await refresh()
   } catch (e) {
+    if (!dialog.open) dialog.showModal()
     byId('error').textContent = e.message
   } finally {
     byId('confirm').disabled = byId('cancel').disabled = false

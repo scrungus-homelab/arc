@@ -105,7 +105,7 @@ def admission(row):
                               issues=["Check the evaluator and repository binding."], eligible=False)
         if not generated["evaluator"]:
             return None, dict(remaining=remaining(row), required=execution.minimum(generated),
-                              issues=["Set up an evaluator to start this campaign."], eligible=False)
+                              issues=["Add evaluator checks in Configure before starting." if generated.get("portable") else "Set up an evaluator to start this campaign."], eligible=False)
     issues = []
     required = None
     try:
@@ -534,11 +534,19 @@ class Live:
             "SELECT body FROM arc_node WHERE campaign=%s AND kind='acceptance' AND author='controller' ORDER BY id DESC LIMIT 1",
             (c["name"],),
         ).fetchone()
+        if p.get("portable"):
+            # A queued writer inherits only a tip ARC recorded for the same numeric repository.
+            accepted = db.execute("""SELECT n.body FROM arc_node n JOIN arc_campaign x ON x.name=n.campaign
+                WHERE n.kind='acceptance' AND n.author='controller'
+                AND x.github_project->>'id'=%s AND x.repository=%s
+                ORDER BY n.id DESC LIMIT 1""", (p["repository_id"], c["repository"])).fetchone()
         base = accepted["body"] if accepted else previous.get("head", p["base"])
         with self.repository(c["name"], c["repository"], *([c["github_project"]] if execution.automatic(c) else [])) as repo:
             previous = db.execute(
                 "SELECT * FROM arc_upstream WHERE campaign=%s FOR UPDATE", (c["name"],)
             ).fetchone()
+            if p.get("portable") and not accepted:
+                base = repo.initial_tip(base)
             snap = repo.snapshot(base, p["paths"], previous)
         db.execute(
             """INSERT INTO arc_upstream(campaign,observed,research,integrated,package_changed)
@@ -732,6 +740,12 @@ class Live:
                     changes=changes,
                     criteria=p.get("criteria", {}),
                 )
+                if p.get("portable") and not existing:
+                    if spec.get("grade_retry"):
+                        req["grade_retry"] = spec["grade_retry"]
+                    if resources.check_quota(p["resources"]).get("busy"):
+                        db.execute("UPDATE arc_campaign SET activity='waiting' WHERE name=%s", (c["name"],))
+                        return
                 if diagnostic:
                     req["measurement"] = spec["measurement"]
                 if "seed_batches" in p:
@@ -772,6 +786,8 @@ class Live:
                 if role != "grade":
                     slot = capacity.subscription_slot(db, p)
                     if not slot:
+                        if p.get("portable"):
+                            db.execute("UPDATE arc_campaign SET activity='waiting' WHERE name=%s", (c["name"],))
                         return
                     if slot == "subscription:2":
                         # Sealed in request.json and recovered unchanged after restart.
@@ -846,6 +862,21 @@ class Live:
             c = db.execute(
                 "SELECT * FROM arc_campaign WHERE name=%s FOR UPDATE", (w["campaign"],)
             ).fetchone()
+            if state == "grade_failed" and role == "grade" and p.get("portable"):
+                if c["desired"] != "running":
+                    return finish(db,w,c,dict(head=spec["snapshot"]["base"],stale=True))
+                if spec.get("grade_retry",0) >= 2:
+                    return block(db,w,"evaluator job failed three times")
+                spec["grade_retry"] = spec.get("grade_retry",0) + 1
+                graph.node(db,c["name"],"diagnostic","Evaluator retry",
+                           "The isolated job failed. Retrying the same candidate in a fresh workspace.",
+                           author="controller",operation=op,metadata={"job_uid": str(uid)})
+                db.execute("DELETE FROM arc_review WHERE operation=%s AND result IS NULL AND NOT publishing",(op,))
+                db.execute("""UPDATE arc_work SET state='reserved',spec=%s,
+                    retry_at=now()+make_interval(secs=>%s) WHERE operation=%s""",
+                    (Jsonb(spec),10*spec["grade_retry"],op))
+                db.execute("UPDATE arc_campaign SET activity='waiting' WHERE name=%s", (c["name"],))
+                return
             if state == "submitted":
                 if diagnostic:
                     db.execute(
@@ -917,6 +948,10 @@ class Live:
                     or not result.get("evidence")
                 ):
                     return block(db, w, "unverified evaluation", True)
+                if p.get("portable"):
+                    from .checks import grade
+                    if result != grade(req):
+                        return block(db, w, "evaluator result does not match the accepted checks", True)
                 if "seed_batches" in p:
                     next_request, result = batches.accept(
                         db, req, p["seed_batches"], result
@@ -1069,6 +1104,9 @@ class Live:
         ):
             return finish(db, w, c, report)
         with self.repository(c["name"], c["repository"], *([c["github_project"]] if execution.automatic(c) else [])) as repo:
+            if spec["live"].get("portable") and repo.personal_base:
+                if repo.initial_tip(base) != base:
+                    return finish(db, w, c, dict(report, stale=True))
             if review["publishing"]:
                 head = repo.heads().get(BRANCH)
                 if review.get("publication_request") and head == base:

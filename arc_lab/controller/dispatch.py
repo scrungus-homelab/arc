@@ -47,7 +47,7 @@ def reserve(db, work, request, image):
         expires=int(time.time()) + spec["live"].get("workspace_seconds", 172800),
         limit=spec["live"].get("workspace_bytes", mounted.MAX_INPUT),
     )
-    part = request.get("seed_batch", {}).get("part", 0) if role == "grade" else 0
+    part = request.get("seed_batch", {}).get("part", request.get("grade_retry", 0)) if role == "grade" else 0
     if role != "grade":
         from .mcp import api, artifacts
 
@@ -165,7 +165,7 @@ def poll(leader, runtime, request, body, resources=None, *, recovered=None):
         return "unknown", uid, None
     if row["state"] == "sealed":
         move("consuming", claims, observed)
-    if state == "submitted":
+    if state == "submitted" or (role == "grade" and state == "grade_failed"):
         return state, observed, None
     ws.require(state == "completed" and header is not None)
     output = io.collect(row)

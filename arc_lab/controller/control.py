@@ -1,5 +1,6 @@
 """Optimistic operator controls and durable scheduling. All calls use a dedicated connection."""
 
+import os
 import re
 import uuid
 
@@ -591,3 +592,10 @@ class Coordinator:
                 continue
         if not recovering:
             self.reserve()
+        if getattr(self.backend, "live", None) and os.getenv("ARC_CHECKS_IMAGE"):
+            from .retention import sweep_one
+            try:
+                sweep_one(self.db, self.backend.live)
+            except (ValueError, OSError):
+                # Keep unverified claims intact. Capacity may wait for the next sweep.
+                pass
