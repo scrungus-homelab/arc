@@ -213,7 +213,7 @@ class Authority(unittest.TestCase):
             consensus(dict(analist="approve", mastermind="approve")), "applied"
         )
 
-    def test_overrun_and_unknown_never_apply_pending_requests(self):
+    def test_failed_and_unknown_never_apply_pending_requests(self):
         from arc_lab.controller import live
 
         db = Mock()
@@ -229,7 +229,7 @@ class Authority(unittest.TestCase):
             patch.object(live.graph, "capture", return_value=1),
             patch.object(live.evolution, "settle") as apply,
         ):
-            for state, tokens in (("finished", 6), ("failed", 2), ("unknown", 0)):
+            for state, tokens in (("failed", 6), ("failed", 2), ("unknown", 0)):
                 live.Live(None).settle(
                     db,
                     w,

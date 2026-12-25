@@ -404,6 +404,7 @@ class Mounted(unittest.TestCase):
             self.leader.tick()
         self.assertEqual(len(self.runtime.sent),1)
         self.assertEqual(self.work()["state"],"unknown")
+        self.assertGreater(self.work()["reserved_tokens"], 0)
         row=self.control.campaigns(self.db)[0]
         self.assertEqual(row["unknowns"],1)
         self.assertEqual(row["recovery"]["state"],"needs attention")
@@ -1225,14 +1226,136 @@ class Mounted(unittest.TestCase):
         self.assertIsNone(result["receipt"])
         self.assertEqual(self.git("show", "arc/research:lookup.txt"), "linear")
 
+    def test_finished_planner_over_estimate(self):
+        self.check_conclusion(300000)
+
+    def test_finished_planner_over_budget(self):
+        self.check_conclusion(100000)
+
+    def check_conclusion(self, budget):
+        from arc_lab.controller.live import Live
+
+        self.runtime.lost = False
+        self.change("pause", revision=4)
+        self.p["reserve"] = 80000
+        os.environ["ARC_CAMPAIGNS"] = json.dumps({"demo": self.p})
+        self.change("budget", revision=5, budget=300000)
+        self.change("approve", revision=6)
+        # The campaign may have already used some of its approved budget.
+        prior = 300000 - budget
+        self.db.execute("UPDATE arc_campaign SET spent=%s", (prior,))
+
+        def conclude(req, record, call):
+            self.assertEqual(req["role"], "mastermind")
+            record.update(input_tokens=147000, cached_input_tokens=130000, output_tokens=1000)
+            call("campaign.conclude", body="done", request_id="done")
+
+        self.runtime.adaptive = conclude
+        for _ in range(12):
+            self.leader.tick()
+        w = self.work()
+        c = self.db.execute("SELECT * FROM arc_campaign").fetchone()
+        self.assertEqual((c["spent"], c["desired"], c["activity"], c["blockers"]),
+                         (prior + 148000, "paused", "completed", []))
+        self.assertEqual((w["state"], w["reserved_tokens"]), ("finished", 0))
+        self.assertTrue(w["evidence"])
+        self.assertTrue(self.db.execute("SELECT concluded FROM arc_cursor").fetchone()["concluded"])
+        self.assertEqual(len(self.runtime.sent), 1)
+        turn = self.db.execute("SELECT * FROM arc_turn").fetchone()
+        # A replacement controller sees only durable state.
+        with self.connection() as db, db.transaction():
+            fresh = Live(None)
+            fresh.settle(db, w, c, "mastermind", turn["job_uid"], turn["receipt"])
+            with self.assertRaisesRegex(ValueError, "conflicting settled receipt"):
+                fresh.settle(db, w, c, "mastermind", turn["job_uid"],
+                             dict(turn["receipt"], input_tokens=1))
+        self.assertEqual(self.db.execute("SELECT tokens FROM arc_usage").fetchall(),
+                         [{"tokens": 148000}])
+        self.assertEqual(self.db.execute("SELECT * FROM arc_campaign").fetchone(), c)
+
+    def test_portable_conclusion_above_cost_estimate(self):
+        self.personal_recovery()
+        self.runtime.lost = False
+
+        def conclude(req, record, call):
+            self.assertEqual(req["role"], "mastermind")
+            self.assertEqual(req["packet"]["turn_reserve"], 16000)
+            record.update(input_tokens=18000, output_tokens=1000)
+            call("campaign.conclude", body="done", request_id="done")
+
+        self.runtime.adaptive = conclude
+        for _ in range(12):
+            self.leader.tick()
+        row = self.control.campaigns(self.db)[0]
+        self.assertEqual((row["spent"], row["activity"], row["blockers"]),
+                         (19000, "completed", []))
+        self.assertEqual(self.work()["reserved_tokens"], 0)
+        self.assertEqual(len(self.runtime.sent), 1)
+
+    def test_planner_overrun_can_still_assign(self):
+        self.runtime.lost = False
+        self.change("pause", revision=4)
+        self.change("budget", revision=5, budget=12)
+        self.change("approve", revision=6)
+        self.runtime.overspent = "mastermind"
+        for _ in range(20):
+            self.leader.tick()
+        self.assertEqual(self.git("show", "arc/research:lookup.txt"), "indexed")
+        self.assertEqual(len(self.runtime.sent), 3)
+        self.assertEqual(self.control.campaigns(self.db)[0]["spent"], 9)
+
+    def test_worker_overrun_still_grades(self):
+        self.runtime.lost = False
+
+        def overrun(req, record, call):
+            if req["role"] == "worker":
+                record.update(input_tokens=9, output_tokens=1)
+        self.runtime.adaptive = overrun
+        for _ in range(20):
+            self.leader.tick()
+        self.assertEqual(self.work()["state"], "finished")
+        self.assertEqual(self.git("show", "arc/research:lookup.txt"), "indexed")
+        row = self.control.campaigns(self.db)[0]
+        self.assertEqual((row["spent"], row["blockers"], row["desired"]), (13, [], "paused"))
+        self.assertEqual(len(self.runtime.sent), 3)
+
+    def test_metered_provider_failure_over_estimate(self):
+        self.runtime.lost = False
+
+        def fail(req, record, call):
+            record.update(state="failed", input_tokens=6)
+            record.pop("value", None)
+        self.runtime.adaptive = fail
+        for _ in range(12):
+            self.leader.tick()
+        row = self.control.campaigns(self.db)[0]
+        self.assertEqual((row["spent"], row["unknowns"]), (7, 0))
+        self.assertIn("failed with verified usage", row["blockers"][0])
+        self.assertEqual(self.work()["reserved_tokens"], 0)
+        self.assertEqual(len(self.runtime.sent), 1)
+
+    def historical_block(self, role):
+        # Reproduce the old post-charge failure only in migration fixtures.
+        from arc_lab.controller import live as controller
+
+        original = self.jobs.live.apply_finished
+
+        def old_settlement(db, w, c, current, report_id, result):
+            if current == role:
+                return controller.block(db, w, current + " failed or exceeded reservation")
+            return original(db, w, c, current, report_id, result)
+
+        self.runtime.overspent = role
+        with patch.object(self.jobs.live, "apply_finished", old_settlement):
+            for _ in range(20):
+                self.leader.tick()
+
     def saved(self, role, both=False):
         from argparse import Namespace
         from arc_lab.controller import saved_plan
 
         self.runtime.lost = False
-        self.runtime.overspent = role
-        for _ in range(20):
-            self.leader.tick()
+        self.historical_block(role)
         w = self.work()
         self.assertEqual(w["state"], "failed")
         c = self.db.execute("select * from arc_campaign").fetchone()
@@ -1278,9 +1401,7 @@ class Mounted(unittest.TestCase):
             with self.assertRaises(ValueError):
                 saved_plan.resume(self.db, args)
             if both:
-                self.runtime.overspent = "worker"
-                for _ in range(20):
-                    self.leader.tick()
+                self.historical_block("worker")
                 c = self.db.execute("select * from arc_campaign").fetchone()
                 self.assertEqual(
                     (c["desired"], c["spent"], len(self.runtime.sent)),

@@ -202,7 +202,15 @@ today. The series uses settlement timestamps. Lifetime usage includes the
 frozen import. An empty daily series cannot establish historical zero spend.
 
 
-### Settled reservation overruns
+### Verified turns above their reservation
+
+ARC settles actual input plus output once and releases the reservation.
+Cached input is already included. A finished turn can record a conclusion,
+hand off an affordable task or submit a patch for grading. If the total
+budget is exhausted, no new paid turn starts. A verified provider failure
+still follows failure handling. Uncertain usage keeps its hold.
+
+### Historical blocks from earlier releases
 
 A finished turn can exceed its reservation. Keep the receipt and actual
 charge. Inspect the original approval and back up the database before
@@ -231,4 +239,4 @@ stays charged. This action grants no new tokens or inference attempts.
 The command checks mounted results against their Job identities and
 charges, locks the campaign and work, and records the transition in the
 audit log. Confirm the same operation completes and pauses. Verify the
-evidence and both remote refs. A further overrun requires separate review.
+evidence and both remote refs. Do not replay a paid turn to recreate its receipt.
