@@ -56,6 +56,26 @@ def package_review(db, data):
         _review_slot.release()
 
 
+PERSONAL_UI = Path("/var/run/arc-dashboard")
+
+
+def personal_dashboard():
+    """Use one atomic projected volume generation for the assigned stack only."""
+    stack = os.getenv("ARC_GIT_STACK","")
+    if os.getenv("ARC_PERSONAL_DASHBOARD") != "1" or not re.fullmatch(r"u[a-f0-9]{19}",stack):
+        return None
+    try:
+        root=(PERSONAL_UI / "..data").resolve(strict=True)
+        if (root.parent==PERSONAL_UI and (root/"stack").read_text()==stack
+                and (root/"base").read_text()==os.environ["ARC_RELEASE"]
+                and re.fullmatch("[0-9a-f]{40}",(root/"revision").read_text())
+                and (root/"index.html").is_file()):
+            return root
+    except (OSError, KeyError, UnicodeError):
+        pass
+    return None
+
+
 PACKAGED = Path(__file__).with_name("dist")
 LOCAL = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 TYPES = {
@@ -292,14 +312,15 @@ class Handler(BaseHTTPRequestHandler):
             self.send(503, {"error": "state unavailable"})
 
     def dashboard(self, path):
-        root = PACKAGED if PACKAGED.is_dir() else LOCAL
+        custom = personal_dashboard()
+        root = custom or (PACKAGED if PACKAGED.is_dir() else LOCAL)
         cache = "private, no-cache"
         if path in ("/", "/index.html"):
             file = root / "index.html"
         else:
             if not re.fullmatch(r"/assets/[A-Za-z0-9_][A-Za-z0-9_.-]*", path):
                 return self.send(404, {})
-            file = root / path[1:]
+            file = root / (path[8:] if custom else path[1:])
             if file.suffix not in TYPES or file.suffix == ".html":
                 return self.send(404, {})
             if re.search(r"-[A-Za-z0-9_-]{8,}$", file.stem):
