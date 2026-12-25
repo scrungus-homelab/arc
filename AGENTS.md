@@ -1,5 +1,11 @@
 # Working on ARC
 
+## Public documentation
+
+Update the relevant pages in `website/` alongside user-facing changes. Keep operator runbooks, internal plans, credentials and deployment details outside the site. Use only bundled synthetic examples.
+
+Run `python3 tools/update_reference.py` when CPU fixtures or methods change and commit the generated `website/experiments.mdx`. Check navigation in `website/docs.json` and run `mint validate` from `website/` before publishing.
+
 Use the [production roadmap](docs/production-roadmap.md) for remaining implementation work, acceptance tests and campaign approval gates.
 
 For Kubernetes research campaigns, follow the [campaign onboarding runbook](docs/campaign-onboarding.md). Verify the GitHub App installation and repository scope before execution and obtain separate first-run approval.
