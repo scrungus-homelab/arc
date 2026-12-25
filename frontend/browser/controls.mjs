@@ -717,4 +717,20 @@ test('resolved receipts and pending approval do not produce warnings', async (t)
     .locator('#campaign-restrictions')
     .getByText(/reconcile the usage/)
     .waitFor()
+  const id = fixture.state.api.work[0].operation
+  c.blockers = [id + ' mastermind failed or exceeded reservation']
+  c.admission.issues = []
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      value: {
+        writeText: async (value) => {
+          window.copied = value
+        },
+      },
+    })
+  })
+  await page.reload()
+  await page.getByRole('button', { name: 'Copy operation ID' }).click()
+  assert.equal(await page.evaluate(() => window.copied), id)
+  assert.ok(!(await page.locator('#campaign-restrictions').innerText()).includes(id))
 })

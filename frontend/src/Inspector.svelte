@@ -26,6 +26,18 @@
   const digest = (value: unknown): value is string =>
     typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)
 
+  let copied = $state('')
+  let fallback = $state('')
+  async function copyOperation(id: string) {
+    copied = fallback = ''
+    try {
+      await navigator.clipboard.writeText(id)
+      copied = id
+    } catch {
+      fallback = id
+    }
+  }
+
   let policy = $derived(c.execution_policy)
   let live = $derived(c.mode === 'subscription')
   let testUnits = $derived(c.mode === 'fixture' || c.synthetic)
@@ -140,18 +152,28 @@
             </p>
           {/each}
           {#each issues as issue}
-            <p class="warning">
-              {issue}
-              {#if /receipt/i.test(issue)}Ask an administrator to reconcile the usage.
-              {:else if /model|objective|evaluator|resources/i.test(issue) && !issue.includes('Configure')}Check
-                the settings in Configure.
-              {:else if /repository access/i.test(issue)}Restore access to the repository.
-              {:else if /operation|in progress/i.test(issue)}Wait for completion before starting.
-              {:else if /allowance|budget/i.test(issue)}
-                {#if !missing}Use Change budget to update the limit.{/if}
-              {:else if !issue.includes('Configure')}Ask an administrator to review the campaign.
-              {/if}
-            </p>
+            {@const operation = /^([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}) (.+)$/i.exec(issue)}
+            {#if operation}
+              <p class="warning">{operation[2]}</p>
+              <p>Ask an administrator to check this operation and its usage before resuming.</p>
+              <button type="button" onclick={() => copyOperation(operation[1])}>
+                {copied === operation[1] ? 'Operation ID copied' : 'Copy operation ID'}
+              </button>
+              {#if fallback === operation[1]}<code>{operation[1]}</code>{/if}
+            {:else}
+              <p class="warning">
+                {issue}
+                {#if /receipt/i.test(issue)}Ask an administrator to reconcile the usage.
+                {:else if /model|objective|evaluator|resources/i.test(issue) && !issue.includes('Configure')}Check
+                  the settings in Configure.
+                {:else if /repository access/i.test(issue)}Restore access to the repository.
+                {:else if /operation|in progress/i.test(issue)}Wait for completion before starting.
+                {:else if /allowance|budget/i.test(issue)}
+                  {#if !missing}Use Change budget to update the limit.{/if}
+                {:else if !issue.includes('Configure')}Ask an administrator to review the campaign.
+                {/if}
+              </p>
+            {/if}
           {/each}
           {#if missing > 0}
             <p class="warning">
@@ -390,6 +412,9 @@
 
       {#key JSON.stringify([c.name, c.repository, c.package, checkPackage])}
         <PackageReview name={c.name} pin={c.package} {repo} enabled={checkPackage}>
+          {#each c.blockers as blocker}
+            <div>{blocker}</div>
+          {/each}
           {#if repo && sha(c.package)}<div>
               Registered commit · {@render github(c.package.slice(0, 8), 'commit/' + c.package)}
             </div>{/if}
