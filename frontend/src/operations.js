@@ -401,13 +401,6 @@ export function edit(action, c = {}) {
   }
   form.elements.mode.querySelector('[value=fixture]').disabled = !overview.fixtures
   if (!form.elements.model.disabled) modelOptions(c.mode || values.mode, c.config?.model)
-  const budget = form.elements.budget
-  budget.removeAttribute('max')
-  if (action === 'budget' && c.ceiling != null) {
-    budget.max = String(c.ceiling)
-    byId('context').textContent +=
-      ' · Increases above the reviewed ceiling require an allowance review.'
-  }
   const connection = byId('codex-connection')
   if (connection && action === 'create' && !overview.fixtures) byId('codex-slot').append(connection)
   if (overview && c.execution_policy?.portable && ['approve', 'resume', 'pause'].includes(action)) {
@@ -489,21 +482,6 @@ form.onsubmit = async (event) => {
           ' to ' +
           JSON.stringify(body.resources) +
           '? Omitted limits revert to reviewed defaults.',
-      )
-    )
-      return
-  }
-  if (body.action === 'budget') {
-    if (
-      !old ||
-      !window.confirm(
-        'Change ' +
-          body.name +
-          ' budget from ' +
-          fmt(effectiveLimit(old)) +
-          ' to ' +
-          fmt(body.budget) +
-          '?',
       )
     )
       return

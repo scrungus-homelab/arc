@@ -95,7 +95,7 @@
             {#if spend.label}({spend.label}){/if}
           </dd>
           {#if c.ceiling != null && c.ceiling < c.budget}<small>
-              Reviewed allowance limits this campaign. Raising it requires a separate review.
+              Use Change budget to replace the imported limit.
             </small>{/if}
         </div>
         <div>
@@ -104,7 +104,7 @@
             {remaining == null ? '—' : fmt(Math.abs(remaining))}
             {testUnits ? 'units' : 'tokens'}
           </dd>
-          {#if live && required != null}<small>{fmt(required)} required for two turns</small>{/if}
+          {#if live && required != null}<small>{fmt(required)} required for one turn</small>{/if}
         </div>
       </dl>
 
@@ -345,7 +345,7 @@
           {#if required != null && remaining != null && remaining < required}
             <p class="warning">
               Insufficient allowance. The limit must increase by {fmt(required - remaining)} tokens to
-              cover two turns{remaining < 0 ? ' and the overage' : ''}.
+              cover one turn{remaining < 0 ? ' and the overage' : ''}.
             </p>
           {:else if !c.blockers.length && !c.admission?.issues.length}
             <p class="warning">Start unavailable. Refresh for the latest eligibility checks.</p>
