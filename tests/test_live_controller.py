@@ -177,32 +177,17 @@ class Research(unittest.TestCase):
         self.change("resume", revision=4)
         self.assertIsNotNone(self.leader.reserve())
 
-    def test_budget_can_resume_with_one_turn_left(self):
-        self.change("pause", revision=2)
-        self.db.execute("UPDATE arc_campaign SET spent=8,ceiling=9")
-        self.change("budget", revision=3, budget=13)
-        self.change("resume", revision=4)
-        self.assertIsNotNone(self.leader.reserve())
-        self.assertIsNone(self.leader.reserve())
-
-    def test_lower_total_does_not_rewrite_charges(self):
-        self.change("pause", revision=2)
-        self.db.execute("UPDATE arc_campaign SET spent=4")
-        row = self.change("budget", revision=3, budget=0)
-        self.assertEqual(row["spent"], 4)
-        self.assertFalse(self.control.campaigns(self.db)[0]["eligible"])
-
     def test_dashboard_admission(self):
         self.change("pause", revision=2)
-        self.db.execute("UPDATE arc_campaign SET spent=5,ceiling=9")
+        self.db.execute("UPDATE arc_campaign SET spent=4,ceiling=9")
         (row,) = self.control.campaigns(self.db)
         self.assertFalse(row["eligible"])
-        self.assertEqual(row["admission"], dict(required=5, remaining=4, issues=[]))
+        self.assertEqual(row["admission"], dict(required=10, remaining=5, issues=[]))
         self.db.execute("UPDATE arc_campaign SET config='{}',spent=11,unknowns=1")
         (row,) = self.control.campaigns(self.db)
         self.assertFalse(row["eligible"])
         checks = row["admission"]
-        self.assertEqual((checks["required"], checks["remaining"]), (5, -2))
+        self.assertEqual((checks["required"], checks["remaining"]), (10, -2))
         for field in ("model", "objective", "receipts"):
             self.assertIn(field, " ".join(checks["issues"]))
 

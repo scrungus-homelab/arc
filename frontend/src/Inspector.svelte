@@ -104,7 +104,7 @@
             {remaining == null ? '—' : fmt(Math.abs(remaining))}
             {testUnits ? 'units' : 'tokens'}
           </dd>
-          {#if live && required != null}<small>{fmt(required)} required for one turn</small>{/if}
+          {#if live && required != null}<small>{fmt(required)} required for two turns</small>{/if}
         </div>
       </dl>
 
@@ -392,7 +392,7 @@
           {#if required != null && remaining != null && remaining < required}
             <p class="warning">
               Insufficient allowance. The limit must increase by {fmt(required - remaining)} tokens to
-              cover one turn{remaining < 0 ? ' and the overage' : ''}.
+              cover two turns{remaining < 0 ? ' and the overage' : ''}.
             </p>
           {:else if !c.blockers.length && !c.admission?.issues.length}
             <p class="warning">Start unavailable. Refresh for the latest eligibility checks.</p>

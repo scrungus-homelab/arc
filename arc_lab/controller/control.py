@@ -254,6 +254,8 @@ def change(db, data, source, fixtures=False, *, project=None):
                 if desired != "paused" or active(db, name):
                     raise ValueError("pause and drain before editing")
                 if action == "budget":
+                    if amount(data) < row["spent"] + row["chat_reserved"]:
+                        raise ValueError("budget below known usage")
                     updated = dict(row, budget=amount(data))
                     # Historical receipt reconciliation needs the original measurement.
                     if row["unknowns"] == row["waived_unknowns"]:

@@ -114,17 +114,17 @@ def admission(row):
             return None, dict(remaining=remaining(row), required=None,
                               issues=["Check the evaluator and repository binding."], eligible=False)
         if not generated["evaluator"]:
-            return None, dict(remaining=remaining(row), required=scheduling.minimum(generated),
+            return None, dict(remaining=remaining(row), required=execution.minimum(generated),
                               issues=["Add evaluator checks in Configure before starting." if generated.get("portable") else "Set up an evaluator to start this campaign."], eligible=False)
     issues = []
     required = None
     try:
         checked = policy(row)
-        required = scheduling.minimum(checked)
+        required = execution.minimum(checked)
     except (KeyError, TypeError, ValueError):
         checked = None
         if execution.automatic(row):
-            return None, dict(remaining=remaining(row), required=scheduling.minimum(generated),
+            return None, dict(remaining=remaining(row), required=execution.minimum(generated),
                               issues=["Check repository access and evaluator settings."], eligible=False)
         try:
             p = json.loads(os.environ["ARC_CAMPAIGNS"]).get(row["name"])
@@ -132,7 +132,7 @@ def admission(row):
                 issues.append("No reviewed campaign policy is installed.")
             else:
                 if type(p.get("reserve")) is int and p["reserve"] > 0:
-                    required = scheduling.minimum(p)
+                    required = 2 * p["reserve"]
                 for key in ("repository", "package"):
                     if row.get(key) != p.get(key):
                         issues.append(
