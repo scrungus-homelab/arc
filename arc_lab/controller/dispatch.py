@@ -124,7 +124,7 @@ def poll(leader, runtime, request, body, resources=None, *, recovered=None):
         with db.transaction():
             leader.fence()
             owner = db.execute(
-                """SELECT c.desired,c.revision,c.blockers,c.unknowns,c.waived_unknowns,c.approved,c.package,c.approval_binding,w.spec FROM arc_work w JOIN arc_campaign c
+                """SELECT c.run_intent,c.intent_epoch,c.desired,c.revision,c.blockers,c.unknowns,c.waived_unknowns,c.approved,c.package,c.approval_binding,w.spec FROM arc_work w JOIN arc_campaign c
                              ON w.campaign=c.name WHERE w.operation=%s FOR UPDATE""",
                 (op,),
             ).fetchone()
@@ -140,6 +140,8 @@ def poll(leader, runtime, request, body, resources=None, *, recovered=None):
                     ws.require(role == "grade" and eligible(owner, owner["spec"]))
                 else:
                     ws.require(owner["desired"] == "running")
+                    if "intent_epoch" in owner["spec"]:
+                        ws.require(owner["run_intent"]=="running" and owner["intent_epoch"]==owner["spec"]["intent_epoch"])
                     if {"evolution", "knowledge"} & owner["spec"].get(
                         "live", {}
                     ).keys():

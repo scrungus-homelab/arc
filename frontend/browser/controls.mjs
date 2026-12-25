@@ -556,7 +556,24 @@ test('portable campaigns configure checks, start once and cancel queued work', a
   assert.equal((await start).postDataJSON().action, 'approve')
   assert.ok(await p.locator('#editor').isHidden())
   c.activity = 'queued'
+  c.recovery = {
+    state: 'waiting',
+    auto_resume: true,
+    incidents: [
+      {
+        id: 1,
+        cause: 'queue',
+        responsible: 'arc',
+        message: 'Waiting for another writer.',
+        since: '2026-01-01T00:00:00Z',
+        checked: '2026-01-01T00:00:00Z',
+        next_check: '2026-01-01T00:00:02Z',
+      },
+    ],
+  }
   await p.reload()
+  await p.getByText('Next check 2026-01-01 00:00:02 UTC').waitFor()
+  await p.getByText('ARC will continue when all checks pass.').waitFor()
   const cancel = post()
   await button('Cancel start').click()
   assert.equal((await cancel).postDataJSON().action, 'pause')

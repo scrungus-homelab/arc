@@ -8,6 +8,7 @@ export const utc = (date?: string) =>
 export const finished = (c: Campaign) => c.activity === 'completed' || c.desired === 'stopped'
 export const rehearsal = (c: Campaign) => c.mode === 'fixture' && finished(c)
 export const status = (c: Campaign) => {
+  if (c.recovery) return c.recovery.state
   if (c.execution_policy?.portable) {
     if (c.desired === 'stopped') return 'stopped'
     if (c.blockers.length || ['blocked', 'login_required'].includes(c.activity))

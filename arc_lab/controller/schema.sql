@@ -491,3 +491,38 @@ ALTER TABLE arc_message ADD COLUMN IF NOT EXISTS tokens bigint;
 ALTER TABLE arc_message ADD COLUMN IF NOT EXISTS tool_hash text;
 ALTER TABLE arc_message ADD COLUMN IF NOT EXISTS tool_calls int NOT NULL DEFAULT 0;
 CREATE UNIQUE INDEX IF NOT EXISTS arc_chat_token ON arc_message(tool_hash) WHERE state='running';
+
+-- 0012. Keep desired as the writer lease, including for older schedulers.
+ALTER TABLE arc_campaign ADD COLUMN IF NOT EXISTS run_intent text
+    CHECK (run_intent IN ('running','paused','stopped'));
+ALTER TABLE arc_campaign ADD COLUMN IF NOT EXISTS intent_epoch bigint NOT NULL DEFAULT 0;
+UPDATE arc_campaign SET run_intent=CASE WHEN desired='paused' AND activity='queued'
+    AND approved IS NOT NULL THEN 'running' ELSE desired END WHERE run_intent IS NULL;
+ALTER TABLE arc_campaign ALTER COLUMN run_intent SET DEFAULT 'paused';
+ALTER TABLE arc_review ADD COLUMN IF NOT EXISTS publish_attempted boolean NOT NULL DEFAULT false;
+CREATE TABLE IF NOT EXISTS arc_incident (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    campaign text NOT NULL REFERENCES arc_campaign,
+    epoch bigint NOT NULL,
+    cause text NOT NULL,
+    operation uuid REFERENCES arc_work,
+    responsible text NOT NULL CHECK (responsible IN ('arc','owner','admin')),
+    opened timestamptz NOT NULL DEFAULT now(),
+    checked timestamptz NOT NULL DEFAULT now(),
+    attempts integer NOT NULL DEFAULT 0,
+    next_check timestamptz,
+    escalated timestamptz,
+    resolved timestamptz,
+    resolution text
+);
+CREATE UNIQUE INDEX IF NOT EXISTS arc_incident_open
+    ON arc_incident(campaign,cause,coalesce(operation::text,'')) WHERE resolved IS NULL;
+CREATE TABLE IF NOT EXISTS arc_alert (
+    incident bigint NOT NULL REFERENCES arc_incident,
+    transition text NOT NULL,
+    recipient text NOT NULL,
+    status text NOT NULL DEFAULT 'pending',
+    attempts integer NOT NULL DEFAULT 0,
+    due timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY(incident,transition,recipient)
+);

@@ -261,6 +261,7 @@ class Mounted(unittest.TestCase):
 
     def test_personal_automatic_publication(self):
         """Run both roles, lose a Job response, fail one grade, then lose the push reply."""
+        self.enterContext(patch.dict(os.environ, ARC_RECOVERY="1"))
         from arc_lab.controller import checks
         from provisioner.publication import Approval, publish_accepted
         from provisioner.github import Repository as Target

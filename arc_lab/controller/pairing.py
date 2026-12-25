@@ -279,13 +279,18 @@ class Pairing:
             if self.worker:
                 self.cancel.set()
 
+    def snapshot(self):
+        with self.lock:
+            return self.state
+
     def dispatch(self, tick):
         # Serialize the scheduler's submit window with device operations.
         # The driver also waits for already-submitted Jobs to terminate.
         with self.lock:
             if self.worker or self.state != "connected" or self.closing:
                 return False
-            tick()
+            if tick() == "login_required":
+                self.state = "disconnected"
             return True
 
     def call(self, path, body):

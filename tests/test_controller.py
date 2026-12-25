@@ -94,6 +94,16 @@ class Controller(unittest.TestCase):
                 change("configure",name,1)
                 started = change("approve",name,2)
             self.assertEqual(started["activity"],"queued")
+            from arc_lab.controller import incidents
+            with patch.dict(os.environ,ARC_RECOVERY="1"):
+                incidents.watch(self.leader,"disconnected")
+                incidents.watch(self.leader,"disconnected")
+                beta=self.control.campaigns(self.db)[1]["recovery"]
+                self.assertEqual(beta["state"],"needs attention")
+                self.assertEqual({i["cause"] for i in beta["incidents"]},{"login","queue"})
+                self.assertEqual(self.db.execute("SELECT count(*) n FROM arc_alert").fetchone()["n"],2)
+                incidents.watch(self.leader,"connected")
+                self.assertEqual(self.control.campaigns(self.db)[1]["recovery"]["state"],"waiting")
             self.jobs.live=True
             self.leader.promote()
             self.assertEqual(self.control.campaigns(self.db)[1]["activity"],"queued")

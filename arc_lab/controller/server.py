@@ -480,6 +480,7 @@ def serve():
     with connection as db:
         migrate(db)
         from .jobs import Kubernetes
+        from . import incidents
 
         pairing_required = os.getenv("ARC_PAIRING_REQUIRED") == "1"
         image = os.getenv("ARC_SUBSCRIPTION_IMAGE")
@@ -518,6 +519,8 @@ def serve():
                     if server.pairing:
                         server.pairing.tick()
                     if scheduling and server.pairing:
+                        if incidents.enabled():
+                            incidents.watch(leader, server.pairing.snapshot())
                         if not server.pairing.dispatch(leader.tick):
                             db.execute("SELECT 1")
                     elif scheduling:
