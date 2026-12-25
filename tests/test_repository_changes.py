@@ -56,6 +56,17 @@ class RepositoryChanges(unittest.TestCase):
             root, str(self.remote), dict(PATH=os.environ["PATH"], HOME=root)
         )
 
+    def test_first_publication_preserves_default_branch(self):
+        self.git("branch", "-D", "arc/research")
+        self.git("branch", "-m", "trunk")
+        self.repo.personal_base = self.base
+        view = self.repo.snapshot(self.base, SCOPE)
+        self.assertEqual(view["main"], self.base)
+        candidate = self.repo.commit_changes(self.base, DELTA, "op", STAMP)
+        self.assertEqual(self.repo.publish(self.base, candidate), candidate)
+        self.assertEqual(self.git("rev-parse", "trunk"), self.base)
+        self.assertEqual(self.git("rev-parse", "arc/research"), candidate)
+
     def test_empty_start_and_first_publication(self):
         from arc_lab.controller.repository import EMPTY_BASE
         from provisioner.publication import Approval, publish_accepted

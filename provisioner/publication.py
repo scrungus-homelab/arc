@@ -126,7 +126,7 @@ def publish_personal(app_id, jwt, approval, changes, current, request=github):
                        GIT_CONFIG_VALUE_0="false", GIT_CONFIG_KEY_1="http.extraHeader",
                        GIT_CONFIG_VALUE_1="Authorization: Basic " + basic)
             checkout = Checkout(root, "https://github.com/" + target.full_name + ".git", env,
-                                empty_start=approval.main == EMPTY_BASE)
+                                empty_start=approval.main == EMPTY_BASE, personal_base=approval.base if approval.main else None)
             return publish_accepted(checkout, approval, changes, current)
 
     return operate(request, jwt, app_id, target, "branch", publish)

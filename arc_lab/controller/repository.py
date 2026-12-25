@@ -91,7 +91,8 @@ def validate_changes(files, changes, paths):
 
 
 class Repository:
-    def __init__(self, root, remote, env, *, empty_start=False):
+    def __init__(self, root, remote, env, *, empty_start=False, personal_base=None):
+        self.personal_base = personal_base
         self.empty_start = empty_start
         self.root, self.remote, self.env = root, remote, env.copy()
         self.git("init", "--bare", "-q")
@@ -115,6 +116,19 @@ class Repository:
             raise ValueError("unexpected empty base")
         return EMPTY_BASE
 
+    def _personal_refs(self):
+        # The scheduler calls the upstream slot "main" even for another default branch.
+        lines = self.git("ls-remote", "--symref", self.remote, "HEAD", BRANCH).decode().splitlines()
+        refs = {}
+        for line in lines:
+            value, ref = line.split("\t")
+            if value.startswith("ref: "):
+                if value == "ref: " + BRANCH:
+                    raise ValueError("research branch cannot be the upstream")
+                continue
+            refs[ref] = value
+        return refs
+
     def heads(self):
         if self.empty_start:
             refs = self.git("ls-remote", "--refs", self.remote).decode().splitlines()
@@ -125,6 +139,14 @@ class Repository:
                 raise ValueError("repository initialized outside ARC")
             return {BRANCH: heads[BRANCH], "refs/heads/main": heads.get("refs/heads/main", EMPTY_BASE)}
 
+        if self.personal_base:
+            refs = self._personal_refs()
+            upstream = refs.get("HEAD")
+            if not upstream:
+                raise ValueError("missing default branch")
+            if BRANCH not in refs and upstream != self.personal_base:
+                raise ValueError("default branch moved before first publication")
+            return {BRANCH: refs.get(BRANCH, upstream), "refs/heads/main": upstream}
         output = self.git("ls-remote", self.remote, "refs/heads/main", BRANCH)
         return {
             ref: sha
@@ -396,6 +418,12 @@ class Repository:
         if self.git("rev-parse", commit + "^").decode().strip() != base:
             raise ValueError("unexpected parent")
         expected = base
+        if self.personal_base and not self.empty_start and base == self.personal_base:
+            refs = self._personal_refs()
+            if BRANCH not in refs:
+                if refs.get("HEAD") != base:
+                    raise ValueError("default branch moved before publication")
+                expected = ""
         if self.empty_start and base == EMPTY_BASE:
             if self.git("ls-remote", "--refs", self.remote):
                 raise ValueError("repository no longer empty")
@@ -455,7 +483,8 @@ def app_checkout(temp, name, repo, project):
     policy = json.loads(os.getenv("ARC_CAMPAIGNS", "{}")).get(name, {})
     empty = (os.getenv("ARC_PERSONAL_DISPATCH") == "1" and
              policy.get("package") == policy.get("base") == EMPTY_BASE)
-    return Repository(temp, remote, env, empty_start=empty)
+    personal = policy.get("base") if os.getenv("ARC_PERSONAL_DISPATCH") == "1" else None
+    return Repository(temp, remote, env, empty_start=empty, personal_base=personal)
 
 
 @contextmanager

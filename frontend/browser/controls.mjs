@@ -312,7 +312,7 @@ test('routed contexts keep independent tokens and clear open edits', async (t) =
     (r) => r.url().endsWith('/_arc/github/status') && r.headers()['x-arc-refresh'] === '1',
   )
   await auto
-  await pages[1].getByText(/ARC will use the default branch/).waitFor()
+  await pages[1].getByText(/Accepted changes go to arc\/research/).waitFor()
   const freshRequest = pages[1].waitForRequest(
     (r) => r.url().endsWith('/_arc/github/status') && r.headers()['x-arc-refresh'] === '1',
   )

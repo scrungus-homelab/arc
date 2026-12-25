@@ -231,7 +231,7 @@ function repositoryOptions() {
       github_id: project ? projectIds[project] : undefined,
     })
     byId('repo-help').textContent = project
-      ? 'ARC will use the default branch. Your campaign starts paused.'
+      ? 'ARC starts from the default branch or an empty workspace. Accepted changes go to arc/research. Your campaign starts paused.'
       : selected
         ? 'Ready for campaign setup.'
         : connect.hidden
