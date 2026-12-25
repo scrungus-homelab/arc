@@ -6,7 +6,7 @@
 
 Adopt one scheduler for every campaign. The mastermind decides which investigations are worth pursuing, how they differ, their priorities and dependencies, and when to request workers or an analist review. The controller deterministically claims ready work, enforces permissions and capacity, reserves the campaign budget and reconciles results. Each campaign has one logical mastermind, at most one active analist and as many independent workers as can usefully run within those limits.
 
-The first milestone is two workers making independent progress **in one campaign**. When one reports, the mastermind can reconsider the plan before the other finishes. Keep evidence, costs and workspaces separate. Preserve one publication writer per repository. This records the design agreement for 0003. Implementation and production verification remain ahead.
+The first milestone is two workers making independent progress **in one campaign**. When one reports, the mastermind can reconsider the plan before the other finishes. Keep evidence, costs and workspaces separate. Preserve one publication writer per repository. This records the design agreement for 0003. The implementation has reached synthetic rehearsal. Live provider and release verification remain open.
 
 ## What should become possible?
 
@@ -193,20 +193,48 @@ Keep uncertain charges reserved and honour existing campaign blockers. Another c
 
 Use disposable PostgreSQL, a temporary Git repository and a deterministic fake runtime with explicit completion signals. Extend [controller](../tests/test_controller.py), [exploration](../tests/test_exploration.py) and [live controller](../tests/test_live_controller.py) tests. Exercise the actual reservation and reconciliation code. Exercise the existing slot and journal protocol without real provider calls.
 
-- [ ] Create and edit campaigns with Auto, one and two slots. Enforce the shared cap, reject invalid settings, test a capacity reduction and confirm that one slot uses the same scheduler.
+- [x] Create and edit campaigns with Auto, one and two slots. Enforce the shared cap, reject invalid settings, test a capacity reduction and confirm that one slot uses the same scheduler.
 - [ ] Submit identical work concurrently, two differently worded tasks with overlapping targets, separate changes to one file and a deliberate replication. Verify a single owner per investigation, deterministic overlap hints and distinct evidence for authorised replications.
-- [ ] Occupy one slot with the analist. Verify a second analist cannot start, worker progress remains possible and the mastermind cannot cast the analist's vote.
+- [x] Occupy one slot with the analist. Verify a second analist cannot start, worker progress remains possible and the mastermind cannot cast the analist's vote.
 - [ ] Verify role permissions on all nine tools. Check that overlap and capacity reads cause no dispatch, reservation or cross-campaign disclosure. Race cancellation against completion and verify one settlement.
-- [ ] Queue all five output types without waiting for results. Hold two prerequisites open and verify their dependent consumes no slot or reservation. Reject cycles and surface failed prerequisites.
+- [x] Queue all five output types without waiting for results. Hold two prerequisites open and verify their dependent consumes no slot or reservation. Reject cycles and surface failed prerequisites.
 - [ ] Repeat an eligible escalation with fresh request IDs, then fail its worker. Verify one early wake, visible provisional status and no validation or grade. Exercise disallowed categories, inactive targets, foreign IDs, rate limits, unrelated challenges and ordinary progress updates.
 - [ ] Run ten experiments with a single batch review, including a failed member and a pending grade. Verify one completion review. Disable individual notifications and verify one fallback when direction is needed, with no recursive or idle wakes after restart.
 - [ ] Fill both slots, submit operator guidance and a burst of findings, then release one slot. Verify coalescing, no preemption and normal reservation checks. Repeat with insufficient budget and a paused campaign.
 - [ ] Race an MCP priority update against a worker claim. Verify a single serial order, no active reassignment and rejection of worker priority writes. Retry a lost create acknowledgement after dispatch and verify one investigation and one reservation.
-- [ ] One director queues A and B. Both reach running state with distinct workspaces before either is released. Two competing claims for B produce one owner.
-- [ ] Hold A open. Complete B with a report only. The director sees B's evidence and A's active claim, and C starts before A finishes. Verify no grade for B.
+- [x] One director queues A and B. Both reach running state with distinct workspaces before either is released. Two competing claims for B produce one owner.
+- [x] Hold A open. Complete B with a report only. The director sees B's evidence and A's active claim, and C starts before A finishes. Verify no grade for B.
 - [ ] Deliver two more events during planning. Observe one subsequent director wake with both events, including across a controller restart. A concurrent operator pause wins over stale planning output.
 - [ ] Race reservations against the last allowance. Replay a receipt and verify one charge. Run two campaigns with distinctive synthetic evidence and confirm no cross-campaign context or indefinite starvation.
 - [ ] Finish two passing candidates out of order. Verify one tip update, retained stale evidence and no automatic publication of the second candidate. Integrate the retained patch and verify fresh grading without repeating the investigation. Repeat with a one-slot cap as a regression control.
+
+### Offline rehearsal record
+
+The implementation branch `feature/0003-concurrent-research` includes the
+campaign chat and recovery work through `09a6f38`. Chat and research holds
+reduce the same available balance. A running campaign can use its final
+single-turn allowance for review. The initial start check still allows for
+a director and worker pair. Explicit asynchronous assignments and parallel
+workers have separate operation IDs. The immediate handoff for an implicit
+single task retains its original operation with separate receipts.
+
+Disposable PostgreSQL and local Git rehearsals used synthetic mounted Jobs.
+The two-slot fixture started a patch on cycle 9 while a report remained open
+until cycle 35. Its first acceptance arrived on cycle 16, compared with cycle
+47 at one slot. Both configurations charged 12 synthetic tokens, produced one
+finding and graded one patch. Submitting the same assignment under a second
+request ID created no duplicate worker. These cycle counts measure the test
+scheduler only. They cannot establish a real provider speedup.
+
+The competing-candidate rehearsal kept one stale pass after the first
+publication. An explicit integration read both retained implementations,
+applied a new patch on the advanced base and passed a third grade. A separate
+cancellation rehearsal replaced the leader after a provisional finding,
+suppressed a second early escalation, drained the worker and replayed its
+receipt without another charge.
+
+The controller release checklist records the matched workload. Keep this
+proposal active through the independent runtime and deployment checks.
 
 ### Subsequent gates
 
