@@ -86,8 +86,8 @@ class Controller(unittest.TestCase):
                          ("paused",project["head"],project))
         self.assertFalse(row["eligible"])
 
-        empty = dict(project, head="")
-        self.control.change(self.db,dict(data,name="fresh",request=str(uuid.uuid4())), "test", project=empty)
+        empty = dict(project, head="", id="4", repository="Owner/fresh")
+        self.control.change(self.db,dict(data,name="fresh",repository=empty["repository"],github_id="4",request=str(uuid.uuid4())), "test", project=empty)
         new = self.control.campaigns(self.db)[0]
         self.assertEqual(new["github_project"]["head"], "")
         self.assertNotIn("commit", str(new["admission"]["issues"]))
