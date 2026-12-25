@@ -8,7 +8,7 @@ from psycopg.types.json import Jsonb
 from . import graph, live, execution, checks
 import json
 
-PENDING = ("waiting", "starting", "running", "unknown")
+PENDING = ("waiting", "starting", "running")
 # Admission estimate only. As with research, settle actual usage even on overrun.
 RESERVE = 32768
 CONTROL = re.compile(
@@ -77,6 +77,13 @@ def spent(db, thread):
     ).fetchone()["n"]
 
 
+def held(db, thread):
+    return db.execute(
+        "SELECT coalesce(sum(reserved),0)::bigint AS n FROM arc_message WHERE thread=%s",
+        (thread,),
+    ).fetchone()["n"]
+
+
 def charge(db, name, row):
     op = "chat:" + str(row["request"])
     if db.execute(
@@ -111,11 +118,17 @@ def attach(db, name, repo, project, budget, draft):
         raise ValueError(
             "Wait for the draft chat receipt before creating the campaign."
         )
-    if budget < spent(db, key):
+    hold = held(db, key)
+    if budget < spent(db, key) + hold:
         raise ValueError("Budget is below the tokens already spent on this draft.")
     db.execute(
         "UPDATE arc_chat SET campaign=%s,binding=%s WHERE id=%s", (name, name, key)
     )
+    if hold:
+        db.execute(
+            "UPDATE arc_campaign SET chat_reserved=chat_reserved+%s WHERE name=%s",
+            (hold, name),
+        )
     for row in db.execute(
         "SELECT request,tokens,receipt FROM arc_message WHERE thread=%s AND tokens IS NOT NULL",
         (key,),
@@ -179,7 +192,7 @@ def scope(db, data, project):
     return thread, row
 
 
-def reserve(db, thread, row, data):
+def available_tokens(db, thread, row, data):
     if row:
         if row["unknowns"] != row["waived_unknowns"]:
             raise ValueError("Resolve outstanding token usage first.")
@@ -193,9 +206,17 @@ def reserve(db, thread, row, data):
     else:
         from .control import amount
 
-        budget = amount(data)
-        available = budget - spent(db, thread["id"])
-        db.execute("UPDATE arc_chat SET budget=%s WHERE id=%s", (budget, thread["id"]))
+        budget = amount(data) if data is not None else thread["budget"]
+        available = budget - spent(db, thread["id"]) - held(db, thread["id"])
+        if data is not None:
+            db.execute(
+                "UPDATE arc_chat SET budget=%s WHERE id=%s", (budget, thread["id"])
+            )
+    return available
+
+
+def reserve(db, thread, row, data):
+    available = available_tokens(db, thread, row, data)
     if available <= 0:
         raise ValueError("No unreserved campaign tokens. Check the token budget.")
     hold = min(RESERVE, available)
@@ -252,8 +273,6 @@ def enqueue(db, thread, row, data):
         ).fetchone()
     ):
         raise ValueError("That preview is no longer open.")
-    if db.execute("SELECT 1 FROM arc_message WHERE state='unknown'").fetchone():
-        raise ValueError("Chat usage needs reconciliation.")
     hold = reserve(db, thread, row, data)
     guidance = None
     if row and kind == "question" and row["desired"] != "stopped":
@@ -298,6 +317,25 @@ def command(db, data, project=None):
         key = thread["id"]
         if data["verb"] == "send":
             enqueue(db, thread, row, data)
+        elif data["verb"] == "cancel":
+            from . import chat_runtime
+
+            rid = uuid.UUID(data["request"])
+            m = db.execute(
+                "SELECT state FROM arc_message WHERE thread=%s AND request=%s FOR UPDATE",
+                (key, rid),
+            ).fetchone()
+            if not m:
+                raise ValueError("Unknown chat request.")
+            if m["state"] in PENDING:
+                db.execute(
+                    "UPDATE arc_message SET stop_reason='cancelled',tool_hash=NULL WHERE request=%s",
+                    (rid,),
+                )
+                if m["state"] != "running":
+                    chat_runtime.finish(
+                        db, rid, error="Cancelled before the reply started."
+                    )
         elif data["verb"] in ("accepted", "rejected"):
             if not db.execute(
                 """UPDATE arc_message SET review=%s WHERE request=%s AND thread=%s
@@ -317,7 +355,7 @@ def command(db, data, project=None):
         elif data["verb"] != "read":
             raise ValueError("Invalid chat action.")
         messages = db.execute(
-            """SELECT request,kind,body,state,answer,review,guidance,sources,parent,tokens,created,objective
+            """SELECT request,kind,body,state,answer,review,guidance,sources,parent,tokens,created,objective,tool_calls,stop_reason,reserved,observed_tokens,progress_at
                  FROM arc_message WHERE thread=%s ORDER BY ordinal DESC LIMIT 40""",
             (key,),
         ).fetchall()

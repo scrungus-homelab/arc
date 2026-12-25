@@ -202,3 +202,11 @@ Open **Setup chat** to explore the project. Chat and research agents can list, s
 Use **Generate objective** or **Set up my first evaluator** to draft a proposal. Review the result in **Configure**. ARC builds each portable task workspace from evaluator paths, exact investigation targets chosen by the mastermind and inherited edits. The 4,096 file and 8 MiB limits apply to that task. Larger projects remain browsable through MCP. Existing explicit path restrictions stay in force until changed. Portable checks compare file contents. A correctness or performance claim that needs execution requires an isolated evaluator.
 
 Chat counts against the budget. Only start after reviewing the scope and checks. Imported leads retain their provenance and remain unverified pending review. Once research is approved, ARC queues an analist review after the first continuing planning turn, subject to the campaign's allowance.
+
+### Long chat reviews
+
+Chat shows the current phase, elapsed time, tool calls and reported usage as the reply runs. **Stop reply** cancels a queued request or asks the running Codex turn to stop. Closing chat leaves the request running. Reopen it to see progress.
+
+ARC renews the inactivity deadline on turn activity. After five minutes without progress, it asks Codex to stop and waits briefly for a receipt. Heartbeats alone do not renew the deadline. A one-hour Kubernetes deadline bounds the entire chat Job, including setup and warm reuse. Tool calls have no fixed count limit. ARC extends the reservation against available tokens as Codex reports usage and requests a stop when the allowance runs out. Usage arrives after model work, so actual charges can exceed an estimate.
+
+A partial reply is kept for review. An interrupted request with no final receipt retains its reservation and cannot be replayed. New messages can use the remaining budget. Sending “continue” initiates a new paid turn with the previous interrupted request and available partial text. Never infer zero usage from a missing receipt.

@@ -163,3 +163,35 @@
   color: #acf3ce;
   background: #143b29;
 }
+
+.chat-activity:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+.chat-activity button {
+  margin-left: auto;
+}
+.chat-spinner {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  border: 2px solid #66422f;
+  border-top-color: #ff975e;
+  animation: chat-turn 0.9s linear infinite;
+}
+.arc-chat .chat-notice {
+  color: #ffb68c;
+}
+@keyframes chat-turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-spinner {
+    animation: none;
+  }
+}

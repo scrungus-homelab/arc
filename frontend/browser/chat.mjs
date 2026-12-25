@@ -29,7 +29,8 @@ test('review and annotate an objective without submitting, then ask about resear
           b.kind === 'evaluator'
             ? [{ path: 'result.txt', test: 'equals', value: '42' }]
             : undefined,
-        state: 'answered',
+        state: b.body === 'Long review' ? 'running' : 'answered',
+        tool_calls: 31,
         answer:
           b.kind === 'question'
             ? 'Still running.'
@@ -38,6 +39,11 @@ test('review and annotate an objective without submitting, then ask about resear
               : 'Time 100 lookups.',
         created: new Date().toISOString(),
       })
+    } else if (b.verb === 'cancel') {
+      Object.assign(
+        messages.find((x) => x.request === b.request),
+        { state: 'unknown', stop_reason: 'cancelled', answer: 'Saved partial text', reserved: 320 },
+      )
     } else if (b.verb !== 'read') messages.find((x) => x.request === b.request).review = b.verb
     return route.fulfill({
       json: { portable: true, thread: 'id', status: 'Draft', spent: 20, messages },
@@ -90,6 +96,15 @@ test('review and annotate an objective without submitting, then ask about resear
   await click('Send')
   await page.getByText('Still running.').waitFor()
   assert.ok(sent.at(-1).campaign)
+  await page.locator('#campaign-conversation textarea').first().fill('Long review')
+  await click('Send')
+  await page.locator('#campaign-conversation .chat-spinner').waitFor()
+  await page.getByText(/31 tool calls/).waitFor()
+  await click('Stop reply')
+  await page.getByText(/320 tokens held/).waitFor()
+  await page.getByText('Saved partial text').waitFor()
+  assert.ok(await page.locator('#campaign-conversation .chat-spinner').isHidden())
+  assert.ok(await page.getByRole('button', { name: 'Send', exact: true }).isEnabled())
   assert.deepEqual(fixture.state.writes, [])
   assert.deepEqual(errors, [])
 })

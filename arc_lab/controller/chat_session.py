@@ -12,7 +12,7 @@ import time
 import uuid
 
 from . import session, subscription
-from .codex_server import RenewalRequired, Server, _digest, _grant
+from .codex_server import RenewalRequired, Server, _charge, _digest, _grant
 from ..token_usage import counts
 
 
@@ -40,9 +40,11 @@ class Conversation(Server):
         if subscription.inspect(session.CLI, session.PROFILE) != "session_detected":
             raise RenewalRequired("login required")
         args = [
-            'permissions.arc.filesystem={"/profile"="deny","/work"="deny","/tmp/arc-chat"="deny","/transfer-tls"="deny"}'
-            if option.startswith("permissions.arc.filesystem=")
-            else option
+            (
+                'permissions.arc.filesystem={"/profile"="deny","/work"="deny","/tmp/arc-chat"="deny","/transfer-tls"="deny"}'
+                if option.startswith("permissions.arc.filesystem=")
+                else option
+            )
             for option in session.BASE
         ] + [
             "-c",
@@ -96,9 +98,9 @@ class Conversation(Server):
                 raise ValueError("chat operation conflict")
             if old and old[1] is not None:
                 return json.loads(old[1])
-            if db.execute(
-                "SELECT 1 FROM replies WHERE charge IS NULL LIMIT 1"
-            ).fetchone():
+            # Unresolved operations are never replayed. The controller carries
+            # their holds separately when admitting a different request.
+            if old:
                 raise RuntimeError("unresolved chat usage")
             (spent,) = db.execute(
                 "SELECT coalesce(sum(charge),0) FROM replies WHERE scope=?",
@@ -170,6 +172,65 @@ def serve(key):
                 exchange(channel)
 
 
+class Progress:
+    """Only matching turn activity renews the inactivity deadline."""
+
+    def __init__(self, client, pulse):
+        self.client = client
+        self.pulse = pulse
+        self.last = time.monotonic()
+        self.sent = self.last
+        self.turn = None
+        self.used = 0
+        self.reason = None
+        self.active = False
+
+    def __call__(self, turn=None, method=None, params=None):
+        now = time.monotonic()
+        if method == "turn/started":
+            self.turn = turn
+        if (
+            turn
+            and turn == self.turn
+            and (
+                method == "turn/started"
+                or method.startswith("item/")
+                or method == "thread/tokenUsage/updated"
+            )
+        ):
+            self.last = now
+            self.active = True
+            if method == "thread/tokenUsage/updated":
+                total = params["tokenUsage"]["total"]
+                if total != self.client.previous and (
+                    total["inputTokens"] or total["outputTokens"]
+                ):
+                    self.used = max(
+                        self.used, sum(counts(_charge(self.client.previous, total)))
+                    )
+            if not self.reason:
+                self.client.deadline = now + 320
+        if now - self.sent < 2:
+            return
+        self.sent = now
+        reason = self.pulse(self.used, self.active)
+        self.active = False
+        if not self.reason and (reason or now - self.last >= 300):
+            self.reason = reason or "inactive"
+            if not self.turn:
+                raise TimeoutError("Chat stopped before turn")
+            # Continue draining events so turn/completed can settle actual usage.
+            self.client.deadline = now + 15
+            self.client.seq += 1
+            self.client._send(
+                dict(
+                    id=self.client.seq,
+                    method="turn/interrupt",
+                    params=dict(threadId=self.client.thread, turnId=self.turn),
+                )
+            )
+
+
 def exchange(channel):
     from . import device, transfer
 
@@ -196,8 +257,8 @@ def exchange(channel):
             else:
 
                 def delta(text):
-                    if 0 < len(text) <= 8192:
-                        send(delta=text)
+                    for start in range(0, len(text), 8192):
+                        send(delta=text[start : start + 8192])
 
                 if "mcp" in packet:
                     from pathlib import Path
@@ -208,16 +269,32 @@ def exchange(channel):
                     tmp.write_bytes(session.encode(packet["mcp"]))
                     tmp.replace(directory / "config.json")
                     client.tools = packet["mcp"]["profile"]
+
+                def pulse(used, active):
+                    send(progress=used, active=active)
+                    reply = device.receive(channel)
+                    if reply.get("request") != operation:
+                        raise ValueError("Wrong progress response")
+                    return reply.get("stop")
+
+                client.monitor = Progress(client, pulse)
                 client.delta = delta
                 try:
                     result = client.reply(
                         operation,
                         packet["message"],
                         allowance=packet["allowance"],
-                        timeout=100,
+                        timeout=300,
                     )
                 except (OSError, ValueError, RuntimeError):
-                    result = lookup(scope, operation)
+                    try:
+                        result = lookup(scope, operation)
+                    except RuntimeError:
+                        send(unresolved=True, reason=client.monitor.reason)
+                        return
+                if client.monitor.reason:
+                    send(result=result, reason=client.monitor.reason)
+                    return
             send(result=result)
             if not result or result["state"] != "finished":
                 return

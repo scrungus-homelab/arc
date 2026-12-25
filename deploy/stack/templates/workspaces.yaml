@@ -328,7 +328,7 @@ spec:
           {{- if eq $kind "jobs" }}
           object.metadata.name.matches('^arc-chat-[a-f0-9-]{36}$') &&
           object.metadata.annotations['arc.io/spec']==variables.c.args[1] &&
-          object.spec.activeDeadlineSeconds==300 &&
+          object.spec.activeDeadlineSeconds==3600 &&
           object.spec.template.metadata.labels['arc.io/chat']=='v1' &&
           object.spec.template.metadata.labels.app=='arc-subscription' &&
           {{- else }}

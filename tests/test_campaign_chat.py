@@ -72,6 +72,53 @@ class Transport(unittest.TestCase):
         transfer.send(channel, session.encode(dict(close=True)))
         worker.join(5)
 
+    def test_interrupt_handshake(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(session, "PROFILE", root / "login"))
+
+        def run(client, prompt):
+            client.monitor.sent -= 3
+            client.monitor("turn", "turn/started")
+            return dict(answer(), state="failed")
+
+        with patch.object(
+            chat_session,
+            "_grant",
+            return_value=dict(chatgptAccountId="account", accessToken="dummy"),
+        ), patch.object(chat_session.Conversation, "_start"), patch.object(
+            chat_session.Conversation, "_reply", run
+        ), patch.object(
+            chat_session.Conversation, "_send"
+        ) as interrupt:
+            a, b = socket.socketpair()
+            with a, b:
+                a.settimeout(5)
+                worker = threading.Thread(
+                    target=chat_session.exchange, args=(b,), daemon=True
+                )
+                worker.start()
+                key = str(uuid.uuid4())
+                transfer.send(
+                    a,
+                    session.encode(
+                        dict(
+                            thread=str(uuid.uuid4()),
+                            request=key,
+                            message="test",
+                            allowance=100,
+                        )
+                    ),
+                )
+                self.assertTrue(device.receive(a)["active"])
+                transfer.send(a, session.encode(dict(request=key, stop="cancelled")))
+                response = device.receive(a)
+                self.assertEqual(response["reason"], "cancelled")
+                self.assertEqual(response["result"]["usage"]["input_tokens"], 2)
+                worker.join(5)
+                self.assertEqual(
+                    interrupt.call_args.args[0]["method"], "turn/interrupt"
+                )
+
     def test_excerpts_bound_and_filter(self):
         class Repo:
             def git(self, cmd, *args):
@@ -142,6 +189,114 @@ class Ledger(unittest.TestCase):
             control.change(
                 self.db, dict(request, revision=3, request=str(uuid.uuid4())), "test"
             )
+
+    def test_upgrade_repeated_with_unresolved_reply(self):
+        from arc_lab.controller import storage
+
+        self.change("pause", revision=2)
+        self.change("budget", revision=3, budget=100000)
+        for audience in ("owner", "u" + "1" * 19):
+            for upgrade in (False, True):
+                with self.subTest(audience=audience, upgrade=upgrade), patch.dict(
+                    os.environ, ARC_GIT_STACK=audience
+                ), self.db.transaction(force_rollback=True):
+                    self.chat.command(self.db, self.send)
+                    self.db.execute(
+                        "UPDATE arc_message SET state='unknown',answer='Prior evidence'"
+                    )
+                    if upgrade:
+                        self.db.execute("DROP INDEX arc_chat_active")
+                        self.db.execute(
+                            "CREATE UNIQUE INDEX arc_chat_dispatch ON arc_message((true)) WHERE state IN ('starting','running','unknown')"
+                        )
+                        self.db.execute(
+                            "ALTER TABLE arc_message DROP COLUMN observed_tokens,DROP COLUMN progress_at,DROP COLUMN stop_reason"
+                        )
+                        storage.migrate(self.db)
+                        storage.migrate(self.db)
+                    msg = dict(self.send, request=str(uuid.uuid4()))
+                    self.chat.command(self.db, msg)
+                    self.runtime_module.claim(self.db)
+                    self.db.execute(
+                        "UPDATE arc_message SET state='running' WHERE state='starting'"
+                    )
+                    self.runtime_module.finish(self.db, msg["request"], answer())
+                    self.assertEqual(
+                        self.db.execute(
+                            "SELECT desired,spent,chat_reserved FROM arc_campaign"
+                        ).fetchone(),
+                        dict(desired="paused", spent=3, chat_reserved=32768),
+                    )
+                    self.assertEqual(
+                        self.db.execute(
+                            "SELECT answer FROM arc_message WHERE state='unknown'"
+                        ).fetchone()["answer"],
+                        "Prior evidence",
+                    )
+                    self.db.execute(
+                        "UPDATE arc_campaign SET budget=spent+chat_reserved"
+                    )
+                    with self.assertRaisesRegex(ValueError, "No unreserved"):
+                        self.chat.command(self.db, dict(msg, request=str(uuid.uuid4())))
+
+    def test_orphan_is_not_a_workspace_lock(self):
+        self.change("pause", revision=2)
+        self.change("budget", revision=3, budget=500000)
+        self.chat.command(self.db, self.send)
+        key = self.send["request"]
+        self.db.execute("UPDATE arc_message SET state='running',answer='Partial'")
+        rt = self.runtime_module
+        self.assertIsNone(rt.progress(self.db, key, 40000, True))
+        self.assertEqual(
+            self.chat.command(self.db, dict(self.send, verb="cancel"))["messages"][0][
+                "stop_reason"
+            ],
+            "cancelled",
+        )
+        self.assertEqual(rt.progress(self.db, key, 40001, False), "cancelled")
+        rt.unresolved(self.db, key)
+        msg = dict(self.send, request=str(uuid.uuid4()))
+        history = self.chat.command(self.db, msg)["messages"]
+        self.assertEqual(history[0]["answer"], "Partial")
+        self.assertEqual(history[0]["state"], "unknown")
+        self.assertGreaterEqual(history[0]["reserved"], 40000)
+        claimed = rt.claim(self.db)
+        self.assertEqual(str(claimed["request"]), msg["request"])
+        self.chat.command(self.db, dict(msg, verb="cancel"))
+        self.assertEqual(
+            self.db.execute("SELECT chat_reserved FROM arc_campaign").fetchone()[
+                "chat_reserved"
+            ],
+            history[0]["reserved"],
+        )
+        receipt = answer()
+        rt.finish(self.db, key, receipt)
+        rt.finish(self.db, key, receipt)
+        self.assertEqual(
+            self.db.execute("SELECT spent,chat_reserved FROM arc_campaign").fetchone(),
+            dict(spent=3, chat_reserved=0),
+        )
+
+    def test_budget_interrupt_and_final_partial(self):
+        self.change("pause", revision=2)
+        self.chat.command(self.db, self.send)
+        key = self.send["request"]
+        m = self.runtime_module.claim(self.db)
+        self.db.execute("UPDATE arc_message SET state='running'")
+        self.assertEqual(self.runtime_module.progress(self.db, key, 10, True), "budget")
+        frames = [
+            dict(request=key, delta="one"),
+            dict(request=key, delta=" two"),
+            dict(request=key, unresolved=True),
+        ]
+        with patch.object(device, "receive", side_effect=frames), patch.object(
+            transfer, "send"
+        ):
+            self.runtime_module.call(self.db, None, m, {})
+        self.assertEqual(
+            self.db.execute("SELECT answer,state FROM arc_message").fetchone(),
+            dict(answer="one two", state="unknown"),
+        )
 
     def test_running_chat_and_guidance(self):
         self.change("pause", revision=2)
@@ -305,7 +460,8 @@ class Ledger(unittest.TestCase):
             )
             self.assertIn("error", invoke("repository.read", dict(path="../README.md")))
         self.assertIn("error", invoke("repository.read", dict(path="README.md")))
-        self.assertIn("items", invoke("investigations.list", {}))
+        for _ in range(32):
+            self.assertIn("items", invoke("investigations.list", {}))
         for record in registry.catalog("chat_knowledge"):
             self.assertFalse(registry.TOOLS[record["name"]][1])
         for name in (
