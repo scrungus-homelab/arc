@@ -29,3 +29,15 @@ For unknown usage, compare the original operation, role, Job UID, workspace jour
 ## Rollback
 
 Disable alert pulls and stop the host timer. Pause and drain personal work before downgrading. Retain the database and all holds. Never run a controller predating the attempt marker against unresolved publication intents. Keep dispatch off while inspecting outstanding effects. The schema migration is additive. Rehearse with disposable data and verify the balances, queued starts, unknown receipts and prior writer before resuming.
+
+## Rehearse the offline grant import
+
+Run the importer from a trusted checkout against a private disposable restore. Supply the exact reviewed policy bytes and a matching trusted repository inventory. Check the digest against the deployment manifest independently. Keep both inputs outside Git.
+
+```sh
+python3 -m tools.import_campaign_grants "$POLICIES" "$PROJECTS" --digest "$REVIEWED_SHA256"
+```
+
+The default transaction rolls back, including schema changes. On a restore, use `--apply` twice. Expect zero changes on the second run. Compare ledger entries, approvals, run intent, messages, Git tips and operation receipts. An unconfigured objective stays unconfigured. A mismatch requires fresh review.
+
+Keep the live database unchanged until the new controller and signer have passed read and publication tests with the migrated bindings. The import changes repository identity records used by chat and dispatch. Stop controllers and drain work before committing it. Never restart the old controller on new bindings.

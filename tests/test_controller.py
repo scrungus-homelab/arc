@@ -70,6 +70,47 @@ class Controller(unittest.TestCase):
         self.change("create", name, turns=2)
         self.change("approve", name, revision=1)
 
+    def test_offline_grant_import(self):
+        from tools.import_campaign_grants import migrate
+        from arc_lab.controller.storage import digest, encode
+
+        repo = "owner/demo"
+        project = dict(repository=repo, id="77", owner=9, installation=8)
+        policy = dict(repository=repo, package="a"*40, base="b"*40, paths=["src/"],
+                      budget=80, objective="init", model="demo", transport="mounted-v1",
+                      evaluator="registry.lab/arc/evaluator@sha256:"+"f"*64)
+        self.db.execute("""INSERT INTO arc_campaign (name,repository,package,mode,activity,budget,spent,config)
+                           VALUES ('demo',%s,%s,'subscription','paused',7,4,'{}')""", (repo, policy["package"]))
+        self.db.execute("""INSERT INTO arc_chat(id,audience,campaign,repository,binding,revision)
+                           VALUES (%s,'user','demo',%s,'demo',%s)""", (uuid.uuid4(),repo,policy["package"]))
+        raw = encode(dict(demo=policy))
+        args = (self.db, raw, digest(raw), dict(demo=project))
+        def row():
+            return self.db.execute("SELECT * FROM arc_campaign").fetchone()
+        original = row()
+        with self.assertRaisesRegex(ValueError, "digest"):
+            migrate(self.db, raw, "0"*64, args[-1], apply=True)
+        self.assertEqual(migrate(*args), 1)
+        self.assertEqual(row(), original)
+        self.db.execute("UPDATE arc_campaign SET run_intent='running'")
+        with self.assertRaisesRegex(ValueError, "drain"):
+            migrate(*args, apply=True)
+        self.db.execute("UPDATE arc_campaign SET run_intent='paused'")
+        self.assertEqual(migrate(*args, apply=True), 1)
+        self.assertEqual(migrate(*args, apply=True), 0)
+        result = row()
+        self.assertEqual(self.db.execute("SELECT project FROM arc_chat").fetchone()["project"], result["github_project"])
+        grant = result.pop("evaluator_grant")
+        self.assertEqual(grant["base"], policy["base"])
+        self.assertEqual(grant["paths"], ["src/"])
+        self.assertNotIn("budget", grant)
+        self.assertEqual(result.pop("github_project"), dict(project, owner="9", installation="8", head=policy["package"]))
+        original.pop("github_project")
+        original.pop("evaluator_grant", None)
+        self.assertEqual(result, original)
+        with self.assertRaisesRegex(ValueError, "changed binding"):
+            migrate(*args[:3], dict(demo=dict(project, id="11")), apply=True)
+
     def test_account_switch_requires_new_start(self):
         from arc_lab.controller import incidents
         self.enable()
