@@ -65,12 +65,22 @@ test('live-mode eligibility, confirmations, telemetry recovery and immutable cur
     await pending
   }
   async function action(label, action) {
-    const submitted = p.waitForRequest(
-      (r) => r.method() === 'POST' && new URL(r.url()).pathname === '/api',
-    )
-    await button(label).click()
-    if (action === 'stop') await p.click('#confirm')
-    await submitted
+    const trigger = button(label)
+    await trigger.waitFor()
+    if (action === 'stop') {
+      await trigger.click()
+      await p.locator('#confirm').waitFor()
+    }
+    const [response] = await Promise.all([
+      p.waitForResponse(
+        (r) =>
+          r.request().method() === 'POST' &&
+          new URL(r.url()).pathname === '/api' &&
+          r.request().postDataJSON().action === action,
+      ),
+      action === 'stop' ? p.click('#confirm') : trigger.click(),
+    ])
+    assert.equal(response.status(), 200)
     await p.locator('#editor').waitFor({ state: 'hidden' })
     assert.equal(calls.at(-1).body.action, action)
     assert.equal(calls.at(-1).body.revision, campaign.revision)
