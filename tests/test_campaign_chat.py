@@ -357,3 +357,11 @@ class Ledger(unittest.TestCase):
         self.assertEqual(parse(valid), valid)
         self.assertIsNone(parse([dict(valid[0], test="execute")]))
         self.assertIsNone(parse([dict(valid[0], path="../escape")]))
+
+    def test_paused_campaign_before_configuration(self):
+        self.change("pause", revision=2)
+        self.db.execute("UPDATE arc_campaign SET config='{}'")
+        read = self.chat.command(self.db, dict(self.send, verb="read"))
+        self.assertEqual(read["objective"], "")
+        message = self.chat.command(self.db, self.send)
+        self.assertEqual(message["messages"][0]["objective"], "")

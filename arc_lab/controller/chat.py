@@ -208,7 +208,7 @@ def enqueue(db, thread, row, data):
     rid = uuid.UUID(data["request"])
     kind = data["kind"]
     body = data["body"].strip()
-    objective = row["config"]["objective"] if row else data.get("objective", "")
+    objective = row["config"].get("objective", "") if row else data.get("objective", "")
     parent = uuid.UUID(data["parent"]) if data.get("parent") else None
     selected = data.get("selected")
     if (
@@ -329,7 +329,7 @@ def command(db, data, project=None):
             )
         )
         return dict(
-            objective=row["config"]["objective"] if row else None,
+            objective=row["config"].get("objective", "") if row else None,
             portable=portable,
             thread=key,
             repository=thread["repository"],
