@@ -36,31 +36,11 @@ git push --force-with-lease=refs/heads/arc/research: origin "$VERIFIED_TIP:refs/
 
 Preserve the old branch during cutover. Review the exact commit containing the product's [project package](projects.md). Run local registration and evaluation against both a positive control and a bad candidate. Project registration in a local ARC home is independent of the cluster.
 
-## 2. Provision a dedicated product key
+## 2. Verify GitHub App access
 
-Every new subscription campaign needs its own repository deploy key. Obtain authorization for persistent repository write access. A GitHub write deploy key can write any unprotected branch in that repository. Protect main on GitHub. Do not give the controller your personal SSH agent, a general GitHub token or a key to the ARC framework. Only the controller mounts keys.
+For a personal workspace, use [New campaign](#repository-selection-in-new-campaign). For an operator-managed product, match the repository name and numeric ID in the controller and management configuration. Verify the App installation belongs to the expected owner and includes that repository. Keep the signing key in management. The controller uses the internal Git service over TLS. Each Git operation uses a short-lived installation token scoped to the repository.
 
-On a trusted operator machine with kubectl, gh and a previously verified GitHub SSH host key, set NAME, REPO and NS to the approved campaign slug, owner/repo and controller namespace. Check the current cluster and repository first. Generate the key once. Stop if the Secret already exists. Never commit the key or put secret values in Helm.
-
-```bash
-set -euo pipefail
-umask 077
-kubectl config current-context
-gh repo view "$REPO" --json nameWithOwner
-secret="arc-repo-$NAME"
-test -z "$(kubectl -n "$NS" get secret "$secret" --ignore-not-found -o name)"
-tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
-ssh-keygen -q -t ed25519 -N '' -C "$secret" -f "$tmp/id"
-ssh-keygen -F github.com | awk '$2=="ssh-ed25519"{print "github.com",$2,$3}' >"$tmp/known_hosts"
-test -s "$tmp/known_hosts"
-kubectl -n "$NS" create secret generic "$secret" --from-file="$tmp/id" --from-file="$tmp/id.pub" --from-file="$tmp/known_hosts"
-gh api -X POST "repos/$REPO/keys" -f title="$secret" -f key="$(cat "$tmp/id.pub")" -F read_only=false --jq '[.id,.read_only]'
-```
-
-If GitHub registration fails, recover only the public key with `kubectl -n "$NS" get secret "$secret" -o 'jsonpath={.data.id\.pub}' | base64 -d`. Record the GitHub key ID for revocation. Verify the published key and write flag with `gh api "repos/$REPO/keys"`. Rotation requires a paused, drained campaign, a new authorized key, verified access and revocation of the previous key.
-
-Add `repositories.<slug>: owner/repo` to the deployment repository's controller values. Merge through GitOps, check the Argo application and verify from the actual controller pod. Never pass a private key to the worker, evaluator or CLI prompt.
+For a reviewed product, check the expected branch tips from the running controller before enabling work.
 
 ```bash
 arc_controller() {
@@ -69,7 +49,7 @@ arc_controller() {
 arc_controller preflight "$NAME"
 ```
 
-Before creation, expect `registered=false` and both remote commits. Check the values against the operator's independent branch inventory. A mounted-key dashboard indicator alone cannot establish access.
+Before creation, expect `registered=false` and both remote commits. Check the values against the operator's independent branch inventory.
 
 ## 3. Build a protected evaluator
 
@@ -161,14 +141,12 @@ This does not amend budgets, waive unknowns, or authorize inference. Stop on any
 4. Verify the campaign pauses at its trial limit. Review actual spend and Git state before authorizing more trials. Product promotion is a separate [human-reviewed workflow](research-integration.md).
 5. On ambiguity, pause and drain. Preserve the namespace, original Job and pod IDs, turn journal, database, source and Git refs. Do not replay a turn, infer a missing receipt, resubmit missing work, or reset a ref. Reconcile evidence before resuming. Roll back the image digest only with a compatible database and one active writer. Restore a backup in isolation first.
 
-Hand off the product and framework pins, key ID, policy digest, branch tips, preflight result, test receipts, approvals, unresolved items, backup location and rollback owner. Report what ran and what remains paused.
+Hand off the product and framework pins, repository ID, policy digest, branch tips, preflight result, test receipts, approvals, unresolved items, backup location and rollback owner. Report what ran and what remains paused.
 
 ## Repository selection in New campaign
 
-The picker lists campaign names with an enrolled repository and all three mounted Git files in this controller. Existing campaigns and their repositories are excluded. The controller checks registration again on submission. Synthetic rehearsals retain manual input.
+From New campaign, open Choose repositories on GitHub. Install the App on the personal account recorded in Accounts. Select all repositories or a subset. To start a new project, use Create on GitHub and include it in the installation.
 
-Accounts records an optional numeric GitHub ID when the owner confirms the invitation. ARC reads that ID from the authenticated Accounts inventory. It never asks for a second account link. Select Choose repositories on GitHub from New campaign. Install the App under the matching personal account with Only select repositories. To start a new project, use Create on GitHub, add an initial commit, then grant the App access.
+Leave the wizard open. It checks every four seconds while waiting for repositories and checks on return from GitHub. The picker includes available personal repositories and configured products. Archived, disabled and already attached repositories are excluded. The wizard preserves unsaved edits.
 
-Return to the open draft. ARC checks selected repositories periodically using metadata-only installation tokens and displays projects awaiting review. The picker lists enrolled projects after operator review. An installation does not approve a project or start work. The controller still checks the enrolled Git connection at submission.
-
-The source worker requires a fresh ready route, ARC profile and an Accounts-confirmed numeric GitHub ID. Only the signer sees the App key. Personal branches are created once at a pinned release. The owner remains on main. A pending or review record requires inspection before retry. Publishing requires an independent approval reader and an exclusive product reservation. No live scheduler uses the App publication helper yet.
+ARC verifies the repository identity and default branch on submission. An empty repository can be attached. Campaigns start paused. Execution requires a reviewed evaluator, policy, token budget and first-run approval. Personal publication requires an exclusive product reservation and goes through the management publisher.
