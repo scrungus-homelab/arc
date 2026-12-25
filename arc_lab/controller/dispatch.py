@@ -85,7 +85,26 @@ def restore(db, op, role, body, uid):
     return request, recovered
 
 
-def poll(leader, runtime, request, body, resources=None, *, recovered=None):
+def verify_grant(leader, op, workspace):
+    """Check access outside the transaction, only before an unsent personal job."""
+    db = leader.db
+    target = db.execute(
+        """SELECT c.name,c.repository,c.github_project FROM arc_work w
+           JOIN arc_campaign c ON c.name=w.campaign
+           WHERE w.operation=%s AND w.spec ? 'intent_epoch' AND c.desired='running'
+           AND NOT EXISTS (SELECT FROM arc_workspace_event
+                           WHERE workspace=%s AND state='dispatching')""",
+        (op, workspace),
+    ).fetchone()
+    if target:
+        with leader.backend.live.repository(
+            target["name"], target["repository"], target["github_project"]
+        ) as repo:
+            repo.heads()
+    return target
+
+
+def poll(leader, runtime, request, body, resources=None, *, recovered=None, observe_only=False):
     db = leader.db
     op, role = request["operation"], request["role"]
     row, raw, files, result = recovered or handoff.recover(
@@ -114,6 +133,8 @@ def poll(leader, runtime, request, body, resources=None, *, recovered=None):
             leader.fence()
             handoff.advance(db, op, role, key, state, *claims, job, output)
 
+    if observe_only and row["state"] not in ("sealed","consuming"):
+        return
     if row["state"] == "allocated":
         move("preparing", io.claims(row, create=True))
         return
@@ -125,10 +146,11 @@ def poll(leader, runtime, request, body, resources=None, *, recovered=None):
         return
     uid = str(row["job_uid"]) if row["job_uid"] else None
     if row["state"] == "sealed":
+        grant = None if observe_only else verify_grant(leader, op, row["workspace"])
         with db.transaction():
             leader.fence()
             owner = db.execute(
-                """SELECT c.run_intent,c.intent_epoch,c.desired,c.revision,c.blockers,c.unknowns,c.waived_unknowns,c.approved,c.package,c.approval_binding,w.spec,w.cancel_reason FROM arc_work w JOIN arc_campaign c
+                """SELECT c.*,w.spec,w.cancel_reason FROM arc_work w JOIN arc_campaign c
                              ON w.campaign=c.name WHERE w.operation=%s FOR UPDATE""",
                 (op,),
             ).fetchone()
@@ -138,7 +160,7 @@ def poll(leader, runtime, request, body, resources=None, *, recovered=None):
                 (row["workspace"],),
             ).fetchone()
             if not intent:
-                if owner["cancel_reason"]:
+                if observe_only or owner["cancel_reason"]:
                     return
                 if "intent_epoch" in owner["spec"] and owner["desired"]!="running":
                     # Pause won the race with preparation. The next pass drains it.
@@ -150,7 +172,20 @@ def poll(leader, runtime, request, body, resources=None, *, recovered=None):
                 else:
                     ws.require(owner["desired"] == "running")
                     if "intent_epoch" in owner["spec"]:
-                        ws.require(owner["run_intent"]=="running" and owner["intent_epoch"]==owner["spec"]["intent_epoch"])
+                        from . import live
+                        from .storage import digest, encode
+
+                        spec = owner["spec"]
+                        ws.require(
+                            grant and all(owner[k] == v for k, v in grant.items())
+                            and owner["run_intent"] == "running"
+                            and owner["intent_epoch"] == spec["intent_epoch"]
+                            and owner["approved"] == spec["revision"]
+                            and owner["approval_binding"] == digest(encode(live.policy(owner)))
+                            and not owner["blockers"]
+                            and owner["unknowns"] == owner["waived_unknowns"]
+                            and (role == "grade" or live.remaining(owner) >= spec["turn_reserve"])
+                        )
                     if {"evolution", "knowledge"} & owner["spec"].get(
                         "live", {}
                     ).keys():

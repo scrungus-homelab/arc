@@ -282,6 +282,68 @@ class Mounted(unittest.TestCase):
         self.change("approve",revision=6)
         return opened
 
+    def test_disconnect_drains_only_original_turn(self):
+        from arc_lab.controller import incidents
+        self.personal_recovery()
+        for _ in range(14):
+            self.leader.tick()
+            if self.runtime.sent:
+                break
+        self.assertEqual(len(self.runtime.sent),1)
+        self.db.execute("UPDATE arc_work SET retry_at=NULL")
+        for _ in range(10):
+            incidents.watch(self.leader,"disconnected")
+            incidents.drain_effects(self.leader)
+        self.assertEqual(len(self.runtime.sent),1)
+        self.assertEqual(self.control.campaigns(self.db)[0]["spent"],3)
+        self.assertEqual(self.db.execute("SELECT count(*) n FROM arc_usage").fetchone()["n"],1)
+
+    def test_metered_failure_exhausts_budget(self):
+        self.personal_recovery()
+        def fail(req,record,call):
+            record.update(state="failed")
+            record.pop("value",None)
+        self.runtime.adaptive=fail
+        for _ in range(16):
+            self.db.execute("UPDATE arc_work SET retry_at=NULL")
+            self.leader.tick()
+        row=self.control.campaigns(self.db)[0]
+        self.assertEqual(row["spent"],3)
+        self.assertEqual(row["recovery"]["state"],"paused")
+        self.assertEqual(row["recovery"]["incidents"][0]["cause"],"budget")
+        self.assertFalse(row["blockers"])
+        self.change("budget",revision=row["revision"],budget=50000)
+        self.leader.tick()
+        self.assertEqual(len(self.runtime.sent),1)
+        self.assertEqual(self.control.campaigns(self.db)[0]["run_intent"],"paused")
+
+    def test_access_outage_before_dispatch(self):
+        from arc_lab.controller import control, repository
+        from subprocess import CalledProcessError
+        self.personal_recovery()
+        for _ in range(12):
+            self.leader.tick()
+            if self.db.execute("SELECT 1 FROM arc_workspace WHERE state='sealed'").fetchone():
+                break
+        with patch.object(repository.Repository,"heads",side_effect=CalledProcessError(128,["git","ls-remote"])):
+            self.leader.tick()
+        self.assertFalse(self.runtime.sent)
+        row=self.control.campaigns(self.db)[0]
+        self.assertEqual(row["recovery"]["incidents"][0]["cause"],"github")
+        self.assertIsNotNone(self.work()["retry_at"])
+        self.leader=control.Coordinator(self.db,"replacement",self.jobs)
+        self.leader.tick()
+        self.assertFalse(self.runtime.sent)
+        self.db.execute("UPDATE arc_work SET retry_at=NULL")
+        self.leader.tick()
+        self.assertEqual(len(self.runtime.sent),1)
+        # A lost POST response must not need fresh Git access to observe the Job.
+        with patch.object(repository.Repository,"heads",side_effect=AssertionError):
+            self.db.execute("UPDATE arc_work SET retry_at=NULL")
+            self.leader.tick()
+        self.assertEqual(len(self.runtime.sent),1)
+        self.assertFalse(self.control.campaigns(self.db)[0]["recovery"]["incidents"])
+
     def test_pause_prepared_operation(self):
         self.personal_recovery()
         for _ in range(12):
