@@ -101,13 +101,19 @@ class Repository:
         self.root, self.remote, self.env = root, remote, env.copy()
         self.git("init", "--bare", "-q")
 
+    deadline = None
+
     def git(self, *args, data=None):
+        import time
+        timeout = 45 if self.deadline is None else min(45, self.deadline - time.monotonic())
+        if timeout <= 0:
+            raise subprocess.TimeoutExpired("git", 0)
         return subprocess.run(
             ["git", "-c", "core.hooksPath=/dev/null", *args],
             input=data,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
-            timeout=45,
+            timeout=timeout,
             env=self.env,
             cwd=self.root,
             check=True,

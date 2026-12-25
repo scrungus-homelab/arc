@@ -160,11 +160,14 @@ class Service:
                     break
                 try:
                     prompt, sources = chat_context.build(db, t, m)
+                except chat_context.ContextError as exc:
+                    finish(db, m["request"], error=str(exc))
+                    break
                 except ValueError:
                     finish(
                         db,
                         m["request"],
-                        error="Repository unavailable or context too large. Recheck access and try a shorter message.",
+                        error="ARC could not prepare the chat context. Retry your message.",
                     )
                     break
                 allowance = chat.spent(db, t["id"]) + m["reserved"]
