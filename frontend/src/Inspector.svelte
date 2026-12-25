@@ -229,7 +229,7 @@
             </section>
           {/if}
           <section>
-            {#if c.github_project}
+            {#if c.github_project || c.github_app}
               <h3>Repository access</h3>
               <span>GitHub App · {c.repository}</span>
             {:else}

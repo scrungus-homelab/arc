@@ -21,7 +21,7 @@ CURRENT = """ FROM arc_claim c JOIN arc_claim_revision r USING(campaign,id,revis
 def standard(p):
     k = p.get("knowledge", {})
     require(isinstance(k, dict))
-    allowance = p.get("evolution", {}).get("methodology_turns", p["turns"])
+    allowance = p.get("evolution", {}).get("methodology_turns", p.get("turns", LIMIT))
     policy = dict(p, knowledge={"methodology_turns": allowance, **k})
     validate(policy)
     return policy
@@ -33,7 +33,7 @@ def validate(p):
     require(set(k) <= {"methodology_turns", "rules", "sources", "retention"})
     require(
         type(k.get("methodology_turns")) is int
-        and 0 <= k["methodology_turns"] <= p["turns"]
+        and 0 <= k["methodology_turns"] <= LIMIT
     )
     if "evolution" in p:
         require(k["methodology_turns"] == p["evolution"]["methodology_turns"])

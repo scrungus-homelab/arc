@@ -33,29 +33,63 @@ function expire(keepDraft = true) {
   link.rel = 'noopener noreferrer'
   const recover = document.createElement('button')
   recover.textContent = 'View draft after signing in'
-  recover.onclick = async () => {
+  help.setAttribute('role', 'status')
+  let retry = 0
+  const restore = async () => {
+    if (recover.disabled || recover.hidden || !draft.length || document.hidden) return
     recover.disabled = true
     try {
-      const result = await fetch('/_arc/session', { cache: 'no-store', redirect: 'error' })
-      if (!result.ok) return
+      const result = await fetch('/_arc/session', {
+        cache: 'no-store',
+        redirect: 'error',
+        signal: AbortSignal.timeout(12000),
+      })
+      if (!result.ok) {
+        help.textContent = 'Finish signing in to ARC in the new tab, then return here.'
+        return
+      }
       const current = await result.json()
       const text = document.createElement('pre')
       const ttl = Date.parse(current.expires) - Date.now()
-      if (current.id === owner && ttl > 0) {
+      if (!current.id || !(ttl > 0)) throw Error()
+      if (document.hidden) return
+      clearInterval(retry)
+      if (current.id === owner) {
+        help.textContent = 'Copy your draft before reopening ARC.'
+        recover.hidden = true
         text.textContent = draft
           .filter(([name, value]) => name !== 'request' && typeof value === 'string' && value)
           .map(([name, value]) => name + ' — ' + value)
           .join('\n')
-        window.setTimeout(() => text.remove(), ttl)
-        window.addEventListener('blur', () => text.remove(), { once: true })
-      } else text.textContent = 'Draft discarded because the account changed.'
-      draft.length = 0
-      recover.replaceWith(text)
+        card.append(text)
+        const hide = () => {
+          text.remove()
+          recover.hidden = false
+          help.textContent = 'Verify your session to view your draft again.'
+          window.removeEventListener('blur', hide)
+          clearTimeout(expiry)
+        }
+        const expiry = window.setTimeout(hide, ttl)
+        window.addEventListener('blur', hide)
+      } else {
+        help.textContent = 'Draft discarded because the account changed.'
+        draft.length = 0
+        recover.remove()
+      }
     } catch {
-      recover.textContent = 'Retry draft verification'
+      help.textContent = 'Could not verify your session. Please try again.'
     } finally {
       recover.disabled = false
     }
+  }
+  recover.onclick = restore
+  window.addEventListener('focus', restore)
+  document.addEventListener('visibilitychange', restore)
+  link.onclick = () => {
+    clearInterval(retry)
+    retry = window.setInterval(restore, 2500)
+    const active = retry
+    window.setTimeout(() => clearInterval(active), 300000)
   }
   card.append(recover)
 }

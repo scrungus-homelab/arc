@@ -55,6 +55,7 @@ def campaigns(db):
                 row["capacity"] = dict(
                     ceiling=policy["resource_ceiling"], effective=policy["resources"]
                 )
+            row["github_app"] = live.app_transport()
             row["key_registered"] = live.registration(row["name"], row["repository"])
     return rows
 

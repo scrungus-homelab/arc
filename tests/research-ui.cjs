@@ -120,7 +120,7 @@ test("research graph, isolation, pagination and authenticated operator actions",
   assert.equal(controls[2].mode,"fixture");
   assert.equal(controls[2].budget,0);
   assert.equal(controls[2].name,"synthetic");
-  assert.equal(controls[2].turns,1);
+  assert.equal(controls[2].turns,undefined);
   await click("[data-research]");
   await wait(".neighbor");
   assert.equal(await content("#objective"),"Alpha objective");

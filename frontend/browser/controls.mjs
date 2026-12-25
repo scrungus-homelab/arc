@@ -251,13 +251,13 @@ test('routed contexts keep independent tokens and clear open edits', async (t) =
   const auto = pages[1].waitForRequest(
     (r) => r.url().endsWith('/_arc/github/status') && r.headers()['x-arc-refresh'] === '1',
   )
-  await pages[1].evaluate(() => window.dispatchEvent(new Event('focus')))
   await auto
   await pages[1].getByText(/ARC will use the default branch/).waitFor()
   const freshRequest = pages[1].waitForRequest(
     (r) => r.url().endsWith('/_arc/github/status') && r.headers()['x-arc-refresh'] === '1',
   )
-  await pages[1].getByRole('button', { name: 'Refresh repositories' }).click()
+  assert.equal(await pages[1].getByRole('button', { name: 'Refresh repositories' }).count(), 0)
+  await pages[1].evaluate(() => window.dispatchEvent(new Event('focus')))
   await freshRequest
   assert.equal(await picker.inputValue(), 'demo/private')
   assert.equal(await picker.evaluate((s) => s.checkValidity()), true)
@@ -295,7 +295,10 @@ test('routed contexts keep independent tokens and clear open edits', async (t) =
   await pages[1].getByText('Sign in to ARC').waitFor({ timeout: 20000 })
   assert.equal(await pages[1].locator('#editor').count(), 0)
   assert.equal(await pages[1].getByText('unsaved').count(), 0)
+  await pages[1].route('**/_arc/session', (route) => route.fulfill({ status: 401 }), { times: 1 })
   await pages[1].getByText('View draft after signing in').click()
+  await pages[1].getByText(/Finish signing in/).waitFor()
+  await pages[1].evaluate(() => window.dispatchEvent(new Event('focus')))
   await pages[1].getByText('objective — unsaved', { exact: false }).waitFor()
   assert.equal(await pages[1].locator('form').count(), 0)
 })

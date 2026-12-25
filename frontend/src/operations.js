@@ -110,10 +110,6 @@ async function refreshProjects(fresh = true) {
   if (!githubApp || !dialog.open || request?.action !== 'create') return
   if (inventory && (!fresh || inventory.fresh)) return
   inventory?.abort()
-  const button = byId('repo-refresh')
-  button.hidden = false
-  button.disabled = true
-  button.textContent = 'Checking GitHub…'
   const load = (inventory = new AbortController())
   load.fresh = fresh
   try {
@@ -146,11 +142,7 @@ async function refreshProjects(fresh = true) {
     connected = []
     byId('repo-status').textContent = 'Repository list unavailable. ARC will retry automatically.'
   } finally {
-    if (inventory === load) {
-      inventory = null
-      button.disabled = false
-      button.textContent = 'Refresh repositories'
-    }
+    if (inventory === load) inventory = null
   }
   if (overview) repositoryOptions()
 }
@@ -165,7 +157,6 @@ dialog.addEventListener('close', () => {
   clearInterval(projectTimer)
   byId('repo-status').textContent = ''
 })
-byId('repo-refresh').onclick = () => refreshProjects()
 function returnedToCampaign() {
   if (!document.hidden && dialog.open && request?.action === 'create') {
     refreshUntil = Date.now() + 20000
@@ -239,7 +230,7 @@ function repositoryOptions() {
         ? 'Ready for campaign setup.'
         : connect.hidden
           ? 'Choose an available repository.'
-          : 'Choose all repositories or specific ones on GitHub. Changes can take about a minute to appear.'
+          : 'Choose all repositories or specific ones on GitHub. This list updates automatically.'
   }
   picker.onchange()
 }
@@ -307,8 +298,9 @@ export function edit(action, c = {}) {
   if (action === 'create' && githubApp) {
     refreshProjects()
     projectTimer = setInterval(() => {
-      if (!document.hidden) refreshProjects(Date.now() < refreshUntil)
-    }, 5000)
+      if (!connected.length || !document.hidden)
+        refreshProjects(!connected.length || Date.now() < refreshUntil)
+    }, 4000)
   }
 }
 
