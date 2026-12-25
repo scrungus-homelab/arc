@@ -35,7 +35,60 @@
       <div id="pages"></div>
       <button id="more" hidden>Load more investigations</button>
       <small id="loaded" role="status"></small>
-      <h2>Knowledge graph</h2>
+      <section aria-labelledby="knowledgeTitle" id="knowledge">
+        <div class="bar">
+          <h2 id="knowledgeTitle">Knowledge graph</h2>
+          <small>Claims, dependencies and supporting evidence</small>
+        </div>
+        <details id="claims">
+          <summary>Browse campaign knowledge</summary>
+          <form id="claimFilter" class="bar">
+            <input
+              name="query"
+              type="search"
+              maxlength="300"
+              aria-label="Search knowledge"
+              placeholder="Search claims"
+            />
+            <select name="status" aria-label="Evidence status">
+              <option value="">All active statuses</option>
+              <option>validated</option>
+              <option>proposed</option>
+              <option>supported</option>
+              <option>corroborated</option>
+              <option>disputed</option>
+              <option>stale</option>
+              <option>withdrawn</option>
+            </select>
+            <select name="queue" aria-label="Review queue">
+              <option value="">All claims</option>
+              <option value="review">Needs review</option>
+            </select>
+            <button>Find claims</button>
+            <button type="button" id="newClaim" hidden>Propose a claim</button>
+          </form>
+          <p id="knowledgeState" role="status"></p>
+          <div class="explorer">
+            <div id="claimList"></div>
+            <article id="claimDetail" hidden></article>
+          </div>
+        </details>
+        <details id="observations">
+          <summary>Observation timeline</summary>
+          <form id="eventFilter" class="bar">
+            <input
+              type="search"
+              maxlength="300"
+              name="query"
+              placeholder="Search settled events"
+              aria-label="Search observations"
+            />
+            <button>Find events</button>
+          </form>
+          <div id="events"></div>
+        </details>
+      </section>
+      <h2>Exploration graph</h2>
       <form id="lookup">
         <input
           type="search"

@@ -67,6 +67,8 @@ def add(db, campaign, item, author, op=None, parent=None):
     """Only proposals enter here. Reserved assertions have separate trusted paths."""
     kind = item["kind"]
     if not re.fullmatch("[a-z][a-z_]{0,47}", kind) or kind in (
+        "knowledge_ref",
+        "knowledge_source",
         "evaluation",
         "implementation",
         "acceptance",
@@ -207,7 +209,11 @@ def command(db, data, source):
         if not reason:
             raise ValueError("a reason is required")
         changes = {}
-        if action in ("guidance", "hypothesis", "investigation"):
+        if action in ("knowledge.propose_update", "knowledge.challenge"):
+            from . import knowledge
+
+            key = knowledge.operator(db, campaign, data)
+        elif action in ("guidance", "hypothesis", "investigation"):
             key = add(db, campaign, dict(data, kind=action), "operator")
         elif action in ("pause", "resume", "prioritize"):
             key = int(data["node"])
@@ -600,7 +606,7 @@ def capture(db, w, role, result):
             )
     for item in pending(db, op, role):
         # Adaptive actions require the subsequent usage and reservation checks.
-        if item.get("kind") == "adaptive":
+        if item.get("kind") in ("adaptive", "knowledge"):
             continue
         try:
             with db.transaction():
@@ -745,6 +751,10 @@ def complete(db, w, report):
             ),
         )
         edge(db, campaign, key, impl, "tests")
+        if "knowledge" in w["spec"]["live"]:
+            from . import knowledge
+
+            knowledge.observe(db, w, key, [("evaluation", verdict)])
         if not report.get("stale") and report["head"] != w["spec"]["snapshot"]["base"]:
             accepted = node(
                 db,

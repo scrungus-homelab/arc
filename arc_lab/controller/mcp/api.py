@@ -56,7 +56,8 @@ def call(db, token, body):
             return {
                 "ready": True,
                 "contract": registry.contract(
-                    "evolution" in turn.get("spec", {}).get("live", {})
+                    "evolution" in turn.get("spec", {}).get("live", {}),
+                    "knowledge" in turn.get("spec", {}).get("live", {}),
                 ),
             }
         if set(body) == {"outputs"}:

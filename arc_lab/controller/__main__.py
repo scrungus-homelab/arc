@@ -14,6 +14,14 @@ def main():
     commands = cli.add_subparsers(dest="command", required=True)
     commands.add_parser("migrate")
     commands.add_parser("serve")
+    migration = commands.add_parser(
+        "knowledge-import", help="Preview or apply a one-time knowledge import"
+    )
+    migration.add_argument("name")
+    migration.add_argument("--source", required=True, choices=("history", "repository"))
+    migration.add_argument("--path", action="append", default=[])
+    migration.add_argument("--commits", type=int)
+    migration.add_argument("--apply")
     workspaces = commands.add_parser(
         "workspaces", help="Report claims and retained evidence"
     )
@@ -86,6 +94,11 @@ def main():
 
         return serve()
     with connect() as db:
+        if args.command == "knowledge-import":
+            from .knowledge_import import run
+
+            print(json.dumps(run(db, args), sort_keys=True, indent=2))
+            return
         if args.command == "review-allowance":
             from .enrollment import allowance
 

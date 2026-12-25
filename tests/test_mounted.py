@@ -615,6 +615,84 @@ class Mounted(unittest.TestCase):
     def test_adaptive_integrity_failure(self):
         self.adaptive_trial("sorted-only", bad_control=True)
 
+    def test_knowledge_by_default(self):
+        self.assertNotIn("knowledge", self.p)
+        self.test_recover()
+        self.assertTrue(self.db.execute("SELECT 1 FROM arc_observation LIMIT 1").fetchone())
+        self.assertEqual(self.work()["spec"]["director_version"], 5)
+
+    def test_knowledge_standalone(self):
+        self.p["knowledge"] = dict(methodology_turns=1, retention=16)
+        os.environ["ARC_CAMPAIGNS"] = json.dumps({"demo": self.p})
+        self.change("pause", revision=4)
+        self.change("approve", revision=5)
+
+        def act(request, record, call):
+            if not call:
+                return
+            if request["role"] == "worker":
+                record["log"] = [
+                    dict(type="command_execution", exit_code=1, output="NEVER_INDEX_ME")
+                ] * 80
+                args = dict(
+                    request_id="idea",
+                    subject="Memory",
+                    claim="Profile CPU",
+                    type="question",
+                    conditions="test",
+                    reason="Investigate",
+                    evidence_ids=[],
+                )
+                self.assertEqual(
+                    call("knowledge.propose_update", **args)["status"],
+                    "pending settlement",
+                )
+                self.assertIn(
+                    "error",
+                    call("knowledge.propose_update", **dict(args, subject="changed")),
+                )
+                self.assertIn(
+                    "error",
+                    call(
+                        "knowledge.review",
+                        request_id="bad",
+                        id=1,
+                        decision="validate",
+                        expected_revision=1,
+                        reason="fake",
+                        evidence_ids=[],
+                    ),
+                )
+
+        self.runtime.adaptive = act
+        self.test_recover()
+        self.assertEqual(
+            self.db.execute("SELECT count(*) n FROM arc_claim").fetchone()["n"], 1
+        )
+        events = self.db.execute("SELECT * FROM arc_observation").fetchall()
+        self.assertEqual(len(events), 16)
+        self.assertNotIn("NEVER_INDEX_ME", str(events))
+        self.assertIn("omitted", str(events))
+
+    def test_knowledge_receipts(self):
+        self.adaptive_trial("sorted-only", knowledge=True)
+        from arc_lab.controller import knowledge
+
+        c = "demo"
+        db = self.db
+        key = db.execute("SELECT id FROM arc_claim").fetchone()["id"]
+
+        def claim():
+            return knowledge.read(
+                db, c, "knowledge.read", dict(id=key), self.p, self.tip
+            )["record"]
+
+        self.assertEqual(claim()["status"], "validated")
+        self.assertTrue(claim()["review"])
+        db.execute("UPDATE arc_method SET tier='suspended'")
+        self.assertEqual(claim()["status"], "stale")
+        self.assertEqual(self.git("rev-parse", "arc/research"), self.tip)
+
     def adaptive_trial(
         self,
         kind,
@@ -623,6 +701,7 @@ class Mounted(unittest.TestCase):
         unknown=False,
         pause=False,
         bad_control=False,
+        knowledge=False,
     ):
         """Recover lost diagnostic dispatch and collect votes across leader restarts."""
         import runpy
@@ -649,6 +728,8 @@ class Mounted(unittest.TestCase):
                 methodology_turns=2,
             ),
         )
+        if knowledge:
+            self.p["knowledge"] = dict(methodology_turns=2)
         os.environ["ARC_CAMPAIGNS"] = json.dumps({"demo": self.p})
         self.change("pause", revision=4)
         self.change("configure", revision=5, turns=5, model="demo")
@@ -680,6 +761,50 @@ class Mounted(unittest.TestCase):
                 self.assertEqual(result, dict(status="pending settlement"))
                 self.assertEqual(result, call(tool, request_id=tool, **args))
 
+            self.assertTrue(profile.startswith("k_"))
+            profile = "analist" if profile == "k_research_analist" else profile[2:]
+            if knowledge:
+                key = latest("knowledge_ref")
+                if profile == "research_mastermind" and n == 3:
+                    hits = call("observations.search", query="shuffled")["items"]
+                    self.assertEqual(len(hits), 1)
+                    window = call("observations.inspect", id=hits[0]["id"])
+                    self.assertEqual(len(window["items"]), 2)
+                    self.assertNotIn("holdout", str(window))
+                    submit(
+                        "knowledge.propose_update",
+                        subject="Ordering",
+                        claim="Failed on shuffled inputs",
+                        conditions="Lookup trial",
+                        type="result",
+                        reason="Counterexample",
+                        evidence_ids=[latest("measurement")],
+                    )
+                if profile == "analist" and n == 3:
+                    self.assertEqual(
+                        call("knowledge.search", query="Ordering")["items"][0]["id"],
+                        key,
+                    )
+                    submit(
+                        "knowledge.review",
+                        id=key,
+                        expected_revision=1,
+                        decision="validate",
+                        reason="Receipt verified",
+                        evidence_ids=[],
+                    )
+                if profile == "research_mastermind" and n == 4:
+                    self.assertEqual(
+                        call("knowledge.read", id=key)["record"]["group"], "current"
+                    )
+                    submit(
+                        "knowledge.challenge",
+                        id=key,
+                        expected_revision=2,
+                        reason="Check scope",
+                    )
+                if profile == "analist" and n == 4:
+                    self.assertTrue(call("knowledge.read", id=key)["record"]["review"])
             if profile == "research_mastermind":
                 if n == 2:
                     call(

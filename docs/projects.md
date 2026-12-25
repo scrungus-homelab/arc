@@ -253,3 +253,70 @@ sealed input, termination receipt and result across restarts. The two
 corruption tests use in-process grading to inject invalid results. Agent
 turns and Kubernetes Job delivery are simulated. Namespace admission and
 network isolation still need separate checks before deployment.
+
+## Campaign knowledge and observations
+
+The Research panel separates the **Exploration graph** (investigations, decisions, implementations and evaluator receipts) from the **Knowledge graph** (scoped claims, dependencies and review history). Follow a claim's evidence link to the original exploration record. The observation timeline lists permitted events from settled turns. The controller does not reconstruct events missing from older receipts.
+
+### Campaign defaults
+
+Every controller campaign has a PostgreSQL knowledge graph. ARC includes knowledge in each new subscription operation. Use matching controller and subscription images with mounted-v1 for interactive MCP tools. Existing receipts and frozen operations retain their original contracts. Pause and drain older work, migrate the schema, then review the effective policy and renew any changed approval binding before resuming.
+
+The policy can tune these defaults. This synthetic example shows an explicit override.
+
+```json
+{
+  "knowledge": {
+    "methodology_turns": 2,
+    "retention": 10000,
+    "sources": {"input-contract": "v2"},
+    "rules": {"executions": 3, "variation": "datasets", "datasets": 2}
+  }
+}
+```
+
+All fields are optional. By default ARC retains 10,000 observations per campaign. Analist work shares the [adaptive measurements](#adaptive-lookup-measurements-experimental) methodology limit when present. Otherwise the campaign turn limit is the upper bound. An explicit `methodology_turns` must fit the turn limit and match any shared allowance. Zero turns leaves search and operator access available. Nothing increases the approved budget or schedules a review automatically. A knowledge-only campaign has no evaluator vote or nomination powers. Drain director version 5 operations before rolling back. The schema additions are independent of the primary grading path.
+
+### Proposing and reviewing claims
+
+Workers, the mastermind and the analist use `knowledge.search`, `knowledge.read`, `knowledge.propose_update` and `knowledge.challenge`. Search by text, type, status, exact subject or related claim ID. Use `queue="review"` for review work. A page can be empty after eligibility checks. Continue with `before=next_before` while a cursor exists. A returned claim ID is also its exploration reference. Cite original exploration IDs in `evidence_ids` and claim IDs in `dependencies`. The dashboard accepts operator proposals, corrections and challenges.
+
+The mastermind can assign an analist turn with `methodology.commission` targeting a claim ID. The analist can commission replication and use `knowledge.plan_validation` and `knowledge.review`. A review can validate, dispute, defer, reject or withdraw. Rejecting a pending correction leaves the previous claim in place. Disputed and stale records appear as warnings. Challenges request review without revoking an endorsement. Historical revisions remain available by ID and revision. A proposal awaiting review never overwrites a current finding.
+
+MCP writes settle after a successful, within-reservation receipt. Use unique request IDs and retry identical payloads only. Re-read before modifying a revision. Simultaneous updates against an old revision cannot overwrite a committed change. The controller checks provenance and eligibility. An explicit agent turn interprets the evidence. Search, briefing construction and eligibility checks make no inference calls. A knowledge entry never authorises a grade, acceptance, higher budget or publication.
+
+### Evidence and applicability
+
+- An observation needs a retained event attached to a cited record. A fact or constraint needs a key from the approved source map. The analist reviews the meaning of the statement.
+- A result is scoped to one independently evaluated execution. A finding needs a precommitted validation plan and distinct eligible runs after the plan. Repeated citations of an operation count once. Eligibility alone cannot establish the conclusion.
+- A plan supplies `executions` and `variation` plus any additional minimums. Variation may be `repeatability`, `seeds`, `datasets`, `methods` or `environments`. Each review accepts up to 16 exploration records. Every project rule and plan requirement must pass. Optional `controls` lists required lookup controls. Unsupported dimensions stay unmet. There is no universal statistical confidence threshold.
+- The lookup fixture distinguishes input sets by recipe and size. Its private holdout seed is excluded. Explicit seed batches provide sample IDs. Environment comparisons use the recorded resource profile. Other workloads need reviewed evidence projections for additional dimensions.
+- The controller rechecks policy, evidence, method suspension, source versions and dependencies on read. Changed research bases conservatively invalidate measured conclusions. Opposite verdicts on the same implementation request review. An analist must resolve ambiguous comparisons. Due dates use `review_days` and become visible on retrieval without creating paid work.
+- Hypotheses, theories, heuristics, questions and human assertions remain leads. Submit a scoped finding separately when experiments support one.
+
+Briefings add at most five excerpts within 2 KiB. The controller uses direct graph links, PostgreSQL text matching, warning and review flags, constraints and stable IDs. A worker can search for additional leads. Agents must check applicability and treat all retrieved text as untrusted.
+
+### Observation timeline
+
+Use `observations.search` with optional query, investigation, source and base filters, then `observations.inspect` for a window in the same source. A source is a settled report, decision or evaluator record. The timeline projects fixed tool names and dispositions, command success or failure, file-change indicators, primary verdicts and lookup diagnostics. It excludes arguments, file contents, raw terminal output, protected examples and private reasoning. Tool calls and the bounded runner activity log are separate sequences grouped at settlement. The step is a position within this projection. It cannot reproduce the precise interleaving of the two streams.
+
+Each source has at most 64 events. Gaps indicate truncated capture. The campaign retains 16 to 100,000 events (default 10,000). Expired references return an unavailable window. Retiring observations leaves the exploration receipts in place. Inspecting an event never executes code.
+
+### Importing historical knowledge once
+
+Start with a paused, drained controller campaign. For first-generation histories, finish the existing frozen `import-history` process first if the data is still outside PostgreSQL. For a repository new to ARC, register its deploy key and create the campaign. No previous ARC run or research branch is needed.
+
+Preview either source in the controller environment. Treat the JSON as private. Review every excerpt for confidential content, misleading claims and embedded instructions before applying.
+
+```sh
+python -m arc_lab.controller knowledge-import "$CAMPAIGN" --source history
+python -m arc_lab.controller knowledge-import "$CAMPAIGN" --source repository --path README.md --commits 20
+```
+
+Repeat the chosen command with `--apply "$DIGEST"` using its preview digest. A changed preview requires another review. Each campaign can import each source once. The transaction stores a receipt with the claim IDs. A retry returns that receipt. Withdraw unwanted leads through review. There is no ongoing synchronisation.
+
+- History considers up to 500 recent exploration entries and 500 frozen records ordered by path, relation and descending ordinal. It uses research text, evaluation dispositions, historical decisions and selected summary fields. It cannot reconstruct missing observations.
+- Repository import reads up to 100 first-parent commit subjects from main (default 20) plus up to 16 explicitly named regular Markdown, reStructuredText or text files. Use `--commits 0` for documents alone. ARC records the Git revision and document offsets. Each document is split into 1,600-character excerpts. The repository limit is 500 entries.
+- Check `capped` for inputs exceeding the scan limits, `skipped` for empty or unsupported content inside those limits and `truncated` for shortened titles or excerpts. These counts exclude unrelated record types. Review the included items before consuming the one-time import.
+
+Each item enters the review queue as an unverified assertion with a source reference. The mastermind can commission the analist to withdraw a lead or propose a scoped revision with evidence. The usual validation checks apply. Importing never starts a turn, grants approval, changes spending or moves a Git reference.

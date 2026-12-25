@@ -216,7 +216,11 @@ class Handler(BaseHTTPRequestHandler):
                     ).items()
                 }
                 with connect() as db:
-                    if "artifact" in args:
+                    if "tool" in args:
+                        from . import knowledge
+
+                        data = knowledge.dashboard(db, args)
+                    elif "artifact" in args:
                         data = graph.public_artifact(
                             db, args["campaign"], args["artifact"]
                         )

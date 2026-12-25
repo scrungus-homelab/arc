@@ -272,7 +272,10 @@ def prompt(spec):
     if not isinstance(instruction, str) or not instruction.strip():
         raise ValueError("missing role instruction")
     label = (
-        "analist" if spec.get("mcp", {}).get("profile") == "analist" else spec["role"]
+        "analist"
+        if spec.get("mcp", {}).get("profile")
+        in ("analist", "k_research_analist", "k_analist")
+        else spec["role"]
     )
     return (
         f"You are the ARC {label}. The approved snapshot is in your current directory. "

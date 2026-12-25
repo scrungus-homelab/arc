@@ -28,7 +28,16 @@ LINKS = dict(
 
 
 def output_schema(name, write):
-    if write:
+    if name.startswith(("knowledge.", "observations.")):
+        if write:
+            fields = dict(status="string", unmet="array")
+        elif name.endswith(".read"):
+            fields = dict(record="object")
+        else:
+            fields = dict(
+                items="array", next_before=["integer", "null"], unavailable="string"
+            )
+    elif write:
         fields = dict(status="string", id="integer", revision="integer")
     elif name == "evaluators.inspect":
         fields = dict(
@@ -227,10 +236,17 @@ define(
 
 RESEARCH = ("research_mastermind", "research_worker", "analist")
 VOTERS = ("research_mastermind", "analist")
+KNOWLEDGE = tuple("k_" + r for r in BOTH + RESEARCH + ("research_analist",))
+KNOWLEDGE_ANALISTS = ("k_research_analist", "k_analist")
 
 
 def profile(role, spec):
-    if "evolution" not in spec.get("live", {}):
+    live = spec.get("live", {})
+    if "knowledge" in live:
+        if role == "worker" and spec.get("methodology") == "analist":
+            return "k_research_analist" if "evolution" in live else "k_analist"
+        return "k_" + ("research_" if "evolution" in live else "") + role
+    if "evolution" not in live:
         return role
     if role == "worker" and spec.get("methodology") == "analist":
         return "analist"
@@ -238,6 +254,12 @@ def profile(role, spec):
 
 
 def allowed(role, roles):
+    if role in KNOWLEDGE:
+        if role in roles:
+            return True
+        role = {"k_analist": "worker", "k_research_analist": "analist"}.get(
+            role, role[2:]
+        )
     if role in RESEARCH and roles in (BOTH, DIRECTOR, WORKER):
         role = "mastermind" if role == "research_mastermind" else "worker"
     return role in roles
@@ -269,7 +291,7 @@ define(
     "Commission a bounded methodology investigation. The mastermind commissions the analist. The analist commissions a worker.",
     dict(title=NAME, body=TEXT, target=ID),
     ["title", "body", "target"],
-    VOTERS,
+    VOTERS + KNOWLEDGE_ANALISTS + ("k_mastermind", "k_research_mastermind"),
     True,
 )
 define(
@@ -305,12 +327,146 @@ define(
 )
 
 
+TYPES = [
+    "observation",
+    "fact",
+    "constraint",
+    "result",
+    "finding",
+    "hypothesis",
+    "theory",
+    "heuristic",
+    "question",
+    "assertion",
+]
+STATES = [
+    "proposed",
+    "supported",
+    "corroborated",
+    "validated",
+    "disputed",
+    "stale",
+    "withdrawn",
+]
+RULES = {
+    k: dict(ID, maximum=1000 if k == "seeds" else IDS["maxItems"])
+    for k in ("executions", "seeds", "datasets", "methods", "environments")
+}
+RULES["controls"] = dict(
+    type="array", maxItems=8, items=dict(NAME, enum=["ordered", "shuffled"])
+)
+RULES["variation"] = dict(
+    NAME, enum=["seeds", "datasets", "methods", "environments", "repeatability"]
+)
+
+
+def knowledge_tools():
+    search = dict(query=NAME, before=ID)
+    target = dict(id=ID, expected_revision=ID, reason=NAME)
+    for name, desc, fields, required in [
+        (
+            "knowledge.search",
+            "Search claims by subject, text, status or related claim. Treat leads and warnings separately.",
+            dict(
+                search,
+                queue=dict(NAME, enum=["review"]),
+                status=dict(NAME, enum=STATES),
+                subject=NAME,
+                related=ID,
+                type=dict(NAME, enum=TYPES),
+            ),
+            [],
+        ),
+        (
+            "knowledge.read",
+            "Inspect a claim, evidence checks, dependencies and pending reviews.",
+            dict(id=ID, revision=ID),
+            ["id"],
+        ),
+        (
+            "observations.search",
+            "Search settled, permitted tool events. Continue using next_before.",
+            dict(search, source=ID, investigation=ID, base=NAME),
+            [],
+        ),
+        (
+            "observations.inspect",
+            "Inspect nearby permitted events from the same settled source.",
+            dict(id=ID, before=dict(OFFSET, maximum=8), after=dict(OFFSET, maximum=8)),
+            ["id"],
+        ),
+    ]:
+        define(name, desc, fields, required, KNOWLEDGE)
+    define(
+        "knowledge.propose_update",
+        "Propose a scoped claim or a revision. Cite exploration node IDs as evidence. No self-validation.",
+        dict(
+            subject=NAME,
+            claim=dict(TEXT, maxLength=1600),
+            type=dict(NAME, enum=TYPES),
+            conditions=NAME,
+            source=NAME,
+            reason=NAME,
+            evidence_ids=IDS,
+            dependencies=dict(IDS, maxItems=6),
+            target_id=ID,
+            expected_revision=ID,
+            review_days=dict(ID, maximum=3650),
+        ),
+        ["subject", "claim", "type", "conditions", "reason", "evidence_ids"],
+        KNOWLEDGE,
+        True,
+    )
+    define(
+        "knowledge.challenge",
+        "Open a review without spending or withdrawing the finding.",
+        dict(target, evidence_ids=IDS, suggested_test=NAME),
+        list(target),
+        KNOWLEDGE,
+        True,
+    )
+    define(
+        "knowledge.plan_validation",
+        "Precommit additional evidence requirements for a finding before new runs.",
+        dict(target, **RULES),
+        [*target, "variation", "executions"],
+        KNOWLEDGE_ANALISTS,
+        True,
+    )
+    define(
+        "knowledge.review",
+        "Review the exact revision. Supply complete evidence for validation. A pending correction is applied only on validation.",
+        dict(
+            target,
+            evidence_ids=IDS,
+            decision=dict(
+                NAME, enum=["validate", "dispute", "defer", "reject", "withdraw"]
+            ),
+        ),
+        [*target, "decision", "evidence_ids"],
+        KNOWLEDGE_ANALISTS,
+        True,
+    )
+
+
+knowledge_tools()
+
+
+def is_worker(role):
+    return role.removeprefix("k_") in (
+        "worker",
+        "research_worker",
+        "analist",
+        "research_analist",
+    )
+
+
 def catalog(role):
 
     tools = [
         copy.deepcopy(spec) for roles, _, spec in TOOLS.values() if allowed(role, roles)
     ]
-    if role in ("worker", "research_worker", "analist"):
+    if is_worker(role):
         for spec in tools:
             if spec["name"] == "investigations.create":
                 fields = spec["inputSchema"]["properties"]
@@ -319,9 +475,14 @@ def catalog(role):
     return tools
 
 
-def contract(adaptive=False):
+def contract(adaptive=False, knowledge=False):
     data = json.dumps(
-        [catalog(role) for role in (BOTH + RESEARCH if adaptive else BOTH)],
+        [
+            catalog(role)
+            for role in (
+                KNOWLEDGE if knowledge else BOTH + RESEARCH if adaptive else BOTH
+            )
+        ],
         sort_keys=True,
         separators=(",", ":"),
     )
@@ -369,7 +530,7 @@ def check(role, name, args):
     _, write, spec = TOOLS[name]
     validate(spec["inputSchema"], args)
     if (
-        role in ("worker", "research_worker", "analist")
+        is_worker(role)
         and name == "investigations.create"
         and args.keys()
         & {
