@@ -7,7 +7,7 @@ import uuid
 from psycopg.types.json import Jsonb
 
 from . import checks, execution, graph, incidents, live, resources, scheduling
-from .storage import audit, digest, encode, store
+from .storage import audit, digest, encode, store, lock_owner
 
 LEADER = 12401655
 VISIBLE = """discovery_status,run_intent,intent_epoch,name,repository,package,github_project,mode,desired,activity,config,blockers,revision,
@@ -623,17 +623,15 @@ class Coordinator:
                 return
         with self.db.transaction():
             self.fence()
+            owner = lock_owner(self.db, op)
             work = self.db.execute(
-                "SELECT * FROM arc_work WHERE operation=%s FOR UPDATE", (op,)
+                "SELECT * FROM arc_work WHERE operation=%s FOR NO KEY UPDATE", (op,)
             ).fetchone()
             if not work or work["state"] in ("unknown", "failed", "finished"):
                 return
             spec = work["spec"]
             name = work["campaign"]
             if work["state"] == "reserved":
-                owner = self.db.execute(
-                    "SELECT desired FROM arc_campaign WHERE name=%s FOR UPDATE", (name,)
-                ).fetchone()
                 if owner["desired"] != "running":
                     self.db.execute(
                         "UPDATE arc_work SET state='failed',updated=now() WHERE operation=%s",

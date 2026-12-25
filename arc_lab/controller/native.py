@@ -98,6 +98,8 @@ def advance(leader, op):
     db = leader.db
     with db.transaction():
         leader.fence()
+        from .storage import lock_owner
+        lock_owner(db, op)
         work = db.execute("""SELECT w.*,c.desired,c.mode FROM arc_work w JOIN arc_campaign c
             ON w.campaign=c.name WHERE w.operation=%s FOR UPDATE""", (op,)).fetchone()
         if work["mode"] != "fixture" or work["state"] != "reserved":

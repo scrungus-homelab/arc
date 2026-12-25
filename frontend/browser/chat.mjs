@@ -100,6 +100,13 @@ test('review and annotate an objective without submitting, then ask about resear
   await click('Send')
   await page.locator('#campaign-conversation .chat-spinner').waitFor()
   await page.getByText(/31 tool calls/).waitFor()
+  messages.at(-1).disconnected = true
+  await page.getByText('Reconnecting…', { exact: true }).waitFor()
+  messages.at(-1).settling = true
+  await page.getByText('Recording usage…', { exact: true }).waitFor()
+  assert.ok(await page.getByRole('button', { name: 'Stop reply' }).isDisabled())
+  messages.at(-1).disconnected = messages.at(-1).settling = false
+  await page.getByText('Working…', { exact: true }).waitFor()
   await click('Stop reply')
   await page.getByText(/320 tokens held/).waitFor()
   await page.getByText('Saved partial text').waitFor()

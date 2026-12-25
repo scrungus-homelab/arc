@@ -160,6 +160,9 @@ class Controller(unittest.TestCase):
             name="campaign.conclude", arguments=dict(body="stop", request_id="stop")
         )
         self.assertEqual(api.call(db, "a" * 64, body), {"error": "turn inactive"})
+        # This synthetic token belongs to a research worker. Do not let
+        # the generic row mock fabricate a second, read-only chat grant.
+        self.enterContext(patch.object(api, "chat_grant", return_value=None))
         db.execute.return_value.fetchone.return_value = dict(
             role="worker", attempt="fake", calls=0, bytes=0
         )

@@ -497,6 +497,16 @@ CREATE UNIQUE INDEX IF NOT EXISTS arc_chat_pending ON arc_message(thread)
 CREATE UNIQUE INDEX IF NOT EXISTS arc_chat_active ON arc_message((true))
     WHERE state IN ('starting','running');
 DROP INDEX IF EXISTS arc_chat_dispatch;
+ALTER TABLE arc_message ADD COLUMN IF NOT EXISTS transport jsonb;
+ALTER TABLE arc_message ADD COLUMN IF NOT EXISTS delivery jsonb;
+-- Independent append-only observations, never an execution or accounting authority.
+CREATE TABLE IF NOT EXISTS arc_chat_read (
+    event uuid PRIMARY KEY,
+    request uuid NOT NULL REFERENCES arc_message(request) ON DELETE CASCADE,
+    source jsonb,
+    recorded timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE INDEX IF NOT EXISTS arc_chat_reads ON arc_chat_read(request,recorded);
 ALTER TABLE arc_message ADD COLUMN IF NOT EXISTS stop_reason text;
 ALTER TABLE arc_message ADD COLUMN IF NOT EXISTS observed_tokens bigint NOT NULL DEFAULT 0;
 ALTER TABLE arc_message ADD COLUMN IF NOT EXISTS progress_at timestamptz;

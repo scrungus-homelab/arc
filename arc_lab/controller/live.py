@@ -24,7 +24,7 @@ from . import (
 )
 from .live_jobs import Runtime, template
 from .repository import publish_accepted, BRANCH, EMPTY_BASE, app_id, open_repository, app_transport, validate_changes
-from .storage import digest, encode, store
+from .storage import digest, encode, store, lock_owner
 
 PIN = r"[0-9a-f]{40}"
 IMAGE = r"registry\.lab/arc/{}@sha256:[0-9a-f]{{64}}"
@@ -802,8 +802,9 @@ class Live:
         ) as exc:
             with db.transaction():
                 leader.fence()
+                lock_owner(db, op)
                 w = db.execute(
-                    "SELECT * FROM arc_work WHERE operation=%s FOR UPDATE", (op,)
+                    "SELECT * FROM arc_work WHERE operation=%s FOR NO KEY UPDATE", (op,)
                 ).fetchone()
                 if isinstance(exc, OSError) and not isinstance(exc, FileNotFoundError) and not w["spec"].get("live", {}).get("portable"):
                     raise
@@ -829,16 +830,14 @@ class Live:
         db = leader.db
         with db.transaction():
             leader.fence()
+            c = lock_owner(db, op)
             w = db.execute(
-                "SELECT * FROM arc_work WHERE operation=%s FOR UPDATE", (op,)
+                "SELECT * FROM arc_work WHERE operation=%s FOR NO KEY UPDATE", (op,)
             ).fetchone()
             if w["state"] not in ("reserved", "submitted", "dispatching"):
                 return
             spec = w["spec"]
             p = spec["live"]
-            c = db.execute(
-                "SELECT * FROM arc_campaign WHERE name=%s FOR UPDATE", (w["campaign"],)
-            ).fetchone()
             turns = {
                 t["role"]: t
                 for t in db.execute("SELECT * FROM arc_turn WHERE operation=%s", (op,))

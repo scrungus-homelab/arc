@@ -112,14 +112,14 @@ class Driver:
         return self.transport(login_job(image,mode), "arc-pairing", cancel,
             lambda channel,identity: exchange(channel, ["login-v1",mode,*identity],cancel,publish))
 
-    def transport(self, body, hostname, cancel, handler):
+    def transport(self, body, hostname, cancel, handler, *, existing=None):
         """Open only a verified single-attempt Job with the expected TLS identity."""
         rt = self.runtime
         key = body["metadata"]["annotations"]["arc.io/spec"]
-        uid = str(uuid.UUID(rt.dispatch(body)))
+        uid = str(uuid.UUID(existing[0] if existing else rt.dispatch(body)))
         path = "/" + body["metadata"]["name"]
         until = time.monotonic() + body["spec"]["activeDeadlineSeconds"]
-        pod_id = None
+        pod_id = str(uuid.UUID(existing[1])) if existing else None
         while time.monotonic() < until and not cancel.is_set():
             job = rt.request(path)
             check(

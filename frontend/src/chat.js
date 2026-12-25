@@ -244,10 +244,16 @@ export function chat(
     activity.hidden = !pending
     log.setAttribute('aria-busy', String(pending))
     if (active) {
-      stop.disabled = Boolean(active.stop_reason)
-      const label = active.stop_reason
-        ? 'Stopping…'
-        : { waiting: 'Queued…', starting: 'Preparing context…', running: 'Working…' }[active.state]
+      stop.disabled = Boolean(active.stop_reason || active.settling)
+      const label = active.settling
+        ? 'Recording usage…'
+        : active.disconnected && active.state === 'running'
+          ? 'Reconnecting…'
+          : active.stop_reason
+            ? 'Stopping…'
+            : { waiting: 'Queued…', starting: 'Preparing context…', running: 'Working…' }[
+                active.state
+              ]
       if (phase.textContent !== label) phase.textContent = label
       const elapsed = Math.max(0, Math.floor((Date.now() - Date.parse(active.created)) / 1000))
       metrics.textContent = [
@@ -405,7 +411,10 @@ export function chat(
     } catch (e) {
       if (!signal.signal.aborted) {
         status.textContent = e.message
-        if (pending) timer = setTimeout(() => call({ verb: 'read' }), 5000)
+        if (pending) {
+          phase.textContent = 'Reconnecting…'
+          timer = setTimeout(() => call({ verb: 'read' }), 5000)
+        }
       }
       return false
     } finally {

@@ -31,6 +31,24 @@ def post(config, body):
         client.close()
 
 
+def chat_read(config, body):
+    """Retry only read-only chat tools while their controller reconnects."""
+    if config.get("profile") not in ("chat", "chat_knowledge", "chat_draft"):
+        raise ValueError("Expected chat profile")
+    deadline = time.monotonic() + 50
+    while True:
+        try:
+            result = post(config, body)
+            if result.get("error") != "Repository turn expired.":
+                return result
+        except (OSError, http.client.HTTPException):
+            if time.monotonic() >= deadline:
+                raise
+        if time.monotonic() >= deadline:
+            return {"error": "Repository unavailable during reconnection."}
+        time.sleep(1)
+
+
 def ready(config):
     """The Job can start a few seconds before its UID is durably observed."""
     deadline = time.monotonic() + 20

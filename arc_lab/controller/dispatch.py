@@ -155,6 +155,8 @@ def poll(leader, runtime, request, body, resources=None, *, recovered=None, obse
         grant = None if observe_only else verify_grant(leader, op, row["workspace"])
         with db.transaction():
             leader.fence()
+            from .storage import lock_owner
+            lock_owner(db, op)
             owner = db.execute(
                 """SELECT c.*,w.spec,w.cancel_reason FROM arc_work w JOIN arc_campaign c
                              ON w.campaign=c.name WHERE w.operation=%s FOR UPDATE""",

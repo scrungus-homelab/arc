@@ -144,6 +144,9 @@ class Ledger(unittest.TestCase):
     def setUp(self):
         from arc_lab.controller import chat, chat_runtime
 
+        from arc_lab.controller import chat_events
+
+        self.enterContext(patch.object(chat_events, "connect", self.connection))
         self.chat, self.runtime_module = chat, chat_runtime
         test_live_controller.Research.setUp(self)
         self.enterContext(patch.dict(os.environ, ARC_ROUTED="1", ARC_GIT_STACK="owner"))
@@ -510,12 +513,13 @@ class Ledger(unittest.TestCase):
             )
             a, b = socket.socketpair()
             with a, b:
-                device.send(b, ["chat-v1", "key"])
+                identity = ["key", "scope", str(uuid.uuid4()), str(uuid.uuid4())]
+                device.send(b, ["chat-v1", *identity])
                 worker = threading.Thread(
                     target=chat_session.exchange, args=(b,), daemon=True
                 )
                 worker.start()
-                run(a, ["key"])
+                run(a, identity)
                 worker.join(5)
                 self.assertFalse(worker.is_alive())
 
@@ -574,3 +578,235 @@ class Ledger(unittest.TestCase):
         self.assertEqual(read["objective"], "")
         message = self.chat.command(self.db, self.send)
         self.assertEqual(message["messages"][0]["objective"], "")
+
+    def test_concurrent_repository_read_progress_and_poll(self):
+        """Hold a real MCP read open as the controller and UI run concurrently."""
+        from concurrent.futures import ThreadPoolExecutor
+        from arc_lab.controller import chat_events, repository_tools, storage
+        from arc_lab.controller.mcp import api
+
+        self.change("pause", revision=2)
+        self.change("budget", revision=3, budget=500000)
+        self.chat.command(self.db, self.send)
+        key = self.send["request"]
+        token = "f" * 64
+        self.db.execute(
+            "UPDATE arc_message SET state='running',tool_hash=%s",
+            (storage.digest(token.encode()),),
+        )
+        reader, poll = self.connection(), self.connection()
+        self.db.execute("SET lock_timeout='500ms'")
+        poll.execute("SET lock_timeout='500ms'")
+        entered, release = threading.Event(), threading.Event()
+
+        def slow_read(request, revision, name, args):
+            entered.set()
+            self.assertTrue(release.wait(5))
+            return dict(text="evidence", path="README.md", line=1, revision=revision)
+
+        with patch.object(repository_tools, "chat_read", slow_read), chat_events.stream(
+            key
+        ), ThreadPoolExecutor() as pool:
+            future = pool.submit(
+                api.call,
+                reader,
+                token,
+                dict(name="repository.read", arguments={"path": "README.md"}),
+            )
+            self.assertTrue(entered.wait(3))
+            try:
+                self.assertEqual(reader.info.transaction_status.name, "IDLE")
+                with self.db.transaction():
+                    self.assertIsNone(
+                        self.runtime_module.progress(self.db, key, 40000, True)
+                    )
+                    self.chat.command(poll, dict(self.send, verb="read"))
+                    release.set()
+                    self.assertEqual(future.result(2)["text"], "evidence")
+            finally:
+                release.set()
+        msg = self.chat.command(poll, dict(self.send, verb="read"))["messages"][0]
+        self.assertEqual(msg["tool_calls"], 1)
+        self.assertEqual(msg["sources"][0]["path"], "README.md")
+        self.assertEqual(msg["observed_tokens"], 40000)
+
+    def test_reply_survives_aborted_settlement(self):
+        from psycopg.errors import DeadlockDetected
+
+        self.change("pause", revision=2)
+        self.chat.command(self.db, self.send)
+        key = self.send["request"]
+        rt = self.runtime_module
+        self.db.execute("UPDATE arc_message SET state='running'")
+        other = self.connection()
+        with other.transaction():
+            other.execute("SELECT * FROM arc_campaign FOR UPDATE")
+            self.db.execute("SET lock_timeout='200ms'")
+            rt.deliver(self.db, key, answer("durable"), None, "")
+            msg = self.chat.command(other, dict(self.send, verb="read"))["messages"][0]
+            self.assertTrue(msg["settling"])
+            self.assertEqual(msg["answer"], "durable")
+        charge = self.chat.charge
+        attempts = []
+
+        def conflict(*args):
+            attempts.append(1)
+            charge(*args)
+            if len(attempts) == 1:
+                raise DeadlockDetected()
+
+        with patch.object(self.chat, "charge", conflict):
+            rt.finish(other, key)
+            rt.finish(other, key)
+        self.assertEqual(len(attempts), 2)
+        self.assertEqual(
+            self.db.execute("SELECT spent,chat_reserved FROM arc_campaign").fetchone(),
+            dict(spent=3, chat_reserved=0),
+        )
+        self.assertEqual(
+            self.db.execute("SELECT answer,state,delivery FROM arc_message").fetchone(),
+            dict(answer="durable", state="answered", delivery=None),
+        )
+
+    def test_restart_rejoins_live_job_without_second_inference(self):
+        from unittest.mock import Mock
+        from arc_lab.controller import repository
+
+        rt = self.runtime_module
+        self.change("pause", revision=2)
+        self.db.execute("UPDATE arc_campaign SET package=%s", (self.tip,))
+        self.chat.command(self.db, self.send)
+        key = self.send["request"]
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(session, "PROFILE", root / "login"))
+        self.enterContext(
+            patch.object(
+                repository,
+                "open_repository",
+                lambda name, repo, project: self.jobs.live.repository(name, repo),
+            )
+        )
+        driver = Mock()
+        driver.runtime.request.return_value = {"status": {}}
+        image = os.environ["ARC_SUBSCRIPTION_IMAGE"]
+        service = rt.Service(image, driver)
+        other = self.connection()
+        identity = ["key", "scope", str(uuid.uuid4()), str(uuid.uuid4())]
+        a, b = socket.socketpair()
+        x, y = socket.socketpair()
+        for sock in (a, b, x, y):
+            self.addCleanup(sock.close)
+            sock.settimeout(5)
+        invoked = []
+
+        def turn(client, message):
+            invoked.append(message)
+            client.delta("initial")
+            client.monitor.sent -= 3
+            client.monitor("turn", "turn/started")
+            client.delta(" after restart")
+            return answer("still here")
+
+        def accept(timeout):
+            device.send(y, ["chat-v1", *identity])
+            return y
+
+        bodies = []
+
+        def transport(body, host, cancel, run, existing=None):
+            bodies.append(body)
+            if not existing:
+                device.send(b, ["chat-v1", *identity])
+                worker.start()
+
+                def drop(channel, raw):
+                    if channel is a and "stop" in json.loads(raw):
+                        channel.close()
+                        raise ConnectionError("restarting")
+                    return original_send(channel, raw)
+
+                with patch.object(transfer, "send", drop):
+                    run(a, identity)
+            else:
+                self.assertEqual(existing, tuple(identity[2:]))
+                self.assertEqual(bodies[0], body)
+                run(x, identity)
+
+        original_send = transfer.send
+        driver.transport.side_effect = transport
+        worker = threading.Thread(
+            target=chat_session.exchange, args=(b, accept), daemon=True
+        )
+        with patch.object(
+            chat_session,
+            "_grant",
+            return_value=dict(chatgptAccountId="test", accessToken="dummy"),
+        ), patch.object(chat_session.Conversation, "_start"), patch.object(
+            chat_session.Conversation, "_reply", turn
+        ):
+            with self.assertRaises(ConnectionError):
+                service.work(self.db, rt.claim(self.db))
+            m = other.execute("SELECT * FROM arc_message").fetchone()
+            self.assertEqual(m["state"], "running")
+            rt.Service(image, driver).work(other, m)
+            worker.join(4)
+            self.assertFalse(worker.is_alive())
+        self.assertEqual(len(invoked), 1)
+        self.assertEqual(
+            other.execute("SELECT answer,state,tokens FROM arc_message").fetchone(),
+            dict(answer="still here", state="answered", tokens=3),
+        )
+
+    def test_cancel_during_read_discards_the_page(self):
+        from arc_lab.controller import repository_tools, storage
+        from arc_lab.controller.mcp import api
+
+        self.change("pause", revision=2)
+        self.chat.command(self.db, self.send)
+        token = "b" * 64
+        self.db.execute(
+            "UPDATE arc_message SET state='running',tool_hash=%s",
+            (storage.digest(token.encode()),),
+        )
+        other = self.connection()
+
+        def cancel(*args):
+            self.chat.command(other, dict(self.send, verb="cancel"))
+            return dict(text="hidden", path="README.md", line=1, revision=self.tip)
+
+        with patch.object(repository_tools, "chat_read", cancel):
+            result = api.call(
+                self.db,
+                token,
+                dict(name="repository.read", arguments=dict(path="README.md")),
+            )
+        self.assertEqual(result, {"error": "turn inactive"})
+
+    def test_reconnect_rejects_replacement_pod_without_dispatch(self):
+        from unittest.mock import Mock
+        from arc_lab.controller import pairing
+
+        rt = Mock(namespace="test")
+        job = self.runtime_module.job(os.environ["ARC_SUBSCRIPTION_IMAGE"])
+        uid, pod = str(uuid.uuid4()), str(uuid.uuid4())
+        rt.request.return_value = dict(job, metadata=dict(job["metadata"], uid=uid))
+        rt.pods.return_value = [
+            dict(
+                metadata=dict(
+                    namespace="test",
+                    uid=str(uuid.uuid4()),
+                    ownerReferences=[dict(controller=True, uid=uid, kind="Job")],
+                ),
+                status=dict(phase="Running"),
+                spec=job["spec"]["template"]["spec"],
+            )
+        ]
+        with self.assertRaises(ValueError):
+            pairing.Driver(rt).transport(
+                job,
+                "arc-transfer",
+                pairing.Cancellation(),
+                self.fail,
+                existing=(uid, pod),
+            )
+        rt.dispatch.assert_not_called()

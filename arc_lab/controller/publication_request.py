@@ -14,6 +14,8 @@ def main():
     with connect() as db, db.transaction():
         db.execute("SET LOCAL lock_timeout = '5s'")
         db.execute("SET LOCAL idle_in_transaction_session_timeout = '120s'")
+        from .storage import lock_owner
+        lock_owner(db, operation)
         row = db.execute(
             """SELECT r.publication_request AS packet FROM arc_review r
                JOIN arc_work w USING(operation)

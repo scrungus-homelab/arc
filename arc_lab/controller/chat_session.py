@@ -159,17 +159,24 @@ def serve(key):
     device.check(re.fullmatch("[0-9a-f]{64}", key))
     identity = [key, *[(transfer.CERTS / k).read_text() for k in device.FIELDS]]
     with socket.create_server(("0.0.0.0", 8443)) as listener:
-        listener.settimeout(35)
-        sock, _ = listener.accept()
-        with sock:
-            sock.settimeout(10)
-            with transfer.context(True).wrap_socket(sock, server_side=True) as channel:
+        with contextlib.ExitStack() as links:
+
+            def accept(timeout):
+                listener.settimeout(timeout)
+                sock, _ = listener.accept()
+                with sock:
+                    sock.settimeout(10)
+                    channel = links.enter_context(
+                        transfer.context(True).wrap_socket(sock, server_side=True)
+                    )
                 device.check(
                     ("DNS", "arc-scheduler") in channel.getpeercert()["subjectAltName"]
                 )
                 device.send(channel, ["chat-v1", *identity])
                 channel.settimeout(60)
-                exchange(channel)
+                return channel
+
+            exchange(accept(35), accept)
 
 
 class Progress:
@@ -231,7 +238,7 @@ class Progress:
             )
 
 
-def exchange(channel):
+def exchange(channel, accept=None):
     from . import device, transfer
 
     with contextlib.ExitStack() as stack:
@@ -247,18 +254,50 @@ def exchange(channel):
             if client.scope != scope:
                 raise ValueError("thread mismatch")
 
-            def send(**fields):
+            partial = ""
+
+            def transmit(fields):
                 transfer.send(
                     channel, session.encode(dict(request=operation, **fields))
                 )
 
+            def reconnect():
+                nonlocal channel
+                if not accept:
+                    raise ConnectionError("Chat controller disconnected")
+                channel.close()
+                channel = accept(120)
+                device.check(
+                    device.receive(channel)
+                    == dict(resume=True, request=operation, thread=scope)
+                )
+                transmit(dict(snapshot=partial))
+
+            def send(**fields):
+                try:
+                    transmit(fields)
+                except OSError:
+                    reconnect()
+                    if "delta" not in fields:
+                        transmit(fields)
+
             if packet.get("recover"):
-                result = lookup(scope, operation)
+                try:
+                    result = lookup(scope, operation)
+                    if result is None:
+                        send(unresolved=True)
+                        return
+                except RuntimeError:
+                    send(unresolved=True)
+                    return
             else:
 
                 def delta(text):
+                    nonlocal partial
                     for start in range(0, len(text), 8192):
-                        send(delta=text[start : start + 8192])
+                        chunk = text[start : start + 8192]
+                        partial = (partial + chunk)[:65536]
+                        send(delta=chunk)
 
                 if "mcp" in packet:
                     from pathlib import Path
@@ -272,7 +311,12 @@ def exchange(channel):
 
                 def pulse(used, active):
                     send(progress=used, active=active)
-                    reply = device.receive(channel)
+                    try:
+                        reply = device.receive(channel)
+                    except (OSError, ValueError):
+                        reconnect()
+                        send(progress=used, active=active)
+                        reply = device.receive(channel)
                     if reply.get("request") != operation:
                         raise ValueError("Wrong progress response")
                     return reply.get("stop")

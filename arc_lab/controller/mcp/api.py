@@ -48,65 +48,77 @@ def chat_profile(row):
     return ("chat_knowledge" if "knowledge" in policy else "chat"), policy
 
 
-def chat_call(db, token, body):
-    # Scope is resolved only from the active reply. There is no planning
-    # attempt, upload capability or user-selected campaign on this path.
-    active = db.execute(
-        """UPDATE arc_message m SET tool_calls=tool_calls+1,progress_at=clock_timestamp() FROM arc_chat t
-        WHERE m.thread=t.id AND m.state='running' AND m.tool_hash=%s
+def chat_grant(db, token):
+    return db.execute(
+        """SELECT t.campaign,t.revision,m.request FROM arc_message m
+        JOIN arc_chat t ON m.thread=t.id
+        WHERE m.state='running' AND m.tool_hash=%s AND m.delivery IS NULL
         AND m.updated>clock_timestamp()-interval '90 seconds'
-        AND m.stop_reason IS NULL AND m.observed_tokens<m.reserved
-        RETURNING t.campaign,t.revision,m.request""",
+        AND m.stop_reason IS NULL AND m.observed_tokens<m.reserved""",
         (digest(token.encode()),),
     ).fetchone()
-    if not active:
-        return {"error": "turn inactive"}
-    try:
-        with db.transaction():
-            require(set(body) == {"name", "arguments"} and len(encode(body)) <= 65536)
-            row = db.execute(
-                "SELECT * FROM arc_campaign WHERE name=%s", (active["campaign"],)
-            ).fetchone()
-            profile, policy = chat_profile(row) if row else ("chat_draft", {})
-            require(not registry.check(profile, body["name"], body["arguments"]))
-            if body["name"] in registry.REPO_READS:
-                from ..repository_tools import chat_read
-                from psycopg.types.json import Jsonb
 
-                result = chat_read(
-                    active["request"],
-                    active["revision"],
-                    body["name"],
-                    body["arguments"],
+
+def chat_call(db, token, body, active):
+    # No write, transaction or row lock across a Git/network read. Recheck
+    # the grant after the read, including cancellation and budget exhaustion.
+    from .. import chat_events
+
+    source = None
+    try:
+        require(set(body) == {"name", "arguments"} and len(encode(body)) <= 65536)
+        row = db.execute(
+            "SELECT * FROM arc_campaign WHERE name=%s", (active["campaign"],)
+        ).fetchone()
+        profile, policy = chat_profile(row) if row else ("chat_draft", {})
+        require(not registry.check(profile, body["name"], body["arguments"]))
+        if body["name"] in registry.REPO_READS:
+            from ..repository_tools import chat_read
+
+            result = chat_read(
+                active["request"], active["revision"], body["name"], body["arguments"]
+            )
+            if "text" in result:
+                source = dict(
+                    path=result["path"], line=result["line"], commit=result["revision"]
                 )
-                require(len(encode(result)) <= 32768)
-                if "text" in result:
-                    source = dict(
-                        path=result["path"],
-                        line=result["line"],
-                        commit=result["revision"],
-                    )
-                    db.execute(
-                        "UPDATE arc_message SET sources=sources || %s WHERE request=%s",
-                        (Jsonb([source]), active["request"]),
-                    )
-                return result
+        else:
             turn = dict(
                 role="mastermind",
                 campaign=active["campaign"],
                 spec=dict(live=policy, snapshot=dict(base=active["revision"])),
             )
-            result = operations.invoke(db, turn, body["name"], body["arguments"])
-            require(len(encode(result)) <= 32768)
-            return result
+            with db.transaction():
+                db.execute("SET LOCAL statement_timeout='4s'")
+                result = operations.invoke(db, turn, body["name"], body["arguments"])
+        require(len(encode(result)) <= 32768)
+        if chat_grant(db, token) != active:
+            return {"error": "turn inactive"}
+        chat_events.record(active["request"], source)
+        return result
     except (KeyError, ValueError, TypeError, OverflowError, AttributeError):
         return {"error": "invalid request or inaccessible record"}
 
 
 def call(db, token, body):
     require(re.fullmatch("[0-9a-f]{64}", token))
+    active = chat_grant(db, token)
+    if active:
+        return chat_call(db, token, body, active)
     with db.transaction():
         db.execute("SET LOCAL statement_timeout='4s'")
+        # Acquire the campaign first, independent of the planner's join order.
+        # The full admission predicate is checked again after the wait.
+        owner = db.execute(
+            """SELECT c.name FROM arc_mcp_turn m
+            JOIN arc_workspace s USING(attempt) JOIN arc_work w USING(operation)
+            JOIN arc_campaign c ON c.name=w.campaign
+            WHERE m.token_hash=%s AND m.expires>clock_timestamp()
+            FOR NO KEY UPDATE OF c""",
+            (digest(token.encode()),),
+        ).fetchone()
+        if not owner:
+            return {"error": "turn inactive"}
         turn = db.execute(
             """SELECT s.attempt,s.operation,s.role,w.campaign,c.github_project,c.external_hosts,w.spec,w.cancel_reason,t.investigation,m.calls,m.bytes
             FROM arc_mcp_turn m JOIN arc_workspace s USING(attempt)
@@ -116,22 +128,28 @@ def call(db, token, body):
             AND s.state='consuming' AND s.job_uid::text=t.job_uid AND t.state='submitted'
             AND w.state='submitted' AND w.spec->>'coordination'='mcp-v1' AND c.desired='running' AND c.approved::text=w.spec->>'revision'
             AND c.blockers='[]' AND c.unknowns=c.waived_unknowns
-            FOR UPDATE OF c,w,t,s,m""",
+            FOR NO KEY UPDATE OF w,t,s,m""",
             (digest(token.encode()),),
         ).fetchone()
         if not turn:
-            return chat_call(db, token, body)
+            return {"error": "turn inactive"}
         from .. import agent_env, egress
         from ..secret_filter import contains
 
         if body in ({"ready": True}, {"ready": True, "environment": True}):
 
-            require(turn["role"] in ("worker", "mastermind") and not turn["cancel_reason"])
+            require(
+                turn["role"] in ("worker", "mastermind") and not turn["cancel_reason"]
+            )
             values = agent_env.resolve(db, turn["campaign"])
             hosts = turn["external_hosts"]
             require(bool(values or hosts) == bool(body.get("environment")))
             if hosts:
-                values["HTTPS_PROXY"] = "http://arc:"+egress.ticket(hosts,turn["attempt"])+"@arc-provider:3128"
+                values["HTTPS_PROXY"] = (
+                    "http://arc:"
+                    + egress.ticket(hosts, turn["attempt"])
+                    + "@arc-provider:3128"
+                )
             return {
                 **({"environment": values, "hosts": hosts} if values else {}),
                 "ready": True,
@@ -142,7 +160,10 @@ def call(db, token, body):
             }
         if agent_env.enabled():
             values = agent_env.resolve(db, turn["campaign"])
-            if contains(body, values) or (set(body) == {"outputs"} and contains(body["outputs"], values, binary=True)):
+            if contains(body, values) or (
+                set(body) == {"outputs"}
+                and contains(body["outputs"], values, binary=True)
+            ):
                 return {"error": "Remove secret values from tool data."}
         if set(body) == {"outputs"}:
             return artifacts.upload(db, turn, body["outputs"])

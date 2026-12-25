@@ -17,7 +17,7 @@ if __name__ == "__main__":
             sys.stdin.buffer,
             sys.stdout,
             config()["profile"],
-            lambda body: client.post(config(), body),
+            lambda body: client.chat_read(config(), body),
         )
         sys.exit(0)
     request = json.loads(Path("/input/tree/request.json").read_bytes())

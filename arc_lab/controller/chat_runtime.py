@@ -12,16 +12,17 @@ from ..token_usage import counts
 from . import chat, chat_context, device, pairing, transfer
 from .jobs import SERVICE
 from .live_jobs import Runtime
-from .storage import connect, digest, encode
+from .storage import connect, digest, encode, retry_conflicts
+from . import chat_events
 
 LOG = logging.getLogger(__name__)
 
 
-def job(image):
+def job(image, name=None):
     # Reuse the projected Pod identity. No request contents, bearer tokens or
     # repository material enter the Kubernetes API, logs or termination message.
     body = pairing.login_job(image, "probe")
-    name = "arc-chat-" + str(uuid.uuid4())
+    name = name or "arc-chat-" + str(uuid.uuid4())
     key = digest(encode(["chat-v1", name, image]))
     body["metadata"].update(
         name=name, labels={"arc.io/chat": "v1"}, annotations={"arc.io/spec": key}
@@ -37,24 +38,52 @@ def job(image):
     return body
 
 
+def locked(db, key):
+    """Admission order: campaign, thread, message. No exclusive key locks."""
+    row = db.execute(
+        """SELECT c.* FROM arc_campaign c JOIN arc_chat t ON t.campaign=c.name
+        JOIN arc_message m ON m.thread=t.id WHERE m.request=%s FOR NO KEY UPDATE OF c""",
+        (key,),
+    ).fetchone()
+    t = db.execute(
+        """SELECT t.* FROM arc_chat t JOIN arc_message m ON m.thread=t.id
+        WHERE m.request=%s FOR NO KEY UPDATE OF t""",
+        (key,),
+    ).fetchone()
+    m = db.execute(
+        "SELECT * FROM arc_message WHERE request=%s FOR NO KEY UPDATE", (key,)
+    ).fetchone()
+    return row, t, m
+
+
+def deliver(db, key, result, reason, partial):
+    """Durably hand off the reply before touching the campaign ledger."""
+    if result and isinstance(result.get("text"), str):
+        result = dict(result, text=result["text"].replace("\x00", ""))
+    answer = (result or {}).get("text") or partial
+    db.execute(
+        """UPDATE arc_message SET tool_hash=NULL,transport=NULL,
+        answer=coalesce(nullif(%s,''),answer),delivery=%s,
+        stop_reason=coalesce(stop_reason,%s),updated=clock_timestamp()
+        WHERE request=%s AND state='running' AND delivery IS NULL""",
+        (answer.replace("\x00", "")[:65536], Jsonb(dict(result=result)), reason, key),
+    )
+
+
 def finish(db, key, result=None, error=None, reason=None):
-    """Settle once, releasing only this message's reservation."""
+    """Only restart aborted database units. No external action in this transaction."""
+    retry_conflicts(lambda: settle(db, key, result, error, reason))
+
+
+def settle(db, key, result, error, reason):
     with db.transaction():
-        db.execute(
-            """SELECT c.name FROM arc_campaign c JOIN arc_chat t ON t.campaign=c.name
-             JOIN arc_message m ON m.thread=t.id WHERE m.request=%s FOR UPDATE OF c""",
-            (key,),
-        )
-        m = db.execute(
-            "SELECT * FROM arc_message WHERE request=%s FOR UPDATE", (key,)
-        ).fetchone()
+        _, t, m = locked(db, key)
         if not m or (
             m["state"] not in chat.PENDING and not (m["state"] == "unknown" and result)
         ):
             return
-        t = db.execute(
-            "SELECT * FROM arc_chat WHERE id=%s FOR UPDATE", (m["thread"],)
-        ).fetchone()
+        if m["delivery"] is not None:
+            result = m["delivery"]["result"]
         tokens = receipt = None
         text = error or "Chat could not start. Check the Codex connection."
         state = "failed"
@@ -93,7 +122,7 @@ def finish(db, key, result=None, error=None, reason=None):
             if tokens:
                 chat.charge(db, t["campaign"], dict(m, tokens=tokens, receipt=receipt))
         db.execute(
-            """UPDATE arc_message SET tool_hash=NULL,stop_reason=coalesce(stop_reason,%s),state=%s,answer=%s,receipt=%s,tokens=%s,reserved=0,updated=now()
+            """UPDATE arc_message SET delivery=NULL,transport=NULL,tool_hash=NULL,stop_reason=coalesce(stop_reason,%s),state=%s,answer=%s,receipt=%s,tokens=%s,reserved=0,updated=now()
                  WHERE request=%s""",
             (reason, state, text, Jsonb(receipt), tokens, key),
         )
@@ -117,14 +146,14 @@ def claim(db, only=None):
         return m
 
 
-def unresolved(db, key, reason=None):
+def unresolved(db, key, reason=None, partial=""):
     # Keep the hold and the last streamed answer. A matching late receipt
     # may settle this operation once, but it must never be resubmitted.
     db.execute(
-        """UPDATE arc_message SET state='unknown',tool_hash=NULL,
+        """UPDATE arc_message SET state='unknown',tool_hash=NULL,transport=NULL,answer=coalesce(nullif(%s,''),answer),
         stop_reason=coalesce(stop_reason,%s,'interrupted'),updated=now()
-        WHERE request=%s AND state='running'""",
-        (reason, key),
+        WHERE request=%s AND state='running' AND delivery IS NULL""",
+        (partial, reason, key),
     )
 
 
@@ -132,18 +161,7 @@ def progress(db, key, used, active):
     if type(used) is not int or not 0 <= used < 10**10 or type(active) is not bool:
         raise ValueError("Invalid progress")
     with db.transaction():
-        row = db.execute(
-            """SELECT c.* FROM arc_campaign c JOIN arc_chat t ON t.campaign=c.name
-            JOIN arc_message m ON m.thread=t.id WHERE m.request=%s FOR UPDATE OF c""",
-            (key,),
-        ).fetchone()
-        thread = db.execute(
-            "SELECT t.* FROM arc_chat t JOIN arc_message m ON m.thread=t.id WHERE m.request=%s FOR UPDATE OF t",
-            (key,),
-        ).fetchone()
-        m = db.execute(
-            "SELECT * FROM arc_message WHERE request=%s FOR UPDATE", (key,)
-        ).fetchone()
+        row, thread, m = locked(db, key)
         if not m or m["state"] != "running":
             return "cancelled"
         used = max(used, m["observed_tokens"])
@@ -173,48 +191,59 @@ def progress(db, key, used, active):
 
 def call(db, channel, m, packet):
     key = str(m["request"])
-    transfer.send(channel, encode(dict(packet, request=key, thread=str(m["thread"]))))
-    saved = partial = ""
-    last = 0
+    with chat_events.stream(key) as events:
+        transfer.send(
+            channel, encode(dict(packet, request=key, thread=str(m["thread"])))
+        )
+        return receive_turn(db, channel, m, events)
+
+
+def receive_turn(db, channel, m, events):
+    key = str(m["request"])
+    partial = m.get("answer") or ""
+    used = m.get("observed_tokens", 0)
     while True:
-        response = None
-        try:
-            response = device.receive(channel, 1 << 20)
-        finally:
-            if (
-                partial
-                and (not response or "delta" not in response)
-                and partial != saved
-            ):
-                db.execute(
-                    "UPDATE arc_message SET answer=%s WHERE request=%s AND state='running'",
-                    (partial.replace("\x00", ""), key),
-                )
-                saved = partial
+        response = device.receive(channel, 1 << 20)
         if response.get("request") != key:
             raise ValueError("Unexpected chat message.")
         if "progress" in response:
-            reason = progress(db, key, response["progress"], response["active"])
+            used = response["progress"]
+            if type(used) is not int or not 0 <= used < 10**10:
+                raise ValueError("Invalid usage")
+            # Control reads never queue behind dashboard writes. Serialize
+            # only when the worker actually needs a larger spending grant.
+            state = db.execute(
+                "SELECT stop_reason,reserved FROM arc_message WHERE request=%s AND state='running'",
+                (key,),
+            ).fetchone()
+            reason = state["stop_reason"] if state else "cancelled"
+            if not reason and used and used >= state["reserved"] // 2:
+                reason = retry_conflicts(
+                    lambda: progress(db, key, used, response["active"])
+                )
+            events.publish(partial, used, response["active"])
             transfer.send(channel, encode(dict(request=key, stop=reason)))
             continue
         if response.get("unresolved"):
-            unresolved(db, key, response.get("reason"))
+            retry_conflicts(
+                lambda: unresolved(db, key, response.get("reason"), partial)
+            )
             return False
         if "result" in response:
-            finish(db, key, response["result"], reason=response.get("reason"))
+            result = response["result"]
+            retry_conflicts(
+                lambda: deliver(db, key, result, response.get("reason"), partial)
+            )
+            finish(db, key)
             return bool(
-                not response.get("reason")
-                and response["result"]
-                and response["result"]["state"] == "finished"
+                not response.get("reason") and result and result["state"] == "finished"
             )
-        partial = (partial + response["delta"])[:65536]
-        if time.monotonic() - last > 0.35:
-            db.execute(
-                "UPDATE arc_message SET answer=%s WHERE request=%s AND state='running'",
-                (partial.replace("\x00", ""), key),
-            )
-            saved = partial
-            last = time.monotonic()
+        if "snapshot" in response:
+            partial = response["snapshot"]
+        else:
+            partial += response["delta"]
+        partial = partial.replace("\x00", "")[:65536]
+        events.publish(partial, used, True)
 
 
 class Service:
@@ -233,6 +262,17 @@ class Service:
         if t["audience"] != chat.audience():
             raise ValueError("Wrong workspace.")
         first = m
+        binding = m.get("transport")
+        existing = None
+        if binding:
+            name = binding["name"]
+            device.check(name == "arc-chat-" + str(uuid.UUID(name[9:])))
+            current = self.driver.runtime.request("/" + name)
+            if current and not pairing.terminal(current):
+                body = job(binding["image"], name)
+                existing = (binding["uid"], binding["pod"])
+        if not existing:
+            body = job(self.image)
 
         def run(channel, identity):
             device.check(device.receive(channel) == ["chat-v1", *identity])
@@ -240,13 +280,26 @@ class Service:
             deadline = time.monotonic() + 135
             m = first
             for index in range(15):
-                if m["state"] in ("running", "unknown"):
-                    call(db, channel, m, dict(recover=True))
-                    break
                 from contextlib import ExitStack
 
                 with ExitStack() as stack:
                     t.update(_stack=stack, _warm=index > 0)
+                    if m["state"] in ("running", "unknown"):
+                        if existing:
+                            # Restore only the exact original read grant. Never
+                            # transmit a prompt or start a replacement inference.
+                            if m["tool_hash"] and not m["stop_reason"]:
+                                pin, _ = chat_context.inspect(t, "")
+                                device.check(pin == t["revision"])
+                            db.execute(
+                                """UPDATE arc_message SET updated=clock_timestamp()
+                                WHERE request=%s AND state='running'""",
+                                (m["request"],),
+                            )
+                            call(db, channel, m, dict(resume=True))
+                        else:
+                            call(db, channel, m, dict(recover=True))
+                        break
                     try:
                         prompt, sources = chat_context.build(db, t, m)
                     except chat_context.ContextError as exc:
@@ -273,10 +326,16 @@ class Service:
                             api.chat_profile(row)[0] if row else "chat_draft"
                         )
                         tool_hash = digest(packet["mcp"]["token"].encode())
+                    transport = dict(
+                        name=body["metadata"]["name"],
+                        image=self.image,
+                        uid=identity[2],
+                        pod=identity[3],
+                    )
                     if not db.execute(
-                        """UPDATE arc_message SET state='running',sources=%s,tool_hash=%s,updated=now(),progress_at=now()
+                        """UPDATE arc_message SET state='running',sources=%s,tool_hash=%s,transport=%s,updated=now(),progress_at=now()
                             WHERE request=%s AND state='starting' RETURNING request""",
-                        (Jsonb(sources), tool_hash, m["request"]),
+                        (Jsonb(sources), tool_hash, Jsonb(transport), m["request"]),
                     ).fetchone():
                         break
                     if not call(db, channel, m, packet):
@@ -308,7 +367,8 @@ class Service:
                     break
             transfer.send(channel, encode(dict(close=True)))
 
-        self.driver.transport(job(self.image), "arc-transfer", self.cancel, run)
+        args = {"existing": existing} if existing else {}
+        self.driver.transport(body, "arc-transfer", self.cancel, run, **args)
 
     def loop(self):
         while not self.cancel.is_set():
@@ -320,21 +380,21 @@ class Service:
                         self.wait(2)
                         continue
                     while not self.cancel.is_set():
-                        # On controller loss only a read of the original journal is safe.
+                        # Recover delivery first, then reattach or read the journal.
                         old = db.execute(
                             """SELECT * FROM arc_message WHERE state IN ('starting','running') LIMIT 1"""
                         ).fetchone()
-                        if old and old["state"] == "starting":
+                        if old and old["delivery"] is not None:
                             finish(db, old["request"])
                             continue
-                        if (
-                            old
-                            and db.execute(
-                                "SELECT now() < %s::timestamptz+interval '125 seconds' waiting",
-                                (old["updated"],),
-                            ).fetchone()["waiting"]
-                        ):
-                            self.wait(3)
+                        if old and old["state"] == "starting":
+                            # The paid request cannot be sent before the running
+                            # transition and its Job identity commit together.
+                            db.execute(
+                                """UPDATE arc_message SET state='waiting'
+                                WHERE request=%s AND state='starting'""",
+                                (old["request"],),
+                            )
                             continue
                         message = old or claim(db)
                         if not message:
@@ -346,12 +406,28 @@ class Service:
                             LOG.warning(
                                 "Chat delivery interrupted (%s)", type(exc).__name__
                             )
-                            # No work is retried. A missing response gets one
-                            # offline lookup once the previous Job has expired.
-                            if old:
+                            if self.cancel.is_set():
+                                return
+                            if old and old["transport"]:
+                                current = self.driver.runtime.request(
+                                    "/" + old["transport"]["name"]
+                                )
+                                if not current or pairing.terminal(current):
+                                    db.execute(
+                                        """UPDATE arc_message SET transport=NULL
+                                        WHERE request=%s AND delivery IS NULL""",
+                                        (old["request"],),
+                                    )
+                            elif old:
                                 unresolved(db, old["request"])
                             else:
-                                self.wait(1)
+                                # A failed launch may be reported only before
+                                # dispatch. Never release a running turn's hold.
+                                with db.transaction():
+                                    _, _, current = locked(db, message["request"])
+                                    if current and current["state"] == "starting":
+                                        finish(db, current["request"])
+                            self.wait(1)
             except Exception as exc:
                 LOG.warning("Chat worker unavailable (%s)", type(exc).__name__)
                 self.wait(3)

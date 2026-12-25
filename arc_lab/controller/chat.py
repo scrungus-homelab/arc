@@ -136,12 +136,13 @@ def attach(db, name, repo, project, budget, draft):
         charge(db, name, row)
 
 
-def scope(db, data, project):
+def scope(db, data, project, *, reading=False):
+    lock = "" if reading else " FOR NO KEY UPDATE"
     owner = audience()
     campaign = data.get("campaign")
     if campaign:
         row = db.execute(
-            "SELECT * FROM arc_campaign WHERE name=%s AND mode='subscription' FOR UPDATE",
+            "SELECT * FROM arc_campaign WHERE name=%s AND mode='subscription'" + lock,
             (campaign,),
         ).fetchone()
         if not row:
@@ -154,7 +155,8 @@ def scope(db, data, project):
         name = data["name"]
         if not re.fullmatch("[a-z][a-z0-9-]{0,62}", name):
             raise ValueError("Enter a valid campaign name.")
-        lock_repo(db, repo)
+        if not reading:
+            lock_repo(db, repo)
         revision = (project or {}).get("head", "")
     if project:
         if project["repository"].lower() != repo or not live.app_id(
@@ -166,12 +168,12 @@ def scope(db, data, project):
     key = uuid.uuid4() if campaign else uuid.UUID(data["draft"])
     if campaign:
         thread = db.execute(
-            "SELECT * FROM arc_chat WHERE audience=%s AND campaign=%s FOR UPDATE",
+            "SELECT * FROM arc_chat WHERE audience=%s AND campaign=%s" + lock,
             (owner, campaign),
         ).fetchone()
     else:
         thread = db.execute(
-            "SELECT * FROM arc_chat WHERE id=%s FOR UPDATE", (key,)
+            "SELECT * FROM arc_chat WHERE id=%s" + lock, (key,)
         ).fetchone()
     if thread and (
         thread["campaign"] != campaign
@@ -179,6 +181,9 @@ def scope(db, data, project):
         or thread["repository"] != repo
     ):
         raise ValueError("Conversation changed.")
+    if not thread and reading:
+        # Only first open creates the thread. Recheck under the admission lock.
+        return scope(db, data, project)
     if not thread:
         thread = db.execute(
             """INSERT INTO arc_chat(id,audience,campaign,repository,project,binding,revision)
@@ -312,8 +317,14 @@ def proposed_checks(answer):
 
 
 def command(db, data, project=None):
+    from .storage import retry_conflicts
+
+    return retry_conflicts(lambda: _command(db, data, project))
+
+
+def _command(db, data, project):
     with db.transaction():
-        thread, row = scope(db, data, project)
+        thread, row = scope(db, data, project, reading=data["verb"] == "read")
         key = thread["id"]
         if data["verb"] == "send":
             enqueue(db, thread, row, data)
@@ -322,7 +333,7 @@ def command(db, data, project=None):
 
             rid = uuid.UUID(data["request"])
             m = db.execute(
-                "SELECT state FROM arc_message WHERE thread=%s AND request=%s FOR UPDATE",
+                "SELECT state FROM arc_message WHERE thread=%s AND request=%s AND delivery IS NULL FOR NO KEY UPDATE",
                 (key, rid),
             ).fetchone()
             if not m:
@@ -355,8 +366,18 @@ def command(db, data, project=None):
         elif data["verb"] != "read":
             raise ValueError("Invalid chat action.")
         messages = db.execute(
-            """SELECT request,kind,body,state,answer,review,guidance,sources,parent,tokens,created,objective,tool_calls,stop_reason,reserved,observed_tokens,progress_at
-                 FROM arc_message WHERE thread=%s ORDER BY ordinal DESC LIMIT 40""",
+            """SELECT request,kind,body,state,answer,review,guidance,
+                    sources || coalesce(reads.items,'[]'::jsonb) AS sources,parent,tokens,
+                    created,objective,tool_calls+reads.total AS tool_calls,stop_reason,
+                    reserved,observed_tokens,greatest(progress_at,reads.latest) AS progress_at,
+                    delivery IS NOT NULL AS settling,
+                    updated < clock_timestamp()-interval '12 seconds' AS disconnected
+                 FROM (SELECT * FROM arc_message WHERE thread=%s ORDER BY ordinal DESC LIMIT 40) m
+                 CROSS JOIN LATERAL (
+                     SELECT count(*) total,max(recorded) latest,
+                         jsonb_agg(source ORDER BY recorded) FILTER (WHERE source IS NOT NULL) items
+                     FROM arc_chat_read r WHERE r.request=m.request
+                 ) reads ORDER BY ordinal DESC""",
             (key,),
         ).fetchall()
         for m in messages:

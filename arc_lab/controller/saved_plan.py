@@ -46,12 +46,12 @@ def resume(db, args):
     refs = enrollment.verify(name)
     with db.transaction():
         db.execute("SELECT generation FROM arc_version FOR UPDATE")
-        w = db.execute(
-            "SELECT * FROM arc_work WHERE campaign=%s AND operation=%s FOR UPDATE",
-            (name, op),
-        ).fetchone()
         c = db.execute(
-            "SELECT * FROM arc_campaign WHERE name=%s FOR UPDATE", (name,)
+            "SELECT * FROM arc_campaign WHERE name=%s FOR NO KEY UPDATE", (name,)
+        ).fetchone()
+        w = db.execute(
+            "SELECT * FROM arc_work WHERE campaign=%s AND operation=%s FOR NO KEY UPDATE",
+            (name, op),
         ).fetchone()
         require(w and c and w["state"] == "failed" and not w["evidence"])
         spec = w["spec"]
@@ -244,7 +244,7 @@ def reconcile_conclusions(db):
                         AND (s.state NOT IN ('finished','failed') OR s.updated>=w.updated))
         AND NOT EXISTS (SELECT FROM arc_review WHERE operation=w.operation)
         AND NOT EXISTS (SELECT FROM arc_workspace WHERE operation=w.operation AND role<>'mastermind')
-        FOR UPDATE OF w,c""").fetchall()
+        FOR NO KEY UPDATE OF c,w""").fetchall()
     for w in candidates:
         name, op = w["campaign"], str(w["operation"])
         c = db.execute("SELECT * FROM arc_campaign WHERE name=%s", (name,)).fetchone()

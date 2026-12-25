@@ -33,6 +33,32 @@ def migrate(db):
         reconcile_conclusions(db)
 
 
+def lock_owner(db, operation):
+    """Serialize a campaign transition before taking any of its work locks."""
+    return db.execute(
+        """SELECT c.* FROM arc_campaign c JOIN arc_work w ON c.name=w.campaign
+           WHERE w.operation=%s FOR NO KEY UPDATE OF c""",
+        (operation,),
+    ).fetchone()
+
+
+def retry_conflicts(operation):
+    """Replay only aborted, database-only units. Never retry ambiguous commits."""
+    import time
+
+    for attempt in range(4):
+        try:
+            return operation()
+        except (
+            psycopg.errors.DeadlockDetected,
+            psycopg.errors.SerializationFailure,
+            psycopg.errors.LockNotAvailable,
+        ):
+            if attempt == 3:
+                raise
+            time.sleep(0.025 * 2**attempt)
+
+
 def digest(data):
     return hashlib.sha256(data).hexdigest()
 
