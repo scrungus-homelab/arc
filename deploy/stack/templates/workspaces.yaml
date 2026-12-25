@@ -364,7 +364,7 @@ spec:
         variables.c.volumeMounts.all(m,m.mountPath=='/'+m.name && (m.name!='input' || m.readOnly)) &&
         variables.p.volumes.exists(v,v.name=='input') && variables.p.volumes.exists(v,v.name=='output') &&
         variables.p.volumes.all(v,
-          (v.name in ['tmp','work'] && has(v.emptyDir) && (variables.agent ? v.emptyDir.sizeLimit=='16Mi' :
+          (v.name in ['tmp','work'] && has(v.emptyDir) && (variables.agent ? v.emptyDir.sizeLimit==(v.name=='tmp' ? '256Mi' : '16Mi') :
             (quantity(v.emptyDir.sizeLimit).compareTo(quantity('16Mi'))>=0 &&
              quantity(v.emptyDir.sizeLimit).compareTo(quantity('8Gi'))<=0))) ||
           (variables.agent && v.name=='profile' && v.persistentVolumeClaim.claimName=='subscription-profile') ||

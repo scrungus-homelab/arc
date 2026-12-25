@@ -56,6 +56,31 @@ class RepositoryChanges(unittest.TestCase):
             root, str(self.remote), dict(PATH=os.environ["PATH"], HOME=root)
         )
 
+    def test_development_context_is_pinned_and_not_editable(self):
+        from arc_lab.controller import repository_tools, live
+
+        for name, content in {"Cargo.toml": "[workspace]", "Cargo.lock": "version = 4",
+                              "src/code.rs": "fn main() {}", "protected.rs": "hidden",
+                              "test.txt": "api_key=hidden"}.items():
+            (self.remote / name).write_text(content)
+        self.git("add", ".")
+        self.git("-c", "user.name=T", "-c", "user.email=t@localhost", "commit", "-qm", "source")
+        pin = self.git("rev-parse", "HEAD")
+        self.git("branch", "-f", "arc/research", pin)
+        snap = self.repo.snapshot(pin, ["lookup.txt"])
+        context = repository_tools.development_files(self.repo, snap)
+        self.assertEqual(set(context), {"Cargo.toml","Cargo.lock","src/code.rs","src/scan.txt"})
+        spec = dict(snapshot=dict(snap, development=context), operation="sample", context={},
+                    live=dict(paths=["lookup.txt"], objective="test", model="demo",
+                              reserve=10, effort="low"))
+        for role in ("worker", "mastermind"):
+            packet = live.packet(spec, role)["packet"]
+            self.assertIn("Cargo.toml", packet["snapshot"]["files"])
+            self.assertEqual(packet["paths"], ["lookup.txt"])
+        self.assertEqual(set(snap["files"]), {"lookup.txt"})
+        with self.assertRaises(ValueError):
+            validate_changes(snap["files"], {"src/code.rs": "edit"}, ["lookup.txt"])
+
     def test_automatic_large_project(self):
         from contextlib import nullcontext
         from unittest.mock import Mock, patch

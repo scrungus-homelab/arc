@@ -382,3 +382,18 @@ investigation IDs and a `reason`. The controller checks the assignment's
 allowlist and affected work. Only one early request per investigation is
 eligible, even across fresh request IDs. Inspect the returned `attention`
 field for the disposition. A request never interrupts another agent.
+
+### Agent build context
+
+ARC stages up to 96 additional eligible files (2 MiB total) from the pinned
+Git tree. Root build manifests come first, then module manifests, nearby
+sources and tests. The controller excludes protected paths, links, binaries
+and detected credentials. Use the repository tools for other eligible files.
+The extra files provide local context only. The original task grant still
+controls the patch and the grader receives its own reviewed inputs.
+
+The Linux subscription image includes Rust and Cargo 1.94.1. Run
+`cargo test --offline` for self-contained crates. Cargo builds under
+`/tmp/arc/target` in the Job's 256 MiB temporary volume. Registry packages
+are unavailable unless included in the environment. Every research turn
+checks the tool binaries inside the sandbox before contacting the provider.

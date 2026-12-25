@@ -69,6 +69,11 @@ ENV = dict(
     CODEX_HOME=str(PROFILE),
     PATH="/usr/local/bin:/usr/bin:/bin",
     PYTHONDONTWRITEBYTECODE="1",
+    CARGO_HOME="/tmp/arc/cargo",
+    CARGO_TARGET_DIR="/tmp/arc/target",
+    CARGO_NET_OFFLINE="true",
+    CARGO_PROFILE_TEST_DEBUG="0",
+    CARGO_INCREMENTAL="0",
 )
 
 
@@ -94,6 +99,9 @@ test ! -x /profile/turns
 test ! -w /dev/termination-log
 test -w /work
 test -w /tmp/arc
+rustc --version >/dev/null
+cargo --version >/dev/null
+rustdoc --version >/dev/null
 python3 -c 'import socket
 try: socket.socket(socket.AF_INET, socket.SOCK_STREAM)
 except OSError: pass

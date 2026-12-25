@@ -16,7 +16,7 @@ EXCLUDE = re.compile(
     re.I,
 )
 TEXT = re.compile(
-    r".+\.(md|rst|txt|py|go|rs|ts|tsx|js|jsx|java|c|h|cpp|cc|cu|sh|svelte|sql|toml|yaml|yml|json|r|jl|scala|css|html|swift|kt|rb|tex)$|(?:.*/)?(?:README|LICENSE|Makefile|Dockerfile)",
+    r".+\.(md|rst|txt|py|go|rs|ts|tsx|js|jsx|java|c|h|cpp|cc|cu|sh|svelte|sql|toml|yaml|yml|json|r|jl|scala|css|html|swift|kt|rb|tex)$|(?:.*/)?(?:README|LICENSE|Makefile|Dockerfile|Cargo\.lock|go\.mod|go\.sum)",
     re.I,
 )
 SENSITIVE = re.compile(
@@ -296,3 +296,42 @@ def research_read(turn, name, args):
         {p: v for p, v in files.items() if eligible(p)},
         snap.get("commits", []),
     ).query(name, args)
+
+
+def development_files(repo, snap):
+    """Select bounded read context from the same Git tree, outside the edit grant."""
+    base = snap["base"]
+    if base == repository.EMPTY_BASE:
+        return {}
+    blobs = inventory(repo, base)
+    parents = {p.rpartition("/")[0] for p in snap["files"]}
+    manifests = {"Cargo.toml", "Cargo.lock", "go.mod", "go.sum", "pyproject.toml",
+                 "requirements.txt", "package.json", "tsconfig.json", "Makefile"}
+    selected = []
+    for path in blobs.keys() - snap["files"].keys():
+        try:
+            repository._path(path)
+        except ValueError:
+            continue
+        parent, _, name = path.rpartition("/")
+        rank = (0 if path in manifests else 1 if name in manifests else
+                2 if parent in parents else 3 if path.startswith(("src/", "lib/")) else
+                4 if path.startswith(("tests/", "test/")) else 5)
+        selected.append((rank, path.count("/"), path))
+    paths = [p for _, _, p in sorted(selected)[:96]]
+    if repo.partial:
+        fetch_blobs(repo, [blobs[p] for p in paths])
+    remaining = 2 << 20
+    context = {}
+    for path in paths:
+        oid = blobs[path]
+        if int(repo.git("cat-file", "-s", oid)) > min(MAX_TEXT, remaining):
+            continue
+        try:
+            content = repo.git("cat-file", "blob", oid).decode()
+        except UnicodeError:
+            continue
+        if safe(content):
+            context[path] = content
+            remaining -= len(content.encode())
+    return context

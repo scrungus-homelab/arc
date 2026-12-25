@@ -68,7 +68,7 @@ def template(image, request, workspace=None):
         ),
         containers=[c],
         volumes=[
-            dict(name=n, emptyDir=dict(sizeLimit="16Mi" if agent else "8Gi"))
+            dict(name=n, emptyDir=dict(sizeLimit=("256Mi" if workspace and n == "tmp" else "16Mi") if agent else "8Gi"))
             for n in ("tmp", "work")
         ],
     )
