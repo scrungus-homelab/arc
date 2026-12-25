@@ -1,16 +1,12 @@
 # 0003 — Concurrent autonomous research
 
-**Status** Proposed · **Date** 2026-12-22 · **Baseline** [ARC at a320ac0](https://github.com/scrungus/arc/tree/a320ac0fa4ee1989d8cbbd1bcd3fd0b96f7efe4d)
+**Status** Accepted · **Proposed** 2026-12-22 · **Decision recorded** 2026-12-25 · **Original baseline** [a320ac0](https://github.com/scrungus-homelab/arc/tree/a320ac0fa4ee1989d8cbbd1bcd3fd0b96f7efe4d) · **Reviewed against** [afea6e8](https://github.com/scrungus-homelab/arc/tree/afea6e86be76fa9b033acdc3d100f157f136d362)
 
-**Decision requested** Agree on one authoritative mastermind per campaign, independently scheduled investigations and evaluations, and bounded inference capacity shared across campaigns. Start with a synthetic demonstration of two workers in one campaign.
+## Decision and scope
 
-## Executive summary
+Adopt one scheduler for every campaign. The mastermind decides which investigations are worth pursuing, how they differ, their priorities and dependencies, and when to request workers or an analist review. The controller deterministically claims ready work, enforces permissions and capacity, reserves the campaign budget and reconciles results. Each campaign has one logical mastermind, at most one active analist and as many independent workers as can usefully run within those limits.
 
-A campaign should be able to investigate several hypotheses at once. When one worker discovers something important, the mastermind should be able to change direction while the other workers continue. A slow experiment should delay only the work that depends on it.
-
-Keep ARC's existing controller, PostgreSQL, research graph and Kubernetes Jobs. Split the current sequence of mastermind, worker and grade into independently schedulable activities. The campaign owns its strategy, context, queue and budget. The controller decides when capacity is available. It never combines different campaigns into one model conversation.
-
-The principal risks are spending an allowance twice, losing evidence after a crash and publishing a result against a base that has changed. Reserve resources before launch, keep an independent record of every turn and retain one publication writer per repository. Keep serial execution as the default until the concurrent path has been demonstrated safely.
+The first milestone is two workers making independent progress **in one campaign**. When one reports, the mastermind can reconsider the plan before the other finishes. Keep evidence, costs and workspaces separate. Preserve one publication writer per repository. This records the design agreement for 0003. Implementation and production verification remain ahead.
 
 ## What should become possible?
 
@@ -26,15 +22,19 @@ Consider a campaign improving a lookup algorithm. Its director queues two indepe
 
 The director did not wait for A, and B did not need a code change to influence C. This is the behaviour to demonstrate. Running two unrelated Codex processes alone would leave the research question unanswered.
 
-## Why the current loop serialises work
+## What already exists and what changes
 
-At the baseline revision there are three independent constraints.
+These are properties of the reviewed main branch. Available capacity on a deployment still depends on its configuration and runtime checks.
 
-- [Controller admission](https://github.com/scrungus/arc/blob/a320ac0/arc_lab/controller/control.py#L304-L352) and the [planning index](https://github.com/scrungus/arc/blob/a320ac0/arc_lab/controller/schema.sql#L76-L110) allow one active planning operation per campaign. An eligible submitted evaluator can release that lane.
-- [Live execution](https://github.com/scrungus/arc/blob/a320ac0/arc_lab/controller/live.py#L458-L603) normally runs the mastermind, one worker and an optional grade under one operation. The global subscription slot also prevents inference in another campaign.
-- [The launcher](https://github.com/scrungus/arc/blob/a320ac0/arc_lab/controller/session.py#L562-L625) holds a profile-wide lock during execution and records one shared pending intent. [Renewal](https://github.com/scrungus/arc/blob/a320ac0/arc_lab/controller/renew.py#L52-L66) coordinates with that lock. Mounting the same credentials into more pods leaves these constraints in place.
+| Existing capability | Work for 0003 |
+| --- | --- |
+| [Mounted slot admission](https://github.com/scrungus-homelab/arc/blob/afea6e8/arc_lab/controller/capacity.py), independent turn journals, a single credential owner and a [two-campaign test](https://github.com/scrungus-homelab/arc/blob/afea6e8/tests/test_mounted.py) | Reuse those capabilities for overlapping activities in the same campaign. Keep conversational sessions and accounting separate. |
+| The [planning index](https://github.com/scrungus-homelab/arc/blob/afea6e8/arc_lab/controller/schema.sql) still allows only one active non-evaluating operation per campaign. [Live execution](https://github.com/scrungus-homelab/arc/blob/afea6e8/arc_lab/controller/live.py) normally pairs a mastermind and a worker. Some submitted grades can already overlap planning. | Give planning and each investigation independent operation identities, eligibility and settlement. Retain the existing evaluator and release slots independently of compute. |
+| [0004](archive/0004-agent-directed-context.md) provides MCP tools, investigation priorities, revision checks, follow-ups and artifact references. The [graph](https://github.com/scrungus-homelab/arc/blob/afea6e8/arc_lab/controller/graph.py) already fingerprints investigations, selects eligible work under lock, checks dependencies and tracks a wake cursor. | Make simultaneous claims, priority changes and wake-ups safe. Give the mastermind a consistent view of outstanding work and detect avoidable overlap before dispatch. |
+| [0001](archive/0001-adaptive-evaluators.md) defines independent analist reviews, evaluator qualification and the protected primary acceptance gate. [0002](archive/0002-campaign-knowledge.md) supplies PostgreSQL claims, challenges, imported leads and a settled observation timeline. | Schedule reviews alongside research, use shared evidence to avoid repeats and preserve the existing voting, validation and publication rules. |
+| [Campaign control](https://github.com/scrungus-homelab/arc/blob/afea6e8/arc_lab/controller/control.py) uses budgets, and the fleet view reports active reservations. Launch checks still account for paired turns. | Reserve and settle each activity atomically against one campaign balance. Add a campaign concurrency limit to creation, configuration and the dashboard. |
 
-Raising controller capacity alone cannot change the sequence. Removing the locks alone would discard recovery guarantees. No new broker, authentication service or long-running agent process is proposed.
+There is no new inference service, credential store or AI decision in the controller. No dependency on [deterministic replay](0011-deterministic-replay.md).
 
 ## Scheduling model
 
@@ -45,7 +45,7 @@ Raising controller capacity alone cannot change the sequence. Removing the locks
 | Investigation | Own a claim, scoped context, immutable starting revision, private workspace, execution record and outcome. |
 | Repository | Serialise changes to the accepted research branch under the existing lease. |
 
-A mastermind remains a logical role reconstructed from its own campaign state on each turn. Several campaigns may have active masterminds at the same time. Within a campaign, at most one mastermind turn may reserve or commit a planning decision at a time. No model receives another campaign's context, observations or vault merely because the two share capacity.
+A mastermind remains a logical role reconstructed from its own campaign state on each turn. Several campaigns may have active masterminds at the same time. Within a campaign, at most one mastermind turn may reserve or commit a planning decision at a time. No model receives another campaign's context, observations or claims merely because the two share capacity.
 
 ### Three activities, one reconciliation loop
 
@@ -53,27 +53,45 @@ A mastermind remains a logical role reconstructed from its own campaign state on
 2. **Claim ready work whenever capacity is free.** Workers consume eligible investigations from the persistent frontier. A queued item does not require another director call to launch. Respect explicit dependencies, priority and queue age. Give each worker the evidence relevant to its question, a fresh mounted workspace and a fixed base. Replication requires a distinct, intentional investigation.
 3. **Grade candidates independently.** A report-only investigation completes with evidence. A candidate queues its own review against its original base. Release the inference slot after the worker's usage is settled. The grade can wait for CPU or GPU capacity without occupying that slot. Preserve approved overlap restrictions, isolation, GRM admission and the measurement-only status of seed batches.
 
-Use existing [graph selection and wake-up logic](https://github.com/scrungus/arc/blob/a320ac0/arc_lab/controller/graph.py#L658-L691) as the starting point. Coalesce events received while a director is busy into one subsequent wake. Advance only through events represented in the reserved snapshot. Check expected frontier revisions before applying a decision so a late response cannot overwrite an operator pause or redirect an already claimed worker.
+### When to wake the mastermind
 
-Start with settled reports, evaluations and operator guidance. When [0002](archive/0002-campaign-knowledge.md) is available, selected observations can also wake the director. Suppress duplicate or noisy events. New guidance goes into a follow-up or an explicit cancellation request. Never silently change the task underneath an active experiment. Neither Obsidian nor deterministic replay is a dependency.
+Wake on settled reports, evaluation outcomes, new knowledge challenges, significant findings or operator guidance. Use the existing graph cursor. Reserve a snapshot of what the mastermind actually receives. Events arriving during that turn cause one subsequent wake, including across restart. Recheck the campaign approval and frontier revisions before committing changes. A pause always wins.
+
+By default share settled observations. A worker can explicitly flag a material early finding through MCP with a short explanation, investigation ID and permitted evidence references. Persist the signal immediately, deduplicate retries and coalesce repeated notifications. An early signal is provisional. Preserve its provenance if the worker fails or later corrects it. Never expose live transcripts or treat an early signal as a settled result, validated claim or grade. Ordinary tool calls and imported leads alone do not request paid planning.
+
+Agents communicate through the exploration graph, knowledge graph and MCP. Keep one active planning turn and one active analist turn per campaign. Preserve independent analist judgement and existing methodology limits. Use the same approved primary evaluator for acceptance.
+
+### Avoid duplicate work before it starts
+
+1. **Plan distinct assignments.** Show the mastermind queued, claimed, running, awaiting-grade and recently completed investigations with their questions, owners, bases, evidence, expected outputs and intended change areas. Include relevant 0002 results and outstanding challenges. Before creating work, search for an existing answer, implementation or reusable artifact. The mastermind explains what new information each parallel assignment should produce.
+2. **Reuse before repeating.** Attach existing measurements or artifacts, add a follow-up or reprioritise queued work. If B needs A's result, link it with `depends_on`. When A settles, recheck whether B is still needed. Use an explicit `replicates` link and rationale for independent confirmation. Preserve the original and replication as separate evidence.
+3. **Check overlap deterministically.** Retain request idempotency and the existing campaign fingerprint for normalised title, body and metadata. Show potential matches based on shared targets, hypotheses, input artifacts or intended edit areas. A shared file alone is weak evidence of duplication. The mastermind judges differently worded tasks and decides whether to combine, sequence or run them separately. The controller performs no semantic inference.
+4. **Claim once.** In the dispatch transaction recheck revision, dependencies, active ownership, pause state, budget and capacity. Only one live owner may claim an investigation. If relevant work has overtaken a queued task, surface that change to the mastermind before launching conflicting work. Never silently redirect a running worker. Withdraw redundant queued tasks or request cooperative cancellation.
+5. **Share discoveries early.** If two independent lines converge, flag the finding, share the artifact and narrow or withdraw remaining work. Keep the work and costs already incurred visible.
+
+For example, A changes the index representation and B removes redundant input sorting. Both start at revision R and may pass independently. Once A publishes, B's grade still describes R plus B. It says nothing about how A and B interact. Reuse B's patch on the new tip, resolve any conflicts and run the primary evaluator again. The mastermind need not commission a second investigation just to recreate B's patch. If the two investigations were expected to change the same invariant, sequence them at planning time.
 
 ### Investigation tools under concurrent scheduling
 
-[0004](archive/0004-agent-directed-context.md) provides MCP access to the existing frontier. Keep the same tool names when scheduling becomes concurrent. This proposal owns the following additional behaviour.
+Keep the existing [MCP contracts](https://github.com/scrungus-homelab/arc/blob/afea6e8/arc_lab/controller/mcp/registry.py) and role permissions.
 
-| Proposed call | Concurrent behaviour |
+| Tool | Concurrent behaviour |
 | --- | --- |
-| `investigations.list(status?, cursor?)` | Both roles see authorised work with investigation ID, state, dependencies, priority and revision. Distinguish running workers from pending grades. Bind pagination to a frontier snapshot or return a refresh request if it expires. |
-| `investigations.create(question, reason, request_id, priority?, depends_on?, replicates?, artifact_ids?)` | A director queues eligible work with optional [output references](archive/0004-agent-directed-context.md#what-enters-the-model-context) bound to that investigation. Preserve them across reprioritisation and recheck them at dispatch. A worker proposes a linked follow-up for review. Recheck campaign state and dependencies at commit. Return the ID and disposition. Only the scheduler may reserve capacity and claim work. |
-| `investigations.reprioritise(id, priority, expected_revision, request_id)` | Director only. Compare revision and queued state atomically with the update. A competing claim, pause or operator edit prevents the stale change. Return a conflict and require a fresh read. |
+| `investigations.list` | Include owner, dependencies, priority, revision, base and intended scope. Distinguish pending evaluation from an active worker. Use consistent pagination or ask for a refresh. |
+| `investigations.create` | Preserve title, body, reason, priority, lineage, combination, replication, links and artifact IDs. Add optional structured change targets for overlap checks. Report the existing ID for duplicates. Workers propose linked follow-ups. Only the mastermind schedules agent-proposed work and only the controller claims it. Preserve operator controls. |
+| `investigations.reprioritise` and `investigations.exhaust` | Check queued state and expected revision atomically. Reject a stale edit or a worker priority write. Return the recorded result on an identical retry. |
 
-Bind writes to the turn and deduplicate by operation and request ID before retrying. A retry after dispatch returns the recorded outcome without creating more work. Reject a different payload under the same key. Coalesce director wake-ups for committed changes. Never redirect an active worker through a priority change.
+Bind writes to the originating turn and request ID. Reject a different payload under the same key. Preserve artifact bindings across priority changes and recheck them at dispatch.
 
-### Keep admission simple
+### Campaign settings and admission
 
-Use a global inference limit, a per-campaign worker limit and existing compute limits. A director consumes an inference slot too. Initially test two slots and two workers per campaign. When all slots are busy, a pending director can use the next available slot without interrupting healthy workers. Rotate between eligible campaigns before granting more work to a busy one. Use bounded priority for director wake-ups so a stream of findings cannot starve workers.
+Expose **Maximum concurrent research turns** in both **New campaign** and **Campaign settings**. Explain that each active mastermind, analist or worker uses one slot. Evaluator Jobs use separate compute capacity. Campaign chat follows its own capacity and accounting rules.
 
-With one slot and one worker, provide a serial comparison mode. Existing campaigns stay on their original scheduling contract until explicitly enabled. Preserve the current meaning of approved turn limits there. In the concurrent mode, require explicit limits for director turns and investigations, including report-only work. Never reinterpret an approved number of sequential iterations as that many workers per direction.
+- Default to **Auto** for new and existing campaigns. Auto permits all supported profile slots subject to ready work, budget and fair sharing. Allow an explicit integer from one through the supported maximum, initially two. One serialises inference through the same scheduler. There is no separate concurrency enablement flag per campaign.
+- Persist the selection in campaign configuration. Use normal revision, pause, policy and approval checks. Validate values server-side. Show configured limit, effective limit, occupied slots and the reason any ready work is waiting. If the profile becomes constrained, preserve the selection and drain existing turns safely.
+- Enforce both campaign and shared profile limits. A campaign setting cannot provision capacity. Two campaigns set to two still share two slots on a two-slot profile. A one-slot profile stays safe. Read supported limits from capability data so future runtime expansion does not require a new scheduling mode.
+- Give ready campaigns a turn in round-robin order before granting additional work to a busy one. Within a campaign prefer a pending mastermind wake on the next free slot, then service waiting eligible workers or analist reviews before another planning wake can starve them. Never reserve an idle slot permanently for a role.
+- Allocate workers dynamically from ready independent work. Two workers may occupy both slots. If the mastermind or analist is running on a two-slot campaign, at most one other research turn can run. Enforce all existing resource, credential, evaluation and isolation limits.
 
 ## State, cost and recovery
 
@@ -86,18 +104,17 @@ In one fenced database transaction, recheck approval and capacity, claim the eli
 ### Independent receipts and shared authentication
 
 - Use an operation and role for the logical inference identity, with an attempt and manifest for each delivery. Scope pending markers and execution locks to that identity. Keep a durable receipt before releasing a reservation. Reconcile the original Job UID and receipt after interruption. Never retry an ambiguous provider call merely because a slot timed out.
-- Keep the existing protected subscription profile outside worker-accessible tools. Isolate writable session state per execution. Test the pinned CLI and storage under concurrent use before choosing the simplest supported credential arrangement. Sharing a mount does not prove safe refresh behaviour.
-- Coordinate credential mutation at profile scope. For the initial implementation, stop new admissions and drain active users before explicit renewal. Also test simultaneous implicit refresh and expiry during execution. If credential consistency cannot be demonstrated, keep that profile serial. Do not copy credentials into worker workspaces or fall back to paid API inference.
+- Reuse the [credential owner](https://github.com/scrungus-homelab/arc/blob/afea6e8/arc_lab/controller/codex_server.py), existing isolated session journals and renewal fencing. Never copy credentials into agent workspaces. Verify simultaneous expiry, crash recovery and rollback on the supported runtime. If capacity or charge identity is uncertain, block further admission under existing safety rules and let already active siblings reconcile.
 
 ### Reserve before spending
 
-For each campaign, available tokens equal the smaller of its approved budget and ceiling, less settled usage and outstanding reservations. Check and reserve atomically across both director and worker turns. With 1,000 tokens left and two simultaneous requests for 600, only one may start. Record actual usage once, including known failed-turn usage. Reservations cannot enforce an exact mid-turn token cap. On overrun, charge the real amount, stop new admissions as needed and reconcile outstanding work.
+Use one campaign budget without fixed role percentages. Reserve the next eligible activity individually, including planning and report-only work. Do not require a second turn merely to settle or publish an existing result. For each campaign, available tokens equal the smaller of its approved budget and ceiling, less settled usage and outstanding reservations. Check and reserve atomically across both director and worker turns. With 1,000 tokens left and two simultaneous requests for 600, only one may start. Record actual usage once, including known failed-turn usage. Reservations cannot enforce an exact mid-turn token cap. On overrun, charge the real amount, stop new admissions as needed and reconcile outstanding work.
 
 Keep uncertain charges reserved and honour existing campaign blockers. Another campaign may continue only when its capacity and the shared profile are known safe. Show active roles, claimed investigations, waiting grades, spend, reservations and blockers separately. A single campaign activity label cannot describe concurrent work.
 
 ### Publish, pause and conclude
 
-- **Two candidates pass from the same base.** The first eligible publication advances the tip under lease. Keep the other's result as evidence for the old base. Require explicit integration and fresh grading against the new tip before publication. Never transfer a verdict to a changed candidate.
+- **Two candidates pass from the same base.** The first eligible publication advances the tip under lease. Keep the other's result as evidence for the old base. Require explicit integration and fresh grading against the new tip before publication, even for a clean Git merge. Do not automatically commit the first passing result if another acceptance condition is unmet. Never transfer a verdict to a changed candidate.
 - **An investigation becomes redundant.** Withdraw queued work immediately. For an active Job, record cancellation intent, respect the supported stop or drain path and account for partial work. Cancellation alone cannot release a reservation or certify a result.
 - **The queue is temporarily empty.** Outstanding workers, grades or unprocessed events may produce new work. Do not infer completion from an empty frontier. An explicit conclusion stops new claims and drains accepted work under existing policy. Preserve late findings and surface unresolved dependencies.
 - **An operator pauses or stops the campaign.** Fence new dispatch and publication under existing approval rules. Collect receipts and reconcile any already-started publication. A stale director result cannot reopen the campaign. Resume requires the normal policy checks.
@@ -106,14 +123,18 @@ Keep uncertain charges reserved and honour existing campaign blockers. Another c
 
 ### First PR — prove concurrent research offline
 
-Use disposable PostgreSQL, a temporary Git repository and a deterministic fake runtime with explicit completion signals. Extend [controller](../tests/test_controller.py), [exploration](../tests/test_exploration.py) and [live controller](../tests/test_live_controller.py) tests. Exercise the actual reservation and reconciliation code. Keep production subscription locking intact.
+Use disposable PostgreSQL, a temporary Git repository and a deterministic fake runtime with explicit completion signals. Extend [controller](../tests/test_controller.py), [exploration](../tests/test_exploration.py) and [live controller](../tests/test_live_controller.py) tests. Exercise the actual reservation and reconciliation code. Exercise the existing slot and journal protocol without real provider calls.
 
+- [ ] Create and edit campaigns with Auto, one and two slots. Enforce the shared cap, reject invalid settings, test a capacity reduction and confirm that one slot uses the same scheduler.
+- [ ] Submit identical work concurrently, two differently worded tasks with overlapping targets, separate changes to one file and a deliberate replication. Verify a single owner per investigation, deterministic overlap hints and distinct evidence for authorised replications.
+- [ ] Occupy one slot with the analist. Verify a second analist cannot start, worker progress remains possible and the mastermind cannot cast the analist's vote.
+- [ ] Flag an early finding twice, then fail its worker. Verify one wake, visible provisional status and no validation or grade.
 - [ ] Race an MCP priority update against a worker claim. Verify a single serial order, no active reassignment and rejection of worker priority writes. Retry a lost create acknowledgement after dispatch and verify one investigation and one reservation.
 - [ ] One director queues A and B. Both reach running state with distinct workspaces before either is released. Two competing claims for B produce one owner.
 - [ ] Hold A open. Complete B with a report only. The director sees B's evidence and A's active claim, and C starts before A finishes. Verify no grade for B.
 - [ ] Deliver two more events during planning. Observe one subsequent director wake with both events, including across a controller restart. A concurrent operator pause wins over stale planning output.
 - [ ] Race reservations against the last allowance. Replay a receipt and verify one charge. Run two campaigns with distinctive synthetic evidence and confirm no cross-campaign context or indefinite starvation.
-- [ ] Finish two passing candidates out of order. Verify one tip update, retained stale evidence and no automatic publication of the second candidate. Repeat in serial mode as a regression control.
+- [ ] Finish two passing candidates out of order. Verify one tip update, retained stale evidence and no automatic publication of the second candidate. Integrate the retained patch and verify fresh grading without repeating the investigation. Repeat with a one-slot cap as a regression control.
 
 ### Subsequent gates
 
@@ -123,15 +144,14 @@ Use disposable PostgreSQL, a temporary Git repository and a deterministic fake r
 
 ### Migration and rollback
 
-Add activity identities and reservation records before changing uniqueness constraints. Rehearse migration twice on a disposable copy. Keep existing operation IDs, receipts and old journal entries readable. Drain legacy work and resolve any global pending marker before switching a profile. The legacy launcher must never run alongside the new journal protocol for the same profile.
+Add activity identities and reservation records before changing uniqueness constraints. Rehearse migration twice on a disposable copy. Keep existing operation IDs, receipts and old journal entries readable. Resolve absent settings to Auto. Preserve existing budget ceilings, explicit policy limits and approvals. Never restart a paused campaign or bypass reapproval for a changed policy. Drain legacy work and resolve any global pending marker before switching a profile. The legacy launcher must never run alongside the new journal protocol for the same profile.
 
 To roll back, stop admissions, drain and reconcile every outstanding attempt, verify ledger totals and Git tips, then return to one slot. Changing a limit does not cancel existing work. Restore old code or indexes only after verifying compatibility with retained records. Keep the [release checks](../docs/controller-validation.md) separate from permission to start a product campaign.
 
-## Open decisions
+## Decision record
 
-- Which supported credential layout passes the concurrency and renewal rehearsal on the deployed storage?
-- How should the director's share of a campaign allowance be bounded without leaving ready investigations stranded?
-- When is interrupting a running worker worth the risk of losing partial work? Start with cooperative draining.
-- Which observations justify waking the director before a worker finishes, and how should those wake-ups be limited?
+On 2026-12-25 the operator agreed to the scheduling model, shared budget, independent roles, evidence-driven wake-ups, cooperative cancellation, fair scheduling and integration rules. Campaign concurrency must be configurable during creation and later in settings. Prevent avoidable duplication during planning and preserve independent results when concurrent candidates share a base.
+
+Implementation should measure duplicate work, starvation and stale results during the synthetic rehearsal. Record any proposed change to the agreed scheduling rules before rollout.
 
 This proposal authorises no deployment, provider spend, campaign start or change to an existing approval.
