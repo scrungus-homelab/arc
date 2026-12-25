@@ -70,6 +70,41 @@ class Controller(unittest.TestCase):
         self.change("create", name, turns=2)
         self.change("approve", name, revision=1)
 
+    def test_personal_queue(self):
+        from unittest.mock import patch
+        from arc_lab.controller import evolution, server
+        import hashlib
+        project = dict(repository="Owner/test",owner="1",installation="2",id="3",head="")
+        def change(action,name,revision):
+            return self.control.change(self.db,dict(action=action,name=name,repository="Owner/test",
+                objective="test",model="subscription-default",budget=50000,
+                checks=[dict(path="a", test="equals",value="ok")],revision=revision,
+                request=str(uuid.uuid4()),mode="subscription",github_id="3"),"test",
+                project=project if action=="create" else None)
+        image="registry.lab/arc/{}@sha256:"+"b"*64
+        with patch.dict(os.environ,ARC_PERSONAL_DISPATCH="1",ARC_DEVICE_LOGIN="1",ARC_GIT_STACK="u"+"a"*19,
+                ARC_GIT_CA="ca",ARC_UPSTREAM="x"*32,ARC_GIT_PROJECTS="{}",ARC_REPOSITORIES="{}",
+                ARC_CHECKS_IMAGE=image.format("evaluator"),ARC_WORKSPACE_TRANSPORT="mounted-v1",
+                ARC_POLICY_SHA=hashlib.sha256(b"{}").hexdigest(),
+                ARC_SUBSCRIPTION_IMAGE=image.format("subscription"), ARC_CAMPAIGNS="{}"),patch(
+                "arc_lab.controller.resources.check_quota"):
+            self.assertTrue(server.personal_dispatch())
+            for name in ("alpha","beta"):
+                change("create",name,0)
+                change("configure",name,1)
+                started = change("approve",name,2)
+            self.assertEqual(started["activity"],"queued")
+            self.jobs.live=True
+            self.leader.promote()
+            self.assertEqual(self.control.campaigns(self.db)[1]["activity"],"queued")
+            change("pause","alpha",3)
+            self.leader.reserve()
+            row=self.db.execute("SELECT * FROM arc_campaign WHERE name='beta'").fetchone()
+            self.assertEqual(row["desired"],"running")
+            spec=self.db.execute("SELECT spec FROM arc_work WHERE campaign='beta'").fetchone()["spec"]
+            self.assertEqual(spec["turn_reserve"],25000)
+            self.assertTrue(evolution.current(row,spec))
+
     def test_verified_github_create(self):
         project = dict(repository="Owner/test",owner="1",installation="2",id="3",head="a"*40)
         data = dict(action="create", name="test", repository=project["repository"],

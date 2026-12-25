@@ -1,6 +1,15 @@
 {{/* Only the trusted fleet chart supplies grants. The generator supplies an ID. */}}
 {{- define "arc.enrollment" -}}
 {{- $stack := .Values.personalID -}}
+{{- if and .Values.checksImage (not (hasKey .Values.enrollments $stack)) -}}
+  {{- if or (not (regexMatch "^u[0-9a-f]{19}$" $stack)) (not (regexMatch "^registry[.]lab/arc/evaluator@sha256:[a-f0-9]{64}$" .Values.checksImage)) (not .Values.workspaceTransferImage) .Values.workspaceProbeImage .Values.qualificationImage .Values.campaigns .Values.repositories .Values.gitProjects -}}
+    {{- fail "portable checks require an isolated personal stack" -}}
+  {{- end -}}
+  {{- $_ := set $.Values "portable" true -}}
+  {{- $_ := set $.Values "personalDispatch" true -}}
+  {{- $_ := set $.Values "automaticPolicy" true -}}
+  {{- $_ := set $.Values "privatePolicyDigest" (sha256sum "{}") -}}
+{{- end -}}
 {{- $seen := dict -}}
 {{- $ids := dict -}}
 {{- range $repo := .Values.reservedRepositories -}}

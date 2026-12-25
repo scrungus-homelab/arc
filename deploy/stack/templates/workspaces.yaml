@@ -19,6 +19,9 @@
 {{- fail "pin the transfer image digest" }}
 {{- end }}
 {{- $evaluators := list }}
+{{- if .Values.portable }}
+{{- $evaluators = append $evaluators .Values.checksImage }}
+{{- end }}
 {{- if .Values.qualificationImage }}
 {{- if or .Values.campaigns (not (regexMatch (printf "^%s/arc/evaluator@sha256:[0-9a-f]{64}$" (regexQuoteMeta $.Values.registry)) .Values.qualificationImage)) }}
 {{- fail "qualification is restricted to a digest-pinned evaluator with no active campaign policies" }}
@@ -426,7 +429,7 @@ spec:
 {{- end }}
 {{- end }}
 
-{{- if and .Values.workspaceTransferImage .Values.campaigns }}
+{{- if and .Values.workspaceTransferImage (or .Values.campaigns .Values.portable) }}
 ---
 apiVersion: v1
 kind: Service

@@ -4,7 +4,7 @@ import json
 import os
 import re
 
-from . import resources
+from . import checks, resources
 from .repository import EMPTY_BASE, _scope
 
 
@@ -17,6 +17,15 @@ def automatic(row):
         return False
     grant = installed(row["name"])
     return grant is None or grant.get("automatic") is True
+
+
+def portable(row):
+    return bool(os.getenv("ARC_CHECKS_IMAGE") and automatic(row) and installed(row["name"]) is None)
+
+
+def minimum(policy):
+    # Subscription usage arrives after a turn. Keep room for both roles.
+    return 32000 if policy.get("portable") else 2 * policy["reserve"]
 
 
 def generate(row):
@@ -48,7 +57,14 @@ def generate(row):
         evaluator = grant["evaluator"]
         paths = grant["paths"]
         _scope(paths)
+    extra = {}
+    if portable(row):
+        extra["portable"] = True
+        if cfg.get("checks"):
+            extra["criteria"] = {"checks": checks.validate(cfg["checks"])}
+            evaluator = os.environ["ARC_CHECKS_IMAGE"]
     return dict(
+        **extra,
         automatic=True,
         repository=repo,
         repository_id=project["id"],

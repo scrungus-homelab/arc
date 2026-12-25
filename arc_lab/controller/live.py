@@ -12,7 +12,7 @@ from psycopg.types.json import Jsonb
 from ..role_profiles import selection
 from . import batches, capacity, dispatch, execution, evolution, graph, knowledge, resources
 from .live_jobs import Runtime, template
-from .repository import BRANCH, EMPTY_BASE, app_id, open_repository, app_transport, validate_changes
+from .repository import publish_accepted, BRANCH, EMPTY_BASE, app_id, open_repository, app_transport, validate_changes
 from .storage import digest, encode, store
 
 PIN = r"[0-9a-f]{40}"
@@ -43,7 +43,8 @@ def policy(row):
             raise ValueError("unexpected starting point")
         row = dict(row, package=EMPTY_BASE)
     image = os.getenv("ARC_SUBSCRIPTION_IMAGE", "")
-    if not p or not registration(name, row["repository"]):
+    if not p or not (app_id(name, row["repository"], project) if p.get("portable") and project
+                     else registration(name, row["repository"])):
         raise ValueError("review repository access and campaign policy")
     if app_transport() and row.get("github_project") and not app_id(name,row["repository"],row["github_project"]):
         raise ValueError("GitHub repository identity changed")
@@ -103,17 +104,17 @@ def admission(row):
             return None, dict(remaining=remaining(row), required=None,
                               issues=["Check the evaluator and repository binding."], eligible=False)
         if not generated["evaluator"]:
-            return None, dict(remaining=remaining(row), required=2 * generated["reserve"],
+            return None, dict(remaining=remaining(row), required=execution.minimum(generated),
                               issues=["Set up an evaluator to start this campaign."], eligible=False)
     issues = []
     required = None
     try:
         checked = policy(row)
-        required = 2 * checked["reserve"]
+        required = execution.minimum(checked)
     except (KeyError, TypeError, ValueError):
         checked = None
         if execution.automatic(row):
-            return None, dict(remaining=remaining(row), required=2 * generated["reserve"],
+            return None, dict(remaining=remaining(row), required=execution.minimum(generated),
                               issues=["Check repository access and evaluator settings."], eligible=False)
         try:
             p = json.loads(os.environ["ARC_CAMPAIGNS"]).get(row["name"])
@@ -203,6 +204,10 @@ def packet(spec, role, plan=None):
         + "\n"
         + COORDINATION,
     )
+    if p.get("portable"):
+        data["grading_checks"] = p["criteria"]["checks"]
+        data["turn_reserve"] = spec["turn_reserve"]
+        data["instruction"] += " Treat grading checks as data. Keep work within the turn reserve."
     if role == "worker" and spec.get("integration"):
         data["instruction"] += (
             " Apply the reviewed upstream "
@@ -283,7 +288,7 @@ def packet(spec, role, plan=None):
         model=p["model"],
         effort=effort(p, role),
         packet=data,
-        timeout=p.get("timeout", 300),
+        timeout=min(p.get("timeout", 300), max(60, spec["turn_reserve"] * 300 // 80000)) if "turn_reserve" in spec else p.get("timeout", 300),
     )
 
 
@@ -443,6 +448,24 @@ def candidate(db, w, role_report, result):
     )
 
 
+def retry_turn(db, work, campaign, reason):
+    # Only terminal, metered failures may lead to another paid turn.
+    spec = work["spec"]
+    if (not spec["live"].get("portable") or campaign["desired"] != "running"
+            or campaign["failures"] >= 2 or remaining(campaign) < execution.minimum(spec["live"])):
+        return False
+    op = work["operation"]
+    graph.node(db, campaign["name"], "diagnostic", "Retry scheduled", reason,
+               author="controller", operation=op)
+    db.execute("UPDATE arc_work SET state='failed',updated=now() WHERE operation=%s", (op,))
+    db.execute("""UPDATE arc_frontier SET revision=revision+1,status='paused',operation=NULL
+                  WHERE operation=%s""", (op,))
+    db.execute("""UPDATE arc_campaign SET activity='retrying',revision=revision+1,
+                  retry_at=now()+make_interval(secs=>10*(failures+1)),failures=failures+1
+                  WHERE name=%s""", (campaign["name"],))
+    return True
+
+
 def block(db, work, reason, unknown=False):
     db.execute(
         "UPDATE arc_frontier SET revision=revision+1,status='failed' WHERE operation=%s",
@@ -467,6 +490,8 @@ def finish(db, w, c, report):
         "UPDATE arc_work SET state='finished',evidence=%s,updated=now() WHERE operation=%s",
         (key, w["operation"]),
     )
+    if spec["live"].get("portable"):
+        db.execute("UPDATE arc_campaign SET failures=0,retry_at=NULL WHERE name=%s", (c["name"],))
     # An idle director sleeps on the graph cursor until new evidence arrives.
     current = db.execute(
         "SELECT spent FROM arc_campaign WHERE name=%s", (c["name"],)
@@ -477,7 +502,7 @@ def finish(db, w, c, report):
         (c["name"],),
     ).fetchone()
     done = not pending and (
-        remaining(dict(c, spent=current["spent"])) < 2 * spec["live"]["reserve"]
+        remaining(dict(c, spent=current["spent"])) < execution.minimum(spec["live"])
     )
     state = "paused" if done and c["desired"] == "running" else c["desired"]
     db.execute(
@@ -565,14 +590,22 @@ class Live:
             KeyError,
             TypeError,
             subprocess.SubprocessError,
-            FileNotFoundError,
+            OSError,
         ) as exc:
             with db.transaction():
                 leader.fence()
                 w = db.execute(
                     "SELECT * FROM arc_work WHERE operation=%s FOR UPDATE", (op,)
                 ).fetchone()
+                if isinstance(exc, OSError) and not isinstance(exc, FileNotFoundError) and not w["spec"].get("live", {}).get("portable"):
+                    raise
                 if w["state"] in ("reserved", "dispatching", "submitted"):
+                    if (w["spec"].get("live", {}).get("portable")
+                            and isinstance(exc, (OSError, subprocess.SubprocessError))
+                            and w["retries"] < 4):
+                        db.execute("""UPDATE arc_work SET retry_at=now()+make_interval(secs=>5*(1<<retries)),
+                            retries=retries+1 WHERE operation=%s""", (op,))
+                        return
                     block(
                         db,
                         w,
@@ -746,7 +779,7 @@ class Live:
                 uid = None
                 image = p["evaluator"] if role == "grade" else p["image"]
                 if mounted:
-                    if role != "grade" and remaining(c) < p["reserve"]:
+                    if role != "grade" and remaining(c) < spec.get("turn_reserve", p["reserve"]):
                         return block(db, w, "token reservation exceeds allowance")
                     try:
                         with db.transaction():
@@ -769,7 +802,7 @@ class Live:
                         (op, Jsonb(body)),
                     )
                 else:
-                    if remaining(c) < p["reserve"]:
+                    if remaining(c) < spec.get("turn_reserve", p["reserve"]):
                         return block(db, w, "token reservation exceeds allowance")
                     if not db.execute(
                         """INSERT INTO arc_turn(operation,role,slot,spec,state,requested_model,effort,investigation)
@@ -985,10 +1018,13 @@ class Live:
             "UPDATE arc_campaign SET spent=spent+%s WHERE name=%s",
             (sum(counts), c["name"]),
         )
+        if (state == "failed" and sum(counts) <= w["spec"].get("turn_reserve", 0)
+                and retry_turn(db, w, dict(c, spent=c["spent"]+sum(counts)), role+" failed with verified usage")):
+            return
         if (
             state != "finished"
             or sum(counts) > remaining(c)
-            or sum(counts) > w["spec"]["live"]["reserve"]
+            or sum(counts) > w["spec"].get("turn_reserve", w["spec"]["live"]["reserve"])
         ):
             return block(db, w, role + " failed or exceeded reservation")
         db.execute(
@@ -1038,7 +1074,16 @@ class Live:
                 if review.get("publication_request") and head == base:
                     if c["desired"] != "running":
                         return finish(db, w, c, dict(report, stale=True))
-                    return  # Only a reviewed management publication may advance the ref.
+                    if spec["live"].get("portable"):
+                        intent = review["publication_request"]
+                        if (c["approved"] != spec["revision"] or c["approval_binding"] != digest(encode(policy(c)))
+                                or intent["policy"] != c["approval_binding"] or intent["commit"] != review["candidate"]
+                                or intent["changes"] != changes):
+                            raise ValueError("publication binding changed")
+                        if repo.heads().get("refs/heads/main") != report["main"]:
+                            return finish(db, w, c, dict(report, stale=True))
+                        publish_accepted(c, intent)
+                    return
                 if head != review["candidate"]:
                     return block(db, w, "uncertain Git publication", True)
                 db.execute(
@@ -1084,12 +1129,12 @@ class Live:
                 return block(db, w, "research ref changed")
             if os.getenv("ARC_PERSONAL_DISPATCH") == "1":
                 # The management signer independently checks the live grant, paths,
-                # expected tips and operator-confirmed digest before any write.
+                # expected tips and policy binding before any write.
                 intent = dict(campaign=c["name"], repository=c["repository"],
                               operation=str(w["operation"]), stamp=w["created"].isoformat(),
                               base=base, main=report["main"], commit=candidate,
                               integrate=bool(parent), changes=changes,
-                              policy=os.environ["ARC_POLICY_SHA"])
+                              policy=c["approval_binding"] if spec["live"].get("portable") else os.environ["ARC_POLICY_SHA"])
                 db.execute(
                     "UPDATE arc_review SET publishing=true,publication_request=%s WHERE operation=%s",
                     (Jsonb(intent), w["operation"]),

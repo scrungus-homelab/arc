@@ -243,7 +243,34 @@ function repositoryOptions() {
   picker.onchange()
 }
 
+function addCheck(rule = {}) {
+  const list = byId('check-list')
+  const row = add(list, 'div', '', 'check-row')
+  const path = add(add(row, 'label', 'File path'), 'input')
+  path.required = true
+  path.placeholder = 'result.json'
+  path.value = rule.path || ''
+  const test = add(add(row, 'label', 'Check'), 'select')
+  for (const [value, label] of [
+    ['contains', 'Contains'],
+    ['excludes', 'Does not contain'],
+    ['equals', 'Matches exactly'],
+    ['json-equals', 'Matches JSON'],
+  ])
+    test.add(new Option(label, value))
+  test.value = rule.test || 'contains'
+  const value = add(add(row, 'label', 'Expected text or JSON'), 'textarea')
+  value.required = true
+  value.value = rule.value || ''
+  const remove = add(row, 'button', 'Remove check')
+  remove.type = 'button'
+  remove.onclick = () => row.remove()
+}
+byId('add-check').onclick = () => addCheck()
 export function edit(action, c = {}) {
+  byId('check-list').replaceChildren()
+  byId('checks').hidden = action !== 'configure' || !c.execution_policy?.portable
+  if (!byId('checks').hidden) (c.config.checks || []).forEach(addCheck)
   resetDiscovery()
   byId('repo-setup').hidden = true
   byId('repo-picker').disabled = true
@@ -254,11 +281,17 @@ export function edit(action, c = {}) {
     configure: ['objective', 'model'],
     budget: ['budget'],
   }
-  if (c.capacity) fields.configure.push('resources')
+  if (c.capacity && !c.execution_policy?.portable) fields.configure.push('resources')
   request = { action, name: c.name, revision: c.revision }
-  byId('confirm').textContent = titles[action]
+  const title =
+    action === 'approve' && c.execution_policy?.portable
+      ? 'Start'
+      : action === 'pause' && c.activity === 'queued'
+        ? 'Cancel start'
+        : titles[action]
+  byId('confirm').textContent = title
   byId('confirm').classList.toggle('destructive', action === 'stop')
-  byId('heading').textContent = titles[action]
+  byId('heading').textContent = title
   byId('context').textContent = c.name
     ? [
         c.name,
@@ -351,6 +384,14 @@ form.onsubmit = async (event) => {
   }
   for (const k of ['budget']) if (k in body) body[k] = Number(body[k])
   const old = overview.campaigns.find((c) => c.name === body.name)
+  if (!byId('checks').hidden) {
+    const rules = Array.from(byId('check-list').children, (row) => ({
+      path: row.querySelector('input').value.trim(),
+      test: row.querySelector('select').value,
+      value: row.querySelector('textarea').value,
+    }))
+    body.checks = rules.length ? rules : null
+  }
   if ('resources' in body) {
     try {
       body.resources = JSON.parse(body.resources)

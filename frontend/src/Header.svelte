@@ -111,14 +111,14 @@
     !!data && blocked && !data.fixtures,
   )}
   {@render metric(
-    'Approvals',
+    'Campaigns',
     data
-      ? data.campaigns.filter((c) => c.approved != null).length +
+      ? data.campaigns.filter((c) => c.desired === 'running').length +
           ' / ' +
           data.campaigns.length +
-          ' approved'
+          ' running'
       : '—',
-    'Each campaign requires approval.',
+    'Active campaigns out of all campaigns.',
   )}
   {@render metric(
     'Last metered turn',

@@ -1,4 +1,4 @@
-"""Git smart HTTP for controllers. Personal access is read-only. App credentials stay here."""
+"""Git smart HTTP for controllers. Personal Git transport is read-only. Accepted changes use a separate signed request. App credentials stay here."""
 
 import base64
 import hmac
@@ -138,6 +138,56 @@ def draft(token, target, request):
     return github("POST", path, token, data)
 
 
+def automatic_grant(path, credential, body, routes, inventory, grants, now):
+    """Resolve the entire target from trusted inventory, never from a supplied URL."""
+    if not path.endswith("/accepted") or path.startswith("/owner/"):
+        raise PermissionError()
+    stack = path.split("/")[1]
+    (route,) = [r for r in routes["Routes"] if r["ID"] == stack]
+    key = bytes.fromhex(route["GitRead"])
+    stamp, signature = credential.split(".")
+    if not 0 <= now-int(stamp) <= 90 or not hmac.compare_digest(signature,
+            hmac.digest(key, b"arc-accepted-v1:"+stamp.encode()+path.encode()+body, "sha256").hex()):
+        raise PermissionError()
+    scope = path[1:].removesuffix(".git/accepted")
+    target, _ = authorize("/"+scope+".git/"+DISCOVER, "GET",
+        "Bearer "+hmac.digest(key,scope.encode(),"sha256").hex(), routes,inventory,grants["reserved"],now)
+    if any(p["target"]["repository"] == target.repository or
+           p["target"]["full_name"].lower() == target.full_name.lower()
+           for p in grants["products"]):
+        raise PermissionError()
+    intent = json.loads(body)
+    if (not re.fullmatch("[a-z][a-z0-9-]{0,62}",intent["campaign"])
+            or intent["owner"] != str(target.owner)
+            or intent["installation"] != str(target.installation)
+            or not re.fullmatch("[a-f0-9]{40}",intent["main"])
+            or not re.fullmatch("[0-9T:.+ -]{19,40}",intent["stamp"])
+            or not re.fullmatch("[a-f0-9]{64}", intent["policy"])):
+        raise PermissionError()
+    product = dict(stack=stack,campaign=intent["campaign"],target=vars(target),
+                   paths=["**"],policy=intent["policy"])
+    return dict(products=[product],reserved=grants["reserved"]), eligible(routes,now)
+
+
+def accepted(app, path, credential, body):
+    import sqlite3
+    from .ledger import publish
+    from .publication import publish_personal
+    stack = path.split("/")[1]
+    def load():
+        return automatic_grant(path, credential, body,
+            json.loads(Path("/fleet/source.json").read_text()),
+            json.loads(Path("/inventory/repositories.json").read_text()),
+            json.loads(Path("/products/grants.json").read_text()),int(time.time()))
+    def execute(approval, changes, current):
+        return publish_personal(app,sign(app,Path("/signer/key.pem").read_bytes()),
+                                approval,changes,current)
+    intent = json.loads(body)
+    with sqlite3.connect("/state/links.db") as db:
+        review = publish(db,load,stack,intent,None,execute)
+        return publish(db,load,stack,intent,review["review"],execute)["commit"]
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     timeout = 20
@@ -168,6 +218,23 @@ class Handler(BaseHTTPRequestHandler):
     def handle_git(self):
         self.started = False
         try:
+            if (self.command == "POST" and self.path.endswith(".git/accepted") and
+                    os.getenv("ARC_AUTO_PUBLISH") == "1"):
+                (credential,) = self.headers.get_all("Authorization") or []
+                (size,) = self.headers.get_all("Content-Length") or []
+                if "Transfer-Encoding" in self.headers or not 0 < int(size) <= 12 << 20:
+                    raise ValueError()
+                body = self.rfile.read(int(size))
+                if len(body) != int(size):
+                    raise ValueError()
+                commit = accepted(self.server.app,self.path,credential,body).encode()
+                self.started = True
+                self.send_response(200)
+                self.send_header("Content-Length",str(len(commit)))
+                self.send_header("Connection","close")
+                self.end_headers()
+                self.wfile.write(commit)
+                return
             target, operation = self.selection()
             lengths = self.headers.get_all("Content-Length") or ["0"]
             if len(lengths) != 1 or "Transfer-Encoding" in self.headers:

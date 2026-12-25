@@ -58,6 +58,19 @@ class GitReads(unittest.TestCase):
                 now,
             )
 
+        from provisioner.git_reads import automatic_grant
+        path=urlsplit(remote).path+"/accepted"
+        body=json.dumps(dict(campaign="test",owner="9",installation="2",policy="b"*64,
+            main="a"*40, stamp="2026-01-01T00:00:00")).encode()
+        signature="100."+hmac.digest(self.key,b"arc-accepted-v1:100"+path.encode()+body,"sha256").hex()
+        def grant(payload=body,credential=signature,now=100,products=None):
+            return automatic_grant(path,credential,payload,routes,inventory,
+                dict(products=products or [],reserved=[]),now)
+        self.assertEqual(grant()[0]["products"][0]["target"],target)
+        for fields in (dict(payload=body+b" "),dict(credential=auth),dict(now=191),
+                       dict(products=[dict(target=target)])):
+            with self.assertRaises((PermissionError,ValueError)):
+                grant(**fields)
         self.assertEqual(select()[0].repository, 77)
         self.assertEqual(select(DISCOVER)[1], DISCOVER)
         with self.assertRaises(PermissionError):

@@ -506,7 +506,7 @@ def app_checkout(temp, name, repo, project):
                GIT_CONFIG_KEY_0="http.followRedirects", GIT_CONFIG_VALUE_0="false",
                GIT_CONFIG_KEY_1="http.extraHeader", GIT_CONFIG_VALUE_1="Authorization: " + auth)
     policy = json.loads(os.getenv("ARC_CAMPAIGNS", "{}")).get(name, {})
-    if policy.get("automatic") and project:
+    if project and (policy.get("automatic") or (not policy and os.getenv("ARC_CHECKS_IMAGE"))):
         policy = dict(policy, base=project["head"] or EMPTY_BASE, package=project["head"] or EMPTY_BASE)
     empty = (os.getenv("ARC_PERSONAL_DISPATCH") == "1" and
              policy.get("package") == policy.get("base") == EMPTY_BASE)
@@ -542,3 +542,32 @@ def open_repository(name, repo, project=None):
             f"-oUserKnownHostsFile={mount}/known_hosts -i {key}",
         )
         yield Repository(temp, "git@github.com:" + repo + ".git", env)
+
+
+def publish_accepted(campaign, intent):
+    """Send only the persisted candidate. Reconcile the remote tip on the next tick."""
+    import http.client
+    import ssl
+    import time
+
+    project = campaign["github_project"]
+    number = app_id(campaign["name"], campaign["repository"], project)
+    if not number or not os.getenv("ARC_CHECKS_IMAGE"):
+        raise ValueError("personal publication unavailable")
+    path = f"/{os.environ['ARC_GIT_STACK']}/{number}/{campaign['repository']}.git/accepted"
+    body = json.dumps(dict(intent, owner=project["owner"], installation=project["installation"]),
+                      sort_keys=True, separators=(",",":"),ensure_ascii=False).encode()
+    key = hmac.digest(os.environ["ARC_UPSTREAM"].encode(), b"arc-git-read-v1", "sha256")
+    stamp = str(int(time.time()))
+    signature = hmac.digest(key,b"arc-accepted-v1:"+stamp.encode()+path.encode()+body,"sha256").hex()
+    tls = ssl.create_default_context(cadata=base64.b64decode(os.environ["ARC_GIT_CA"]).decode())
+    connection = http.client.HTTPSConnection("arc-git.arc-router.svc",9443,context=tls,timeout=45)
+    try:
+        connection.request("POST",path,body,{"Authorization": stamp+"."+signature})
+        response = connection.getresponse()
+        if response.status != 200 or response.read(41) != intent["commit"].encode():
+            raise OSError("unconfirmed publication")
+    except http.client.HTTPException as exc:
+        raise OSError("publication interrupted") from exc
+    finally:
+        connection.close()

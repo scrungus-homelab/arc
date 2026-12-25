@@ -18,6 +18,7 @@ export interface Campaign {
   admission?: { remaining: number; required: number | null; issues: string[] }
   synthetic?: boolean
   execution_policy?: {
+    portable?: boolean
     branch: string
     effort: string
     worker_effort: string

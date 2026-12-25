@@ -130,8 +130,8 @@
             /> Completed rehearsals
           </label>
         {:else}<span>
-            {visible.filter((c) => status(c) === 'running').length} running · {visible.filter(
-              (c) => status(c) === 'blocked',
+            {visible.filter((c) => status(c) === 'running').length} running · {visible.filter((c) =>
+              ['blocked', 'needs attention'].includes(status(c)),
             ).length} blocked
           </span>{/if}
       </div>

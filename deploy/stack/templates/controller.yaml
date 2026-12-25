@@ -86,6 +86,9 @@ spec:
             {{- end }}
             {{- if .Values.personalDispatch }}
             - {name: ARC_PERSONAL_DISPATCH, value: "1"}
+            {{- if .Values.portable }}
+            - {name: ARC_CHECKS_IMAGE, value: {{ .Values.checksImage | quote }}}
+            {{- end }}
             - {name: ARC_POLICY_SHA, value: {{ .Values.privatePolicyDigest | quote }}}
             {{- end }}
             - {name: ARC_PAIRING_REQUIRED, value: "1"}
@@ -127,7 +130,7 @@ spec:
             - {name: ARC_SUBSCRIPTION_IMAGE, value: {{ required "subscription image" .Values.subscriptionImage | quote }}}
             {{- end }}
             {{- if and .Values.workspaceTransferImage (not .Values.workspaceProbeImage) }}
-        {{- if .Values.campaigns }}
+        {{- if or .Values.campaigns .Values.portable }}
             - {name: ARC_MCP_HOST, value: arc-tools.{{ .Release.Namespace }}.svc}
         {{- end }}
             - {name: ARC_WORKSPACE_TRANSPORT, value: mounted-v1}
@@ -139,7 +142,7 @@ spec:
             {{- end }}
           volumeMounts:
             {{- if and .Values.workspaceTransferImage (not .Values.workspaceProbeImage) }}
-        {{- if .Values.campaigns }}
+        {{- if or .Values.campaigns .Values.portable }}
             - {name: tools-tls, mountPath: /mcp-tls, readOnly: true}
         {{- end }}
             - {name: transfer-tls, mountPath: /transfer-tls, readOnly: true}
@@ -157,7 +160,7 @@ spec:
             {{- end }}
       volumes:
         {{- if and .Values.workspaceTransferImage (not .Values.workspaceProbeImage) }}
-        {{- if .Values.campaigns }}
+        {{- if or .Values.campaigns .Values.portable }}
         - {name: tools-tls, secret: {secretName: arc-tools-tls{{ .Values.tlsSuffix }}, defaultMode: 0440}}
         {{- end }}
         - {name: transfer-tls, secret: {secretName: arc-scheduler-tls{{ .Values.tlsSuffix }}, defaultMode: 0440}}

@@ -644,3 +644,17 @@ dialog:is(#input, #editor)::backdrop {
   margin-right: 8px;
   accent-color: #ff5c1a;
 }
+
+#checks {
+  border: 1px solid var(--line);
+  margin: 0;
+  padding: 12px;
+}
+.check-row {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0;
+}
+.check-row button {
+  justify-self: start;
+}

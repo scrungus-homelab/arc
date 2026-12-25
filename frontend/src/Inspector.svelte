@@ -268,7 +268,17 @@
 
       <section class="restrictions" id="campaign-restrictions">
         <h3>Execution restrictions &amp; warnings</h3>
-        <div>{c.approved != null ? 'Approved' : 'Unapproved'} · activity {c.activity}</div>
+        {#if c.activity === 'queued'}
+          <div>Waiting for the active campaign on this repository to finish or pause.</div>
+        {:else if c.activity === 'retrying'}
+          <div>Waiting to retry after a failed turn. Recorded usage counts toward the budget.</div>
+        {:else if policy?.portable}
+          <div>
+            Accepted changes go to arc/research. Start or resume to continue within your budget.
+          </div>
+        {:else}
+          <div>{c.approved != null ? 'Approved' : 'Unapproved'} · activity {c.activity}</div>
+        {/if}
         {#each c.blockers as msg}<p class="warning">{msg}</p>{/each}
         {#if c.unknowns || c.waived_unknowns}
           <div>
@@ -311,7 +321,9 @@
         </svg>
         Research
       </button>
-      {#if c.desired === 'running'}
+      {#if c.activity === 'queued'}
+        <button type="button" onclick={() => onedit('pause', c)}>Cancel start</button>
+      {:else if c.desired === 'running'}
         <button type="button" onclick={() => onedit('pause', c)}>Pause</button>
       {:else if c.desired !== 'stopped'}
         <button
@@ -321,7 +333,7 @@
           type="button"
           onclick={() => onedit(c.approved != null ? 'resume' : 'approve', c)}
         >
-          {c.approved != null ? 'Resume' : 'Approve and start'}
+          {c.approved != null ? 'Resume' : policy?.portable ? 'Start' : 'Approve and start'}
         </button>
         <button type="button" onclick={() => onedit('configure', c)}>Configure</button>
         <button type="button" onclick={() => onedit('budget', c)}>Change budget</button>

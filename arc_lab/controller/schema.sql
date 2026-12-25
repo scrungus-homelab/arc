@@ -7,7 +7,7 @@ INSERT INTO arc_version(version) VALUES (1) ON CONFLICT DO NOTHING;
 
 CREATE TABLE IF NOT EXISTS arc_campaign (
     name text PRIMARY KEY,
-    repository text UNIQUE NOT NULL,
+    repository text NOT NULL,
     original_id text UNIQUE,
     package text NOT NULL,
     mode text NOT NULL CHECK (mode IN ('fixture','subscription')),
@@ -28,8 +28,9 @@ CREATE TABLE IF NOT EXISTS arc_campaign (
     CHECK (desired <> 'running' OR approved IS NOT NULL)
 );
 ALTER TABLE arc_campaign ADD COLUMN IF NOT EXISTS github_project jsonb;
-CREATE UNIQUE INDEX IF NOT EXISTS arc_github_project_id ON arc_campaign ((github_project->>'id'))
-    WHERE github_project IS NOT NULL;
+DROP INDEX IF EXISTS arc_github_project_id;
+CREATE UNIQUE INDEX IF NOT EXISTS arc_personal_writer ON arc_campaign ((github_project->>'id'))
+    WHERE github_project IS NOT NULL AND desired='running';
 -- Imported unknowns stay visible. A reviewed historical exception cannot
 -- apply to a later charge, which increments unknowns independently.
 ALTER TABLE arc_campaign ADD COLUMN IF NOT EXISTS waived_unknowns integer
@@ -439,3 +440,12 @@ CREATE TABLE IF NOT EXISTS arc_knowledge_import (
     created timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY(campaign,source)
 );
+
+-- A paused personal campaign holds no writer lease. Keep arc_live_writer.
+ALTER TABLE arc_campaign DROP CONSTRAINT IF EXISTS arc_campaign_repository_key;
+CREATE UNIQUE INDEX IF NOT EXISTS arc_fixed_repository ON arc_campaign(repository)
+    WHERE github_project IS NULL;
+ALTER TABLE arc_work ADD COLUMN IF NOT EXISTS retry_at timestamptz;
+ALTER TABLE arc_work ADD COLUMN IF NOT EXISTS retries integer NOT NULL DEFAULT 0;
+ALTER TABLE arc_campaign ADD COLUMN IF NOT EXISTS retry_at timestamptz;
+ALTER TABLE arc_campaign ADD COLUMN IF NOT EXISTS failures integer NOT NULL DEFAULT 0;

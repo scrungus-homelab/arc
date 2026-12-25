@@ -5,7 +5,7 @@ import uuid
 
 from psycopg.types.json import Jsonb
 
-from . import execution, graph, live, resources
+from . import checks, execution, graph, live, resources
 from .storage import audit, digest, encode, store
 
 LEADER = 12401655
@@ -142,8 +142,8 @@ def change(db, data, source, fixtures=False, *, project=None):
                     return onboarding(db, data, pin, project)
             blockers = []
             db.execute(
-                """INSERT INTO arc_campaign(name,repository,package,mode,config,budget,spent,blockers)
-                          VALUES (%s,%s,%s,%s,%s,%s,0,%s)""",
+                """INSERT INTO arc_campaign(name,repository,package,mode,config,budget,spent,blockers,github_project)
+                          VALUES (%s,%s,%s,%s,%s,%s,0,%s,%s)""",
                 (
                     name,
                     repo.lower(),
@@ -152,11 +152,9 @@ def change(db, data, source, fixtures=False, *, project=None):
                     Jsonb(config(data)),
                     amount(data),
                     Jsonb(blockers),
+                    Jsonb(project) if project is not None else None,
                 ),
             )
-            if project is not None:
-                db.execute("UPDATE arc_campaign SET github_project=%s WHERE name=%s",
-                           (Jsonb(project), name))
             if discovery:
                 onboarding(db, data, pin, project)
             before = {}
@@ -167,6 +165,9 @@ def change(db, data, source, fixtures=False, *, project=None):
             desired = row["desired"]
             if desired == "stopped":
                 raise ValueError("campaign stopped")
+            queued = False
+            if row["activity"] == "queued" and action not in ("pause", "stop"):
+                raise ValueError("Cancel the queued start before editing.")
             if action in ("configure", "budget"):
                 if desired != "paused" or active(db, name):
                     raise ValueError("pause and drain before editing")
@@ -180,7 +181,14 @@ def change(db, data, source, fixtures=False, *, project=None):
                     row["budget"] = amount(data)
                 else:
                     previous = row["config"].get("resources", {})
+                    prior = row["config"]
                     row["config"] = config(data)
+                    if "checks" in data and not execution.portable(row):
+                        raise ValueError("Portable checks unavailable.")
+                    if execution.portable(row):
+                        rules = data.get("checks", prior.get("checks"))
+                        if rules is not None:
+                            row["config"]["checks"] = checks.validate(rules)
                     if "resources" in data or previous:
                         update = data.get("resources", previous)
                         if row["mode"] != "subscription" or not isinstance(
@@ -216,20 +224,23 @@ def change(db, data, source, fixtures=False, *, project=None):
                         "SELECT approval_binding FROM arc_campaign WHERE name=%s",
                         (name,),
                     ).fetchone()
-                    if action == "resume" and previous["approval_binding"] != binding:
+                    if action == "resume" and not execution.portable(row) and previous["approval_binding"] != binding:
                         raise ValueError("policy changed, approve again")
+                    db.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,1))", (row["github_project"]["id"] if row.get("github_project") else row["repository"],))
                     if db.execute(
-                        """SELECT 1 FROM arc_campaign c WHERE lower(repository)=lower(%s)
+                        """SELECT 1 FROM arc_campaign c WHERE (lower(repository)=lower(%s) OR github_project->>'id'=%s)
                             AND name<>%s AND (desired='running' OR EXISTS (SELECT 1 FROM arc_work
                             WHERE campaign=c.name AND state NOT IN ('finished','failed')))""",
-                        (row["repository"], name),
+                        (row["repository"], (row.get("github_project") or {}).get("id"), name),
                     ).fetchone():
-                        raise ValueError("repository already active")
+                        if not execution.portable(row):
+                            raise ValueError("repository already active")
+                        queued = True
                     db.execute(
                         "UPDATE arc_campaign SET approval_binding=%s WHERE name=%s",
                         (binding, name),
                     )
-                if action == "approve":
+                if action == "approve" or execution.portable(row):
                     row["approved"] = row["revision"]
                 elif row["approved"] is None:
                     raise ValueError("explicit approval required")
@@ -244,15 +255,15 @@ def change(db, data, source, fixtures=False, *, project=None):
                         author="operator",
                         confidence="guidance",
                     )
-                desired = "running"
+                desired = "paused" if queued else "running"
             elif action in ("pause", "stop"):
                 desired = "paused" if action == "pause" else "stopped"
             else:
                 raise ValueError("unknown action")
-            activity = "draining" if active(db, name) else desired
+            activity = "queued" if queued else "draining" if active(db, name) else desired
             db.execute(
                 """UPDATE arc_campaign SET config=%s,budget=%s,desired=%s,activity=%s,
-                       approved=%s,revision=revision+1,updated=now() WHERE name=%s""",
+                       approved=%s,revision=revision+1,updated=now(),retry_at=NULL,failures=0 WHERE name=%s""",
                 (
                     Jsonb(row["config"]),
                     row["budget"],
@@ -335,6 +346,26 @@ class Coordinator:
         if row["generation"] != self.generation:
             raise RuntimeError("controller ownership lost")
 
+    def promote(self):
+        # Recheck under the same repository lock as interactive starts.
+        row = self.db.execute("""SELECT * FROM arc_campaign c
+            WHERE activity='queued' AND desired='paused' AND approved IS NOT NULL
+            AND NOT EXISTS (SELECT FROM arc_campaign other WHERE (other.repository=c.repository OR other.github_project->>'id'=c.github_project->>'id')
+                AND (other.desired='running' OR EXISTS (SELECT FROM arc_work w WHERE
+                    w.campaign=other.name AND state NOT IN ('finished','failed'))))
+            ORDER BY updated,name LIMIT 1 FOR UPDATE SKIP LOCKED""").fetchone()
+        if not row:
+            return
+        self.db.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,1))", (row["github_project"]["id"] if row.get("github_project") else row["repository"],))
+        if self.db.execute("SELECT 1 FROM arc_campaign WHERE (repository=%s OR github_project->>'id'=%s) AND desired='running'",
+                           (row["repository"], row["github_project"]["id"])).fetchone():
+            return
+        valid = (execution.portable(row) and live.ready(row)
+                 and digest(encode(live.policy(row))) == row["approval_binding"])
+        state = "running" if valid else "paused"
+        self.db.execute("""UPDATE arc_campaign SET desired=%s,activity=%s,revision=revision+1,
+            updated=now() WHERE name=%s""",(state,state,row["name"]))
+
     def reserve(self):
         with self.db.transaction():
             self.fence()
@@ -346,8 +377,11 @@ class Coordinator:
                 >= self.capacity
             ):
                 return
+            if getattr(self.backend, "live", None):
+                self.promote()
             row = self.db.execute(
                 """SELECT * FROM arc_campaign c WHERE desired='running'
+                AND (c.retry_at IS NULL OR c.retry_at<=now())
                 AND ((mode='fixture' AND %s) OR (mode='subscription' AND %s)) AND blockers='[]' AND unknowns=waived_unknowns AND approved IS NOT NULL
                 AND spent<least(budget,ceiling)
                 AND NOT EXISTS (SELECT 1 FROM arc_work w WHERE w.campaign=c.name
@@ -396,6 +430,8 @@ class Coordinator:
                 spec.pop("cost")
                 spec.pop("executor")
                 spec["live"] = live.policy(row)
+                if spec["live"].get("portable"):
+                    spec["turn_reserve"] = min(spec["live"]["reserve"], live.remaining(row)//2)
                 spec["package"] = spec["live"]["package"]
                 spec["coordination"] = "mcp-v1"
                 spec["director_version"] = 5
@@ -545,7 +581,7 @@ class Coordinator:
             recovering = True
         outstanding = self.db.execute(
             """SELECT operation FROM arc_work WHERE state IN
-                                     ('reserved','dispatching','submitted') ORDER BY created"""
+                                     ('reserved','dispatching','submitted') AND (retry_at IS NULL OR retry_at<=now()) ORDER BY created"""
         ).fetchall()
         for row in outstanding:
             try:

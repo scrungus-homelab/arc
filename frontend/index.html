@@ -207,6 +207,15 @@
           >Model<select name="model" required aria-describedby="model-status"></select>
           <small id="model-status" role="status"></small
         ></label>
+        <fieldset id="checks" hidden>
+          <legend>Evaluator checks</legend>
+          <small
+            >All checks must pass before ARC pushes to arc/research. Paths are relative to the
+            repository.</small
+          >
+          <div id="check-list"></div>
+          <button type="button" id="add-check">Add check</button>
+        </fieldset>
         <label
           >Evaluator overrides (JSON, use {} for reviewed defaults)<textarea
             name="resources"

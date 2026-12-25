@@ -23,6 +23,13 @@ class PersonalChart(unittest.TestCase):
         return subprocess.run(["helm","template","arc","deploy/stack","-n","arc-"+STACK+"-controller",
                                "-f","-"],input=json.dumps(values),capture_output=True,text=True)
 
+    def test_portable(self):
+        doc = self.render(checksImage=PIN.format("evaluator"))
+        self.assertEqual(doc.returncode,0,doc.stderr)
+        for required in ("ARC_MCP_HOST","ARC_CHECKS_IMAGE", "ARC_PERSONAL_DISPATCH",PIN.format("evaluator")):
+            self.assertIn(required,doc.stdout)
+        self.assertNotEqual(self.render(checksImage="untrusted").returncode,0)
+
     def test_bind_only_the_selected_stack(self):
         grant=dict(policy="c"*64,products={"demo":dict(
             full_name="Demo/Product",repository="1234567890",evaluator=PIN.format("evaluator"))})
@@ -117,3 +124,17 @@ class Dispatch(unittest.TestCase):
             row["budget"] = 200000
             project["id"] = "88"
             self.assertFalse(live.ready(row))
+
+
+class Portable(unittest.TestCase):
+    def test_checks(self):
+        from arc_lab.controller.checks import grade
+        rule=dict(path="result.json",test="json-equals",value='{"a":1}')
+        req=dict(operation="test",role="grade",criteria=dict(checks=[rule]),files={},
+            paths=["**"],changes={"result.json":'{ "a": 1 }'})
+        self.assertEqual(grade(req)["verdict"],"passed")
+        req["changes"]["result.json"]="broken"
+        self.assertEqual(grade(req)["verdict"],"failed")
+        rule["path"]=".arc/private"
+        with self.assertRaises(ValueError):
+            grade(req)

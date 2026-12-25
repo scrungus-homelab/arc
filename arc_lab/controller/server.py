@@ -439,6 +439,14 @@ def personal_dispatch():
         raise ValueError("personal policy digest mismatch")
     policies = json.loads(raw)
     repos = json.loads(os.environ["ARC_REPOSITORIES"])
+    if os.getenv("ARC_CHECKS_IMAGE"):
+        if (policies or repos or not re.fullmatch(live.IMAGE.format("evaluator"), os.environ["ARC_CHECKS_IMAGE"])
+                or not re.fullmatch("u[a-f0-9]{19}", os.getenv("ARC_GIT_STACK",""))
+                or os.getenv("ARC_WORKSPACE_TRANSPORT") != "mounted-v1"
+                or os.getenv("ARC_DEVICE_LOGIN") != "1" or os.getenv("ARC_GRM_ENABLED") == "1"
+                or not os.getenv("ARC_GIT_CA")):
+            raise ValueError("invalid personal evaluator configuration")
+        return True
     if (not policies or set(policies) != set(repos)
             or len(set(repo.lower() for repo in repos.values())) != len(repos)
             or os.getenv("ARC_WORKSPACE_TRANSPORT") != "mounted-v1"

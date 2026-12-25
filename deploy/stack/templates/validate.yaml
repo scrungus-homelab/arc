@@ -10,7 +10,7 @@
 {{- if not (regexMatch "^[a-f0-9]{40}$" .Values.release) }}{{ fail "release commit required" }}{{ end }}
 {{- end }}
 {{- if .Values.personalDispatch }}
-{{- if or (not .Values.automated) (not .Values.deviceLogin) (not .Values.personalID) (not .Values.privatePolicyDigest) (not .Values.gitCA) (not .Values.gitProjects) (not .Values.repositories) (ne (len .Values.campaigns) (len .Values.repositories)) }}
+{{- if or (not .Values.automated) (not .Values.deviceLogin) (not .Values.personalID) (not .Values.privatePolicyDigest) (not .Values.gitCA) (and (not .Values.portable) (or (not .Values.gitProjects) (not .Values.repositories))) (ne (len .Values.campaigns) (len .Values.repositories)) }}
 {{- fail "personal dispatch requires independent enrollment and reviewed policy" }}
 {{- end }}
 {{- $seen := dict }}

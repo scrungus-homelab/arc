@@ -7,8 +7,20 @@ export const utc = (date?: string) =>
     : '—'
 export const finished = (c: Campaign) => c.activity === 'completed' || c.desired === 'stopped'
 export const rehearsal = (c: Campaign) => c.mode === 'fixture' && finished(c)
-export const status = (c: Campaign) =>
-  c.activity === 'completed' ? 'completed' : c.blockers.length ? 'blocked' : c.activity || c.desired
+export const status = (c: Campaign) => {
+  if (c.execution_policy?.portable) {
+    if (c.desired === 'stopped') return 'stopped'
+    if (c.blockers.length || ['blocked', 'login_required'].includes(c.activity))
+      return 'needs attention'
+    if (['queued', 'retrying', 'draining', 'waiting'].includes(c.activity)) return 'waiting'
+    return c.desired
+  }
+  return c.activity === 'completed'
+    ? 'completed'
+    : c.blockers.length
+      ? 'blocked'
+      : c.activity || c.desired
+}
 export function effectiveLimit(c: Pick<Campaign, 'budget' | 'ceiling'>) {
   return c.budget == null ? null : Math.min(c.ceiling ?? c.budget, c.budget)
 }

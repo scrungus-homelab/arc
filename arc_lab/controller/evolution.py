@@ -33,6 +33,7 @@ def validate(policy):
 
 
 def current(c, spec):
+    from .repository import EMPTY_BASE
     policy = spec["live"]
     if "resumed_plan" in spec:
         # saved_plan.resume binds the original policy and narrows this worker's reserve.
@@ -45,7 +46,8 @@ def current(c, spec):
         and not c["blockers"]
         and c["unknowns"] == c["waived_unknowns"]
         and c["approved"] == spec["revision"]
-        and c["package"] == spec["live"]["package"]
+        and (c["package"] == policy["package"] or
+             (policy.get("automatic") and c["package"] == "" and policy["package"] == EMPTY_BASE))
         and c["approval_binding"] == digest(encode(policy))
     )
 
