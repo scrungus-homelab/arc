@@ -578,3 +578,36 @@ CREATE TABLE IF NOT EXISTS arc_secret_event (
     secret uuid NOT NULL, version bigint NOT NULL
 );
 ALTER TABLE arc_campaign ADD COLUMN IF NOT EXISTS external_hosts jsonb NOT NULL DEFAULT '[]';
+
+-- A pointer change creates a new epoch, even when returning to an older build.
+CREATE TABLE IF NOT EXISTS arc_environment (
+    campaign text NOT NULL REFERENCES arc_campaign(name),
+    build uuid NOT NULL,
+    parent_epoch bigint NOT NULL CHECK (parent_epoch >= 0),
+    recipe text NOT NULL CHECK (recipe ~ '^[a-f0-9]{64}$'),
+    state text NOT NULL CHECK (state IN ('requested','resolving','building','verifying','ready','failed')),
+    result jsonb,
+    failure text,
+    created timestamptz NOT NULL DEFAULT now(),
+    updated timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY(campaign,build),
+    CHECK ((state='ready')=(result IS NOT NULL)),
+    CHECK ((state='failed')=(failure IS NOT NULL))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS arc_environment_unique ON arc_environment(campaign,parent_epoch,recipe)
+    WHERE state <> 'failed';
+CREATE TABLE IF NOT EXISTS arc_environment_request (
+    campaign text NOT NULL,
+    request uuid NOT NULL,
+    build uuid NOT NULL,
+    PRIMARY KEY(campaign,request),
+    FOREIGN KEY(campaign,build) REFERENCES arc_environment(campaign,build)
+);
+CREATE TABLE IF NOT EXISTS arc_environment_activation (
+    campaign text NOT NULL,
+    epoch bigint NOT NULL CHECK(epoch>0),
+    build uuid NOT NULL,
+    created timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY(campaign,epoch),
+    FOREIGN KEY(campaign,build) REFERENCES arc_environment(campaign,build)
+);
