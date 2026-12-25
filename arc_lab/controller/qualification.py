@@ -121,7 +121,7 @@ def advance(leader, op, runtime):
             gpu
             and recovered[0]["state"] == "allocated"
             and db.execute(
-                """SELECT FROM arc_work w JOIN arc_review USING(operation)
+                """SELECT 1 FROM arc_work w JOIN arc_review USING(operation)
                WHERE w.operation<>%s AND w.spec->'live'->'resources'->>'gpu_count'='1'
                AND w.state IN ('dispatching','submitted','unknown')
                AND (NOT (w.spec ? 'promotion') OR (w.created,w.operation)<(%s,%s))""",

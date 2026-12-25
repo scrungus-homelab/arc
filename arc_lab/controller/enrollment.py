@@ -231,7 +231,7 @@ def promotion_check(db, name, *, inputs=None):
     ):
         return dict(result, stage="blocked", reason="pause and reconcile campaign")
     if db.execute(
-        """SELECT FROM arc_work WHERE campaign=%s
+        """SELECT 1 FROM arc_work WHERE campaign=%s
             AND state NOT IN ('failed','finished')""",
         (name,),
     ).fetchone():
