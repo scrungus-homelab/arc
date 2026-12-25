@@ -304,6 +304,14 @@ Each source has at most 64 events. Gaps indicate truncated capture. The campaign
 
 ### Importing historical knowledge once
 
+For a new campaign, select a connected repository in **New campaign**. Under **Repository history**, select **Review and import existing work**. Choose up to 50 recent first-parent commit subjects and up to four exact document paths. Personal GitHub selections use the verified default branch head. Registered repository bindings use main. The dialog accepts up to 128 KiB of excerpts.
+
+Select **Preview history**. Read the source revision, excerpts and coverage counts, then check the approval box and confirm creation. Preview and import use zero model tokens. The estimate divides the excerpt character count by four to approximate one read. Actual tokenisation varies. This excludes the prompt, reasoning, output and any experiments. No analist turn is scheduled.
+
+ARC re-reads the selection on confirmation. A changed digest or failed import rolls back creation. Successful creation saves the paused campaign, leads and one-time receipt together. Starting without historical leads preserves normal knowledge capture.
+
+#### Controller command for existing campaigns
+
 Start with a paused, drained controller campaign. For first-generation histories, finish the existing frozen `import-history` process first if the data is still outside PostgreSQL. For a repository new to ARC, register its deploy key and create the campaign. No previous ARC run or research branch is needed.
 
 Preview either source in the controller environment. Treat the JSON as private. Review every excerpt for confidential content, misleading claims and embedded instructions before applying.

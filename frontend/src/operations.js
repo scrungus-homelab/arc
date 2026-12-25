@@ -1,3 +1,4 @@
+import { resetDiscovery, selectRepository, attachDiscovery } from './discovery'
 import { knowledgePanel } from './knowledge'
 import { githubApp, request as fetch } from './session'
 import { effectiveLimit } from './metrics'
@@ -147,6 +148,7 @@ async function refreshProjects(fresh = true) {
   if (overview) repositoryOptions()
 }
 dialog.addEventListener('close', () => {
+  resetDiscovery()
   const connection = byId('codex-connection')
   if (connection) byId('codex-home').append(connection)
   inventory?.abort()
@@ -224,6 +226,10 @@ function repositoryOptions() {
       form.elements.name.value = selected?.name ?? slug ?? ''
     form.elements.package.disabled = Boolean(project)
     form.elements.package.parentElement.hidden = Boolean(project)
+    selectRepository({
+      repository: form.elements.repository.value,
+      github_id: project ? projectIds[project] : undefined,
+    })
     byId('repo-help').textContent = project
       ? 'ARC will use the default branch. Your campaign starts paused.'
       : selected
@@ -236,6 +242,7 @@ function repositoryOptions() {
 }
 
 export function edit(action, c = {}) {
+  resetDiscovery()
   byId('repo-setup').hidden = true
   byId('repo-picker').disabled = true
   byId('repo-picker').value = ''
@@ -383,6 +390,14 @@ form.onsubmit = async (event) => {
     body.github_id = projectIds[body.repository]
     headers['X-ARC-Project'] = body.repository
     headers['X-ARC-Repository-ID'] = body.github_id
+  }
+  if (body.action === 'create') {
+    try {
+      attachDiscovery(body)
+    } catch (e) {
+      byId('error').textContent = e.message
+      return
+    }
   }
   const signature = JSON.stringify(body)
   if (request.signature !== signature) {

@@ -159,6 +159,49 @@
           </select></label
         >
         <label>Reviewed package commit<input name="package" minlength="40" maxlength="40" /></label>
+        <section id="discovery" hidden aria-label="Repository history">
+          <label
+            >Repository history<select id="historyMode">
+              <option value="empty">Start without historical leads</option>
+              <option value="import">Review and import existing work</option>
+            </select></label
+          >
+          <small>Every campaign records new knowledge automatically.</small>
+          <div id="historyScope" hidden>
+            <label
+              >Recent commit subjects<select id="historyCount">
+                <option value="0">None</option>
+                <option>5</option>
+                <option selected>20</option>
+                <option>50</option>
+              </select></label
+            >
+            <label
+              >Documents<textarea
+                id="historyPaths"
+                rows="2"
+                placeholder="README.md&#10;docs/decisions.md"
+              ></textarea>
+            </label>
+            <small
+              >Up to four exact .md, .rst or .txt paths, one per line. Keep private material out of
+              campaign knowledge.</small
+            >
+            <p>
+              <strong>0 model tokens</strong> to preview and import. Any later analist review uses
+              the campaign budget.
+            </p>
+            <button id="historyPreview" type="button">Preview history</button>
+            <p id="historyStatus" role="status"></p>
+            <div id="historyReview" hidden>
+              <div id="historyItems" role="region" aria-label="Historical leads" tabindex="0"></div>
+              <label
+                ><input type="checkbox" id="historyApprove" />Import these leads once when I create
+                this paused campaign.</label
+              >
+            </div>
+          </div>
+        </section>
         <div id="codex-slot"></div>
         <label>Objective<textarea name="objective" required maxlength="2000"></textarea></label>
         <label

@@ -488,3 +488,85 @@ class Claims(unittest.TestCase):
                 self.assertIn("Compare batches", str(preview))
                 args.apply = preview["digest"]
                 self.assertEqual(len(migration.run(self.db, args)["claims"]), 2)
+
+    def test_create_with_history(self):
+        project = dict(
+            repository="Owner/new", owner="1", installation="2", id="3", head="a" * 40
+        )
+        scope = dict(commits=5, paths=["README.md"])
+        data = dict(
+            action="preview-knowledge",
+            name="new",
+            repository=project["repository"],
+            reason="test",
+            objective="test",
+            model="subscription-default",
+            budget=10,
+            request=str(uuid.uuid4()),
+            mode="subscription",
+            github_id="3",
+            discovery=scope,
+        )
+        from arc_lab.controller import live, repository
+
+        def submit():
+            return self.control.change(self.db, data, "test", project=project)
+
+        with self.assertRaises(ValueError):
+            self.control.change(self.db, data, "test")
+        self.enterContext(patch.object(live, "app_id", return_value="3"))
+        access = self.enterContext(patch.object(repository, "open_repository"))
+        checkout = access.return_value.__enter__.return_value
+        checkout._files.return_value = {"README.md": "Historical work"}
+        checkout.git.return_value = b"a" * 40 + b"\tEarlier changes\n"
+        preview = submit()
+        access.assert_called_with("new", "owner/new", project)
+        checkout._files.assert_called_once_with(project["head"], scope["paths"])
+        self.assertEqual(len(preview["items"]), 2)
+        data.update(action="create-with-knowledge", discovery_digest=preview["digest"])
+        with self.assertRaisesRegex(ValueError, "Preview again"):
+            self.control.change(
+                self.db, data, "test", project=dict(project, head="b" * 40)
+            )
+        self.assertFalse(
+            self.db.execute("SELECT 1 FROM arc_campaign WHERE name='new'").fetchone()
+        )
+        created = submit()
+        self.assertEqual((created["desired"], created["spent"]), ("paused", 0))
+        self.assertEqual(submit(), created)
+        self.assertEqual(
+            len(
+                self.db.execute(
+                    "SELECT id FROM arc_claim WHERE campaign='new'"
+                ).fetchall()
+            ),
+            2,
+        )
+
+    def test_registered_preview(self):
+        from arc_lab.controller import knowledge_import, live
+
+        data = dict(
+            action="preview-knowledge",
+            name="registered",
+            repository="owner/registered",
+            reason="test",
+            objective="test",
+            model="subscription-default",
+            budget=10,
+            request=str(uuid.uuid4()),
+            mode="subscription",
+            package="a" * 40,
+            discovery=dict(commits=5, paths=[]),
+        )
+        with patch.object(live, "registration", return_value=True), patch.object(
+            knowledge_import,
+            "git_sources",
+            return_value=[("Prior work", "An idea", dict(commit="a" * 40))],
+        ):
+            preview = self.control.change(self.db, data, "test")
+            data.update(
+                action="create-with-knowledge", discovery_digest=preview["digest"]
+            )
+            result = self.control.change(self.db, data, "test")
+            self.assertEqual(result["desired"], "paused")

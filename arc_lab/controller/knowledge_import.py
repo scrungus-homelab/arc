@@ -1,5 +1,9 @@
 """One reviewed snapshot per campaign and source. No inference or dispatch."""
 
+import re
+import subprocess
+from argparse import Namespace
+
 from psycopg.types.json import Jsonb
 
 from . import graph, knowledge, live, repository
@@ -48,7 +52,7 @@ def history(db, name):
         yield "Historical " + row["kind"], body, row
 
 
-def git_sources(row, args):
+def git_sources(row, args, project=None):
     name, repo = row["name"], row["repository"]
     count = 20 if args.commits is None else args.commits
     paths = sorted(set(args.path))
@@ -58,10 +62,16 @@ def git_sources(row, args):
         or not all(p.endswith((".md", ".rst", ".txt")) for p in paths)
     ):
         raise ValueError("choose up to 16 text documents and 0–100 commits")
-    if not live.registration(name, repo):
+    if not (
+        live.app_id(name, repo, project) if project else live.registration(name, repo)
+    ):
         raise ValueError("register the campaign repository first")
-    with repository.open_repository(name, repo) as checkout:
-        pin = checkout.heads()["refs/heads/main"]
+    with repository.open_repository(name, repo, project) as checkout:
+        pin = project["head"] if project else checkout.heads().get("refs/heads/main")
+        if not pin:
+            raise ValueError(
+                "No commits yet. Start without history or add a commit first."
+            )
         checkout.git(
             "fetch", "--no-tags", f"--depth={max(count,1)}", checkout.remote, pin
         )
@@ -87,6 +97,48 @@ def git_sources(row, args):
                     yield "Git commit " + commit[:12], subject, dict(
                         commit=commit, head=pin
                     )
+
+
+def onboarding(db, data, pin, project):
+    """Use the same one-time record as the CLI, inside the create transaction."""
+    scope = data["discovery"]
+    count, paths = scope["commits"], scope["paths"]
+    if (
+        set(scope) != {"commits", "paths"}
+        or type(count) is not int
+        or not 0 <= count <= 50
+        or not isinstance(paths, list)
+        or len(paths) > 4
+        or len(set(paths)) != len(paths)
+        or not (count or paths)
+        or any(not repository._path(p).endswith((".md", ".txt", ".rst")) for p in paths)
+    ):
+        raise ValueError("Choose up to four text documents and 0–50 commits.")
+    preview = data["action"] == "preview-knowledge"
+    token = None if preview else data["discovery_digest"]
+    if not preview and (
+        not isinstance(token, str) or not re.fullmatch("[a-f0-9]{64}", token)
+    ):
+        raise ValueError("Preview repository history before creating this campaign.")
+    args = Namespace(
+        name=data["name"], source="repository", commits=count, path=paths, apply=token
+    )
+    row = dict(
+        name=args.name,
+        repository=data["repository"].lower(),
+        package=pin,
+        desired="paused",
+        source_digest=None,
+    )
+    inputs = git_sources(row, args, project)
+    if project:
+        scope = dict(scope, github_id=project["id"])
+    try:
+        return snapshot_import(db, args, row, inputs, scope)
+    except (subprocess.SubprocessError, OSError, UnicodeError) as exc:
+        raise ValueError(
+            "Could not read repository history. Check the selected paths."
+        ) from exc
 
 
 def run(db, args):
@@ -117,12 +169,17 @@ def migrate(db, args):
 
     if source == "history" and args.apply is not None:
         db.execute("SELECT name FROM arc_campaign WHERE name=%s FOR UPDATE", (name,))
+    inputs = history(db, name) if source == "history" else git_sources(row, args)
+    return snapshot_import(db, args, row, inputs)
+
+
+def snapshot_import(db, args, row, inputs, scope=None):
+    name, source = args.name, args.source
     items = []
     capped = set()
     seen = {}
     skipped = 0
     truncated = 0
-    inputs = history(db, name) if source == "history" else git_sources(row, args)
     for title, body, ref in inputs:
         group = (
             "graph"
@@ -150,11 +207,19 @@ def migrate(db, args):
         skipped=skipped,
         truncated=truncated,
     )
+    if scope is not None:
+        if (
+            capped
+            or sum(len(i["claim"].encode()) for i in items) > 131072
+            or any("\x00" in i["claim"] for i in items)
+        ):
+            raise ValueError("Choose a smaller scope of plain text, up to 128 KiB.")
+        snapshot["scope"] = scope
     token = digest(encode(dict(snapshot, items=items)))
     if args.apply is None:
         return dict(snapshot, items=items, digest=token)
     if args.apply != token:
-        raise ValueError("preview has changed")
+        raise ValueError("Repository or scope changed. Preview again.")
     # Avoid holding the campaign lock during remote Git reads.
     locked = db.execute(
         "SELECT name,repository,package,desired,source_digest FROM arc_campaign WHERE name=%s FOR UPDATE",

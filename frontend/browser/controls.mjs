@@ -280,6 +280,49 @@ test('routed contexts keep independent tokens and clear open edits', async (t) =
   assert.equal(creation.postDataJSON().github_id, '77')
   assert.equal(creation.postDataJSON().package, undefined)
   await pages[1].getByText('Retry selection').waitFor()
+  const wizard = pages[1]
+  await wizard.route('**/api*', (route) => {
+    if (
+      route.request().method() !== 'POST' ||
+      route.request().postDataJSON().action !== 'preview-knowledge'
+    )
+      return route.fallback()
+    assert.deepEqual(route.request().postDataJSON().discovery, {
+      paths: ['README.md'],
+      commits: 20,
+    })
+    return route.fulfill({
+      json: {
+        digest: 'a'.repeat(64),
+        skipped: 0,
+        truncated: 0,
+        items: [
+          {
+            subject: 'README.md',
+            claim: '<b>Older result</b>',
+            origin: { commit: 'b'.repeat(40), path: 'README.md', offset: 0 },
+          },
+        ],
+      },
+    })
+  })
+  await wizard.selectOption('#historyMode', 'import')
+  await wizard.fill('#historyPaths', 'README.md')
+  await wizard.click('#historyPreview')
+  await wizard.getByText('<b>Older result</b>').waitFor({ timeout: 5000 })
+  await wizard.click('#confirm')
+  await wizard.getByText(/Preview and approve/).waitFor({ timeout: 5000 })
+  await wizard.check('#historyApprove')
+  const imported = wizard.waitForRequest(
+    (r) => r.method() === 'POST' && new URL(r.url()).pathname === '/api',
+    { timeout: 5000 },
+  )
+  await wizard.click('#confirm')
+  const payload = (await imported).postDataJSON()
+  assert.equal(payload.action, 'create-with-knowledge')
+  assert.equal(payload.discovery_digest, 'a'.repeat(64))
+  await wizard.fill('#historyPaths', 'docs/other.md')
+  assert.equal(await wizard.locator('#historyReview').isHidden(), true)
   fixture.state.api.repositories = [{ name: 'approved', repository: 'demo/private' }]
   await pages[1].evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
   await pages[1].getByText('Ready for campaign setup.').waitFor()

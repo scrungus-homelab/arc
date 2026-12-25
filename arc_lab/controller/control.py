@@ -85,6 +85,11 @@ def change(db, data, source, fixtures=False, *, project=None):
         or len(reason) > 500
     ):
         raise ValueError("invalid campaign name or reason")
+    discovery = action in ("preview-knowledge", "create-with-knowledge")
+    if discovery:
+        if fixtures or data.get("mode") != "subscription":
+            raise ValueError("Select a connected repository.")
+        action = "create"
     fingerprint = digest(encode(data))
     with db.transaction():
         # A create has no campaign row to lock yet. Serialize duplicate deliveries
@@ -130,6 +135,10 @@ def change(db, data, source, fixtures=False, *, project=None):
                     raise ValueError("full project revision required")
                 if not live.registration(name, repo.lower()):
                     raise ValueError("enroll the dedicated product deploy key first")
+            if discovery:
+                from .knowledge_import import onboarding
+                if data["action"] == "preview-knowledge":
+                    return onboarding(db, data, pin, project)
             blockers = []
             db.execute(
                 """INSERT INTO arc_campaign(name,repository,package,mode,config,budget,spent,blockers)
@@ -147,6 +156,8 @@ def change(db, data, source, fixtures=False, *, project=None):
             if project is not None:
                 db.execute("UPDATE arc_campaign SET github_project=%s WHERE name=%s",
                            (Jsonb(project), name))
+            if discovery:
+                onboarding(db, data, pin, project)
             before = {}
         else:
             if row is None or row["revision"] != data["revision"]:

@@ -623,3 +623,24 @@ dialog:is(#input, #editor)::backdrop {
     margin: 14px 0 6px;
   }
 }
+#editor #discovery {
+  border-block: 1px solid #484d51;
+  padding: 0 0 12px;
+  margin: 16px 0;
+}
+#editor #historyItems {
+  max-height: min(32vh, 320px);
+  overflow: auto;
+  background: #08090a;
+  padding: 10px;
+}
+#editor #historyItems p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+#editor #historyApprove {
+  display: inline;
+  width: auto;
+  margin-right: 8px;
+  accent-color: #ff5c1a;
+}

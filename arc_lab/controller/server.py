@@ -383,12 +383,19 @@ class Handler(BaseHTTPRequestHandler):
                     project = None
                     if self.headers.get("X-ARC-Verified-Project"):
                         if (os.getenv("ARC_ROUTED") != "1" or os.getenv("ARC_PAIRING_REQUIRED") != "1"
-                                or data.get("action") != "create"):
+                                or data.get("action") not in ("create","preview-knowledge","create-with-knowledge")):
                             raise ValueError("personal campaign required")
                         project = json.loads(self.headers["X-ARC-Verified-Project"])
-                    result = change(
-                        db, data, self.client_address[0], self.server.fixtures, project=project
-                    )
+                    discovery = data.get("action") in ("preview-knowledge", "create-with-knowledge")
+                    if discovery and not _review_slot.acquire(blocking=False):
+                        raise ValueError("Another repository review is running. Retry shortly.")
+                    try:
+                        result = change(
+                            db, data, self.client_address[0], self.server.fixtures, project=project
+                        )
+                    finally:
+                        if discovery:
+                            _review_slot.release()
             self.send(200, result)
         except (
             KeyError,
