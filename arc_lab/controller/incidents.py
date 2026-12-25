@@ -452,7 +452,12 @@ def drain_effects(leader):
         """SELECT w.operation FROM arc_work w JOIN arc_review r USING(operation)
         WHERE r.publish_attempted AND r.publishing AND r.result IS NOT NULL
         AND w.state IN ('reserved','submitted','dispatching') AND (w.retry_at IS NULL OR w.retry_at<=now())
-        AND (SELECT count(*) FROM arc_turn t WHERE t.operation=w.operation AND t.state='finished')=2
+        AND EXISTS (SELECT 1 FROM arc_turn t WHERE t.operation=w.operation
+                    AND t.role='worker' AND t.state='finished')
+        AND EXISTS (SELECT 1 FROM arc_turn t JOIN arc_work planner USING(operation)
+                    WHERE t.operation=coalesce((w.spec->>'planner')::uuid,w.operation)
+                    AND planner.campaign=w.campaign AND t.role='mastermind' AND t.state='finished'
+                    AND planner.spec->>'revision'=w.spec->>'revision')
         ORDER BY w.retry_at NULLS FIRST,w.created LIMIT 1"""
     ).fetchone()
     if row:

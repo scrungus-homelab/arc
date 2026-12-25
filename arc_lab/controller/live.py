@@ -1202,27 +1202,49 @@ class Live:
             "UPDATE arc_campaign SET spent=spent+%s WHERE name=%s",
             (sum(counts), c["name"]),
         )
-        if (w.get("cancel_reason") and state=="failed"
-                and sum(counts)<=min(remaining(c),w["spec"].get("turn_reserve",w["spec"]["live"]["reserve"]))):
-            return cancelled(db,w,c)
+        if (
+            w.get("cancel_reason")
+            and state == "failed"
+            and sum(counts)
+            <= min(
+                remaining(c),
+                w["spec"].get("turn_reserve", w["spec"]["live"]["reserve"]),
+            )
+        ):
+            return cancelled(db, w, c)
         if state == "failed" and sum(counts) <= w["spec"].get("turn_reserve", 0):
             charged = dict(c, spent=c["spent"] + sum(counts))
-            if (incidents.enabled() and w["spec"]["live"].get("portable")
-                    and sum(counts) <= remaining(c)
-                    and (c["desired"] != "running" or
-                         remaining(dict(charged, chat_reserved=0)) < execution.minimum(w["spec"]["live"]))):
+            if (
+                incidents.enabled()
+                and w["spec"]["live"].get("portable")
+                and sum(counts) <= remaining(c)
+                and (
+                    c["desired"] != "running"
+                    or remaining(dict(charged, chat_reserved=0))
+                    < execution.minimum(w["spec"]["live"])
+                )
+            ):
                 # A terminal metered failure can use up the last allowance.
                 # Preserve the receipt without requiring an administrator to unblock a top-up.
-                db.execute("UPDATE arc_work SET state='failed',updated=now() WHERE operation=%s", (op,))
-                db.execute("""UPDATE arc_frontier SET revision=revision+1,status='paused',operation=NULL
-                              WHERE operation=%s""", (op,))
-                if c["desired"] == "running" and scheduling.occupied(db,c["name"]):
+                db.execute(
+                    "UPDATE arc_work SET state='failed',updated=now() WHERE operation=%s",
+                    (op,),
+                )
+                db.execute(
+                    """UPDATE arc_frontier SET revision=revision+1,status='paused',operation=NULL
+                              WHERE operation=%s""",
+                    (op,),
+                )
+                if c["desired"] == "running" and scheduling.occupied(db, c["name"]):
                     # A sibling may still have an approved grade or charge to settle.
                     return
                 if c["desired"] == "running":
-                    db.execute("""UPDATE arc_campaign SET desired='paused',run_intent='paused',
+                    db.execute(
+                        """UPDATE arc_campaign SET desired='paused',run_intent='paused',
                         activity='completed',approved=NULL,revision=revision+1,updated=now()
-                        WHERE name=%s""",(c["name"],))
+                        WHERE name=%s""",
+                        (c["name"],),
+                    )
                     incidents.observe(db,c,"budget")
                 else:
                     db.execute("UPDATE arc_campaign SET activity=desired WHERE name=%s",(c["name"],))

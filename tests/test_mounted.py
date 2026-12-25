@@ -381,47 +381,106 @@ class Mounted(unittest.TestCase):
             self.assertEqual(len(self.runtime.sent),1)
 
     def test_personal_automatic_publication(self):
+        self.recover_publication(False)
+
+    def test_independent_disconnected_publication(self):
+        self.recover_publication(True)
+
+    def recover_publication(self, independent):
         """Run both roles, lose a Job response, fail one grade, then lose the push reply."""
         from arc_lab.controller import checks
         from provisioner.publication import Approval, publish_accepted
         from provisioner.github import Repository as Target
-        opened=self.personal_recovery()
-        def publish(c,intent):
-            a=Approval("uid",Target(9,4,77,c["repository"]),"demo",intent["operation"],
-                       intent["stamp"],("**",),intent["base"],intent["commit"],intent["main"])
-            with opened("demo",c["repository"]) as repo:
-                self.assertEqual(publish_accepted(repo,a,intent["changes"],lambda:a),a.commit)
+
+        opened = self.personal_recovery()
+        if independent:
+            self.runtime.assignment = dict(expected_output="implementation")
+
+        def publish(c, intent):
+            a = Approval(
+                "uid",
+                Target(9, 4, 77, c["repository"]),
+                "demo",
+                intent["operation"],
+                intent["stamp"],
+                ("**",),
+                intent["base"],
+                intent["commit"],
+                intent["main"],
+            )
+            with opened("demo", c["repository"]) as repo:
+                self.assertEqual(
+                    publish_accepted(repo, a, intent["changes"], lambda: a), a.commit
+                )
             raise OSError("lost publication response")
-        def verify(req,record,call):
-            if req["role"]=="grade":
+
+        def verify(req, record, call):
+            if req["role"] == "grade":
                 record.update(checks.grade(req))
-        self.runtime.adaptive=verify
-        observe=self.runtime.observe
-        def fail_once(body,original):
-            key=body["metadata"]["annotations"]["arc.io/spec"]
-            req=self.runtime.requests[key]
-            if req["role"]=="grade" and "grade_retry" not in req:
-                return "grade_failed",self.runtime.sent[key],None
-            return observe(body,original)
-        self.runtime.observe=fail_once
-        with patch("arc_lab.controller.live.publish_accepted",side_effect=publish) as sent:
+
+        self.runtime.adaptive = verify
+        observe = self.runtime.observe
+
+        def fail_once(body, original):
+            key = body["metadata"]["annotations"]["arc.io/spec"]
+            req = self.runtime.requests[key]
+            if req["role"] == "grade" and "grade_retry" not in req:
+                return "grade_failed", self.runtime.sent[key], None
+            return observe(body, original)
+
+        self.runtime.observe = fail_once
+        with patch(
+            "arc_lab.controller.live.publish_accepted", side_effect=publish
+        ) as sent:
             for index in range(48):
-                if index==8:
+                if index == 8:
                     from arc_lab.controller import control
-                    self.leader=control.Coordinator(self.db,"replacement",self.jobs)
+
+                    self.leader = control.Coordinator(self.db, "replacement", self.jobs)
                 self.db.execute("UPDATE arc_work SET retry_at=NULL")
-                self.leader.tick()
-            self.assertEqual(self.work()["state"],"finished",str(self.control.campaigns(self.db)))
+                if independent and sent.called:
+                    from arc_lab.controller import incidents
+
+                    incidents.drain_effects(self.leader)
+                else:
+                    self.leader.tick()
+            if independent:
+                sent.assert_called_once()
+                self.assertEqual(len(self.runtime.sent), 4)
+                self.assertEqual(
+                    self.db.execute(
+                        "SELECT count(*) AS n FROM arc_node WHERE kind='acceptance'"
+                    ).fetchone()["n"],
+                    1,
+                )
+                self.assertEqual(
+                    self.db.execute(
+                        "SELECT state FROM arc_work WHERE spec ? 'planner'"
+                    ).fetchone()["state"],
+                    "finished",
+                )
+                return
+            self.assertEqual(
+                self.work()["state"], "finished", str(self.control.campaigns(self.db))
+            )
             sent.assert_called_once()
-            self.assertFalse(self.db.execute("SELECT 1 FROM arc_incident WHERE resolved IS NULL AND operation IS NOT NULL").fetchone())
-            self.assertTrue(self.db.execute("SELECT 1 FROM arc_incident WHERE resolved IS NOT NULL AND cause='transport'").fetchone())
+            self.assertFalse(
+                self.db.execute(
+                    "SELECT 1 FROM arc_incident WHERE resolved IS NULL AND operation IS NOT NULL"
+                ).fetchone()
+            )
+            self.assertTrue(
+                self.db.execute(
+                    "SELECT 1 FROM arc_incident WHERE resolved IS NOT NULL AND cause='transport'"
+                ).fetchone()
+            )
         self.assertEqual(len(self.runtime.sent), 5)
         self.assertEqual(
             sum(req["role"] == "mastermind" for req in self.runtime.requests.values()),
             2,
         )
-        self.assertEqual(self.git("rev-parse","main"),self.tip)
-        self.assertEqual(self.git("show","arc/research:lookup.txt"),"indexed")
+        self.assertEqual(self.git("rev-parse", "main"), self.tip)
+        self.assertEqual(self.git("show", "arc/research:lookup.txt"), "indexed")
         self.assertEqual(self.control.campaigns(self.db)[0]["spent"], 9)
 
     def test_parallel_cancellation(self):
