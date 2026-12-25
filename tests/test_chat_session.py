@@ -1,5 +1,6 @@
 import base64
 import fcntl
+import hashlib
 import json
 import shutil
 import tempfile
@@ -12,6 +13,7 @@ from unittest.mock import patch
 
 from arc_lab.controller import (
     chat_session as chat,
+    codex_server,
     device,
     renew,
     session,
@@ -198,6 +200,44 @@ class Chat(unittest.TestCase):
             self.assertEqual(chat.counts(b["usage"]), (37, 11))
             with self.assertRaisesRegex(RuntimeError, "exhausted"):
                 c.reply(uid(), "again", allowance=96)
+            # Start the research role with its actual stdio tool catalog. Replace
+            # only the image-specific entrypoint and its HTTPS callback.
+            from arc_lab.controller.mcp import registry
+
+            work = self.root / "work"
+            work.mkdir()
+            bridge = self.root / "bridge.py"
+            bridge.write_text(
+                f"import sys; sys.path.insert(0, {str(Path(__file__).resolve().parents[1])!r})\n"
+                "from arc_lab.controller.mcp.stdio import serve\n"
+                "serve(sys.stdin.buffer, sys.stdout, 'worker', lambda body: {})\n"
+            )
+            args = [
+                a.replace("/opt/arc/mcp_stdio.py", str(bridge))
+                for a in registry.launcher("worker")
+            ]
+            with (
+                patch.object(registry, "launcher", return_value=args) as launch,
+                patch.object(session, "WORK", work),
+                patch.dict(session.ENV, HOME=str(work), TMPDIR=str(work)),
+            ):
+                spec = dict(
+                    role="worker",
+                    mcp={},
+                    timeout=60,
+                    effort="low",
+                    model="subscription-default",
+                    packet=dict(snapshot=dict(files={})),
+                )
+                events, code = codex_server.research(spec)
+                launch.assert_called_once_with("worker")
+                record = session.result(events, code, {})
+                self.assertEqual(record["state"], "finished", record)
+                self.assertEqual(record["input_tokens"], 37)
+                self.assertEqual(record["value"]["report"], "ok")
+                self.assertNotEqual(
+                    record["receipt"], hashlib.sha256(a["thread"].encode()).hexdigest()
+                )
         with chat.Conversation(self.scope) as fresh:
             self.assertEqual(fresh.reply(operation, "hello", allowance=96), a)
             self.assertIsNone(fresh.process)

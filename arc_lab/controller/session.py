@@ -1,6 +1,7 @@
 """One reserved subscription turn. The trusted launcher owns the persistent journal."""
 
 import base64
+import contextlib
 import fcntl
 import hashlib
 import json
@@ -606,11 +607,33 @@ def journal_read(spec):
     )
 
 
+@contextlib.contextmanager
+def auxiliary_lock(root):
+    """Second researcher never opens the owner's writable Codex home."""
+    with (root / "auxiliary.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
+
+
+@contextlib.contextmanager
+def turn_lock(root, auxiliary):
+    if auxiliary:
+        with auxiliary_lock(root):
+            yield root / "pending-2"
+    else:
+        with (root / "lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            yield root / "pending"
+
+
 def execute(spec, *, mounted_key=None):
     """Run only after controller admission. A lost result must never launch a second turn."""
     expected = {"operation", "role", "model", "effort", "packet", "timeout"}
+    auxiliary = "session_slot" in spec
     if mounted_key:
         expected.add("mcp")
+        if auxiliary and type(spec["session_slot"]) is int and spec["session_slot"] == 2:
+            expected.add("session_slot")
     if set(spec) != expected:
         raise ValueError("invalid turn fields")
     selection(spec["role"], spec["model"], spec["effort"])
@@ -630,10 +653,8 @@ def execute(spec, *, mounted_key=None):
     root = PROFILE.parent / "turns"
     root.mkdir(mode=0o700, exist_ok=True)
     sync_directory(root.parent)
-    with (root / "lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    with turn_lock(root, auxiliary) as pending:
         target = root / (op + "-" + spec["role"] + ".json")
-        pending = root / "pending"
         if target.exists():
             saved = json.loads(target.read_bytes())
             if saved.get("binding") != key or saved.get("manifest") != mounted_key:
@@ -673,11 +694,16 @@ def execute(spec, *, mounted_key=None):
             scratch_git()
         from .renew import sample_weekly
 
-        weekly_start = sample_weekly()
+        weekly_start = None if auxiliary else sample_weekly()
         save(pending, key)
         start = time.monotonic_ns()
         before = resource.getrusage(resource.RUSAGE_CHILDREN)
-        events, code = invoke(spec)
+        if auxiliary:
+            from .codex_server import research
+
+            events, code = research(spec)
+        else:
+            events, code = invoke(spec)
         elapsed = time.monotonic_ns() - start
         record = dict(
             operation=op, role=spec["role"], binding=key, **result(events, code, files)
@@ -739,7 +765,7 @@ def execute(spec, *, mounted_key=None):
                         "error": "supplementary collection failed"
                     }
                 save(target, record)
-        weekly_end = sample_weekly()
+        weekly_end = None if auxiliary else sample_weekly()
         if weekly_end:
             record["telemetry"].update(telemetry(events, weekly_start, weekly_end))
         if record["state"] != "unknown":

@@ -122,9 +122,9 @@ def run(key, *, catalog=False):
         raise ValueError
     root = session.PROFILE.parent / "turns"
     root.mkdir(mode=0o700, exist_ok=True)
-    with (root / "lock").open("a") as lock:
+    with session.auxiliary_lock(root), (root / "lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        if (root / "pending").exists() or (root / "pairing-incomplete").exists():
+        if any((root / name).exists() for name in ("pending", "pending-2", "pairing-incomplete")):
             return "blocked"
         status = subscription.inspect(session.CLI, session.PROFILE)
         if status == "login_required":

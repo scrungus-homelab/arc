@@ -101,5 +101,10 @@ apiVersion: v1
 kind: ResourceQuota
 metadata: {name: subscription, namespace: {{ $prefix }}-inference}
 spec:
+  {{- if and .Values.subscriptionDispatch .Values.workspaceTransferImage (not .Values.workspaceProbeImage) }}
+  # Two subscription turns plus a transfer helper during handoff.
+  hard: {pods: "3", limits.cpu: "3", limits.memory: 2560Mi}
+  {{- else }}
   hard: {pods: "1", limits.cpu: "1", limits.memory: 1Gi}
+  {{- end }}
 {{- end }}

@@ -360,6 +360,39 @@ emit(type="turn.completed",usage=dict(input_tokens=31,output_tokens=7))
         self.assertNotIn("actions", result["value"])
         self.assertEqual(result["input_tokens"], 30)
 
+    def test_independent_research_journals(self):
+        from arc_lab.controller import codex_server, renew
+
+        self.enterContext(patch.object(session, "BASE", session.BASE.copy()))
+        self.enterContext(patch("arc_lab.controller.mcp.client.ready"))
+        self.enterContext(patch.object(session, "scratch_git"))
+        sample = self.enterContext(patch.object(renew, "sample_weekly"))
+        second = dict(self.spec, role="worker", session_slot=2, mcp={})
+        root = session.PROFILE.parent / "turns"
+        root.mkdir()
+        with session.turn_lock(root, False) as primary:
+            primary.write_bytes(b"busy")
+            def run(spec):
+                with self.assertRaises(BlockingIOError):
+                    session.execute(second, mounted_key="b"*64)
+                self.assertTrue((root/"pending-2").exists())
+                return self.events, 0
+            with patch.object(codex_server, "research", side_effect=run) as invoke:
+                first = session.execute(second, mounted_key="b"*64)
+                self.assertEqual(first["state"], "finished")
+                self.assertEqual(first, session.execute(second, mounted_key="b"*64))
+                invoke.assert_called_once()
+                sample.assert_not_called()
+            self.assertEqual(primary.read_bytes(), b"busy")
+            self.assertFalse((root/"pending-2").exists())
+            primary.unlink()
+        with session.auxiliary_lock(root), self.assertRaises(BlockingIOError):
+            renew.run("e"*64)
+        with self.assertRaises(ValueError):
+            session.execute(second)
+        with self.assertRaises(ValueError):
+            session.execute(dict(second, session_slot=3), mounted_key="f"*64)
+
     def test_timeout_keeps_pending(self):
         self.spec["timeout"] = 1
         with patch.object(

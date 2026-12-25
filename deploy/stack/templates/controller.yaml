@@ -121,6 +121,9 @@ spec:
             - {name: ARC_CAMPAIGNS, value: {{ .Values.campaigns | toJson | quote }}}
             {{- end }}
             {{- if .Values.subscriptionDispatch }}
+            {{- if and .Values.workspaceTransferImage (not .Values.workspaceProbeImage) }}
+            - {name: ARC_SUBSCRIPTION_SLOTS, value: "2"}
+            {{- end }}
             - {name: ARC_SUBSCRIPTION_IMAGE, value: {{ required "subscription image" .Values.subscriptionImage | quote }}}
             {{- end }}
             {{- if and .Values.workspaceTransferImage (not .Values.workspaceProbeImage) }}

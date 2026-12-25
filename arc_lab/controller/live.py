@@ -10,7 +10,7 @@ from pathlib import Path
 from psycopg.types.json import Jsonb
 
 from ..role_profiles import selection
-from . import batches, dispatch, execution, evolution, graph, knowledge, resources
+from . import batches, capacity, dispatch, execution, evolution, graph, knowledge, resources
 from .live_jobs import Runtime, template
 from .repository import BRANCH, EMPTY_BASE, app_id, open_repository, app_transport, validate_changes
 from .storage import digest, encode, store
@@ -736,18 +736,18 @@ class Live:
                     ).fetchone()
                 ):
                     return
+                if role != "grade":
+                    slot = capacity.subscription_slot(db, p)
+                    if not slot:
+                        return
+                    if slot == "subscription:2":
+                        # Sealed in request.json and recovered unchanged after restart.
+                        req["session_slot"] = 2
                 uid = None
                 image = p["evaluator"] if role == "grade" else p["image"]
                 if mounted:
                     if role != "grade" and remaining(c) < p["reserve"]:
                         return block(db, w, "token reservation exceeds allowance")
-                    if (
-                        role != "grade"
-                        and db.execute(
-                            "SELECT 1 FROM arc_turn WHERE slot='subscription' AND state IN ('dispatching','submitted','unknown')"
-                        ).fetchone()
-                    ):
-                        return
                     try:
                         with db.transaction():
                             workspace = dispatch.reserve(db, w, req, image)
@@ -773,11 +773,12 @@ class Live:
                         return block(db, w, "token reservation exceeds allowance")
                     if not db.execute(
                         """INSERT INTO arc_turn(operation,role,slot,spec,state,requested_model,effort,investigation)
-                        VALUES (%s,%s,'subscription',%s,'dispatching',%s,%s,%s)
+                        VALUES (%s,%s,%s,%s,'dispatching',%s,%s,%s)
                         ON CONFLICT DO NOTHING RETURNING role""",
                         (
                             op,
                             role,
+                            slot,
                             Jsonb(body),
                             req["model"],
                             req["effort"],

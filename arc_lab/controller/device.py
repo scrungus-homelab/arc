@@ -115,10 +115,10 @@ def profile(mode, channel, key):
     root.mkdir(mode=0o700, exist_ok=True)
     # Disconnect and pairing must not change the account under an active reply.
     # Acquire chat first so a busy chat never causes us to hold the research lock.
-    with (root / "chat.lock").open("a") as chat, (root / "lock").open("a") as lock:
+    with session.auxiliary_lock(root), (root / "chat.lock").open("a") as chat, (root / "lock").open("a") as lock:
         fcntl.flock(chat, fcntl.LOCK_EX | fcntl.LOCK_NB)
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        check(not (root / "pending").exists())
+        check(not (root / "pending").exists() and not (root / "pending-2").exists())
         session.PROFILE.mkdir(mode=0o700, exist_ok=True)
         Path(session.ENV["TMPDIR"]).mkdir(mode=0o700, exist_ok=True)
         marker = root / "pairing-incomplete"

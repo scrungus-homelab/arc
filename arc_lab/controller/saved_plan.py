@@ -110,7 +110,7 @@ def resume(db, args):
                AND (state NOT IN ('finished','failed') OR spec->>'revision'=%s)
                UNION ALL SELECT 1 FROM arc_review WHERE operation=%s
                UNION ALL SELECT 1 FROM arc_workspace WHERE operation=%s AND role NOT IN ('mastermind',%s)
-               UNION ALL SELECT 1 FROM arc_turn WHERE slot='subscription' AND state IN
+               UNION ALL SELECT 1 FROM arc_turn WHERE slot IN ('subscription','subscription:2') AND state IN
                ('unknown','dispatching','submitted')""",
                 (name, op, str(c["approved"]), op, op, role),
             ).fetchone()

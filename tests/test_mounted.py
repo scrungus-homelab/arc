@@ -259,6 +259,49 @@ class Mounted(unittest.TestCase):
         self.enterContext(patch.object(api, "CERTS", Path(certs)))
         self.enterContext(patch.dict(os.environ, ARC_MCP_HOST="offline.invalid"))
 
+    def test_concurrent_subscription_slots(self):
+        from arc_lab.controller import capacity, control
+
+        self.enterContext(patch.dict(os.environ, ARC_SUBSCRIPTION_SLOTS="2"))
+        other = dict(self.p, repository="owner/other")
+        os.environ["ARC_CAMPAIGNS"] = json.dumps({"demo": self.p, "other": other})
+        self.change("create", name="other", mode="subscription", package="a" * 40, model="demo")
+        self.change("approve", name="other", revision=1)
+        self.runtime.lost = False
+        observe = self.runtime.observe
+        with patch.object(self.runtime, "observe", side_effect=lambda body, uid: ("submitted", uid, None)):
+            for _ in range(12):
+                self.leader.tick()
+        turns = self.db.execute("SELECT slot,state FROM arc_turn ORDER BY slot").fetchall()
+        self.assertEqual(turns, [dict(slot=s, state="submitted") for s in ("subscription", "subscription:2")])
+        self.assertEqual(sorted(r.get("session_slot",1) for r in self.runtime.requests.values()), [1,2])
+        self.assertEqual(capacity.fleet(self.db)["token_reservation"], 10)
+        policy = self.work()["spec"]["live"]
+        self.assertIsNone(capacity.subscription_slot(self.db, policy))
+        self.assertEqual(self.db.execute("SELECT count(*) n FROM arc_invocation").fetchone()["n"], 2)
+        self.leader = control.Coordinator(self.db, "B", self.jobs)
+        def hold_primary(body, uid):
+            key = body["metadata"]["annotations"]["arc.io/spec"]
+            if not self.runtime.requests[key].get("session_slot"):
+                return "submitted", uid, None
+            return observe(body, uid)
+        with patch.object(self.runtime, "observe", side_effect=hold_primary):
+            for _ in range(10):
+                self.leader.tick()
+                if capacity.fleet(self.db)["agents"] == 1:
+                    break
+        self.assertEqual(len(self.runtime.sent), 2)
+        self.assertEqual(self.db.execute("SELECT count(*) n FROM arc_usage").fetchone()["n"], 1)
+        self.assertEqual(self.db.execute("SELECT state FROM arc_turn WHERE slot='subscription:2'").fetchone()["state"],"finished")
+        self.assertEqual(capacity.fleet(self.db)["token_reservation"], 5)
+        self.assertEqual(capacity.subscription_slot(self.db, policy), "subscription:2")
+        self.assertIsNone(capacity.subscription_slot(self.db, dict(policy, image="old")))
+        with patch.dict(os.environ, ARC_SUBSCRIPTION_SLOTS="1"):
+            self.assertIsNone(capacity.subscription_slot(self.db, policy))
+        self.db.execute("UPDATE arc_turn SET state='unknown' WHERE slot='subscription'")
+        self.assertIsNone(capacity.subscription_slot(self.db, policy))
+        self.assertEqual(capacity.profile(self.db)["status"], "unknown")
+
     def benchmark(self, stale=False, smoke=False):
         from argparse import Namespace
         from arc_lab.controller import enrollment, qualification, storage
