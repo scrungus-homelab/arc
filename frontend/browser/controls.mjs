@@ -226,6 +226,28 @@ test('routed contexts keep independent tokens and clear open edits', async (t) =
     await pages[0].locator('#editor').getByText('Open device login').getAttribute('href'),
     'https://example.invalid/',
   )
+  await pages[0].evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      value: {
+        writeText: async (text) => {
+          window.copied = text
+        },
+      },
+    })
+  })
+  const copyCode = pages[0].getByRole('button', { name: 'Copy device code' })
+  await copyCode.click()
+  await pages[0].getByText('Copied!').waitFor()
+  assert.equal(await pages[0].evaluate(() => window.copied), 'DEMO-0000')
+  await pages[0].getByText('Copied!').waitFor({ state: 'hidden' })
+  await pages[0].evaluate(() => {
+    navigator.clipboard.writeText = async () => {
+      throw new Error('blocked')
+    }
+  })
+  await copyCode.press('Enter')
+  await pages[0].getByText(/Clipboard blocked/).waitFor()
+  assert.equal(await pages[0].evaluate(() => window.getSelection().toString()), 'DEMO-0000')
   await pages[0].keyboard.press('Escape')
   await pages[0].locator('#codex-home').getByText('DEMO-0000').waitFor()
   await pages[0].route('**/codex/cancel', (route) => route.fulfill({ status: 409 }))

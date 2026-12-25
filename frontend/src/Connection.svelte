@@ -10,6 +10,32 @@
   let timer: ReturnType<typeof setTimeout>
   let busy = $state(false)
   let closed = false
+  let copyNotice = $state('')
+  let copyTimer: ReturnType<typeof setTimeout>
+  let copyAttempt = 0
+
+  async function copyCode(event: MouseEvent) {
+    const button = event.currentTarget as HTMLButtonElement
+    const value = code
+    const attempt = ++copyAttempt
+    clearTimeout(copyTimer)
+    copyNotice = ''
+    try {
+      await navigator.clipboard.writeText(value)
+      if (closed || attempt !== copyAttempt || code !== value) return
+      copyNotice = 'Copied!'
+    } catch {
+      if (closed || attempt !== copyAttempt || code !== value) return
+      const range = document.createRange()
+      range.selectNodeContents(button.querySelector('code')!)
+      const selection = window.getSelection()
+      selection?.removeAllRanges()
+      selection?.addRange(range)
+      copyNotice = 'Clipboard blocked. Copy the code manually.'
+    }
+    copyTimer = setTimeout(() => (copyNotice = ''), 2500)
+  }
+
   async function run(action: string) {
     if (busy || closed) return
     busy = true
@@ -42,6 +68,7 @@
       status = result.state ?? 'connecting'
       reason =
         result.reason ?? (status === 'error' ? 'ARC could not verify your Codex profile.' : '')
+      if (code !== result.code) copyNotice = ''
       code = result.code ?? ''
       url = result.url ?? ''
       handle = result.handle ?? handle
@@ -76,6 +103,7 @@
     void run('status')
     return () => {
       closed = true
+      clearTimeout(copyTimer)
       clearTimeout(timer)
     }
   })
@@ -88,7 +116,28 @@
     {#if code}
       <span>Open the login page and enter this code.</span>
       <a href={url} target="_blank" rel="noreferrer">Open device login</a>
-      <code>{code}</code>
+      <button
+        type="button"
+        class="copy-code"
+        title="Copy device code"
+        aria-label="Copy device code"
+        onclick={copyCode}
+      >
+        <code>{code}</code>
+        <svg
+          width="15"
+          height="15"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          aria-hidden="true"
+        >
+          <rect x="8" y="8" width="13" height="13" rx="2" />
+          <path d="M15 5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h1" />
+        </svg>
+      </button>
+      {#if copyNotice}<span role="status">{copyNotice}</span>{/if}
     {/if}
     {#if status === 'error'}
       <button type="button" disabled={busy} onclick={() => run(available ? 'probe' : 'status')}>
@@ -125,6 +174,13 @@
     border: 1px solid #41464a;
     padding: 14px;
     margin: 14px 0;
+  }
+  .copy-code {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    color: #ffad80;
+    cursor: pointer;
   }
   code {
     font-size: 1.2rem;
