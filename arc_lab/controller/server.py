@@ -365,7 +365,18 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(404, {})
                 return self.send(*self.server.pairing.call(self.path, data))
             with connect() as db:
-                if self.path == "/package-review":
+                if self.path=="/api" and isinstance(data,dict) and data.get("action")=="chat":
+                    from . import chat
+                    service=getattr(self.server,"chat",None)
+                    if not service:
+                        return self.send(503,{"error":"Chat is unavailable in this workspace."})
+                    verified=self.headers.get("X-ARC-Verified-Project")
+                    if verified and (os.getenv("ARC_PAIRING_REQUIRED")!="1" or data.get("campaign")):
+                        raise ValueError("Unexpected repository selection.")
+                    result=chat.command(db,data,json.loads(verified) if verified else None)
+                    if data["verb"]=="send":
+                        service.wake.set()
+                elif self.path == "/package-review":
                     if self.server.fixtures:
                         return self.send(403, {})
                     result = package_review(db, data)
@@ -479,6 +490,8 @@ def serve():
         leader = Coordinator(db, release, Kubernetes() if scheduling else None)
         with ThreadingHTTPServer(("0.0.0.0", 8080), Handler) as server:
             server.pairing = pairing.configured(image) if pairing_required else None
+            from . import chat_runtime
+            server.chat = chat_runtime.start(image) if not fixtures else None
             server.origin = os.environ["ARC_ORIGIN"]
             server.release = release
             server.fixtures = fixtures
@@ -521,6 +534,8 @@ def serve():
                         private.tick = server.tick
                     done.wait(2)
             finally:
+                if server.chat:
+                    server.chat.close()
                 if server.pairing:
                     server.pairing.close()
                 if tools:

@@ -11,7 +11,7 @@ from .storage import audit, digest, encode, store
 
 LEADER = 12401655
 VISIBLE = """name,repository,package,github_project,mode,desired,activity,config,blockers,revision,
-             approved,budget,ceiling,spent,unknowns,waived_unknowns,source_digest,updated,last_turn,report->'counts' AS history_counts"""
+             approved,budget,ceiling,spent,chat_reserved,unknowns,waived_unknowns,source_digest,updated,last_turn,report->'counts' AS history_counts"""
 MAX = 2**53 - 1
 
 
@@ -158,6 +158,9 @@ def change(db, data, source, fixtures=False, *, project=None):
             )
             if discovery:
                 onboarding(db, data, pin, project)
+            if mode == "subscription":
+                from .chat import attach
+                attach(db,name,repo.lower(),project,amount(data))
             before = {}
         else:
             if row is None or row["revision"] != data["revision"]:
@@ -173,7 +176,7 @@ def change(db, data, source, fixtures=False, *, project=None):
                 if desired != "paused" or active(db, name):
                     raise ValueError("pause and drain before editing")
                 if action == "budget":
-                    if amount(data) < row["spent"]:
+                    if amount(data) < row["spent"] + row["chat_reserved"]:
                         raise ValueError("budget below known usage")
                     if row["ceiling"] is not None and amount(data) > row["ceiling"]:
                         raise ValueError(
@@ -384,7 +387,7 @@ class Coordinator:
                 """SELECT * FROM arc_campaign c WHERE desired='running'
                 AND (c.retry_at IS NULL OR c.retry_at<=now())
                 AND ((mode='fixture' AND %s) OR (mode='subscription' AND %s)) AND blockers='[]' AND unknowns=waived_unknowns AND approved IS NOT NULL
-                AND spent<least(budget,ceiling)
+                AND spent+chat_reserved<least(budget,ceiling)
                 AND NOT EXISTS (SELECT 1 FROM arc_work w WHERE w.campaign=c.name
                     AND (NOT w.evaluating OR w.state='unknown') AND w.state NOT IN ('finished','failed'))
                 AND (mode='fixture' OR (
@@ -393,7 +396,7 @@ class Coordinator:
                             AND n.author<>'mastermind'))
                     AND NOT EXISTS (SELECT FROM arc_work w WHERE w.campaign=c.name
                         AND w.evaluating AND w.state='submitted'
-                        AND least(c.budget,c.ceiling)-c.spent < 2*(w.spec->'live'->>'reserve')::numeric)
+                        AND least(c.budget,c.ceiling)-c.spent-c.chat_reserved < 2*(w.spec->'live'->>'reserve')::numeric)
                     AND NOT EXISTS (SELECT FROM arc_review r JOIN arc_work w USING(operation)
                        WHERE w.campaign=c.name AND r.publishing AND w.state<>'finished')
                 ))

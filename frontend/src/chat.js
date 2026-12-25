@@ -1,0 +1,318 @@
+import { request } from './session'
+import './chat.css'
+
+const notes = new Map()
+function item(parent, tag, text, cls) {
+  const node = document.createElement(tag)
+  if (text !== undefined) node.textContent = text
+  if (cls) node.className = cls
+  parent.append(node)
+  return node
+}
+function button(parent, title, fn, cls) {
+  const b = item(parent, 'button', title, cls)
+  b.type = 'button'
+  b.onclick = fn
+  return b
+}
+function download(text) {
+  const patch = text.match(/```(?:diff|patch)\s*\n([\s\S]+?)\n```/)
+  const url = URL.createObjectURL(
+    new Blob([patch ? patch[1] + '\n' : text], { type: 'text/plain' }),
+  )
+  const a = document.createElement('a')
+  a.href = url
+  a.download = patch ? 'arc-evaluator.patch' : 'arc-evaluator.md'
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+export function chat(root, scope, { form, close, inspect, selected } = {}) {
+  root.replaceChildren()
+  root.classList.add('arc-chat')
+  const header = item(root, 'header')
+  const title = item(header, 'div')
+  item(title, 'strong', 'Chat with the mastermind')
+  item(title, 'small', scope.campaign || scope.repository)
+  if (close) button(header, 'Close', close)
+  const log = item(root, 'section', undefined, 'chat-log')
+  log.setAttribute('aria-label', 'Conversation')
+  const box = item(root, 'div', undefined, 'chat-compose')
+  const input = item(box, 'textarea')
+  input.maxLength = 4000
+  input.rows = 3
+  input.placeholder = form
+    ? 'What would you like to achieve?'
+    : 'Ask about the research or suggest a next step…'
+  input.setAttribute('aria-label', 'Message')
+  const actions = item(box, 'div', undefined, 'chat-actions')
+  if (form)
+    button(actions, 'Generate objective', () =>
+      send('objective', 'Generate the objective from our discussion.'),
+    )
+  button(actions, 'Set up my first evaluator', () =>
+    send('evaluator', 'Help me set up my first evaluator.'),
+  )
+  const submit = button(actions, 'Send', () => send('question', input.value), 'chat-send')
+  const meter = item(box, 'small', 'Chat counts towards the campaign token budget.')
+  const status = item(box, 'small')
+  status.setAttribute('role', 'status')
+  const signal = new AbortController()
+  let timer,
+    thread,
+    pending = false,
+    busy = false,
+    retry
+  function lock(value) {
+    busy = value
+    for (const b of root.querySelectorAll('.chat-actions button,.chat-review button'))
+      b.disabled = value || pending
+  }
+  function preview(parent, m, messages) {
+    const review = item(parent, 'div', undefined, 'chat-review')
+    const objective = m.kind === 'objective'
+    const text = m.answer
+    const old = messages.find((x) => x.request === m.parent)
+    if (old) {
+      const compare = item(review, 'details')
+      item(compare, 'summary', 'Compare with previous revision')
+      item(compare, 'p', old.answer)
+    }
+    const field = item(review, 'textarea')
+    field.readOnly = true
+    field.value = text
+    field.rows = Math.min(15, Math.max(4, text.split('\n').length + Math.ceil(text.length / 65)))
+    field.setAttribute('aria-label', objective ? 'Objective preview' : 'Evaluator preview')
+    const feedback = notes.get(m.request) || { items: [], draft: '' }
+    notes.set(m.request, feedback)
+    const list = item(review, 'div')
+    function renderNotes() {
+      list.replaceChildren()
+      feedback.items.forEach((note, index) => {
+        const entry = item(list, 'div', note)
+        button(entry, 'Remove', () => {
+          feedback.items.splice(index, 1)
+          renderNotes()
+        })
+      })
+    }
+    renderNotes()
+    const note = item(review, 'textarea')
+    note.placeholder = 'Select a passage above or comment on the whole proposal'
+    note.setAttribute('aria-label', 'Annotation')
+    note.value = feedback.draft
+    note.oninput = () => (feedback.draft = note.value)
+    function annotate() {
+      if (!note.value.trim()) return
+      const quote = text.slice(field.selectionStart, field.selectionEnd)
+      feedback.items.push((quote ? '“' + quote + '” — ' : '') + note.value.trim())
+      note.value = feedback.draft = ''
+      field.setSelectionRange(0, 0)
+      renderNotes()
+    }
+    const row = item(review, 'div', undefined, 'chat-actions')
+    button(row, 'Add comment', annotate)
+    button(row, 'Revise with feedback', () => {
+      annotate()
+      if (!feedback.items.length) {
+        note.focus()
+        return
+      }
+      send(m.kind, feedback.items.join('\n'), m.request)
+    })
+    if (!objective) button(row, 'Download', () => download(text))
+    button(row, 'Reject', () => call({ verb: 'rejected', request: m.request }))
+    if (objective && !form) return
+    button(
+      row,
+      'Accept',
+      async () => {
+        const target = form?.elements.objective
+        if (objective && (!text.trim() || text.length > target.maxLength)) {
+          status.textContent = 'Revise the objective to fit the field before accepting.'
+          return
+        }
+        if (
+          objective &&
+          target.value !== m.objective &&
+          !confirm(
+            'Your objective has changed. Replace your current text?\n\n' +
+              target.value +
+              '\n\nWith this proposal?\n\n' +
+              text,
+          )
+        )
+          return
+        if (!(await call({ verb: 'accepted', request: m.request }))) return
+        if (objective && !signal.signal.aborted) {
+          target.value = text
+          target.dispatchEvent(new Event('input', { bubbles: true }))
+          close()
+          target.focus()
+        }
+      },
+      'chat-send',
+    )
+  }
+  function render(data) {
+    const previous = log.scrollTop
+    const end = log.scrollHeight - previous <= log.clientHeight + 80
+    log.replaceChildren()
+    thread = data.thread
+    meter.textContent =
+      data.status +
+      ' · ' +
+      data.spent.toLocaleString() +
+      ' chat tokens · Counts towards the campaign budget'
+    pending = data.messages.some((m) => ['waiting', 'starting', 'running'].includes(m.state))
+    if (!data.messages.length) {
+      item(log, 'strong', form ? 'Let’s define success.' : 'What would you like to know?')
+      item(
+        log,
+        'p',
+        form
+          ? 'Explore the selected repository, describe your goal or ask how to measure it. Review each proposal before accepting.'
+          : 'Questions stay in chat. Clear research directions are saved as guidance. Use the dashboard to change campaign controls.',
+      )
+    }
+    for (const m of data.messages) {
+      const sent = item(log, 'article', undefined, 'chat-human')
+      item(
+        sent,
+        'small',
+        'You · ' +
+          new Date(m.created).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      )
+      item(sent, 'p', m.body)
+      if (m.guidance) button(sent, 'Guidance saved · #' + m.guidance, () => inspect?.(m.guidance))
+      const reply = item(log, 'article', undefined, 'chat-reply')
+      item(
+        reply,
+        'small',
+        { objective: 'Objective', evaluator: 'Evaluator', question: 'Mastermind' }[m.kind] +
+          (m.review ? ' · ' + m.review : '') +
+          (m.tokens ? ' · ' + m.tokens.toLocaleString() + ' tokens' : ''),
+      )
+      const open =
+        m.state === 'answered' &&
+        m.kind !== 'question' &&
+        !m.review &&
+        !m.answer.startsWith('Question:') &&
+        !data.messages.some((x) => x.parent === m.request && x.state !== 'failed')
+      if (open) preview(reply, m, data.messages)
+      else {
+        item(
+          reply,
+          'p',
+          m.answer ||
+            {
+              waiting: 'Waiting for capacity…',
+              starting: 'Reading context…',
+              running: 'Thinking…',
+            }[m.state] ||
+            'No reply',
+        )
+        if (m.review === 'accepted' && m.kind === 'evaluator') {
+          item(
+            reply,
+            'small',
+            'Saved for review. Apply and validate separately before registration.',
+          )
+          button(reply, 'Download evaluator', () => download(m.answer))
+        }
+      }
+      if (m.sources?.length) {
+        const list = item(reply, 'details')
+        item(list, 'summary', 'Context · ' + m.sources.length + ' sources')
+        for (const ref of m.sources) {
+          if (ref.node && inspect)
+            button(list, '#' + ref.node + ' ' + ref.title, () => inspect(ref.node))
+          else if (ref.path) {
+            const a = item(list, 'a', ref.path + ':' + ref.line + ' · ' + ref.commit.slice(0, 7))
+            a.href =
+              'https://github.com/' +
+              data.repository +
+              '/blob/' +
+              ref.commit +
+              '/' +
+              ref.path.split('/').map(encodeURIComponent).join('/') +
+              '#L' +
+              ref.line
+            a.target = '_blank'
+            a.rel = 'noopener noreferrer'
+          }
+        }
+      }
+    }
+    if (end) log.scrollTop = log.scrollHeight
+    else log.scrollTop = previous
+    if (pending) timer = setTimeout(() => call({ verb: 'read' }), scope.github_id ? 2200 : 700)
+  }
+  async function call(payload) {
+    if (signal.signal.aborted || busy) return false
+    clearTimeout(timer)
+    lock(true)
+    status.textContent = ''
+    const headers = { 'Content-Type': 'application/json', 'X-ARC-Control': '1' }
+    if (scope.github_id) {
+      headers['X-ARC-Project'] = scope.repository
+      headers['X-ARC-Repository-ID'] = scope.github_id
+    }
+    try {
+      const body = JSON.stringify({ action: 'chat', ...scope, thread, ...payload })
+      if (new TextEncoder().encode(body).length > 8192)
+        throw Error('Message too large. Shorten the annotations or message.')
+      const r = await request('/api', { method: 'POST', signal: signal.signal, headers, body })
+      const data = await r.json()
+      if (!r.ok) throw Error(data.error || 'Chat unavailable. Reopen to retry.')
+      if (signal.signal.aborted) return false
+      render(data)
+      return true
+    } catch (e) {
+      if (!signal.signal.aborted) {
+        status.textContent = e.message
+        if (pending) timer = setTimeout(() => call({ verb: 'read' }), 5000)
+      }
+      return false
+    } finally {
+      lock(false)
+    }
+  }
+  async function send(kind, body, parent) {
+    if (!body.trim() || busy || pending) return
+    const budget = Number(form?.elements.budget.value)
+    if (form && budget <= 0) {
+      status.textContent = 'Set a token budget in New campaign before sending a message.'
+      return
+    }
+    const payload = {
+      verb: 'send',
+      kind,
+      body,
+      parent,
+      selected: selected?.(),
+      objective: form?.elements.objective.value,
+      budget: form ? budget : undefined,
+    }
+    const signature = JSON.stringify(payload)
+    if (signature !== retry?.signature) retry = { signature, id: crypto.randomUUID() }
+    if (await call({ ...payload, request: retry.id })) {
+      retry = null
+      if (kind === 'question' && input.value === body) input.value = ''
+      log.scrollTop = log.scrollHeight
+    }
+  }
+  input.onkeydown = (e) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+      e.preventDefault()
+      submit.click()
+    }
+  }
+  call({ verb: 'read' })
+  input.focus({ preventScroll: true })
+  return () => {
+    signal.abort()
+    clearTimeout(timer)
+    root.replaceChildren()
+  }
+}

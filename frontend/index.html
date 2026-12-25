@@ -15,6 +15,10 @@
       <small class="eyebrow">Research workspace</small>
       <h1 id="campaign"></h1>
       <p id="objective"></p>
+      <details id="research-chat" hidden>
+        <summary>Chat with the mastermind</summary>
+        <div id="campaign-conversation"></div>
+      </details>
       <details id="imported" hidden></details>
       <nav id="contribute" aria-label="Operator input"></nav>
       <p role="status" id="notice"></p>
@@ -202,6 +206,7 @@
           </div>
         </section>
         <div id="codex-slot"></div>
+        <button type="button" id="chat-launch" hidden>Chat about this</button>
         <label>Objective<textarea name="objective" required maxlength="2000"></textarea></label>
         <label
           >Model<select name="model" required aria-describedby="model-status"></select>
@@ -234,5 +239,6 @@
         </div>
       </form>
     </dialog>
+    <dialog id="draft-chat" aria-label="Discuss this campaign"></dialog>
   </body>
 </html>

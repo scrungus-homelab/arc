@@ -122,3 +122,71 @@ class Conversation(Server):
                     (charge, session.encode(result), operation),
                 )
             return result
+
+
+def lookup(scope, request):
+    """Recover only a matching durable reply. Never retry a paid request."""
+    root = session.PROFILE.parent/"turns"/"chat"
+    with _exclusive(root):
+        if not (root/"usage.db").exists():
+            return None
+        with contextlib.closing(sqlite3.connect(root/"usage.db")) as db:
+            row=db.execute("SELECT scope,result FROM replies WHERE operation=?",(request,)).fetchone()
+            if row is None:
+                return None
+            if row[0]!=scope or row[1] is None:
+                raise RuntimeError("unresolved chat usage")
+            return json.loads(row[1])
+
+
+def serve(key):
+    import re
+    import resource
+    import socket
+    from . import device,transfer
+
+    resource.setrlimit(resource.RLIMIT_CORE,(0,0))
+    device.check(re.fullmatch("[0-9a-f]{64}",key))
+    identity=[key,*[(transfer.CERTS / k).read_text() for k in device.FIELDS]]
+    with socket.create_server(("0.0.0.0",8443)) as listener:
+        listener.settimeout(35)
+        sock,_=listener.accept()
+        with sock:
+            sock.settimeout(10)
+            with transfer.context(True).wrap_socket(sock,server_side=True) as channel:
+                device.check(("DNS","arc-scheduler") in channel.getpeercert()["subjectAltName"])
+                device.send(channel,["chat-v1",*identity])
+                channel.settimeout(60)
+                exchange(channel)
+
+
+def exchange(channel):
+    from . import transfer
+    with contextlib.ExitStack() as stack:
+        client=None
+        for _ in range(16):
+            packet=json.loads(transfer.receive(channel))
+            if packet=={"close":True}:
+                return
+            scope=str(uuid.UUID(packet["thread"]))
+            operation=str(uuid.UUID(packet["request"]))
+            if not client:
+                client=stack.enter_context(Conversation(scope))
+            if client.scope!=scope:
+                raise ValueError("thread mismatch")
+            def send(**fields):
+                transfer.send(channel,session.encode(dict(request=operation,**fields)))
+            if packet.get("recover"):
+                result=lookup(scope,operation)
+            else:
+                def delta(text):
+                    if 0<len(text)<=8192:
+                        send(delta=text)
+                client.delta=delta
+                try:
+                    result=client.reply(operation,packet["message"],allowance=packet["allowance"],timeout=100)
+                except (OSError,ValueError,RuntimeError):
+                    result=lookup(scope,operation)
+            send(result=result)
+            if not result or result["state"]!="finished":
+                return

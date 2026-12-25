@@ -171,7 +171,7 @@ def remaining(row):
             row["budget"],
             row["ceiling"] if row["ceiling"] is not None else row["budget"],
         )
-        - row["spent"]
+        - row["spent"] - row.get("chat_reserved",0)
     )
 
 
@@ -502,7 +502,7 @@ def finish(db, w, c, report):
         (c["name"],),
     ).fetchone()
     done = not pending and (
-        remaining(dict(c, spent=current["spent"])) < execution.minimum(spec["live"])
+        remaining(dict(c, spent=current["spent"], chat_reserved=0)) < execution.minimum(spec["live"])
     )
     state = "paused" if done and c["desired"] == "running" else c["desired"]
     db.execute(

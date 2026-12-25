@@ -1,3 +1,4 @@
+import { chat } from './chat'
 import { resetDiscovery, selectRepository, attachDiscovery } from './discovery'
 import { knowledgePanel } from './knowledge'
 import { githubApp, request as fetch } from './session'
@@ -238,6 +239,7 @@ function repositoryOptions() {
       form.elements.name.value = selected?.name ?? slug ?? ''
     form.elements.package.disabled = Boolean(project)
     form.elements.package.parentElement.hidden = Boolean(project)
+    if (draft.open) dismiss()
     selectRepository({
       repository: form.elements.repository.value,
       github_id: project ? projectIds[project] : undefined,
@@ -253,6 +255,32 @@ function repositoryOptions() {
   picker.onchange()
 }
 
+const draft = byId('draft-chat')
+let closeDraft, closeResearch
+function dismiss() {
+  closeDraft?.()
+  closeDraft = null
+  draft.close()
+}
+draft.oncancel = dismiss
+byId('chat-launch').onclick = () => {
+  const repository = form.elements.repository.value
+  if (!repository) {
+    byId('error').textContent = 'Select a repository first.'
+    return
+  }
+  byId('error').textContent = ''
+  draft.showModal()
+  closeDraft = chat(
+    draft,
+    {
+      repository,
+      name: form.elements.name.value,
+      github_id: form.elements.package.disabled ? projectIds[repository] : undefined,
+    },
+    { form, close: dismiss },
+  )
+}
 function addCheck(rule = {}) {
   const list = byId('check-list')
   const row = add(list, 'div', '', 'check-row')
@@ -282,6 +310,7 @@ export function edit(action, c = {}) {
   byId('check-list').replaceChildren()
   byId('checks').hidden = action !== 'configure' || !c.execution_policy?.portable
   if (!byId('checks').hidden) (c.config.checks || []).forEach(addCheck)
+  byId('chat-launch').hidden = action !== 'create' || overview.fixtures
   resetDiscovery()
   byId('repo-setup').hidden = true
   byId('repo-picker').disabled = true
@@ -511,6 +540,21 @@ function options(id, values, label) {
 }
 export function openResearch(c) {
   research = { campaign: c.name, q: '', cursors: [''], nodes: [], frontier: [], read: 0 }
+  closeResearch?.()
+  const panel = byId('research-chat')
+  panel.open = false
+  panel.hidden = c.mode !== 'subscription'
+  panel.ontoggle = () => {
+    closeResearch?.()
+    closeResearch =
+      panel.open && research?.campaign === c.name
+        ? chat(
+            byId('campaign-conversation'),
+            { campaign: c.name },
+            { inspect, selected: () => research.selected ? Number(research.selected) : undefined },
+          )
+        : null
+  }
   research.knowledge = knowledgePanel(c.name, (id) => loadResearch('', [''], id))
   byId('overview').hidden = true
   byId('research').hidden = false
@@ -554,6 +598,8 @@ export function openResearch(c) {
   loadResearch()
 }
 byId('back').onclick = () => {
+  closeResearch?.()
+  byId('research-chat').open = false
   research.knowledge.close()
   research = null
   byId('research').hidden = true
