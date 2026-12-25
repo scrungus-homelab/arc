@@ -216,3 +216,13 @@
     grid-template-columns: 1fr;
   }
 }
+
+.incident {
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.incident > div {
+  font-size: 0.9em;
+  opacity: 0.8;
+}

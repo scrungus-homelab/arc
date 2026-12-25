@@ -586,6 +586,9 @@ class Live:
                     if (owner["desired"]=="running" and owner["intent_epoch"]==pending["epoch"]
                         and owner["approval_binding"]==digest(encode(policy(owner)))):
                         publish_accepted(owner,pending["intent"])
+                    else:
+                        # No POST was sent. The ordinary pause path can drain the review.
+                        db.execute("UPDATE arc_review SET publish_attempted=false WHERE operation=%s",(op,))
                 return
             if pending:
                 c, base, candidate, changes, stamp, main, parent = pending
@@ -689,6 +692,9 @@ class Live:
                     (c["intent_epoch"]!=spec["intent_epoch"] or c["run_intent"]!="running"
                      or c["approved"]!=spec["revision"] or c["approval_binding"]!=digest(encode(policy(c))))):
                 return block(db,w,"run request changed",cause="policy")
+            if (existing and c["desired"]!="running" and "intent_epoch" in spec
+                    and incidents.cancel_unsubmitted(db,w,role)):
+                return
             if not existing and c["desired"] != "running":
                 db.execute(
                     "UPDATE arc_frontier SET revision=revision+1,status='paused',operation=NULL WHERE operation=%s",
@@ -901,7 +907,7 @@ class Live:
                            "The isolated job failed. Retrying the same candidate in a fresh workspace.",
                            author="controller",operation=op,metadata={"job_uid": str(uid)})
                 db.execute("DELETE FROM arc_review WHERE operation=%s AND result IS NULL AND NOT publishing",(op,))
-                db.execute("""UPDATE arc_work SET state='reserved',spec=%s,
+                db.execute("""UPDATE arc_work SET submitted_since=NULL,state='reserved',spec=%s,
                     retry_at=now()+make_interval(secs=>%s) WHERE operation=%s""",
                     (Jsonb(spec),10*spec["grade_retry"],op))
                 db.execute("UPDATE arc_campaign SET activity='waiting' WHERE name=%s", (c["name"],))
@@ -927,7 +933,7 @@ class Live:
                         (uid, op, role),
                     )
                 db.execute(
-                    "UPDATE arc_work SET state='submitted',updated=now() WHERE operation=%s",
+                    "UPDATE arc_work SET submitted_since=coalesce(submitted_since,now()),state='submitted',updated=now() WHERE operation=%s",
                     (op,),
                 )
                 return
@@ -1092,7 +1098,7 @@ class Live:
         ):
             return block(db, w, role + " failed or exceeded reservation")
         db.execute(
-            "UPDATE arc_work SET state='reserved',updated=now() WHERE operation=%s",
+            "UPDATE arc_work SET submitted_since=NULL,state='reserved',updated=now() WHERE operation=%s",
             (op,),
         )
 
@@ -1133,7 +1139,7 @@ class Live:
         ):
             return finish(db, w, c, report)
         with self.repository(c["name"], c["repository"], *([c["github_project"]] if execution.automatic(c) else [])) as repo:
-            if spec["live"].get("portable") and repo.personal_base:
+            if spec["live"].get("portable") and repo.personal_base and not review.get("publish_attempted"):
                 if repo.initial_tip(base) != base:
                     return finish(db, w, c, dict(report, stale=True))
             if review["publishing"]:

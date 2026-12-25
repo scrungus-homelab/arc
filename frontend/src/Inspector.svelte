@@ -69,7 +69,9 @@
           <h2>{c.name}</h2>
           <span class="badge" data-state={status}>{status}</span>
         </div>
-        <span class="runtime">{c.mode} · desired {c.desired}</span>
+        <span class="runtime">
+          {c.mode} · {c.recovery ? c.activity.replaceAll('_', ' ') : 'desired ' + c.desired}
+        </span>
         <div class="revision">
           {c.repository} · {c.package
             ? 'rev ' + c.package
@@ -267,11 +269,13 @@
       </div>
 
       <section class="restrictions" id="campaign-restrictions">
-        <h3>Execution restrictions &amp; warnings</h3>
+        <h3>
+          {c.recovery?.incidents.length ? 'Campaign recovery' : 'Execution restrictions & warnings'}
+        </h3>
         {#if c.recovery?.incidents.length}
           {#each c.recovery.incidents as issue (issue.id)}
             <div class="incident">
-              <strong class:warning={issue.responsible !== 'arc'}>
+              <strong class={{ warning: issue.responsible !== 'arc' }}>
                 {issue.responsible === 'arc'
                   ? 'ARC'
                   : issue.responsible === 'owner'

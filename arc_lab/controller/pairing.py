@@ -1,6 +1,7 @@
 """Controller side of a one-profile, single-flight device login."""
 
 import ipaddress
+import re
 import os
 import secrets
 import socket
@@ -75,6 +76,9 @@ def exchange(channel, binding, cancel, publish):
         send(channel, {"commit": binding[2]})
     result = receive(channel)
     check(type(result.get("connected")) is bool)
+    if binding[1]=="probe" and result["connected"] and "subject" in result:
+        check(isinstance(result["subject"],str) and re.fullmatch("[0-9a-f]{64}",result["subject"]))
+        return result["subject"]
     return result["connected"]
 
 
@@ -206,6 +210,7 @@ class Pairing:
         self.lock = threading.Lock()
         self.handle = self.challenge = self.worker = None
         self.state = "disconnected"
+        self.subject = None
         if driver:
             self.start("probe")
 
@@ -265,6 +270,9 @@ class Pairing:
                     pass
         with self.lock:
             self.state = "error" if self.cancel.is_set() else state
+            self.subject = connected if self.state=="connected" and isinstance(connected,str) else None
+            if self.state=="connected" and os.getenv("ARC_RECOVERY")=="1" and not self.subject:
+                self.state="error"
             self.challenge = self.worker = None
 
     def tick(self):
@@ -281,13 +289,15 @@ class Pairing:
 
     def snapshot(self):
         with self.lock:
-            return self.state
+            return self.state,self.subject
 
-    def dispatch(self, tick):
+    def dispatch(self, tick, expected=None):
         # Serialize the scheduler's submit window with device operations.
         # The driver also waits for already-submitted Jobs to terminate.
         with self.lock:
             if self.worker or self.state != "connected" or self.closing:
+                return False
+            if expected is not None and expected!=(self.state,self.subject):
                 return False
             if tick() == "login_required":
                 self.state = "disconnected"

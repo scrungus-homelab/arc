@@ -451,6 +451,8 @@ class Coordinator:
                     spec["turn_reserve"] = min(spec["live"]["reserve"], live.remaining(row)//2)
                 spec["package"] = spec["live"]["package"]
                 if incidents.enabled() and spec["live"].get("portable"):
+                    if getattr(self,"paired_subject",None) and row["run_subject"]!=self.paired_subject:
+                        return
                     spec["intent_epoch"] = row["intent_epoch"]
                 spec["coordination"] = "mcp-v1"
                 spec["director_version"] = 5

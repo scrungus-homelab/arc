@@ -134,6 +134,9 @@ def poll(leader, runtime, request, body, resources=None, *, recovered=None):
                 (row["workspace"],),
             ).fetchone()
             if not intent:
+                if "intent_epoch" in owner["spec"] and owner["desired"]!="running":
+                    # Pause won the race with preparation. The next pass drains it.
+                    return
                 if "promotion" in owner["spec"]:
                     from .qualification import eligible
 

@@ -3,10 +3,15 @@
 from datetime import timedelta
 import os
 import random
+import subprocess
 
 # Fixed public explanations only. Never copy exception or receipt text into alerts.
 CAUSES = {
     "receipt": ("arc", "Checking the original job for a verified receipt."),
+    "identity": (
+        "owner",
+        "The Codex account changed. Review the account and resume explicitly.",
+    ),
     "queue": (
         "arc",
         "Another campaign holds this repository. Waiting for its writer to finish.",
@@ -63,6 +68,7 @@ CAUSES = {
     ),
 }
 PASSIVE = {
+    "identity",
     "queue",
     "capacity",
     "evidence",
@@ -153,33 +159,63 @@ def resolve(db, name, causes, *, operation=None, why="cleared"):
 
 def command(db, name, intent):
     db.execute(
-        """UPDATE arc_campaign SET run_intent=%s,intent_epoch=intent_epoch+1
+        """UPDATE arc_campaign SET run_intent=%s,intent_epoch=intent_epoch+1,run_subject=NULL,identity_hold=false
         WHERE name=%s""",
         (intent, name),
     )
     resolve(db, name, PASSIVE - {"legacy"}, why="control")
+    if intent != "running" and enabled():
+        db.execute(
+            """UPDATE arc_work SET retry_at=NULL WHERE campaign=%s AND state='reserved'
+               AND NOT EXISTS (SELECT FROM arc_review r WHERE r.operation=arc_work.operation)
+               AND NOT EXISTS (SELECT FROM arc_turn t WHERE t.operation=arc_work.operation)""",
+            (name,),
+        )
 
 
-def watch(leader, session, now=None):
+def watch(leader, session, now=None, *, subject=None):
     """Only inspect local state. Runs even when the pairing gate prevents dispatch."""
     db = leader.db
     with db.transaction():
         leader.fence()
         now = now or db.execute("SELECT now() t").fetchone()["t"]
-        rows = db.execute("""SELECT c.*, EXISTS(SELECT FROM arc_cursor x
+        leader.paired_subject = subject
+        if session == "connected" and subject:
+            # Do this before limiting the projection pass. Never let an older
+            # run proceed on a newly paired account, even with a long queue.
+            db.execute(
+                """UPDATE arc_campaign SET desired='paused',activity='blocked',
+                    approved=NULL,identity_hold=true,revision=revision+1,intent_epoch=intent_epoch+1
+                WHERE github_project IS NOT NULL AND run_intent='running'
+                AND run_subject<>%s AND NOT identity_hold""",
+                (subject,),
+            )
+            db.execute(
+                """UPDATE arc_campaign SET run_subject=%s
+                WHERE github_project IS NOT NULL AND run_intent='running'
+                AND run_subject IS NULL AND NOT identity_hold""",
+                (subject,),
+            )
+        rows = db.execute(
+            """SELECT c.*, EXISTS(SELECT FROM arc_cursor x
                 WHERE x.campaign=c.name AND x.approval=c.approved AND NOT EXISTS
                 (SELECT FROM arc_node n WHERE n.campaign=c.name AND n.id>x.seen
                  AND n.author<>'mastermind')) AS asleep
             FROM arc_campaign c WHERE github_project IS NOT NULL AND
             (run_intent='running' OR activity IN ('completed','blocked','login_required')
              OR blockers!='[]' OR EXISTS (SELECT FROM arc_incident WHERE campaign=c.name AND resolved IS NULL))
-            ORDER BY name FOR UPDATE OF c SKIP LOCKED""").fetchall()
+            ORDER BY recovery_checked NULLS FIRST,name LIMIT 32 FOR UPDATE OF c SKIP LOCKED"""
+        ).fetchall()
         for row in rows:
             name = row["name"]
+            db.execute(
+                "UPDATE arc_campaign SET recovery_checked=%s WHERE name=%s", (now, name)
+            )
             causes = {}
             running = row["run_intent"] == "running"
             work = db.execute(
-                """SELECT operation,updated,retry_at,state,spec->'live'->'resources'->>'deadline' deadline
+                """SELECT operation,coalesce(submitted_since,updated) updated,retry_at,state,
+                CASE WHEN evaluating THEN 7200 ELSE greatest(420,coalesce((spec->'live'->>'timeout')::int,7200)+70) END deadline
                 FROM arc_work WHERE campaign=%s AND state IN ('reserved','dispatching','submitted','unknown')""",
                 (name,),
             ).fetchall()
@@ -194,6 +230,13 @@ def watch(leader, session, now=None):
                 causes["legacy"] = None
             if row["activity"] == "completed" and row["desired"] == "paused":
                 causes["budget"] = None
+            for closed in db.execute(
+                """SELECT DISTINCT i.operation FROM arc_incident i JOIN arc_work w USING(operation)
+                    WHERE i.campaign=%s AND i.resolved IS NULL AND i.cause=ANY(%s)
+                    AND w.state IN ('finished','failed','unknown')""",
+                (name, list(TRANSIENT)),
+            ):
+                resolve(db, name, TRANSIENT, operation=closed["operation"])
             if running:
                 if (
                     session == "connected"
@@ -213,7 +256,13 @@ def watch(leader, session, now=None):
                         else "login"
                     )
                     causes[key] = now + timedelta(seconds=2)
-                if row["activity"] == "waiting":
+                if row["activity"] == "waiting" or (
+                    row["desired"] == "running"
+                    and not row["asleep"]
+                    and not work
+                    and session == "connected"
+                    and now - row["updated"] > timedelta(seconds=10)
+                ):
                     causes["capacity"] = now + timedelta(seconds=2)
                 if (
                     row["activity"] == "retrying"
@@ -223,10 +272,15 @@ def watch(leader, session, now=None):
                     causes["backoff"] = row["retry_at"]
                 if row["asleep"] and not work and row["desired"] == "running":
                     causes["evidence"] = None
-                if row["activity"] == "blocked" and not row["blockers"]:
+                if row["identity_hold"]:
+                    causes["identity"] = None
+                elif row["activity"] == "blocked" and not row["blockers"]:
                     causes["policy"] = None
                 if any(
                     w["state"] != "unknown"
+                    and (
+                        not w["retry_at"] or w["retry_at"] < now - timedelta(minutes=5)
+                    )
                     and now - w["updated"]
                     > timedelta(seconds=int(w["deadline"] or 7200) + 300)
                     for w in work
@@ -273,13 +327,10 @@ def attach(db, rows):
         row["recovery"] = dict(
             state=state,
             incidents=items,
-            auto_resume=intent == "running"
-            and row["desired"] == "running"
-            and not row["blockers"]
-            or (
+            auto_resume=(
                 intent == "running"
-                and row["activity"] == "queued"
                 and not row["blockers"]
+                and (row["desired"] == "running" or row["activity"] == "queued")
             ),
         )
 
@@ -298,6 +349,12 @@ def defer(db, work, error, cause=None):
     ).fetchone()
     if not cause:
         cause = "receipt" if isinstance(error, ReceiptPending) else "transport"
+        if (
+            isinstance(error, subprocess.SubprocessError)
+            and isinstance(getattr(error, "cmd", None), list)
+            and error.cmd[:1] == ["git"]
+        ):
+            cause = "github"
         if (
             getattr(error, "code", None) in (401, 403, 404)
             and getattr(error, "filename", "")
@@ -330,3 +387,47 @@ def progress(leader, op):
         ).fetchone()
         if row:
             resolve(db, row["campaign"], TRANSIENT, operation=op)
+
+
+def drain_publications(leader):
+    """No pairing required to check an already dispatched, immutable publication."""
+    row = leader.db.execute(
+        """SELECT w.operation FROM arc_work w JOIN arc_review r USING(operation)
+        WHERE r.publish_attempted AND r.publishing AND r.result IS NOT NULL
+        AND w.state IN ('reserved','submitted','dispatching') AND (w.retry_at IS NULL OR w.retry_at<=now())
+        AND (SELECT count(*) FROM arc_turn t WHERE t.operation=w.operation AND t.state='finished')=2
+        ORDER BY w.retry_at NULLS FIRST,w.created LIMIT 1"""
+    ).fetchone()
+    if row:
+        leader.reconcile(row["operation"])
+
+
+def cancel_unsubmitted(db, work, role):
+    """Under the work and campaign locks, prove no Job POST was authorised."""
+    op = work["operation"]
+    workspace = db.execute(
+        """SELECT workspace FROM arc_workspace s
+        WHERE operation=%s AND role=%s AND state IN ('allocated','preparing','sealed')
+        AND NOT EXISTS (SELECT FROM arc_workspace_event e WHERE e.workspace=s.workspace
+                        AND e.state='dispatching') FOR UPDATE""",
+        (op, role),
+    ).fetchone()
+    if not workspace:
+        return False
+    db.execute(
+        """UPDATE arc_turn SET state='failed',updated=now()
+        WHERE operation=%s AND role=%s AND state='dispatching'""",
+        (op, role),
+    )
+    db.execute(
+        "UPDATE arc_work SET state='failed',updated=now() WHERE operation=%s", (op,)
+    )
+    db.execute(
+        """UPDATE arc_frontier SET revision=revision+1,status='paused',operation=NULL
+               WHERE operation=%s""",
+        (op,),
+    )
+    db.execute(
+        "UPDATE arc_campaign SET activity=desired WHERE name=%s", (work["campaign"],)
+    )
+    return True

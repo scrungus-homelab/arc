@@ -70,6 +70,61 @@ class Controller(unittest.TestCase):
         self.change("create", name, turns=2)
         self.change("approve", name, revision=1)
 
+    def test_account_switch_requires_new_start(self):
+        from arc_lab.controller import incidents
+        self.enable()
+        self.db.execute("UPDATE arc_campaign SET github_project='{}'")
+        incidents.watch(self.leader,"connected",subject="profile-a")
+        incidents.watch(self.leader,"disconnected")
+        incidents.watch(self.leader,"connected",subject="profile-a")
+        self.assertEqual(self.db.execute("SELECT desired FROM arc_campaign").fetchone()["desired"],"running")
+        incidents.watch(self.leader,"connected",subject="profile-b")
+        self.assertIsNone(self.leader.reserve())
+        self.assertTrue(self.db.execute("SELECT identity_hold FROM arc_campaign").fetchone()["identity_hold"])
+        self.change("stop",revision=3)
+        incidents.watch(self.leader,"connected",subject="profile-a")
+        self.assertIsNone(self.leader.reserve())
+        self.assertEqual(self.db.execute("SELECT run_intent FROM arc_campaign").fetchone()["run_intent"],"stopped")
+
+    def test_recovery_outbox(self):
+        from arc_lab.controller import alerts, incidents
+        from unittest.mock import patch
+        from datetime import timedelta
+        stack="u"+"a"*19
+        self.enterContext(patch.dict(os.environ,ARC_RECOVERY="1",ARC_GIT_STACK=stack,ARC_ALERT_PULL="0"))
+        for name in ("privateone","privatetwo"):
+            self.enable(name)
+            self.db.execute("UPDATE arc_campaign SET github_project='{}' WHERE name=%s",(name,))
+        now=self.db.execute("SELECT now() t").fetchone()["t"]
+        incidents.watch(self.leader,"checking",now)
+        self.assertFalse(self.db.execute("SELECT 1 FROM arc_alert").fetchone())
+        old=self.leader
+        self.leader=self.control.Coordinator(self.db,"new",self.jobs)
+        with self.assertRaises(RuntimeError):
+            incidents.watch(old,"connected")
+        for minutes in (31,32):
+            incidents.watch(self.leader,"checking",now+timedelta(minutes=minutes))
+        with self.assertRaises(PermissionError):
+            alerts.claim(self.db,stack,"admin")
+        os.environ["ARC_ALERT_PULL"]="1"
+        with self.assertRaises(PermissionError):
+            alerts.claim(self.db,"u"+"b"*19,"admin")
+        self.assertIsNone(alerts.claim(self.db,stack,"owner"))
+        batch=alerts.claim(self.db,stack,"admin")
+        self.assertEqual(len(batch["incidents"]),2)
+        self.assertNotIn("private",str(batch))
+        self.assertIsNone(alerts.claim(self.db,stack,"admin"))
+        alerts.acknowledge(self.db,stack,"admin",batch["batch"],False)
+        self.assertIsNone(alerts.claim(self.db,stack,"admin"))
+        self.db.execute("UPDATE arc_alert SET due=now()")
+        batch=alerts.claim(self.db,stack,"admin")
+        incidents.watch(self.leader,"connected",now+timedelta(minutes=33))
+        alerts.acknowledge(self.db,stack,"admin",batch["batch"],True)
+        cleared=alerts.claim(self.db,stack,"admin")
+        self.assertEqual(cleared["transition"],"cleared")
+        self.assertEqual(cleared["incidents"],batch["incidents"])
+        self.assertIsNone(alerts.claim(self.db,stack,"admin"))
+
     def test_personal_queue(self):
         from unittest.mock import patch
         from arc_lab.controller import evolution, server
@@ -107,12 +162,19 @@ class Controller(unittest.TestCase):
             self.jobs.live=True
             self.leader.promote()
             self.assertEqual(self.control.campaigns(self.db)[1]["activity"],"queued")
+            for name in ("gamma","delta"):
+                change("create",name,0)
+                change("configure",name,1)
+                self.assertEqual(change("approve",name,2)["activity"],"queued")
+            change("pause","gamma",3)
             change("pause","alpha",3)
             self.leader.reserve()
             row=self.db.execute("SELECT * FROM arc_campaign WHERE name='beta'").fetchone()
             self.assertEqual(row["desired"],"running")
             spec=self.db.execute("SELECT spec FROM arc_work WHERE campaign='beta'").fetchone()["spec"]
             self.assertEqual(spec["turn_reserve"],25000)
+            self.assertEqual(self.db.execute("SELECT name FROM arc_campaign WHERE activity='queued'").fetchall(),[{"name":"delta"}])
+            self.assertEqual(self.db.execute("SELECT run_intent FROM arc_campaign WHERE name='gamma'").fetchone()["run_intent"],"paused")
             self.assertTrue(evolution.current(row,spec))
 
     def test_verified_github_create(self):
