@@ -6,6 +6,7 @@ import uuid
 
 from psycopg.types.json import Jsonb
 
+from .storage import approval_digest
 from . import checks, execution, graph, incidents, live, resources, scheduling
 from .storage import audit, digest, encode, store, lock_owner
 
@@ -255,8 +256,8 @@ def change(db, data, source, fixtures=False, *, project=None):
                     if row["approved"] is not None and row["mode"] == "subscription":
                         # Generated policies include the total. Carry forward only a
                         # matching approval, never sign off on unrelated policy drift.
-                        old = digest(encode(live.policy(row)))
-                        new_binding = digest(encode(live.policy(updated)))
+                        old = approval_digest(live.policy(row))
+                        new_binding = approval_digest(live.policy(updated))
                         db.execute(
                             """UPDATE arc_campaign SET approval_binding=%s
                                WHERE name=%s AND approval_binding=%s""",
@@ -310,7 +311,7 @@ def change(db, data, source, fixtures=False, *, project=None):
                     reviewed = live.policy(row)
                     if "resources" in reviewed:
                         resources.check_quota(reviewed["resources"])
-                    binding = digest(encode(reviewed))
+                    binding = approval_digest(reviewed)
                     previous = db.execute(
                         "SELECT approval_binding FROM arc_campaign WHERE name=%s",
                         (name,),
@@ -465,7 +466,7 @@ class Coordinator:
                            (row["repository"], (row.get("github_project") or {}).get("id"))).fetchone():
             return
         valid = (live.ready(row)
-                 and digest(encode(live.policy(row))) == row["approval_binding"])
+                 and approval_digest(live.policy(row)) == row["approval_binding"])
         valid = valid and row["run_intent"] == "running"
         state = "running" if valid else "paused"
         self.db.execute("""UPDATE arc_campaign SET desired=%s,activity=%s,revision=revision+1,
@@ -504,7 +505,7 @@ class Coordinator:
                         break
                     continue
                 policy, _ = live.admission(row)
-                if not policy or digest(encode(policy)) != row["approval_binding"]:
+                if not policy or approval_digest(policy) != row["approval_binding"]:
                     if not active(self.db, row["name"]):
                         self.db.execute(
                             """UPDATE arc_campaign SET desired='paused',approved=NULL,

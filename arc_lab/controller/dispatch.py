@@ -5,6 +5,7 @@ import os
 import time
 import uuid
 
+from .storage import approval_digest
 from . import handoff, mounted
 from . import workspace as ws
 from .live_jobs import template
@@ -189,7 +190,7 @@ def poll(leader, runtime, request, body, resources=None, *, recovered=None, obse
                             and owner["run_intent"] == "running"
                             and owner["intent_epoch"] == spec["intent_epoch"]
                             and owner["approved"] == spec["revision"]
-                            and owner["approval_binding"] == digest(encode(live.policy(owner)))
+                            and owner["approval_binding"] == approval_digest(live.policy(owner))
                             and not owner["blockers"]
                             and owner["unknowns"] == owner["waived_unknowns"]
                         )

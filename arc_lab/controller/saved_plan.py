@@ -95,7 +95,7 @@ def resume(db, args):
             and spec["framework"] == os.environ["ARC_RELEASE"]
             and p["transport"] == "mounted-v1"
             and c["approval_binding"]
-            == storage.digest(storage.encode(p))
+            == storage.approval_digest(p)
             == args.policy
             and ("plan" in spec) == grading
             and "implementation" not in spec

@@ -137,7 +137,7 @@ def preflight(db, name):
         )
         result.update(workspace_bytes=total, workspace_limit=limit)
         result.update(
-            policy=digest(encode(policy)),
+            policy=live.approval_digest(policy),
             source_bytes=len(encode(snap)),
             request_bytes=len(raw),
             transport=policy["transport"],

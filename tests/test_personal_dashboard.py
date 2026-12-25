@@ -11,7 +11,7 @@ class ReleaseContract(unittest.TestCase):
                    "failed or exceeded reservation")
         for directory in ("arc_lab/controller", "deploy/stack", "frontend/src"):
             for path in (root / directory).rglob("*"):
-                if path.suffix not in {".py", ".yaml", ".js", ".ts", ".svelte"}:
+                if path.suffix not in {".py", ".yaml", ".tpl", ".yml", ".js", ".ts", ".svelte"}:
                     continue
                 for term in retired:
                     if term == "failed or exceeded reservation" and path.name == "saved_plan.py":

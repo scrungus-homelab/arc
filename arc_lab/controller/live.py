@@ -9,6 +9,7 @@ from pathlib import Path
 
 from psycopg.types.json import Jsonb
 
+from .storage import approval_digest
 from ..role_profiles import selection
 from . import (
     batches,
@@ -732,7 +733,7 @@ class Live:
                     leader.fence()
                     owner=db.execute("SELECT * FROM arc_campaign WHERE name=%s FOR UPDATE",(pending["campaign"],)).fetchone()
                     if (owner["desired"]=="running" and owner["intent_epoch"]==pending["epoch"]
-                        and owner["approval_binding"]==digest(encode(policy(owner)))):
+                        and owner["approval_binding"]==approval_digest(policy(owner))):
                         self.send_candidate(owner, pending["intent"])
                     else:
                         # No POST was sent. The ordinary pause path can drain the review.
@@ -827,7 +828,7 @@ class Live:
                 return
             if (not existing and c["desired"]=="running" and "intent_epoch" in spec and
                     (c["intent_epoch"]!=spec["intent_epoch"] or c["run_intent"]!="running"
-                     or c["approved"]!=spec["revision"] or c["approval_binding"]!=digest(encode(policy(c))))):
+                     or c["approved"]!=spec["revision"] or c["approval_binding"]!=approval_digest(policy(c)))):
                 return block(db,w,"run request changed",cause="policy")
             if (existing and c["desired"]!="running" and "intent_epoch" in spec
                     and incidents.cancel_unsubmitted(db,w,role)):
@@ -1336,7 +1337,7 @@ class Live:
                     if c["desired"] != "running":
                         return finish(db, w, c, dict(report, stale=True))
                     intent = review["publication_request"]
-                    if (c["approved"] != spec["revision"] or c["approval_binding"] != digest(encode(policy(c)))
+                    if (c["approved"] != spec["revision"] or c["approval_binding"] != approval_digest(policy(c))
                             or intent["policy"] != c["approval_binding"] or intent["commit"] != review["candidate"]
                             or intent["changes"] != changes):
                         raise ValueError("publication binding changed")

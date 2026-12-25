@@ -2,6 +2,7 @@
 
 from psycopg.types.json import Jsonb
 
+from .storage import approval_digest
 from . import graph
 from .mcp import registry
 from .repository import validate_changes
@@ -48,7 +49,7 @@ def current(c, spec):
         and c["approved"] == spec["revision"]
         and (c["package"] == policy["package"] or
              (c["package"] == "" and policy["package"] == EMPTY_BASE))
-        and c["approval_binding"] == digest(encode(policy))
+        and c["approval_binding"] == approval_digest(policy)
     )
 
 
@@ -181,7 +182,7 @@ def reserve(db, w, item, report):
         package=p["package"],
         runner=p["evaluator"],
         objective=p["objective"],
-        policy=digest(encode(p)),
+        policy=approval_digest(p),
         revision=1,
     )
     key = digest(encode(recipe))

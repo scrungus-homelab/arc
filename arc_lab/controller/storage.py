@@ -87,3 +87,12 @@ def audit(db, request, name, action, source, reason, changes):
                   VALUES (%s,%s,%s,%s,%s,%s)""",
         (request, name, action, source, reason, Jsonb(changes)),
     )
+
+
+def approval_digest(policy):
+    """Bind campaign authority independently of the fleet subscription release.
+
+    Keep the full immutable image in each operation and job receipt. Evaluator
+    identity, including any custom grader, remains part of the approval.
+    """
+    return digest(encode({k: v for k, v in policy.items() if k != "image"}))

@@ -188,6 +188,21 @@ class Research(unittest.TestCase):
         for _ in range(14):
             self.leader.tick()
 
+    def test_resume_across_subscription_upgrade(self):
+        self.change("pause", revision=2)
+        image = "registry.lab/arc/subscription@sha256:" + "c" * 64
+        with patch.dict(os.environ, ARC_SUBSCRIPTION_IMAGE=image):
+            self.change("resume", revision=3)
+            self.assertIsNotNone(self.leader.reserve())
+            self.assertEqual(self.work()["spec"]["live"]["image"], image)
+
+    def test_resume_rejects_changed_grader(self):
+        self.change("pause", revision=2)
+        changed = dict(self.p, evaluator="registry.lab/arc/evaluator@sha256:" + "c" * 64)
+        with patch.dict(os.environ, TEST_GRANTS=json.dumps({"demo": changed})):
+            with self.assertRaises(ValueError):
+                self.change("resume", revision=3)
+
     def test_budget_replaces_import_and_policy_limits(self):
         self.change("pause", revision=2)
         self.db.execute("UPDATE arc_campaign SET spent=5,ceiling=9")
