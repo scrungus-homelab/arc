@@ -113,7 +113,10 @@ def login(process, channel, expires):
 def profile(mode, channel, key):
     root = session.PROFILE.parent / "turns"
     root.mkdir(mode=0o700, exist_ok=True)
-    with (root / "lock").open("a") as lock:
+    # Disconnect and pairing must not change the account under an active reply.
+    # Acquire chat first so a busy chat never causes us to hold the research lock.
+    with (root / "chat.lock").open("a") as chat, (root / "lock").open("a") as lock:
+        fcntl.flock(chat, fcntl.LOCK_EX | fcntl.LOCK_NB)
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         check(not (root / "pending").exists())
         session.PROFILE.mkdir(mode=0o700, exist_ok=True)

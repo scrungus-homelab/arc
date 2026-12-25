@@ -1,0 +1,204 @@
+import base64
+import fcntl
+import json
+import shutil
+import tempfile
+import threading
+import unittest
+import uuid
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+from unittest.mock import patch
+
+from arc_lab.controller import (
+    chat_session as chat,
+    device,
+    renew,
+    session,
+    subscription,
+)
+from test_codex_exec_usage import ResponsesFixture
+
+
+def uid():
+    return str(uuid.uuid4())
+
+
+class Chat(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.profile = self.root / "private"
+        self.profile.mkdir()
+        self.enterContext(patch.object(session, "PROFILE", self.profile))
+        self.scope = uid()
+        self.runtime = self.enterContext(chat.Conversation(self.scope))
+        self.runtime.process = object()
+        self.runtime.thread = "fake"
+        self.runtime.account = "fixture"
+        self.write("A")
+        self.runtime.access_hash = chat._digest(chat._grant())
+
+    def write(self, access, account="fixture"):
+        (self.profile / "auth.json").write_text(
+            json.dumps(
+                dict(
+                    tokens=dict(
+                        account_id=account,
+                        access_token=access,
+                        refresh_token="never-forward",
+                    )
+                )
+            )
+        )
+
+    def test_chat_pending_does_not_prevent_managed_renewal(self):
+        with (
+            patch.object(self.runtime, "_reply", side_effect=TimeoutError),
+            self.assertRaises(TimeoutError),
+        ):
+            self.runtime.reply(uid(), "lost", allowance=100)
+        with patch.object(
+            subscription, "inspect", return_value="login_required"
+        ) as check:
+            self.assertEqual(renew.run("e" * 64), "login_required")
+            check.assert_called_once()
+
+    def test_device_change_is_exclusive(self):
+        with chat._exclusive(self.runtime.root):
+            with self.assertRaises(BlockingIOError):
+                device.profile("disconnect", None, "c" * 64)
+            with self.assertRaises(BlockingIOError):
+                self.runtime.reply(uid(), "second chat", allowance=100)
+        self.assertEqual(chat._grant()["accessToken"], "A")
+
+    def test_no_chat_spend_on_unavailable_login(self):
+        (self.profile / "auth.json").unlink()
+        with self.assertRaises(chat.RenewalRequired):
+            self.runtime.reply(uid(), "question", allowance=100)
+        self.assertFalse(
+            (self.runtime.root / "usage.db").exists()
+            and (self.runtime.root / "usage.db").stat().st_size
+        )
+
+    def test_changed_token_only(self):
+        rpc = dict(
+            id=99,
+            method="account/chatgptAuthTokens/refresh",
+            params=dict(previousAccountId="fixture"),
+        )
+        self.runtime.refreshed = False
+
+        def receive():
+            self.runtime.buffer = session.encode(rpc) + b'\n{"id":1}\n'
+            return self.runtime._receive()
+
+        with patch.object(self.runtime, "_send") as send:
+            with self.assertRaises(chat.RenewalRequired):
+                receive()
+            self.write("B")
+            self.assertEqual(receive(), dict(id=1))
+            send.assert_called_once_with(
+                dict(id=99, result=dict(accessToken="B", chatgptAccountId="fixture"))
+            )
+            self.write("C", "other")
+            self.runtime.refreshed = False
+            with self.assertRaises(chat.RenewalRequired):
+                receive()
+            with self.assertRaises(chat.RenewalRequired):
+                self.runtime._login()
+
+    def test_unresolved_charge_isolated(self):
+        with patch.object(self.runtime, "_reply", side_effect=TimeoutError) as run:
+            op = uid()
+            with self.assertRaises(TimeoutError):
+                self.runtime.reply(op, "question", allowance=100)
+            for key in [op, uid()]:
+                with self.assertRaisesRegex(RuntimeError, "unresolved chat"):
+                    self.runtime.reply(key, "question", allowance=100)
+            run.assert_called_once()
+        self.assertFalse((self.root / "turns/pending").exists())
+        with (
+            patch.object(session, "preflight"),
+            patch.object(session, "stage"),
+            patch.object(session, "invoke", return_value=([], 1)),
+            patch("arc_lab.controller.renew.sample_weekly", return_value=None),
+            patch.object(session, "result", return_value=dict(state="finished")),
+        ):
+            spec = dict(
+                role="mastermind",
+                operation=uid(),
+                model="test",
+                effort="low",
+                timeout=10,
+                packet=dict(snapshot=dict(files={})),
+            )
+            self.assertEqual(session.execute(spec)["state"], "finished")
+
+    @unittest.skipUnless(shutil.which("codex"), "Codex CLI unavailable")
+    def test_app_server(self):
+        # Inert claims for the local client parser. No login or remote traffic.
+        claims = {
+            "sub": "synthetic",
+            "exp": 4102444800,
+            "email": "test@example.invalid",
+            "https://api.openai.com/auth": {
+                "chatgpt_account_id": "fixture",
+                "chatgpt_plan_type": "plus",
+            },
+        }
+        self.write(
+            "fixture."
+            + base64.urlsafe_b64encode(json.dumps(claims).encode()).decode().rstrip("=")
+            + ".fixture"
+        )
+        server = self.enterContext(
+            ThreadingHTTPServer(("127.0.0.1", 0), ResponsesFixture)
+        )
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.shutdown)
+        args = [
+            shutil.which("codex"),
+            *session.BASE[1:-2],
+            "-c",
+            'model_provider="fixture"',
+            "-c",
+            'model_providers.fixture.name="fixture"',
+            "-c",
+            f'model_providers.fixture.base_url="http://127.0.0.1:{server.server_port}/v1"',
+            "-c",
+            'model_providers.fixture.wire_api="responses"',
+        ]
+        turns = self.root / "turns"
+        turns.mkdir()
+        lock = self.enterContext((turns / "lock").open("a"))
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        pending = turns / "pending"
+        pending.write_bytes(b"active research")
+        with self.assertRaises(BlockingIOError):
+            renew.run("a" * 64)
+        operation = uid()
+        with (
+            patch.object(session, "BASE", args),
+            patch.dict(
+                session.ENV, HTTPS_PROXY="http://127.0.0.1:1", NO_PROXY="127.0.0.1"
+            ),
+            patch.object(subscription, "inspect", return_value="session_detected"),
+            chat.Conversation(self.scope) as c,
+        ):
+            a = c.reply(operation, "hello", allowance=96)
+            self.assertEqual(a["text"], "ok")
+            self.assertEqual(a, c.reply(operation, "hello", allowance=96))
+            with self.assertRaisesRegex(ValueError, "conflict"):
+                c.reply(operation, "changed", allowance=96)
+            self.write(chat._grant()["accessToken"].replace(".fixture", ".renewed"))
+            b = c.reply(uid(), "next", allowance=96)
+            self.assertEqual(a["thread"], b["thread"])
+            self.assertNotEqual(a["turn"], b["turn"])
+            self.assertEqual(a["usage"], b["usage"])
+            self.assertEqual(chat.counts(b["usage"]), (37, 11))
+            with self.assertRaisesRegex(RuntimeError, "exhausted"):
+                c.reply(uid(), "again", allowance=96)
+        with chat.Conversation(self.scope) as fresh:
+            self.assertEqual(fresh.reply(operation, "hello", allowance=96), a)
+            self.assertIsNone(fresh.process)
+        self.assertEqual(pending.read_bytes(), b"active research")
