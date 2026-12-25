@@ -219,8 +219,15 @@ test('routed contexts keep independent tokens and clear open edits', async (t) =
     await page.getByText('Log out · ' + id).waitFor()
   }
   assert.ok(await pages[1].getByText('Connect Codex').isDisabled())
-  await pages[0].getByText('Connect Codex').click()
-  await pages[0].getByText('DEMO-0000').waitFor()
+  await pages[0].locator('#add').click()
+  await pages[0].locator('#editor').getByText('Connect Codex').click()
+  await pages[0].locator('#editor').getByText('DEMO-0000').waitFor()
+  assert.equal(
+    await pages[0].locator('#editor').getByText('Open device login').getAttribute('href'),
+    'https://example.invalid/',
+  )
+  await pages[0].keyboard.press('Escape')
+  await pages[0].locator('#codex-home').getByText('DEMO-0000').waitFor()
   await pages[0].getByText('Cancel login').click()
   await pages[0].getByText('Connect Codex').waitFor()
   assert.equal(await pages[0].getByText('DEMO-0000').count(), 0)

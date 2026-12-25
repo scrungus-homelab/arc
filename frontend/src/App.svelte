@@ -2,7 +2,7 @@
   import Connection from './Connection.svelte'
   import { owner } from './session'
   import { request as fetch } from './session'
-  import { onMount } from 'svelte'
+  import { mount, onMount, unmount } from 'svelte'
   import Inspector from './Inspector.svelte'
   import Topology from './Topology.svelte'
   import Header from './Header.svelte'
@@ -78,6 +78,17 @@
     refresh({ ...pages, [key]: cursor ? [...pages[key], cursor] : pages[key].slice(0, -1) })
   }
   onMount(() => {
+    if (!owner) return
+    const host = document.createElement('div')
+    host.id = 'codex-connection'
+    document.getElementById('codex-home')!.append(host)
+    const component = mount(Connection, { target: host })
+    return () => {
+      void unmount(component)
+      host.remove()
+    }
+  })
+  onMount(() => {
     initialize(() => refresh())
     refresh()
     const tick = () => {
@@ -101,7 +112,7 @@
 />
 <div class="dashboard">
   <Header {data} {stale} refresh={() => refresh()} create={() => edit('create')} />
-  {#if owner}<Connection />{/if}
+  <div id="codex-home"></div>
   <main class="workspace">
     <section class="campaigns" aria-label="Campaigns">
       <div class="strip">

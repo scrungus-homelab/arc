@@ -65,24 +65,50 @@
 </script>
 
 {#if status}
-  <section aria-label="Codex connection">
-    Codex · {status}
+  <section aria-label="Codex connection" aria-live="polite">
+    <strong>Codex · {status}</strong>
     {reason}
     {#if code}
+      <span>Open the login page and enter this code.</span>
       <a href={url} target="_blank" rel="noreferrer">Open device login</a>
       <code>{code}</code>
     {/if}
     {#if status === 'error'}
-      <button disabled={busy} onclick={() => run('status')}>Check status</button>
-      <button disabled={!available || busy} onclick={() => run('disconnect')}>
+      <button type="button" disabled={busy} onclick={() => run('status')}>Check status</button>
+      <button type="button" disabled={!available || busy} onclick={() => run('disconnect')}>
         Clear incomplete login
       </button>
     {:else if status === 'connected'}
-      <button disabled={busy} onclick={() => run('disconnect')}>Disconnect Codex</button>
+      <button type="button" disabled={busy} onclick={() => run('disconnect')}>
+        Disconnect Codex
+      </button>
     {:else if handle && (status === 'connecting' || status === 'pending')}
-      <button disabled={busy} onclick={() => run('cancel')}>Cancel login</button>
+      <button type="button" disabled={busy} onclick={() => run('cancel')}>Cancel login</button>
     {:else if status === 'disconnected'}
-      <button disabled={!available || busy} onclick={() => run('connect')}>Connect Codex</button>
+      <button type="button" disabled={!available || busy} onclick={() => run('connect')}>
+        Connect Codex
+      </button>
     {/if}
   </section>
 {/if}
+
+<style>
+  section {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  :global(#codex-slot) section {
+    background: #191b1e;
+    border: 1px solid #41464a;
+    padding: 14px;
+    margin: 14px 0;
+  }
+  code {
+    font-size: 1.2rem;
+    letter-spacing: 0.08em;
+    user-select: all;
+    color: #ffad80;
+  }
+</style>

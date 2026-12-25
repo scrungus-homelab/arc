@@ -93,7 +93,10 @@ async function modelOptions(mode, current) {
     clearTimeout(timer)
   }
   if (modelLoad === load)
-    status.textContent = 'Codex models unavailable. Reopen to retry. ' + policy
+    status.textContent =
+      overview?.subscription === 'blocked'
+        ? 'The subscription default is used until the model list is available.'
+        : 'Codex models unavailable. ' + policy
 }
 dialog.addEventListener('close', () => modelLoad?.abort())
 form.elements.mode.onchange = () => modelOptions(form.elements.mode.value)
@@ -151,6 +154,8 @@ async function refreshProjects(fresh = true) {
   if (overview) repositoryOptions()
 }
 dialog.addEventListener('close', () => {
+  const connection = byId('codex-connection')
+  if (connection) byId('codex-home').append(connection)
   inventory?.abort()
   inventory = null
   connected = []
@@ -297,6 +302,8 @@ export function edit(action, c = {}) {
     byId('context').textContent +=
       ' · Increases above the reviewed ceiling require an allowance review.'
   }
+  const connection = byId('codex-connection')
+  if (connection && action === 'create' && !overview.fixtures) byId('codex-slot').append(connection)
   dialog.showModal()
   if (action === 'create' && githubApp) {
     refreshProjects()
