@@ -65,14 +65,18 @@ test('live-mode eligibility, confirmations, telemetry recovery and immutable cur
     await pending
   }
   async function action(label, action) {
+    const submitted = p.waitForRequest(
+      (r) => r.method() === 'POST' && new URL(r.url()).pathname === '/api',
+    )
     await button(label).click()
-    await p.click('#confirm')
+    if (action === 'stop') await p.click('#confirm')
+    await submitted
     await p.locator('#editor').waitFor({ state: 'hidden' })
     assert.equal(calls.at(-1).body.action, action)
     assert.equal(calls.at(-1).body.revision, campaign.revision)
     assert.equal(calls.at(-1).body.name, campaign.name)
   }
-  await action('Approve and start', 'approve')
+  await action('Start', 'approve')
   assert.ok(!('reason' in calls.at(-1).body))
   campaign.approved = 5
   await refresh()
@@ -105,7 +109,7 @@ test('live-mode eligibility, confirmations, telemetry recovery and immutable cur
   assert.equal(
     await p
       .locator('nav[aria-label="Campaign actions"] button:enabled')
-      .filter({ hasText: /^Resume$|^Approve and start$/ })
+      .filter({ hasText: /^Resume$|^Start$/ })
       .count(),
     0,
   )
@@ -558,7 +562,7 @@ test('two tabs revalidate rotated cookies without losing the active draft or fol
   assert.equal(await first.getByText('View draft after signing in').count(), 0)
 })
 
-test('portable campaigns configure checks, start once and cancel queued work', async (t) => {
+test('campaigns configure checks, start once and cancel queued work', async (t) => {
   const fixture = await serve()
   t.after(fixture.close)
   const browser = await chromium.launch()
@@ -572,8 +576,8 @@ test('portable campaigns configure checks, start once and cancel queued work', a
     activity: 'paused',
     eligible: true,
     github_project: { id: '77', head: 'a'.repeat(40) },
+    checks_editable: true,
     execution_policy: {
-      portable: true,
       paths: ['**'],
       branch: 'arc/research',
       resources: { cpu_milli: 4000, memory_mib: 8192, deadline: 7200 },
@@ -698,7 +702,7 @@ test('resolved receipts and pending approval do not produce warnings', async (t)
   const c = fixture.state.api.campaigns[3]
   Object.assign(c, { approved: null, unknowns: 1, waived_unknowns: 1 })
   await page.goto(fixture.url + '/?campaign=' + c.name)
-  await page.getByRole('button', { name: 'Approve and start' }).waitFor()
+  await page.getByRole('button', { name: 'Start' }).waitFor()
   assert.equal(await page.locator('#campaign-restrictions').count(), 0)
   assert.doesNotMatch(
     await page.locator('body').innerText(),

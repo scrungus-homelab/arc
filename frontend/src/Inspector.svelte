@@ -374,7 +374,7 @@
         {/if}
       </div>
 
-      {#if live && c.github_project && paused && (c.discovery_status !== 'complete' || policy?.portable)}
+      {#if live && c.github_project && paused && (c.discovery_status !== 'complete' || c.checks_editable)}
         <div class="setup-guide">
           <strong>Campaign setup</strong>
           {#if !c.github_project.head}
@@ -391,7 +391,7 @@
               Discover repository
             </button>
           {/if}
-          {#if policy?.portable}
+          {#if c.checks_editable}
             <p>
               Use chat to refine your objective and draft evaluator checks. Review them in Configure
               before starting.
@@ -493,7 +493,7 @@
           type="button"
           onclick={() => onedit(c.approved != null ? 'resume' : 'approve', c)}
         >
-          {c.approved != null ? 'Resume' : policy?.portable ? 'Start' : 'Approve and start'}
+          {c.approved != null ? 'Resume' : 'Start'}
         </button>
         <button type="button" onclick={() => onedit('configure', c)}>Configure</button>
         <button type="button" onclick={() => onedit('budget', c)}>Change budget</button>

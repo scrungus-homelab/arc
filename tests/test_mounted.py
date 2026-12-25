@@ -71,16 +71,7 @@ class Cluster:
             key,
         ]
         assert "linear" not in json.dumps(body)
-        legacy = {
-            "spec": {
-                "template": {
-                    "spec": {
-                        "containers": [{"args": [base64.b64encode(ws.encode(request))]}]
-                    }
-                }
-            }
-        }
-        _, _, record = live.Jobs().observe(legacy, self.sent[key])
+        _, _, record = live.Jobs().observe(dict(request=request), self.sent[key])
         if "promotion" in request and not getattr(self, "smoke", False):
             record["evidence"] = dict(
                 comparison=request["promotion"]["comparison"],
@@ -251,12 +242,13 @@ class Mounted(unittest.TestCase):
     work = live.Research.work
 
     def setUp(self):
+        self.mounted_jobs = True
         live.Research.setUp(self)
         # Advance simulated transport retries without sleeping after a lost Job response.
         self.enterContext(patch("arc_lab.controller.incidents.delay", return_value=0))
         os.environ["ARC_WORKSPACE_TRANSPORT"] = "mounted-v1"
         self.p["transport"] = "mounted-v1"
-        os.environ["ARC_CAMPAIGNS"] = json.dumps({"demo": self.p})
+        os.environ["TEST_GRANTS"] = json.dumps({"demo": self.p})
         self.change("pause", revision=2)
         self.change("approve", revision=3)
         self.runtime = self.jobs.live.agent = self.jobs.live.evaluator = Cluster()
@@ -273,7 +265,7 @@ class Mounted(unittest.TestCase):
         opened = self.jobs.live.repository
         self.jobs.live.repository = lambda name,repo,project: opened(name,repo)
         self.enterContext(patch.dict(os.environ, ARC_CHECKS_IMAGE=self.p["evaluator"],
-            ARC_CAMPAIGNS="{}", ARC_GIT_STACK="u"+"a"*19,ARC_PERSONAL_DISPATCH="1",
+            TEST_GRANTS="{}", ARC_GIT_STACK="u"+"a"*19,
             ARC_UPSTREAM="x"*32,ARC_GIT_CA="ca",ARC_GIT_PROJECTS="{}"))
         self.enterContext(patch("arc_lab.controller.resources.check_quota", return_value={}))
         self.enterContext(patch("arc_lab.controller.retention.sweep_one"))
@@ -554,7 +546,7 @@ class Mounted(unittest.TestCase):
 
         self.enterContext(patch.dict(os.environ, ARC_SUBSCRIPTION_SLOTS="2"))
         self.p["budget"] = 60
-        os.environ["ARC_CAMPAIGNS"] = json.dumps({"demo": self.p})
+        os.environ["TEST_GRANTS"] = json.dumps({"demo": self.p})
         self.change("pause", revision=4)
         self.change("budget", revision=5, budget=60)
         self.change("approve", revision=6)
@@ -688,7 +680,7 @@ class Mounted(unittest.TestCase):
         """Same budget and evaluator. Hold a report while a separate patch is ready."""
         self.enterContext(patch.dict(os.environ, ARC_SUBSCRIPTION_SLOTS="2"))
         self.p["budget"] = 90
-        os.environ["ARC_CAMPAIGNS"] = json.dumps({"demo": self.p})
+        os.environ["TEST_GRANTS"] = json.dumps({"demo": self.p})
         self.change("pause", revision=4)
         self.change("budget", revision=5, budget=90)
         self.change("configure", revision=6, model="demo", concurrency=slots)
@@ -799,7 +791,7 @@ class Mounted(unittest.TestCase):
         """Hold A while B reports. A second decision launches C before A returns."""
         self.enterContext(patch.dict(os.environ, ARC_SUBSCRIPTION_SLOTS="2"))
         self.p["budget"] = 90
-        os.environ["ARC_CAMPAIGNS"] = json.dumps({"demo": self.p})
+        os.environ["TEST_GRANTS"] = json.dumps({"demo": self.p})
         self.change("pause", revision=4)
         self.change("budget", revision=5, budget=90)
         self.change("approve", revision=6)
@@ -972,7 +964,7 @@ class Mounted(unittest.TestCase):
 
         self.enterContext(patch.dict(os.environ, ARC_SUBSCRIPTION_SLOTS="2"))
         other = dict(self.p, repository="owner/other")
-        os.environ["ARC_CAMPAIGNS"] = json.dumps({"demo": self.p, "other": other})
+        os.environ["TEST_GRANTS"] = json.dumps({"demo": self.p, "other": other})
         self.change("create", name="other", mode="subscription", package="a" * 40, model="demo")
         self.change("approve", name="other", revision=1)
         self.runtime.lost = False
@@ -1017,7 +1009,7 @@ class Mounted(unittest.TestCase):
         from arc_lab.controller import enrollment, qualification, storage
 
         self.p["promotion_criteria"] = dict(min_gain=0.15)
-        os.environ["ARC_CAMPAIGNS"] = json.dumps({"demo": self.p})
+        os.environ["TEST_GRANTS"] = json.dumps({"demo": self.p})
         os.environ["ARC_RELEASE"] = "test"
         self.change("pause", revision=4)
         self.change("approve", revision=5)
@@ -1147,7 +1139,7 @@ class Mounted(unittest.TestCase):
         with (
             patch.dict(
                 os.environ,
-                ARC_CAMPAIGNS=json.dumps({"demo": self.p}),
+                TEST_GRANTS=json.dumps({"demo": self.p}),
                 ARC_GRM_ENABLED="1",
             ),
             patch("arc_lab.controller.resources.check_quota", return_value={}),
@@ -1214,7 +1206,7 @@ class Mounted(unittest.TestCase):
         with (
             patch.dict(
                 os.environ,
-                ARC_CAMPAIGNS=json.dumps({"demo": self.p}),
+                TEST_GRANTS=json.dumps({"demo": self.p}),
                 ARC_GRM_ENABLED="1",
             ),
             patch("arc_lab.controller.resources.check_quota", return_value={}),
@@ -1268,7 +1260,7 @@ class Mounted(unittest.TestCase):
         self.runtime.lost = False
         self.change("pause", revision=4)
         self.p["reserve"] = 80000
-        os.environ["ARC_CAMPAIGNS"] = json.dumps({"demo": self.p})
+        os.environ["TEST_GRANTS"] = json.dumps({"demo": self.p})
         self.change("budget", revision=5, budget=300000)
         self.change("approve", revision=6)
         # The campaign may have already used some of its approved budget.
@@ -1407,7 +1399,9 @@ class Mounted(unittest.TestCase):
         from arc_lab.controller import saved_plan
 
         self.runtime.lost = False
-        self.db.execute("UPDATE arc_campaign SET budget=10")
+        self.change("pause", revision=4)
+        self.change("budget", revision=5, budget=10)
+        self.change("approve", revision=6)
         self.historical_block(role)
         w = self.work()
         self.assertEqual(w["state"], "failed")
@@ -1521,7 +1515,7 @@ class Mounted(unittest.TestCase):
 
     def test_knowledge_standalone(self):
         self.p["knowledge"] = dict(methodology_turns=1, retention=16)
-        os.environ["ARC_CAMPAIGNS"] = json.dumps({"demo": self.p})
+        os.environ["TEST_GRANTS"] = json.dumps({"demo": self.p})
         self.change("pause", revision=4)
         self.change("approve", revision=5)
 
@@ -1628,7 +1622,7 @@ class Mounted(unittest.TestCase):
         )
         if knowledge:
             self.p["knowledge"] = dict(methodology_turns=2)
-        os.environ["ARC_CAMPAIGNS"] = json.dumps({"demo": self.p})
+        os.environ["TEST_GRANTS"] = json.dumps({"demo": self.p})
         self.change("pause", revision=4)
         self.change("configure", revision=5, turns=5, model="demo")
         self.change("budget", revision=6, budget=100)

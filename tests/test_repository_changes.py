@@ -125,7 +125,7 @@ class RepositoryChanges(unittest.TestCase):
             self.git("update-ref", branch, base)
         repo = self.repo
         repo.remote = self.remote.as_uri()
-        repo.personal_base = base
+        repo.initial_base = base
         checked = ["n0.txt", "result.json"]
         snap = repo.snapshot(base, ["**"], checked=checked)
         self.assertEqual(snap["files"], {"n0.txt": "linear\n"})
@@ -138,7 +138,7 @@ class RepositoryChanges(unittest.TestCase):
         )
         other = self.open_repo()
         other.remote = repo.remote
-        other.personal_base = base
+        other.initial_base = base
         with patch.object(live, "open_repository", return_value=nullcontext(other)):
             live.task_workspace(
                 spec, dict(name="demo", repository="org/repo", github_project={}), []
@@ -191,7 +191,7 @@ class RepositoryChanges(unittest.TestCase):
         self.git("config", "uploadpack.allowAnySHA1InWant", "true")
         repo = self.repo
         repo.remote = self.remote.as_uri()
-        repo.personal_base = self.base
+        repo.initial_base = self.base
         self.assertEqual(
             repo.snapshot(self.base, ["lookup.txt"])["files"],
             {"lookup.txt": "linear\n"},
@@ -223,7 +223,7 @@ class RepositoryChanges(unittest.TestCase):
     def test_first_publication_preserves_default_branch(self):
         self.git("branch", "-D", "arc/research")
         self.git("branch", "-m", "trunk")
-        self.repo.personal_base = self.base
+        self.repo.initial_base = self.base
         view = self.repo.snapshot(self.base, SCOPE)
         self.assertEqual(view["main"], self.base)
         candidate = self.repo.commit_changes(self.base, DELTA, "op", STAMP)
@@ -233,7 +233,7 @@ class RepositoryChanges(unittest.TestCase):
 
     def test_personal_clean_fast_forward(self):
         self.git("branch","-D","arc/research")
-        self.repo.personal_base = self.base
+        self.repo.initial_base = self.base
         def advance(path):
             (self.remote/path).write_text("new")
             self.git("add",".")

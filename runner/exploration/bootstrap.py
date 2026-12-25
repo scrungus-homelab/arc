@@ -16,7 +16,7 @@ from arc_lab.controller import control, graph, live, storage
 from arc_lab.controller.repository import Repository
 
 from .benchmark import BASE, REFINED, TRIAL
-from .campaign import OfflineJobs
+from .campaign import OfflineJobs, simulate_jobs
 
 NAME = "exploration-demo"
 REPO = "synthetic/exploration-demo"
@@ -38,7 +38,7 @@ def check_environment():
         for k in ("PGHOSTADDR", "PGSERVICE", "PGOPTIONS", "ARC_SUBSCRIPTION_IMAGE")
     ) or any(
         json.loads(os.getenv(k, "{}")) != {}
-        for k in ("ARC_CAMPAIGNS", "ARC_REPOSITORIES")
+        for k in ("ARC_GIT_PROJECTS", "ARC_REPOSITORIES")
     ):
         raise RuntimeError("unexpected connection overrides or live configuration")
 
@@ -90,6 +90,7 @@ def explore(db, directory):
 
     runtime = OfflineJobs(lambda: db)
     executor = live.Live(None)
+    simulate_jobs(executor)
     executor.repository = local
     executor.agent = executor.evaluator = runtime
     backend = SimpleNamespace(live=executor, fixtures=False, identity={"image": SOURCE})
@@ -114,12 +115,13 @@ def explore(db, directory):
     # keys, Kubernetes clients or live inference profiles are used.
     with patch.object(
         live, "registration", lambda n, r: (n, r) == (NAME, REPO)
-    ), patch.dict(
+    ), patch("arc_lab.controller.resources.check_quota", return_value={}), patch.dict(
         os.environ,
-        ARC_CAMPAIGNS=json.dumps({NAME: policy}),
+        ARC_WORKSPACE_TRANSPORT="mounted-v1",
         ARC_SUBSCRIPTION_IMAGE="registry.lab/arc/subscription@sha256:" + "a" * 64,
     ):
         created = change(db, "create", mode="subscription", **settings)
+        db.execute("UPDATE arc_campaign SET evaluator_grant=%s WHERE name=%s", (json.dumps(policy), NAME))
         change(db, "approve", revision=created["revision"])
         for _ in range(60):
             leader.tick()

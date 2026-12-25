@@ -80,10 +80,14 @@ class Claims(unittest.TestCase):
             knowledge=dict(methodology_turns=2, sources={"spec": "v2"}),
         )
         self.k.validate(self.live)
+        self.db.execute("UPDATE arc_campaign SET mode='subscription'")
+        from arc_lab.controller.execution import generate
+        self.enterContext(patch("arc_lab.controller.execution.generate",
+            lambda row: generate(row) if row.get("github_project") else json.loads(os.getenv("TEST_GRANTS", "{}")).get(row["name"], dict(row, turns=0, base="unbound"))))
         self.enterContext(
             patch.dict(
                 os.environ,
-                ARC_CAMPAIGNS=json.dumps({"demo": self.live, "other": self.live}),
+                TEST_GRANTS=json.dumps({"demo": self.live, "other": self.live}),
             )
         )
         self.args = dict(
@@ -239,7 +243,7 @@ class Claims(unittest.TestCase):
 
         self.live["evaluator"] = "synthetic"
         self.enterContext(
-            patch.dict(os.environ, ARC_CAMPAIGNS=json.dumps({"demo": self.live}))
+            patch.dict(os.environ, TEST_GRANTS=json.dumps({"demo": self.live}))
         )
         impl = self.g.node(
             self.db, "demo", "implementation", "Candidate", "", author="worker"
@@ -381,7 +385,7 @@ class Claims(unittest.TestCase):
             ]["methodology_turns"],
             1,
         )
-        with patch.dict(os.environ, ARC_CAMPAIGNS="{}"):
+        with patch.dict(os.environ, TEST_GRANTS="{}"):
             self.command(
                 dict(
                     subject="Trial",

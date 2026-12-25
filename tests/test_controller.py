@@ -185,13 +185,12 @@ class Controller(unittest.TestCase):
                 request=str(uuid.uuid4()),mode="subscription",github_id="3"),"test",
                 project=project if action=="create" else None)
         image="registry.lab/arc/{}@sha256:"+"b"*64
-        with patch.dict(os.environ,ARC_PERSONAL_DISPATCH="1",ARC_DEVICE_LOGIN="1",ARC_GIT_STACK="u"+"a"*19,
+        with patch.dict(os.environ,ARC_DEVICE_LOGIN="1",ARC_GIT_STACK="u"+"a"*19,
                 ARC_GIT_CA="ca",ARC_UPSTREAM="x"*32,ARC_GIT_PROJECTS="{}",ARC_REPOSITORIES="{}",
                 ARC_CHECKS_IMAGE=image.format("evaluator"),ARC_WORKSPACE_TRANSPORT="mounted-v1",
-                ARC_POLICY_SHA=hashlib.sha256(b"{}").hexdigest(),
-                ARC_SUBSCRIPTION_IMAGE=image.format("subscription"), ARC_CAMPAIGNS="{}"),patch(
+                ARC_SUBSCRIPTION_IMAGE=image.format("subscription")),patch(
                 "arc_lab.controller.resources.check_quota"):
-            self.assertTrue(server.personal_dispatch())
+            server.validate_runtime()
             for name in ("alpha","beta"):
                 change("create",name,0)
                 change("configure",name,1)

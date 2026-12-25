@@ -9,13 +9,6 @@ export const finished = (c: Campaign) => c.activity === 'completed' || c.desired
 export const rehearsal = (c: Campaign) => c.mode === 'fixture' && finished(c)
 export const status = (c: Campaign) => {
   if (c.recovery) return c.recovery.state
-  if (c.execution_policy?.portable) {
-    if (c.desired === 'stopped') return 'stopped'
-    if (c.blockers.length || ['blocked', 'login_required'].includes(c.activity))
-      return 'needs attention'
-    if (['queued', 'retrying', 'draining', 'waiting'].includes(c.activity)) return 'waiting'
-    return c.desired
-  }
   return c.activity === 'completed'
     ? 'completed'
     : c.blockers.length

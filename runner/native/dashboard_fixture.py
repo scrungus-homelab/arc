@@ -55,7 +55,7 @@ def main(port):
         )
         policy = dict(fixture.p, transport="mounted-v1", resources=dict(cpu_milli=500))
         os.environ.update(
-            ARC_CAMPAIGNS=json.dumps({"demo": policy}),
+            TEST_GRANTS=json.dumps({"demo": policy}),
             ARC_WORKSPACE_TRANSPORT="mounted-v1",
         )
 

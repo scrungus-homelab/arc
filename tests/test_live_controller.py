@@ -1,4 +1,3 @@
-import base64
 import hashlib
 import json
 import os
@@ -27,10 +26,9 @@ class Jobs:
             return "unknown", uid, None
         if self.pending:
             return "submitted", uid, None
-        raw = base64.b64decode(
-            body["spec"]["template"]["spec"]["containers"][0]["args"][0]
-        )
-        req = json.loads(raw)
+        req = body["request"]
+        from arc_lab.controller.storage import encode
+        raw = encode(req)
         r = dict(
             operation=req["operation"],
             role=req["role"],
@@ -74,6 +72,23 @@ class Research(unittest.TestCase):
         from arc_lab.controller.repository import Repository
 
         base.Controller.setUp(self)
+        from arc_lab.controller import execution
+        generate = execution.generate
+
+        def synthetic(row):
+            return json.loads(os.getenv("TEST_GRANTS", "{}")).get(row["name"])
+
+        def inputs(row):
+            policy = generate(row)
+            grant = synthetic(row)
+            if grant:
+                if "resources" not in grant:
+                    policy.pop("resources")
+                policy["worker_effort"] = grant.get("worker_effort", grant["effort"])
+            return policy
+
+        self.enterContext(patch.object(execution, "grant_for", synthetic))
+        self.enterContext(patch.object(execution, "generate", inputs))
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         repo = temp.name
@@ -103,7 +118,11 @@ class Research(unittest.TestCase):
             with tempfile.TemporaryDirectory() as root:
                 yield Repository(root, repo, dict(PATH=os.environ["PATH"], HOME=root))
 
+        self.enterContext(patch.dict(os.environ, ARC_WORKSPACE_TRANSPORT="mounted-v1"))
         self.jobs.live = Live(None)
+        if not getattr(self, "mounted_jobs", False):
+            from runner.exploration.campaign import simulate_jobs
+            simulate_jobs(self.jobs.live)
         self.jobs.live.repository = opened
         self.runtime = self.jobs.live.agent = self.jobs.live.evaluator = Jobs()
         # Inline job doubles have no TLS endpoint. Simulate director tool calls
@@ -152,7 +171,7 @@ class Research(unittest.TestCase):
                 os.environ,
                 ARC_SUBSCRIPTION_IMAGE="registry.lab/arc/subscription@sha256:"
                 + "a" * 64,
-                ARC_CAMPAIGNS=json.dumps({"demo": self.p}),
+                TEST_GRANTS=json.dumps({"demo": self.p}),
             ),
         ]:
             m.start()
@@ -166,7 +185,7 @@ class Research(unittest.TestCase):
         return self.db.execute("SELECT * FROM arc_work").fetchone()
 
     def run_cycle(self):
-        for _ in range(10):
+        for _ in range(14):
             self.leader.tick()
 
     def test_budget_replaces_import_and_policy_limits(self):
@@ -199,18 +218,11 @@ class Research(unittest.TestCase):
 
         self.change("pause", revision=2)
         self.p.update(model="gpt-6.3-astra", effort="medium", worker_effort="low")
-        os.environ["ARC_CAMPAIGNS"] = json.dumps({"demo": self.p})
+        os.environ["TEST_GRANTS"] = json.dumps({"demo": self.p})
         self.change("configure", revision=3, model=self.p["model"], turns=1)
         self.change("approve", revision=4)
         self.run_cycle()
-        packets = [
-            json.loads(
-                base64.b64decode(
-                    body["spec"]["template"]["spec"]["containers"][0]["args"][0]
-                )
-            )
-            for body in self.runtime.sent[:2]
-        ]
+        packets = [body["request"] for body in self.runtime.sent[:2]]
         self.assertEqual(
             [(x["role"], x["model"], x["effort"]) for x in packets],
             [
@@ -281,7 +293,7 @@ class Research(unittest.TestCase):
         )
         self.assertTrue(rows[1]["investigation"])
         self.p["worker_effort"] = "light"
-        os.environ["ARC_CAMPAIGNS"] = json.dumps({"demo": self.p})
+        os.environ["TEST_GRANTS"] = json.dumps({"demo": self.p})
         with self.assertRaisesRegex(ValueError, "invalid role"):
             live.policy(self.db.execute("SELECT * FROM arc_campaign").fetchone())
 
@@ -347,6 +359,7 @@ class Research(unittest.TestCase):
             self.assertEqual(len(self.runtime.sent), 3)
 
     def test_personal_publication(self):
+        self.enterContext(patch("arc_lab.controller.incidents.delay",return_value=0))
         import sqlite3
         from provisioner.ledger import publish
         from provisioner.planner import Binding
@@ -363,21 +376,15 @@ class Research(unittest.TestCase):
         bindings = {uid:binding}
         def load():
             return grants, bindings
-        with patch.dict(os.environ,ARC_PERSONAL_DISPATCH="1",ARC_POLICY_SHA=policy):
+        with patch.object(self.jobs.live, "send_candidate") as sent:
             self.run_cycle()
             row = self.db.execute("SELECT publication_request FROM arc_review").fetchone()
             request = row["publication_request"]
             self.assertEqual(self.git("rev-parse","arc/research"),self.tip)
-            import io
-            from contextlib import redirect_stdout
-            from arc_lab.controller import publication_request as export
-            from contextlib import nullcontext
-            out = io.StringIO()
-            with patch.object(export,"connect",return_value=nullcontext(self.db)), \
-                    patch.object(export.sys,"argv",["export",request["operation"]]), \
-                    patch.object(export.sys,"stdin",io.StringIO("done\n")), redirect_stdout(out):
-                export.main()
-            self.assertEqual(json.loads(out.getvalue()),request)
+            sent.assert_called_once()
+            self.assertEqual(sent.call_args.args[1], request)
+            grant["policy"] = self.db.execute("SELECT approval_binding FROM arc_campaign").fetchone()["approval_binding"]
+            self.assertEqual(request["policy"], grant["policy"])
             def execute(a,changes,current):
                 with self.jobs.live.repository("demo","owner/demo") as repo:
                     return publish_accepted(repo,a,changes,current)
@@ -403,6 +410,7 @@ class Research(unittest.TestCase):
             self.assertEqual(self.git("rev-parse","main"),self.tip)
 
     def test_lost_publication_response(self):
+        self.enterContext(patch("arc_lab.controller.incidents.delay",return_value=0))
         from arc_lab.controller.repository import Repository
 
         publish = Repository.publish
@@ -439,7 +447,7 @@ class Research(unittest.TestCase):
         self.tip = self.move_main("different research\n")
         self.git("switch", "-q", "main")
         self.p["base"] = self.tip
-        os.environ["ARC_CAMPAIGNS"] = json.dumps({"demo": self.p})
+        os.environ["TEST_GRANTS"] = json.dumps({"demo": self.p})
         self.change("pause", revision=2)
         self.change("approve", revision=3)
         self.upstream("delegate", "different upstream\n")
@@ -492,14 +500,14 @@ class Research(unittest.TestCase):
             patch.dict(
                 os.environ,
                 ARC_WORKSPACE_TRANSPORT="mounted-v1",
-                ARC_CAMPAIGNS=json.dumps({"demo": policy}),
+                TEST_GRANTS=json.dumps({"demo": policy}),
             ),
         ):
             result = enrollment.preflight(self.db, "demo")
             self.assertGreater(result["workspace_bytes"], 90000)
             self.assertTrue(result["eligible"])
             policy["workspace_bytes"] = 4096
-            os.environ["ARC_CAMPAIGNS"] = json.dumps({"demo": policy})
+            os.environ["TEST_GRANTS"] = json.dumps({"demo": policy})
             self.assertFalse(enrollment.preflight(self.db, "demo")["eligible"])
             self.assertIsNone(self.work())
 
@@ -514,7 +522,7 @@ class Research(unittest.TestCase):
         policy = dict(self.p, transport="mounted-v1", resources=dict(cpu_milli=500))
         with patch.dict(
             os.environ,
-            ARC_CAMPAIGNS=json.dumps({"demo": policy}),
+            TEST_GRANTS=json.dumps({"demo": policy}),
             ARC_WORKSPACE_TRANSPORT="mounted-v1",
         ):
             with self.assertRaises(ValueError):
@@ -745,7 +753,7 @@ class Research(unittest.TestCase):
         self.assertEqual(len(self.runtime.sent), 3)
 
     def test_policy_change(self):
-        os.environ["ARC_CAMPAIGNS"] = "{}"
+        os.environ["TEST_GRANTS"] = "{}"
         self.run_cycle()
         self.assertIsNone(self.work())
 
@@ -790,7 +798,7 @@ class Research(unittest.TestCase):
 
     def overlapping(self, budget, turns):
         self.p.update(overlap_evaluation=True, budget=budget, turns=turns)
-        os.environ["ARC_CAMPAIGNS"] = json.dumps({"demo": self.p})
+        os.environ["TEST_GRANTS"] = json.dumps({"demo": self.p})
         self.change("pause", revision=2)
         self.change(
             "configure", revision=3, model="demo", objective="test", turns=turns

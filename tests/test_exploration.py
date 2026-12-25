@@ -82,7 +82,7 @@ class Exploration(unittest.TestCase):
             budget=21,
             objective="Reduce comparisons on sorted key lookups.",
         )
-        os.environ["ARC_CAMPAIGNS"] = json.dumps({"demo": self.p})
+        os.environ["TEST_GRANTS"] = json.dumps({"demo": self.p})
         self.change("pause", revision=2)
         self.change(
             "configure",
@@ -278,17 +278,13 @@ class Exploration(unittest.TestCase):
         import base64
 
         self.p["overlap_evaluation"] = True
-        os.environ["ARC_CAMPAIGNS"] = json.dumps({"demo": self.p})
+        os.environ["TEST_GRANTS"] = json.dumps({"demo": self.p})
         self.change("pause", revision=6)
         self.change("approve", revision=7)
         observe = self.runtime.observe
 
         def hold(body, uid):
-            spec = session.unpack(
-                base64.b64decode(
-                    body["spec"]["template"]["spec"]["containers"][0]["args"][0]
-                )
-            )
+            spec = body["request"]
             if spec["role"] == "grade":
                 return "submitted", uid, None
             return observe(body, uid)
@@ -306,8 +302,9 @@ class Exploration(unittest.TestCase):
                 ).fetchone()["n"],
                 1,
             )
+            # The planner and both fan-out operations have distinct journal entries.
             self.assertEqual(
-                self.db.execute("SELECT count(*) AS n FROM arc_work").fetchone()["n"], 2
+                self.db.execute("SELECT count(*) AS n FROM arc_work").fetchone()["n"], 3
             )
         self.tick_until(
             lambda: self.control.campaigns(self.db)[0]["desired"] == "paused"

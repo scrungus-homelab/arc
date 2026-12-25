@@ -127,27 +127,20 @@ def preflight(db, name):
         for path in snap["files"]:
             session.workspace_path(path)
         raw = encode(request)
-        if policy.get("transport") == "mounted-v1":
-            files = mounted.pack(request, {})
-            limit = policy.get("workspace_bytes", mounted.MAX_INPUT)
-            total = sum(map(len, files.values()))
-            fits = (
-                total <= limit
-                and len(raw) <= session.MAX_REQUEST
-                and all(workspace.path_allowed(k, "mastermind") for k in files)
-            )
-            result.update(workspace_bytes=total, workspace_limit=limit)
-        else:
-            try:
-                session.request_bytes(raw)
-                fits = True
-            except ValueError:
-                fits = False
+        files = mounted.pack(request, {})
+        limit = policy.get("workspace_bytes", mounted.MAX_INPUT)
+        total = sum(map(len, files.values()))
+        fits = (
+            total <= limit
+            and len(raw) <= session.MAX_REQUEST
+            and all(workspace.path_allowed(k, "mastermind") for k in files)
+        )
+        result.update(workspace_bytes=total, workspace_limit=limit)
         result.update(
             policy=digest(encode(policy)),
             source_bytes=len(encode(snap)),
             request_bytes=len(raw),
-            transport=policy.get("transport", "inline"),
+            transport=policy["transport"],
             eligible=c["desired"] == "paused" and fits,
         )
     return result
@@ -156,7 +149,10 @@ def preflight(db, name):
 def bind_package(db, args):
     """Explicitly activate a reviewed GitOps package on a paused import."""
     refs = verify(args.name)
-    configured = json.loads(os.environ["ARC_CAMPAIGNS"])[args.name]
+    from .execution import grant_for
+    configured = grant_for(db.execute("SELECT * FROM arc_campaign WHERE name=%s", (args.name,)).fetchone())
+    if not configured:
+        raise ValueError("missing reviewed evaluator grant")
     if (
         not re.fullmatch("[0-9a-f]{64}", args.evidence)
         or not re.fullmatch(live.PIN, args.package)
@@ -186,6 +182,7 @@ def bind_package(db, args):
             or c["mode"] != "subscription"
             or c["desired"] != "paused"
             or c["revision"] != args.revision
+            or grant_for(c) != configured
             or c["repository"] != refs["repository"]
             or db.execute(
                 "SELECT 1 FROM arc_work WHERE campaign=%s AND state NOT IN ('failed','finished')",

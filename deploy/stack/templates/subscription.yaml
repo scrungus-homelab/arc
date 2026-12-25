@@ -115,6 +115,6 @@ metadata:
     argocd.argoproj.io/sync-options: Prune=false,Delete=false
     argocd.argoproj.io/sync-wave: {{ ternary "-3" "2" .Values.automated | quote }}
   labels:
-    pod-security.kubernetes.io/enforce: {{ ternary "restricted" "privileged" (and .Values.automated (not .Values.personalDispatch)) }}
+    pod-security.kubernetes.io/enforce: privileged
     pod-security.kubernetes.io/audit: restricted
 {{- end }}

@@ -88,8 +88,8 @@ def request(db, args):
             promotion=dict(comparison=args.comparison, research=check["research"]),
         )
         db.execute(
-            """INSERT INTO arc_work(operation,campaign,generation,spec,state)
-               SELECT %s,%s,generation,%s,'dispatching' FROM arc_version""",
+            """INSERT INTO arc_work(operation,campaign,generation,spec,state,lane)
+               SELECT %s,%s,generation,%s,'dispatching','grade' FROM arc_version""",
             (op, name, Jsonb(spec)),
         )
         work = dict(operation=op, campaign=name, spec=spec)

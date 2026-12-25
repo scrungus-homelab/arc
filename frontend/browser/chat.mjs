@@ -46,7 +46,7 @@ test('review and annotate an objective without submitting, then ask about resear
       )
     } else if (b.verb !== 'read') messages.find((x) => x.request === b.request).review = b.verb
     return route.fulfill({
-      json: { portable: true, thread: 'id', status: 'Draft', spent: 20, messages },
+      json: { checks_editable: true, thread: 'id', status: 'Draft', spent: 20, messages },
     })
   })
   await page.goto(fixture.url)

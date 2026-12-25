@@ -1,7 +1,7 @@
 {{- include "arc.enrollment" . -}}
 {{- $prefix := ternary (printf "arc-%s" .Values.personalID) "arc" (ne .Values.personalID "") }}
 {{- if and .Values.deviceLogin (or (not .Values.personalID) (not .Values.enabled) (not .Values.subscriptionDispatch) (not .Values.apiPeers)) }}{{ fail "device login requires a personal release with API peers" }}{{ end }}
-{{- if and .Values.personalID (or (not .Values.routed) (not (regexMatch "^[a-z][a-z0-9]{0,23}$" .Values.personalID)) .Values.grmEnabled .Values.proposalApp .Values.proposalRepositories (and (not .Values.personalDispatch) (or .Values.repositories .Values.campaigns .Values.privatePolicyDigest))) }}{{ fail "personal releases require a routed CPU-only reviewed policy" }}{{ end }}
+{{- if and .Values.personalID (or (not .Values.routed) (not (regexMatch "^[a-z][a-z0-9]{0,23}$" .Values.personalID)) .Values.grmEnabled .Values.proposalApp .Values.proposalRepositories .Values.repositories) }}{{ fail "personal releases require a routed CPU-only reviewed policy" }}{{ end }}
 {{- if and .Values.routed (or .Values.privateIngress (ne .Release.Namespace (printf "%s-controller" $prefix)) (not .Values.workspaceTransferImage) .Values.workspaceProbeImage) }}{{ fail "invalid routed release" }}{{ end }}
 {{- if .Values.enabled }}
 {{- $offline := .Values.offlineBundle }}
@@ -84,16 +84,10 @@ spec:
             - {name: ARC_GIT_STACK, value: {{ .Values.personalID | quote }}}
             - {name: ARC_GIT_PROJECTS, value: {{ .Values.gitProjects | toJson | quote }}}
             {{- end }}
-            {{- if .Values.personalDispatch }}
-            - {name: ARC_PERSONAL_DISPATCH, value: "1"}
-            {{- if .Values.portable }}
             {{- if .Values.adminAlerts }}
             - {name: ARC_ALERT_PULL, value: "admin"}
             {{- end }}
             - {name: ARC_CHECKS_IMAGE, value: {{ .Values.checksImage | quote }}}
-            {{- end }}
-            - {name: ARC_POLICY_SHA, value: {{ .Values.privatePolicyDigest | quote }}}
-            {{- end }}
             - {name: ARC_PAIRING_REQUIRED, value: "1"}
             {{- if .Values.deviceLogin }}
             - {name: ARC_DEVICE_LOGIN, value: "1"}
@@ -120,16 +114,6 @@ spec:
             - {name: ARC_WORKER_IMAGE, value: {{ .Values.workerImage | quote }}}
             - {name: ARC_SANDBOX_IMAGE, value: {{ .Values.sandboxImage | quote }}}
             - {name: ARC_REPOSITORIES, value: {{ .Values.repositories | toJson | quote }}}
-            {{- if and .Values.privatePolicyDigest (not .Values.automaticPolicy) }}
-            {{- if or (not (regexMatch "^[0-9a-f]{64}$" .Values.privatePolicyDigest)) (not .Values.campaigns) (and (ne .Release.Namespace "arc-controller") (not .Values.personalDispatch)) .Values.fixtures $offline }}
-            {{- fail "expected versioned production policy and public evaluator pins" }}
-            {{- end }}
-            - name: ARC_CAMPAIGNS
-              valueFrom:
-                secretKeyRef: {name: arc-policies-{{ .Values.privatePolicyDigest }}, key: campaigns}
-            {{- else }}
-            - {name: ARC_CAMPAIGNS, value: {{ .Values.campaigns | toJson | quote }}}
-            {{- end }}
             {{- if .Values.subscriptionDispatch }}
             {{- if and .Values.workspaceTransferImage (not .Values.workspaceProbeImage) }}
             - {name: ARC_SUBSCRIPTION_SLOTS, value: "2"}
@@ -140,7 +124,7 @@ spec:
             - {name: ARC_SUBSCRIPTION_IMAGE, value: {{ required "subscription image" .Values.subscriptionImage | quote }}}
             {{- end }}
             {{- if and .Values.workspaceTransferImage (not .Values.workspaceProbeImage) }}
-        {{- if or .Values.campaigns .Values.portable }}
+        {{- if or .Values.campaigns .Values.checksImage }}
             - {name: ARC_MCP_HOST, value: arc-tools.{{ .Release.Namespace }}.svc}
         {{- end }}
             - {name: ARC_WORKSPACE_TRANSPORT, value: mounted-v1}
@@ -152,7 +136,7 @@ spec:
             {{- end }}
           volumeMounts:
             {{- if and .Values.workspaceTransferImage (not .Values.workspaceProbeImage) }}
-        {{- if or .Values.campaigns .Values.portable }}
+        {{- if or .Values.campaigns .Values.checksImage }}
             - {name: tools-tls, mountPath: /mcp-tls, readOnly: true}
         {{- end }}
             - {name: transfer-tls, mountPath: /transfer-tls, readOnly: true}
@@ -170,7 +154,7 @@ spec:
             {{- end }}
       volumes:
         {{- if and .Values.workspaceTransferImage (not .Values.workspaceProbeImage) }}
-        {{- if or .Values.campaigns .Values.portable }}
+        {{- if or .Values.campaigns .Values.checksImage }}
         - {name: tools-tls, secret: {secretName: arc-tools-tls{{ .Values.tlsSuffix }}, defaultMode: 0440}}
         {{- end }}
         - {name: transfer-tls, secret: {secretName: arc-scheduler-tls{{ .Values.tlsSuffix }}, defaultMode: 0440}}

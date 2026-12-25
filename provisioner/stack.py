@@ -11,7 +11,7 @@ from .planner import Binding, validate
 
 CHART = Path(__file__).resolve().parents[1] / "deploy" / "stack"
 IMAGES = {"controllerImage": "controller", "subscriptionImage": "subscription",
-          "workspaceTransferImage": "transfer"}
+          "workspaceTransferImage": "transfer", "checksImage": "evaluator"}
 
 
 @dataclass(frozen=True)
@@ -29,7 +29,7 @@ class Stack:
                    stringData=dict(secret=secrets.token_urlsafe(48)))
 
 
-def render(binding: Binding, pins, *, origin, registry, management, peers):
+def render(binding: Binding, pins, *, origin, registry, management, peers, git_ca):
     import yaml
     validate(binding)
     if not binding.active or not re.fullmatch(r"u[a-f0-9]{19}", binding.stack):
@@ -49,7 +49,7 @@ def render(binding: Binding, pins, *, origin, registry, management, peers):
     prefix = "arc-" + binding.stack
     namespaces = tuple(prefix + "-" + role for role in ("controller","inference","evaluation"))
     values = dict(pins, enabled=True, routed=True, personalID=binding.stack,
-                  subscriptionDispatch=True, deviceLogin=True, apiPeers=list(map(str,endpoints)),
+                  automated=True, gitCA=git_ca, subscriptionDispatch=True, deviceLogin=True, apiPeers=list(map(str,endpoints)),
                   origin=origin, registry=registry, managementNamespace=management)
     out = subprocess.check_output(["helm","template","arc",str(CHART),"-n",namespaces[0],
                                    "-f","-"], input=json.dumps(values).encode(),timeout=30)

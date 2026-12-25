@@ -17,7 +17,9 @@ def migrate(db):
         db.execute(Path(__file__).with_name("schema.sql").read_text())
         if db.execute(
             """SELECT 1 FROM arc_work WHERE spec ? 'live'
-                AND (spec->>'director_version' IS DISTINCT FROM
+                AND (lane NOT IN ('mastermind','worker','analist','grade')
+                    OR spec#>>'{live,transport}' IS DISTINCT FROM 'mounted-v1'
+                    OR spec->>'director_version' IS DISTINCT FROM
                     (CASE WHEN spec ? 'promotion' THEN '3'
                           WHEN (spec->'live') ? 'knowledge' THEN '6'
                           WHEN (spec->'live') ? 'evolution' THEN '4'

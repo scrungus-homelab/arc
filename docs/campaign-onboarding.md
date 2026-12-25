@@ -60,7 +60,7 @@ Run preflight on the paused campaign. It builds a planning packet in memory,
 checks the current research and main refs, measures the encoded request and
 checks the mounted path and byte limits. Results describe the current planning
 input only. The controller validates the actual handoff again at dispatch.
-Exercise a handoff larger than the inline limit, tamper rejection and restoration
+Exercise a multi-megabyte handoff, tamper rejection and restoration
 of sealed evidence. The subscription probe must pass both exact file checks.
 
 Install the [evaluator network filter](projects.md#mounted-evaluator-isolation)
@@ -72,7 +72,6 @@ Record GPU admission, queue and completion evidence separately when applicable.
 
 #### Legacy recovery
 
-For legacy inline recovery only, build from the reviewed package and sealed baseline. Pin the evaluator image by digest. The grade Job uses one base64 argument containing canonical JSON, zlib-compressed for inputs larger than 90,000 bytes. Limit decoded output to 12 MiB and reject trailing data. Its fields are operation, role (grade), package, base, files, paths, changes and criteria on the research director branch. Files is the approved source projection. Paths are reviewed exact files or directory prefixes ending in a slash. Changes maps paths to full UTF-8 text or null for deletion. Pin the matching evaluator and agent versions together. Restrict the accepted grammar and verify the original files against sealed inputs. Do not execute arbitrary worker commands, tests or grader modifications.
 
 Write a JSON object under 3,800 bytes to /dev/termination-log containing operation, role, binding (SHA-256 of uncompressed canonical JSON), verdict and nonempty evidence. Only passed allows publication. Use measured for smoke comparisons. Keep evidence self-contained or persist referenced artifacts independently. The current evaluator has no network or credentials, four CPU cores, 8 GiB RAM and a two-hour deadline. A GPU-dependent project needs a separately reviewed executor before enrollment.
 
@@ -149,23 +148,23 @@ From New campaign, open Choose repositories on GitHub. Install the App on the pe
 
 Leave the wizard open. It checks every four seconds while waiting for repositories and checks on return from GitHub. The picker includes available personal repositories and configured products. Archived and disabled repositories are excluded. Personal repositories may have multiple campaigns. Only one writer can run at a time. The wizard preserves unsaved edits.
 
-ARC verifies the repository identity and default branch on submission. An empty repository can be attached. Campaigns start paused. In personal workspaces with portable checks, select Configure and supply your grading rules. Start authorizes the campaign within its saved budget and publishes passing candidates through the management publisher. Research opens the graph. Pause stops new work and drains the current operation.
+ARC verifies the repository identity and default branch on submission. An empty repository can be attached. Campaigns start paused. For file checks, select Configure and supply your grading rules. Start authorizes the campaign within its saved budget and publishes passing candidates through the management publisher. Research opens the graph. Pause stops new work and drains the current operation.
 
 ### Starting with an empty repository
 
-For a personal campaign attached before the first commit, ARC uses a deterministic empty Git revision as both package and base. ARC reconstructs this empty commit locally. The evaluator must accept an empty input tree and allow new files in the approved paths. The first accepted change creates `arc/research` with a lease that requires the branch to be absent. No placeholder is pushed to main. If someone initializes the repository first, review the new branch and update the binding before continuing.
+For a campaign attached before the first commit, ARC uses a deterministic empty Git revision as both package and base. ARC reconstructs this empty commit locally. The evaluator must accept an empty input tree and allow new files in the approved paths. The first accepted change creates `arc/research` with a lease that requires the branch to be absent. No placeholder is pushed to main. If someone initializes the repository first, review the new branch and update the binding before continuing.
 
-### Automatic personal execution policies
+### Campaign settings and execution
 
-The controller derives the policy from the verified GitHub selection and saved campaign fields. This applies to existing personal campaigns as well. No new wizard inputs are needed. Creation and edits record the policy digest. Start and Resume each bind the effective policy, including the pinned evaluator and runtime image. Saving changes leaves the campaign paused. A queued start becomes invalid if its binding changes.
+The controller derives the policy from the verified GitHub selection and saved campaign fields. Creation and edits record the policy digest. Start binds the effective policy. Resume checks the existing approval before scheduling. Saving changes leaves the campaign paused. A queued start becomes invalid if its binding changes.
 
-The default branch provides the starting revision. Accepted work goes to `arc/research`. The default scope `["**"]` includes editable text files and new files within ARC's existing path and size limits. Hidden paths, symlinks and executables are excluded. An evaluator binding may narrow that scope. Defaults are medium director effort, low worker effort, 300 seconds per turn and an 80,000 token reservation per role. Personal checks reserve half the remaining allowance per role up to 80,000, and scale down the timeout. The minimum is 16,000 per role, or 32,000 for a trial. These are admission estimates. The provider returns actual usage after each turn. An overrun stops further work. Operator-managed evaluators retain their configured reservation. CPU evaluator limits default to four cores, 8 GiB each of memory and scratch, one concurrent evaluation and a two-hour deadline.
+The default branch provides the starting revision. Accepted work goes to `arc/research`. The default scope `["**"]` includes editable text files and new files within ARC's existing path and size limits. Hidden paths, symlinks and executables are excluded. An evaluator binding may narrow that scope. Defaults are medium director effort, low worker effort, 300 seconds per turn and an 80,000 token reservation per role. A turn can start with a positive unreserved balance. Estimates use recent receipts and shrink to fit. Settle actual usage once, release verified holds and pause when the balance is exhausted. CPU evaluator limits default to four cores, 8 GiB each of memory and scratch, one concurrent evaluation and a two-hour deadline.
 
-When the fleet enables portable checks, the controller binds the verified GitHub repository to a shared offline evaluator. Configure accepts a checks array of 1–32 objects within 8 KiB. Each has a relative path, test and nonempty string value. Supported tests are contains, excludes, equals and json-equals. All specified files must exist in the candidate and every check must pass. A null checks value clears the evaluator. The checks describe observable file contents. Use a separately reviewed evaluator for code execution or benchmarking. Keep protected inputs out of these visible rules.
+File checks use a digest-pinned offline evaluator. Configure accepts a checks array of 1–32 objects within 8 KiB. Each has a relative path, test and nonempty string value. Supported tests are contains, excludes, equals and json-equals. All specified files must exist in the candidate and every check must pass. A null checks value clears the evaluator. The checks describe observable file contents. Use a separately reviewed evaluator for code execution or benchmarking. Keep protected inputs out of these visible rules.
 
 A budgeted run retries at most two consecutively failed turns with verified charges. Unknown charges hold the subscription slot. Terminal infrastructure failures during grading have two retries in fresh isolated workspaces. Failed grades remain research evidence. ARC retires disposable scratch volumes after verifying archived receipts and checking no live pods use them. An uncertain publication is reconciled against the exact commit and original repository lease. Unexpected changes to arc/research stop the operation. Production promotion remains a separate decision.
 
- The campaign API accepts no client-selected image, branch, policy or path override. Existing manually reviewed policies continue to use their pinned configuration.
+The campaign API cannot override a trusted evaluator image, branch or granted paths. Keep grants in the campaign database. See [offline grant import](campaign-recovery.md#rehearse-the-offline-grant-import) before migrating an existing deployment.
 
 ## Agent environment
 

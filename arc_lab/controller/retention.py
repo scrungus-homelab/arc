@@ -46,7 +46,7 @@ def disposition(db, row, io):
         )
     )
     meta = ws.open_manifest(raw, row["manifest"], at=0)
-    if not row.get("disposable") and time.time() < meta["expires"]:
+    if not row.get('disposable') and time.time() < meta["expires"]:
         return "retained"
     if io.busy(row):
         return "in-use"
@@ -132,12 +132,21 @@ def inventory(db, live, apply=False):
 
 
 def sweep_one(db, live):
-    """After receipts are archived, reclaim one idle portable scratch pair per tick."""
-    row = db.execute("""SELECT s.workspace,s.operation,s.role,s.state,s.claim_uid,s.output_uid,
-        s.job_uid,s.manifest,w.campaign,w.state AS work_state,true AS disposable
+    """After receipts are archived, reclaim one idle scratch pair per tick."""
+    # Keep headroom for new turns. The archived manifest, inputs and receipt
+    # remain in the database after verified, idle PVC copies are reclaimed.
+    row = db.execute("""WITH idle AS (
+        SELECT s.workspace,s.operation,s.role,s.state,s.claim_uid,s.output_uid,
+               s.job_uid,s.manifest,w.campaign,w.state AS work_state,w.updated,
+               (s.role='grade' AND w.spec->'live'->'resources'->>'gpu_count'='1') AS gpu,
+               count(*) OVER (PARTITION BY s.role='grade') > 12 AS disposable,
+               coalesce((w.spec#>>'{live,workspace_seconds}')::integer,172800) AS lifetime
         FROM arc_workspace s JOIN arc_work w USING(operation)
         WHERE s.state IN ('collected','cleaning') AND s.result IS NOT NULL
-        AND w.state IN ('finished','failed') AND w.spec->'live'->>'portable'='true'
-        ORDER BY w.updated,s.workspace LIMIT 1""").fetchone()
+        AND w.state IN ('finished','failed'))
+        SELECT * FROM idle WHERE disposable OR state='cleaning'
+        OR updated < now()-make_interval(secs=>lifetime)
+        ORDER BY updated,workspace LIMIT 1""").fetchone()
     if row:
-        retire(db,row,(live.evaluator if row["role"]=="grade" else live.agent).workspace)
+        runtime = live.gpu if row["gpu"] else live.evaluator if row["role"] == "grade" else live.agent
+        retire(db, row, runtime.workspace)

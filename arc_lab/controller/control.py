@@ -10,7 +10,7 @@ from . import checks, execution, graph, incidents, live, resources, scheduling
 from .storage import audit, digest, encode, store, lock_owner
 
 LEADER = 12401655
-VISIBLE = """discovery_status,run_intent,intent_epoch,name,repository,package,github_project,mode,desired,activity,config,blockers,revision,
+VISIBLE = """evaluator_grant,discovery_status,run_intent,intent_epoch,name,repository,package,github_project,mode,desired,activity,config,blockers,revision,
              approved,budget,ceiling,spent,chat_reserved,unknowns,waived_unknowns,source_digest,updated,last_turn,report->'counts' AS history_counts"""
 MAX = 2**53 - 1
 
@@ -42,11 +42,11 @@ def campaigns(db):
             policy, checks = live.admission(row)
             row["capacity_status"] = scheduling.capacity(db, row, policy or {})
             row["agents"] = scheduling.agents(db, row["name"])
-            if execution.automatic(row):
-                try:
-                    row["execution_policy"] = execution.generate(row)
-                except (KeyError, TypeError, ValueError):
-                    pass  # Admission reports invalid bindings without hiding other campaigns.
+            row["checks_editable"] = execution.grant_for(row) is None
+            try:
+                row["execution_policy"] = execution.summary(row)
+            except (KeyError, TypeError, ValueError):
+                pass  # Admission reports invalid bindings without hiding other campaigns.
             if row["desired"] == "paused" and active(db, row["name"]):
                 checks["issues"].append(
                     "An outstanding operation must finish or be reconciled."
@@ -82,6 +82,7 @@ def campaigns(db):
                 )
             row["github_app"] = live.app_transport()
             row["key_registered"] = live.registration(row["name"], row["repository"])
+        row.pop("evaluator_grant", None)
     incidents.attach(db, rows)
     return rows
 
@@ -184,8 +185,8 @@ def change(db, data, source, fixtures=False, *, project=None):
             )
             if data.get("checks") is not None or data.get("paths"):
                 created=db.execute("SELECT * FROM arc_campaign WHERE name=%s",(name,)).fetchone()
-                if not execution.portable(created):
-                    raise ValueError("Portable checks unavailable.")
+                if not project or execution.grant_for(created) is not None:
+                    raise ValueError("This evaluator has a fixed grading contract.")
                 cfg = dict(created["config"])
                 if data.get("checks") is not None:
                     cfg["checks"] = checks.validate(data["checks"])
@@ -251,7 +252,7 @@ def change(db, data, source, fixtures=False, *, project=None):
                     # Historical receipt reconciliation needs the original measurement.
                     if row["unknowns"] == row["waived_unknowns"]:
                         updated["ceiling"] = None
-                    if row["approved"] is not None and execution.automatic(row):
+                    if row["approved"] is not None and row["mode"] == "subscription":
                         # Generated policies include the total. Carry forward only a
                         # matching approval, never sign off on unrelated policy drift.
                         old = digest(encode(live.policy(row)))
@@ -268,9 +269,9 @@ def change(db, data, source, fixtures=False, *, project=None):
                     row["config"] = config(
                         dict({"concurrency": prior.get("concurrency", "auto")}, **data)
                     )
-                    if "checks" in data and not execution.portable(row):
-                        raise ValueError("Portable checks unavailable.")
-                    if execution.portable(row):
+                    if ("checks" in data or "paths" in data) and execution.grant_for(row) is not None:
+                        raise ValueError("This evaluator has a fixed grading contract.")
+                    if row["mode"] == "subscription":
                         paths = data.get("paths", prior.get("paths"))
                         if paths is not None:
                             row["config"]["paths"] = paths
@@ -314,7 +315,7 @@ def change(db, data, source, fixtures=False, *, project=None):
                         "SELECT approval_binding FROM arc_campaign WHERE name=%s",
                         (name,),
                     ).fetchone()
-                    if action == "resume" and not execution.portable(row) and previous["approval_binding"] != binding:
+                    if action == "resume" and previous["approval_binding"] != binding:
                         raise ValueError("policy changed, approve again")
                     db.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,1))", (row["github_project"]["id"] if row.get("github_project") else row["repository"],))
                     if db.execute(
@@ -328,7 +329,7 @@ def change(db, data, source, fixtures=False, *, project=None):
                         "UPDATE arc_campaign SET approval_binding=%s WHERE name=%s",
                         (binding, name),
                     )
-                if action == "approve" or execution.portable(row):
+                if action == "approve":
                     row["approved"] = row["revision"]
                 elif row["approved"] is None:
                     raise ValueError("explicit approval required")
@@ -395,8 +396,9 @@ def change(db, data, source, fixtures=False, *, project=None):
             agent_env.bind(db, name, data["environment"],data.get("hosts"))
             after["hosts"] = data.get("hosts")
             after["environment"] = data["environment"]
-        if execution.automatic(new) and action in ("create", "configure", "budget"):
-            result["execution_policy"] = execution.generate(new)
+        result.pop("evaluator_grant", None)
+        if new["mode"] == "subscription" and new["github_project"] and action in ("create", "configure", "budget"):
+            result["execution_policy"] = execution.summary(new)
             after["execution_policy"] = digest(encode(result["execution_policy"]))
         audit(
             db,
@@ -496,7 +498,7 @@ class Coordinator:
                 ),
             ).fetchall()
             for row in candidates:
-                lane, amount, target = "legacy", 0, None
+                lane, amount, target = "fixture", 0, None
                 if row["mode"] == "fixture":
                     if not active(self.db, row["name"]):
                         break
@@ -732,7 +734,7 @@ class Coordinator:
             return "login_required"
         if not recovering:
             self.reserve()
-        if getattr(self.backend, "live", None) and os.getenv("ARC_CHECKS_IMAGE"):
+        if getattr(self.backend, "live", None):
             from .retention import sweep_one
             try:
                 sweep_one(self.db, self.backend.live)

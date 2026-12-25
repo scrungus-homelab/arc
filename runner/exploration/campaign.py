@@ -1,6 +1,5 @@
 """Scripted agents for the disposable Live controller fixture. No inference."""
 
-import base64
 import hashlib
 import json
 import tempfile
@@ -202,10 +201,7 @@ class OfflineJobs:
     def observe(self, body, uid):
         if self.dispatched[uid] != body:
             raise AssertionError("request changed during recovery")
-        raw = base64.b64decode(
-            body["spec"]["template"]["spec"]["containers"][0]["args"][0]
-        )
-        request = session.unpack(raw)
+        request = body["request"]
         role = request["role"]
         if role == "grade" and not self.pending:
             self.pending = True
@@ -248,3 +244,18 @@ class OfflineJobs:
                 synthetic=True,
             )
         return "completed", uid, result
+
+
+
+def simulate_jobs(executor):
+    """Use in-memory requests for the isolated CPU rehearsal. No Kubernetes client."""
+    def prepare(db, work, request, image):
+        return dict(metadata=dict(name=request["role"]+"-"+request["operation"]), request=request)
+
+    def poll(leader, runtime, work, role, request, body, uid, existing, observe_only):
+        if not existing:
+            uid = runtime.dispatch(body)
+        return body["request"], runtime.observe(body, uid)
+
+    executor.prepare_job = prepare
+    executor.poll_job = poll

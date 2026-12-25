@@ -458,32 +458,16 @@ def initial_connection(done):
     return connect()
 
 
-def personal_dispatch():
-    """A private operator-reviewed policy is independent of profile assignment."""
-    if os.getenv("ARC_PERSONAL_DISPATCH") != "1":
-        return False
-    raw = os.environ["ARC_CAMPAIGNS"]
-    import hashlib
-    if hashlib.sha256(raw.encode()).hexdigest() != os.environ["ARC_POLICY_SHA"]:
-        raise ValueError("personal policy digest mismatch")
-    policies = json.loads(raw)
-    repos = json.loads(os.environ["ARC_REPOSITORIES"])
-    if os.getenv("ARC_CHECKS_IMAGE"):
-        if (policies or repos or not re.fullmatch(live.IMAGE.format("evaluator"), os.environ["ARC_CHECKS_IMAGE"])
-                or not re.fullmatch("u[a-f0-9]{19}", os.getenv("ARC_GIT_STACK",""))
-                or os.getenv("ARC_WORKSPACE_TRANSPORT") != "mounted-v1"
-                or os.getenv("ARC_DEVICE_LOGIN") != "1" or os.getenv("ARC_GRM_ENABLED") == "1"
-                or not os.getenv("ARC_GIT_CA")):
-            raise ValueError("invalid personal evaluator configuration")
-        return True
-    if (not policies or set(policies) != set(repos)
-            or len(set(repo.lower() for repo in repos.values())) != len(repos)
-            or os.getenv("ARC_WORKSPACE_TRANSPORT") != "mounted-v1"
-            or os.getenv("ARC_DEVICE_LOGIN") != "1" or os.getenv("ARC_GRM_ENABLED") == "1"
-            or any(p.get("transport") != "mounted-v1" or not live.registration(name, repos[name])
-                   for name, p in policies.items())):
-        raise ValueError("invalid personal campaign configuration")
-    return True
+def validate_runtime():
+    """Validate deployment dependencies before serving or scheduling work."""
+    if not re.fullmatch(live.IMAGE.format("evaluator"), os.getenv("ARC_CHECKS_IMAGE", "")):
+        raise ValueError("ARC_CHECKS_IMAGE must pin the checks evaluator")
+    if os.getenv("ARC_WORKSPACE_TRANSPORT") != "mounted-v1":
+        raise ValueError("mounted workspace transport required")
+    if not os.getenv("ARC_GIT_CA") or not os.getenv("ARC_GIT_STACK"):
+        raise ValueError("GitHub App trust and repository scope required")
+    if os.getenv("ARC_PAIRING_REQUIRED") == "1" and os.getenv("ARC_DEVICE_LOGIN") != "1":
+        raise ValueError("a pairing driver is required to verify the subscription")
 
 
 def serve():
@@ -502,9 +486,8 @@ def serve():
 
         pairing_required = os.getenv("ARC_PAIRING_REQUIRED") == "1"
         image = os.getenv("ARC_SUBSCRIPTION_IMAGE")
-        if pairing_required and not personal_dispatch():
-            # Keep device pairing usable without granting campaign admission.
-            os.environ.pop("ARC_SUBSCRIPTION_IMAGE", None)
+        if not fixtures and image:
+            validate_runtime()
         scheduling = fixtures or bool(os.getenv("ARC_SUBSCRIPTION_IMAGE"))
         leader = Coordinator(db, release, Kubernetes() if scheduling else None)
         with ThreadingHTTPServer(("0.0.0.0", 8080), Handler) as server:

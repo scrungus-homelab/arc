@@ -95,8 +95,8 @@ def validate_changes(files, changes, paths):
 
 
 class Repository:
-    def __init__(self, root, remote, env, *, empty_start=False, personal_base=None):
-        self.personal_base = personal_base
+    def __init__(self, root, remote, env, *, empty_start=False, initial_base=None):
+        self.initial_base = initial_base
         self.empty_start = empty_start
         self.root, self.remote, self.env = root, remote, env.copy()
         self.git("init", "--bare", "-q")
@@ -126,7 +126,7 @@ class Repository:
             raise ValueError("unexpected empty base")
         return EMPTY_BASE
 
-    def _personal_refs(self):
+    def _default_refs(self):
         # The scheduler calls the upstream slot "main" even for another default branch.
         lines = self.git("ls-remote", "--symref", self.remote, "HEAD", BRANCH).decode().splitlines()
         refs = {}
@@ -143,7 +143,7 @@ class Repository:
     _prefetched = None
 
     def _fetch(self, depth, *refs):
-        if self.personal_base and self.remote.startswith(("https://", "file://")):
+        if self.initial_base and self.remote.startswith(("https://", "file://")):
             if not self.partial:
                 self.git("remote", "add", "origin", self.remote)
                 self.partial = True
@@ -160,19 +160,19 @@ class Repository:
 
     def initial_tip(self, base):
         """Follow a clean default-branch fast forward before the first ARC push."""
-        if not self.personal_base or self.empty_start:
+        if not self.initial_base or self.empty_start:
             return base
-        refs = self._personal_refs()
+        refs = self._default_refs()
         head = refs.get("HEAD")
         if BRANCH in refs or not head or head == base:
-            self.personal_base = base
+            self.initial_base = base
             return base
         self._fetch(512, head)
         if self.git("merge-base", base, head).decode().strip() != base:
             raise ValueError("upstream history changed")
         if self.git("diff", "--no-renames", "--name-only", base, head, "--", ".arc/"):
             raise ValueError("upstream evaluator changed")
-        self.personal_base = head
+        self.initial_base = head
         return head
 
     def heads(self):
@@ -185,12 +185,12 @@ class Repository:
                 raise ValueError("repository initialized outside ARC")
             return {BRANCH: heads[BRANCH], "refs/heads/main": heads.get("refs/heads/main", EMPTY_BASE)}
 
-        if self.personal_base:
-            refs = self._personal_refs()
+        if self.initial_base:
+            refs = self._default_refs()
             upstream = refs.get("HEAD")
             if not upstream:
                 raise ValueError("missing default branch")
-            if BRANCH not in refs and upstream != self.personal_base:
+            if BRANCH not in refs and upstream != self.initial_base:
                 raise ValueError("default branch moved before first publication")
             return {BRANCH: refs.get(BRANCH, upstream), "refs/heads/main": upstream}
         output = self.git("ls-remote", self.remote, "refs/heads/main", BRANCH)
@@ -363,7 +363,7 @@ class Repository:
                 self._fetch(512, base)
         else:
             self._fetch(
-                20 if self.personal_base and base == main and not previous else 512,
+                20 if self.initial_base and base == main and not previous else 512,
                 base,
                 main,
             )
@@ -384,7 +384,7 @@ class Repository:
             ):
                 raise ValueError("lost research ancestry")
         if checked is not None:
-            # A portable grade depends only on checked files. Include upstream
+            # A text check depends only on checked files. Include upstream
             # deltas when they fit the existing integration protocol.
             selected = set(checked)
             if not selected or list(paths) != ["**"]:
@@ -548,8 +548,8 @@ class Repository:
         if self.git("rev-parse", commit + "^").decode().strip() != base:
             raise ValueError("unexpected parent")
         expected = base
-        if self.personal_base and not self.empty_start and base == self.personal_base:
-            refs = self._personal_refs()
+        if self.initial_base and not self.empty_start and base == self.initial_base:
+            refs = self._default_refs()
             if BRANCH not in refs:
                 if refs.get("HEAD") != base:
                     raise ValueError("default branch moved before publication")
@@ -568,7 +568,7 @@ class Repository:
 
 
 def app_transport():
-    return os.getenv("ARC_GIT_STACK") == "owner" or os.getenv("ARC_PAIRING_REQUIRED") == "1" or os.getenv("ARC_PERSONAL_DISPATCH") == "1"
+    return bool(os.getenv("ARC_GIT_STACK"))
 
 
 def app_id(name, repo, project=None):
@@ -576,12 +576,12 @@ def app_id(name, repo, project=None):
     if not app_transport():
         return None
     binding = json.loads(os.getenv("ARC_GIT_PROJECTS", "{}")).get(name)
-    if os.getenv("ARC_GIT_STACK")=="owner" and (not binding or project):
+    if os.getenv("ARC_GIT_STACK")=="owner" and not binding:
         return None
     if binding and binding["repository"] != repo:
         return None
     if project and (project["repository"].lower() != repo or
-                    binding and project["id"] != binding["id"]):
+                    binding and any(str(binding[k]) != str(project[k]) for k in ("id","owner","installation") if k in binding)):
         return None
     number = (binding or project or {}).get("id", "")
     if (re.fullmatch("[1-9][0-9]{0,18}", number)
@@ -610,13 +610,8 @@ def app_checkout(temp, name, repo, project):
                GIT_SSL_CAINFO=str(ca), GIT_CONFIG_COUNT="3", GIT_CONFIG_KEY_2="http.postBuffer", GIT_CONFIG_VALUE_2="37748736",
                GIT_CONFIG_KEY_0="http.followRedirects", GIT_CONFIG_VALUE_0="false",
                GIT_CONFIG_KEY_1="http.extraHeader", GIT_CONFIG_VALUE_1="Authorization: " + auth)
-    policy = json.loads(os.getenv("ARC_CAMPAIGNS", "{}")).get(name, {})
-    if project and (policy.get("automatic") or (not policy and os.getenv("ARC_CHECKS_IMAGE"))):
-        policy = dict(policy, base=project["head"] or EMPTY_BASE, package=project["head"] or EMPTY_BASE)
-    empty = (os.getenv("ARC_PERSONAL_DISPATCH") == "1" and
-             policy.get("package") == policy.get("base") == EMPTY_BASE)
-    personal = policy.get("base") if os.getenv("ARC_PERSONAL_DISPATCH") == "1" else None
-    return Repository(temp, remote, env, empty_start=empty, personal_base=personal)
+    base = (project["head"] or EMPTY_BASE) if project else None
+    return Repository(temp, remote, env, empty_start=base == EMPTY_BASE, initial_base=base)
 
 
 @contextmanager
@@ -657,8 +652,8 @@ def publish_accepted(campaign, intent):
 
     project = campaign["github_project"]
     number = app_id(campaign["name"], campaign["repository"], project)
-    if not number or not os.getenv("ARC_CHECKS_IMAGE"):
-        raise ValueError("personal publication unavailable")
+    if not number:
+        raise ValueError("publication credential unavailable")
     path = f"/{os.environ['ARC_GIT_STACK']}/{number}/{campaign['repository']}.git/accepted"
     body = json.dumps(dict(intent, owner=project["owner"], installation=project["installation"]),
                       sort_keys=True, separators=(",",":"),ensure_ascii=False).encode()

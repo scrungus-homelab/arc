@@ -171,7 +171,7 @@ export function chat(
     if (stale) item(review, 'small', 'Objective changed. Revise this evaluator before accepting.')
     if (!objective) {
       button(row, 'Download', () => download(text))
-      if (m.checks && applyChecks && dataPortable)
+      if (m.checks && applyChecks && checksEditable)
         item(
           review,
           'small',
@@ -206,7 +206,7 @@ export function chat(
           form &&
           m.checks &&
           applyChecks &&
-          dataPortable &&
+          checksEditable &&
           !signal.signal.aborted
         ) {
           applyChecks(m.checks)
@@ -223,10 +223,10 @@ export function chat(
       'chat-send',
     )
   }
-  let dataPortable = false,
+  let checksEditable = false,
     dataObjective
   function render(data) {
-    dataPortable = data.portable
+    checksEditable = data.checks_editable
     dataObjective = data.objective
     const previous = log.scrollTop
     const end = log.scrollHeight - previous <= log.clientHeight + 80
@@ -346,7 +346,7 @@ export function chat(
             'Saved for review. Apply and validate separately before registration.',
           )
           if (
-            dataPortable &&
+            checksEditable &&
             applyChecks &&
             m.checks &&
             m.objective === (form?.elements.objective.value ?? dataObjective)

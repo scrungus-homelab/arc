@@ -118,7 +118,7 @@ class Stacks(unittest.TestCase):
         from provisioner.stack import IMAGES, render
         row = plan(ADMIN,[OWNER,A],[],[],complete=True).bindings[0]
         pins = dict(release="b"*40, **{k:"registry.invalid/arc/"+v+"@sha256:"+"a"*64 for k,v in IMAGES.items()})
-        opts = dict(origin="https://demo.invalid",registry="registry.invalid",
+        opts = dict(git_ca="ZGVtbw==",origin="https://demo.invalid",registry="registry.invalid",
                     management="arc-management",peers=["10.0.0.1/32"])
         stack = render(row,pins,**opts)
         self.assertEqual(stack,render(row,pins,**opts))

@@ -10,7 +10,7 @@ from arc_lab.controller.repository import _scope
 
 # Explicitly classify every input. The ledger remains authoritative for spend and budget.
 PARAMETERS = {"criteria", "effort", "worker_effort", "guidance", "timeout", "resources",
-              "overlap_evaluation", "evolution", "seed_batches", "knowledge", "reserve",
+              "overlap_evaluation", "promotion_criteria", "evolution", "seed_batches", "knowledge", "reserve",
               "workspace_seconds", "workspace_bytes"}
 BINDINGS = {"repository", "package", "base", "evaluator", "paths"}
 RETIRED = {"budget", "turns", "transport", "objective", "model"}
@@ -38,6 +38,8 @@ def convert(row, policy, project):
     binding = {k: project[k] for k in ("id", "owner", "installation", "repository")}
     binding["head"] = row["package"]
     grant = {k: policy[k] for k in PARAMETERS | BINDINGS if k in policy}
+    from arc_lab.controller.knowledge import standard
+    grant["knowledge"] = standard(policy)["knowledge"]
     grant["repository_id"] = project["id"]
     return binding, grant
 

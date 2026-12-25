@@ -1,6 +1,5 @@
-"""Derive personal execution settings from a campaign and its trusted evaluator grant."""
+"""Derive operation inputs from locked campaign state and a trusted evaluator grant."""
 
-import json
 import os
 import re
 
@@ -8,86 +7,60 @@ from . import checks, resources
 from .repository import EMPTY_BASE, _scope
 
 
-def installed(name):
-    return json.loads(os.getenv("ARC_CAMPAIGNS", "{}")).get(name)
-
-
-def automatic(row):
-    if not row.get("github_project") or row.get("mode") != "subscription":
-        return False
-    grant = installed(row["name"])
-    return grant is None or grant.get("automatic") is True
-
-
-def portable(row):
-    return bool(
-        os.getenv("ARC_CHECKS_IMAGE")
-        and automatic(row)
-        and installed(row["name"]) is None
-    )
+def grant_for(row):
+    return row.get("evaluator_grant")
 
 
 def generate(row):
-    """Always recompute from the locked row. Never accept policy fields from a client."""
-    if not automatic(row):
-        raise ValueError("expected a personal GitHub campaign")
-    project = row["github_project"]
-    repo = row["repository"]
-    head = project["head"]
-    if (
-        project["repository"].lower() != repo
-        or not re.fullmatch(r"[1-9][0-9]{0,18}", project["id"])
-        or not re.fullmatch(r"(?:[a-f0-9]{40})?", head)
-        or row["package"] != head
-    ):
-        raise ValueError("campaign repository binding changed")
+    """Keep the research base, registered package and evaluator authority distinct."""
     cfg = row["config"]
-    grant = installed(row["name"])
-    paths = ["**"]
-    evaluator = None
-    if grant is not None:
-        if (
-            os.getenv("ARC_PERSONAL_DISPATCH") != "1"
-            or grant.get("transport") != "mounted-v1"
-            or grant.get("repository") != repo
-            or grant.get("id") != project["id"]
-        ):
-            raise ValueError("evaluator binding changed")
-        evaluator = grant["evaluator"]
-        paths = grant["paths"]
-        _scope(paths)
-    extra = {}
-    if portable(row):
-        extra["portable"] = True
-        paths = cfg.get("paths", paths)
-        if not isinstance(paths, list) or len(paths) > 64:
-            raise ValueError("Choose up to 64 editable files or folders.")
-        exact, prefixes = _scope(paths)
-        if cfg.get("checks"):
-            extra["criteria"] = {"checks": checks.validate(cfg["checks"])}
-            if any(
-                rule["path"] not in exact and not rule["path"].startswith(prefixes)
-                for rule in cfg["checks"]
-            ):
-                raise ValueError("Include every evaluator file in the editable paths.")
-            evaluator = os.environ["ARC_CHECKS_IMAGE"]
-    return dict(
-        **extra,
-        automatic=True,
-        repository=repo,
-        repository_id=project["id"],
-        package=head or EMPTY_BASE,
-        base=head or EMPTY_BASE,
-        branch="arc/research",
-        objective=cfg["objective"],
-        model=cfg["model"],
-        budget=row["budget"],
-        paths=paths,
-        transport="mounted-v1",
-        evaluator=evaluator,
-        effort="medium",
-        worker_effort="low",
-        reserve=80000,
-        timeout=300,
+    repo = row["repository"]
+    project = row.get("github_project")
+    grant = grant_for(row)
+    pin = row["package"] or EMPTY_BASE
+    if project:
+        if (project["repository"].lower() != repo
+                or not re.fullmatch(r"[1-9][0-9]{0,18}", project["id"])
+                or not re.fullmatch(r"(?:[a-f0-9]{40})?", project["head"])
+                or project["head"] != row["package"]):
+            raise ValueError("campaign repository binding changed")
+    if not project and not grant:
+        raise ValueError("missing repository binding")
+    result = dict(
+        repository=repo, package=pin, base=pin, branch="arc/research",
+        objective=cfg.get("objective"), model=cfg.get("model"), budget=row["budget"],
+        paths=cfg.get("paths", ["**"]), transport="mounted-v1", evaluator=None,
+        effort="medium", worker_effort="low", reserve=80000, timeout=300,
         resources=resources.reviewed({}),
     )
+    if project:
+        result["repository_id"] = project["id"]
+    if grant is not None:
+        if (grant["repository"] != repo or grant["package"] != pin
+                or grant.get("repository_id") != result.get("repository_id")
+                or not grant["evaluator"] or "checks" in cfg or "paths" in cfg):
+            raise ValueError("evaluator binding changed")
+        for key in ("base", "evaluator", "paths", "criteria", "guidance", "effort",
+                    "worker_effort", "reserve", "timeout", "resources", "knowledge",
+                    "promotion_criteria", "evolution", "seed_batches", "overlap_evaluation", "workspace_seconds",
+                    "workspace_bytes"):
+            if key in grant:
+                result[key] = grant[key]
+    paths = result["paths"]
+    if not isinstance(paths, list) or len(paths) > 64:
+        raise ValueError("Choose up to 64 editable files or folders.")
+    exact, prefixes = _scope(paths)
+    if cfg.get("checks"):
+        rules = checks.validate(cfg["checks"])
+        if any(r["path"] not in exact and not r["path"].startswith(prefixes) for r in rules):
+            raise ValueError("Include every evaluator file in the editable paths.")
+        result.update(grading_checks=rules, criteria={"checks": rules}, evaluator=os.environ["ARC_CHECKS_IMAGE"])
+    return result
+
+
+def summary(row):
+    """Expose editable fields without disclosing the trusted grant."""
+    policy = generate(row)
+    return {k: policy[k] for k in ("base", "branch", "objective", "model", "budget",
+                                    "paths", "evaluator", "repository", "package", "effort",
+                                    "worker_effort", "timeout", "resources")}

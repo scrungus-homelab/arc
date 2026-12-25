@@ -133,6 +133,7 @@ def local_api(stack, root, namespaces):
 def exercise(stack, root, agent, grade):
     certificates(root)
     controller = Research()
+    controller.mounted_jobs = True
     controller.setUp()
     stack.callback(controller.doCleanups)
     namespaces = [stack.enter_context(environment()) for _ in range(2)]
@@ -178,7 +179,7 @@ def exercise(stack, root, agent, grade):
     os.environ.update(
         ARC_WORKSPACE_TRANSPORT="mounted-v1",
         ARC_WORKSPACE_STORAGE="local-path",
-        ARC_CAMPAIGNS=json.dumps(
+        TEST_GRANTS=json.dumps(
             {
                 "demo": controller.p,
                 "second": dict(

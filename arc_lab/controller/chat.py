@@ -383,18 +383,9 @@ def _command(db, data, project):
         for m in messages:
             if m["kind"] == "evaluator" and m["state"] == "answered":
                 m["checks"] = proposed_checks(m["answer"])
-        portable = (
-            execution.portable(row)
-            if row
-            else bool(
-                project
-                and os.getenv("ARC_CHECKS_IMAGE")
-                and not execution.installed(data["name"])
-            )
-        )
         return dict(
             objective=row["config"].get("objective", "") if row else None,
-            portable=portable,
+            checks_editable=execution.grant_for(row) is None if row else bool(project),
             thread=key,
             repository=thread["repository"],
             messages=messages[::-1],

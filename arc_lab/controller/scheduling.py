@@ -8,7 +8,7 @@ def supported():
 
 
 def limit(row, policy):
-    maximum = supported() if policy.get("transport") == "mounted-v1" else 1
+    maximum = supported()
     return min(row["config"].get("concurrency", maximum), maximum)
 
 
@@ -32,7 +32,7 @@ def capacity(db, c, p):
     active = occupied(db, c["name"])
     reserved = sum(x["reserved_tokens"] for x in active)
     busy = sum(
-        x["lane"] in ("mastermind", "worker", "analist", "legacy")
+        x["lane"] in ("mastermind", "worker", "analist")
         and not x["evaluating"]
         for x in active
     )
@@ -150,7 +150,6 @@ def choose(db, c, p):
     active = occupied(db, name)
     if any(
         x["state"] == "unknown"
-        or x["lane"] == "legacy"
         or (x["lane"] == "grade" and not x["evaluating"])
         for x in active
     ):

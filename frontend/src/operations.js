@@ -217,7 +217,7 @@ function repositoryOptions() {
   const picker = byId('repo-picker')
   const bindings = overview.repositories
   const known = new Set(
-    [...bindings, ...overview.campaigns.filter((c) => !c.execution_policy?.portable)].map((b) =>
+    [...bindings, ...overview.campaigns.filter((c) => !c.github_project)].map((b) =>
       b.repository?.toLowerCase(),
     ),
   )
@@ -366,7 +366,7 @@ export function edit(action, c = {}) {
   byId('editable-paths').value = (c.config?.paths || []).filter((p) => p !== '**').join('\n')
   byId('restricted-workspace').hidden = !byId('editable-paths').value
   byId('automatic-workspace').hidden = !byId('restricted-workspace').hidden
-  byId('checks').hidden = action !== 'configure' || !c.execution_policy?.portable
+  byId('checks').hidden = action !== 'configure' || !c.checks_editable
   if (!byId('checks').hidden) (c.config.checks || []).forEach(addCheck)
   byId('chat-launch').hidden = action !== 'create' || overview.fixtures
   resetDiscovery()
@@ -384,11 +384,11 @@ export function edit(action, c = {}) {
     fields.create.push('concurrency')
     fields.configure.push('concurrency')
   }
-  if (c.capacity && !c.execution_policy?.portable) fields.configure.push('resources')
+  if (c.capacity) fields.configure.push('resources')
   form.dataset.budgetCampaign = action === 'budget' ? c.name : ''
   request = { action, name: c.name, revision: c.revision }
   const title =
-    action === 'approve' && c.execution_policy?.portable
+    action === 'approve'
       ? 'Start'
       : action === 'pause' && c.activity === 'queued'
         ? 'Cancel start'
@@ -437,7 +437,7 @@ export function edit(action, c = {}) {
   if (!form.elements.model.disabled) modelOptions(c.mode || values.mode, c.config?.model)
   const connection = byId('codex-connection')
   if (connection && action === 'create' && !overview.fixtures) byId('codex-slot').append(connection)
-  if (overview && c.execution_policy?.portable && ['approve', 'resume', 'pause'].includes(action)) {
+  if (overview && c.mode === 'subscription' && ['approve', 'resume', 'pause'].includes(action)) {
     form.requestSubmit()
     return
   }
@@ -512,7 +512,9 @@ form.onsubmit = async (event) => {
       byId('error').textContent = 'Enter a JSON object of resource limits.'
       return
     }
-    if (
+    if (JSON.stringify(body.resources) === JSON.stringify(old?.config.resources || {})) {
+      delete body.resources
+    } else if (
       !old?.capacity ||
       !window.confirm(
         'Replace evaluator overrides for ' +
@@ -619,11 +621,10 @@ export function openResearch(c) {
                     }
                   : null,
               applyChecks:
-                c.desired === 'paused' && c.execution_policy?.portable
+                c.desired === 'paused' && c.checks_editable
                   ? (rules) => {
                       const current = overview.campaigns.find((row) => row.name === c.name)
-                      if (!current?.execution_policy?.portable || current.desired !== 'paused')
-                        return
+                      if (!current?.checks_editable || current.desired !== 'paused') return
                       edit('configure', current)
                       showChecks(rules)
                     }

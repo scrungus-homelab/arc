@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS arc_campaign (
     CHECK (desired <> 'running' OR approved IS NOT NULL)
 );
 ALTER TABLE arc_campaign ADD COLUMN IF NOT EXISTS github_project jsonb;
+ALTER TABLE arc_campaign ADD COLUMN IF NOT EXISTS evaluator_grant jsonb;
 DROP INDEX IF EXISTS arc_github_project_id;
 CREATE UNIQUE INDEX IF NOT EXISTS arc_personal_writer ON arc_campaign ((github_project->>'id'))
     WHERE github_project IS NOT NULL AND desired='running';
@@ -86,14 +87,16 @@ CREATE TABLE IF NOT EXISTS arc_work (
 );
 ALTER TABLE arc_work ADD COLUMN IF NOT EXISTS evaluating boolean NOT NULL DEFAULT false;
 -- Legacy operations keep exclusive admission until they drain.
-ALTER TABLE arc_work ADD COLUMN IF NOT EXISTS lane text NOT NULL DEFAULT 'legacy';
+ALTER TABLE arc_work ADD COLUMN IF NOT EXISTS lane text NOT NULL DEFAULT 'fixture';
+ALTER TABLE arc_work ALTER COLUMN lane SET DEFAULT 'fixture';
 ALTER TABLE arc_work ADD COLUMN IF NOT EXISTS reserved_tokens bigint NOT NULL DEFAULT 0 CHECK(reserved_tokens>=0);
 ALTER TABLE arc_work ADD COLUMN IF NOT EXISTS cancel_reason text;
-CREATE UNIQUE INDEX IF NOT EXISTS arc_director_lane ON arc_work(campaign)
-    WHERE lane IN ('legacy','mastermind') AND NOT evaluating AND state IN ('reserved','dispatching','submitted','unknown');
+CREATE UNIQUE INDEX IF NOT EXISTS arc_planner_writer ON arc_work(campaign)
+    WHERE lane IN ('fixture','mastermind') AND NOT evaluating AND state IN ('reserved','dispatching','submitted','unknown');
 CREATE UNIQUE INDEX IF NOT EXISTS arc_analist_lane ON arc_work(campaign)
     WHERE lane='analist' AND state IN ('reserved','dispatching','submitted','unknown');
 DROP INDEX IF EXISTS arc_planning_lane;
+DROP INDEX IF EXISTS arc_director_lane;
 DROP INDEX IF EXISTS arc_active;
 
 -- The reservation survives session loss. Uncertain delivery holds the slot.

@@ -9,19 +9,3 @@
 {{- if not (regexMatch (printf "^%s/arc/controller@sha256:[a-f0-9]{64}$" (regexQuoteMeta .Values.registry)) .Values.controllerImage) }}{{ fail "pin controller image" }}{{ end }}
 {{- if not (regexMatch "^[a-f0-9]{40}$" .Values.release) }}{{ fail "release commit required" }}{{ end }}
 {{- end }}
-{{- if .Values.personalDispatch }}
-{{- if or (not .Values.automated) (not .Values.deviceLogin) (not .Values.personalID) (not .Values.privatePolicyDigest) (not .Values.gitCA) (and (not .Values.portable) (or (not .Values.gitProjects) (not .Values.repositories))) (ne (len .Values.campaigns) (len .Values.repositories)) }}
-{{- fail "personal dispatch requires independent enrollment and reviewed policy" }}
-{{- end }}
-{{- $seen := dict }}
-{{- range $name, $repo := .Values.repositories }}
-{{- if or (not (regexMatch "^[a-z][a-z0-9-]{0,48}$" $name)) (not (regexMatch "^[a-z0-9_-]+/[a-z0-9_-][a-z0-9._-]*$" $repo)) (hasKey $seen $repo) (not (hasKey $.Values.campaigns $name)) }}
-{{- fail "invalid or duplicate personal repository" }}
-{{- end }}
-{{- $project := get $.Values.gitProjects $name }}
-{{- if or (not $project) (ne $project.repository $repo) (not (regexMatch "^[1-9][0-9]{0,18}$" (toString $project.id))) }}
-{{- fail "personal repository must use a verified GitHub App ID" }}
-{{- end }}
-{{- $_ := set $seen $repo true }}
-{{- end }}
-{{- end }}

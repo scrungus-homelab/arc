@@ -59,11 +59,8 @@ def configured(db, c):
         "SELECT * FROM arc_campaign WHERE name=%s", (c,)
     ).fetchone()
     require(row)
-    if execution.automatic(row):
+    if row["mode"] == "subscription":
         return standard(execution.generate(row))
-    live = execution.installed(c) or {}
-    if all(live.get(key) == row[key] for key in ("package", "repository")):
-        return standard(live)
     return standard(dict(row, turns=0, base="unbound"))
 
 

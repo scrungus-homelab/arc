@@ -76,7 +76,7 @@ initContainers:
 ```
 
 Optionally set ARC_RELEASE to the build revision. Leave ARC_SUBSCRIPTION_IMAGE
-unset and ARC_CAMPAIGNS and ARC_REPOSITORIES empty JSON objects or unset.
+unset and ARC_GIT_PROJECTS and ARC_REPOSITORIES empty JSON objects or unset.
 Use only the dedicated fresh CNPG database owned by the synthetic role.
 The bootstrap refuses a held leader lock or an unfamiliar populated database.
 It never drops or resets a schema. Migration, three turns, evidence, receipts

@@ -164,9 +164,10 @@ class Ledger(unittest.TestCase):
         self.assertIsNone(self.chat.direction("Please try again!", None))
         self.change("pause", revision=2)
         self.db.execute(
-            """UPDATE arc_campaign SET package=%s,github_project=jsonb_build_object('id','123','head',%s::text)""",
+            """UPDATE arc_campaign SET package=%s,github_project=jsonb_build_object('id','123','repository',repository,'head',%s::text)""",
             (self.tip, self.tip),
         )
+        os.environ["TEST_GRANTS"] = "{}"
         request = dict(
             action="discover", name="demo", revision=3, request=str(uuid.uuid4())
         )
@@ -304,7 +305,7 @@ class Ledger(unittest.TestCase):
 
     def test_running_chat_and_guidance(self):
         self.change("pause", revision=2)
-        os.environ["ARC_CAMPAIGNS"] = json.dumps({"demo": dict(self.p, budget=100)})
+        os.environ["TEST_GRANTS"] = json.dumps({"demo": dict(self.p, budget=100)})
         self.change("budget", revision=3, budget=100)
         self.change("approve", revision=4)
         self.runtime.pending = True
@@ -471,11 +472,11 @@ class Ledger(unittest.TestCase):
             self.assertIn("items", invoke("investigations.list", {}))
         for record in registry.catalog("chat_knowledge"):
             self.assertFalse(registry.TOOLS[record["name"]][1])
+        self.assertIn("items", invoke("knowledge.search", {}))
         for name in (
             "campaign.conclude",
             "knowledge.propose_update",
             "investigations.create",
-            "knowledge.search",
         ):
             self.assertIn("error", invoke(name, {}))
         self.assertIn("error", api.call(self.db, token, {"outputs": []}))

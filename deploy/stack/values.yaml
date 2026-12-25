@@ -35,7 +35,7 @@ routed: false
 personalID: ""
 apiPeers: []
 
-# Operator opt-in for personal profile setup. This never enables campaign dispatch.
+# Device authentication is required for routed profile stacks.
 deviceLogin: false
 registry: ""
 origin: ""
@@ -43,7 +43,6 @@ managementNamespace: arc-management
 automated: false
 mode: running
 tlsSuffix: ""
-personalDispatch: false
 gitCA: ""
 gitProjects: {}
 enrollments: {}

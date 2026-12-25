@@ -1,4 +1,3 @@
-import hashlib
 import json
 import os
 import shutil
@@ -23,79 +22,33 @@ class PersonalChart(unittest.TestCase):
         return subprocess.run(["helm","template","arc","deploy/stack","-n","arc-"+STACK+"-controller",
                                "-f","-"],input=json.dumps(values),capture_output=True,text=True)
 
-    def test_portable(self):
-        doc = self.render(checksImage=PIN.format("evaluator"))
-        self.assertEqual(doc.returncode,0,doc.stderr)
-        for required in ("ARC_MCP_HOST","ARC_CHECKS_IMAGE", "ARC_PERSONAL_DISPATCH",PIN.format("evaluator")):
-            self.assertIn(required,doc.stdout)
-        self.assertNotEqual(self.render(checksImage="untrusted").returncode,0)
-
-    def test_bind_only_the_selected_stack(self):
-        grant=dict(policy="c"*64,products={"demo":dict(
-            full_name="Demo/Product",repository="1234567890",evaluator=PIN.format("evaluator"))})
-        other="u"+"2"*19
-        own=self.render(enrollments={STACK:grant})
-        self.assertEqual(own.returncode,0,own.stderr)
-        self.assertIn("ARC_PERSONAL_DISPATCH",own.stdout)
-        self.assertIn("demo/product",own.stdout)
-        self.assertNotIn("demo/product",self.render(enrollments={other:grant}).stdout)
-        self.assertNotEqual(self.render(enrollments={STACK:grant,other:grant}).returncode,0)
-        self.assertNotEqual(self.render(enrollments={STACK:grant},
-                                       reservedRepositories=["demo/product"]).returncode,0)
-
-    def test_generated_binding_without_policy_secret(self):
-        product = dict(full_name="demo/product", repository="77", evaluator=PIN.format("evaluator"), paths=["**"])
-        binding = dict(automatic=True, transport="mounted-v1", repository="demo/product", id="77",
-                       evaluator=product["evaluator"], paths=["**"])
-        raw = json.dumps({"demo": binding}, sort_keys=True, separators=(",", ":"))
-        grant = dict(automatic=True, policy=hashlib.sha256(raw.encode()).hexdigest(), products={"demo": product})
-        result = self.render(enrollments={STACK:grant})
-        self.assertEqual(result.returncode,0,result.stderr)
-        self.assertIn(json.dumps(raw),result.stdout)
-        self.assertNotIn("arc-policies-",result.stdout)
-        product["paths"] = ["src/"]
-        self.assertNotEqual(self.render(enrollments={STACK:grant}).returncode,0)
-
-    def test_dispatch_and_rotation(self):
-        base = self.render()
-        self.assertEqual(base.returncode,0,base.stderr)
-        self.assertNotIn("ARC_PERSONAL_DISPATCH",base.stdout)
-        self.assertNotIn("enforce: privileged",base.stdout)
-        self.assertNotEqual(self.render(personalDispatch=True).returncode,0)
-        self.assertNotEqual(self.render(tlsSuffix="-arbitrary").returncode,0)
-        binding = dict(repositories={"demo":"demo/product"}, privatePolicyDigest="c"*64,
-                       gitProjects={"demo":dict(id="77",repository="demo/product")}, campaigns={"demo":dict(transport="mounted-v1",
-                                                                        evaluator=PIN.format("evaluator"))})
-        self.assertNotEqual(self.render(**binding).returncode,0)
-        approved = self.render(**binding,personalDispatch=True,tlsSuffix="-"+"1"*16)
-        self.assertEqual(approved.returncode,0,approved.stderr)
-        self.assertNotIn("arc-repo-",approved.stdout)
-        self.assertNotIn("port: 22,",approved.stdout)
-        self.assertIn("port: 9443",approved.stdout)
-        for expected in ("ARC_PERSONAL_DISPATCH","ARC_GIT_PROJECTS","arc-policies-"+"c"*64,
+    def test_runtime_requires_all_dependencies(self):
+        for image in ("", "untrusted"):
+            self.assertNotEqual(self.render(checksImage=image).returncode, 0)
+        for invalid in (dict(gitCA=""), dict(workspaceTransferImage=""), dict(deviceLogin=False),
+                        dict(tlsSuffix="-arbitrary"), dict(enrollments={STACK:{"products":{"demo":{}}}}),
+                        dict(repositories={"demo":"demo/product"}), dict(gitProjects={"demo":{"id":"77"}})):
+            self.assertNotEqual(self.render(checksImage=PIN.format("evaluator"), **invalid).returncode, 0)
+        doc = self.render(checksImage=PIN.format("evaluator"),tlsSuffix="-"+"1"*16)
+        self.assertEqual(doc.returncode, 0, doc.stderr)
+        for required in ("ARC_MCP_HOST","ARC_CHECKS_IMAGE", PIN.format("evaluator"), "port: 9443",
                          "arc-transfer-tls-"+"1"*16,"arc-tools-tls-"+"1"*16,
                          "arc-pairing-tls-"+"1"*16,"arc-scheduler-tls-"+"1"*16):
-            self.assertIn(expected,approved.stdout)
-        binding["campaigns"]["demo"]["transport"]="inline"
-        self.assertNotEqual(self.render(**binding,personalDispatch=True).returncode,0)
+            self.assertIn(required, doc.stdout)
+        for term in ("arc-repo-", "port: 22,", "ARC_CAMPAIGNS", "ARC_PERSONAL_DISPATCH"):
+            self.assertNotIn(term, doc.stdout)
 
 
 class Dispatch(unittest.TestCase):
-    def test_digest_and_enrollment(self):
-        from arc_lab.controller.server import personal_dispatch
-        raw = json.dumps({"demo":{"transport":"mounted-v1"}})
-        with patch.dict(os.environ,dict(ARC_DEVICE_LOGIN="1",ARC_WORKSPACE_TRANSPORT="mounted-v1",
-                                       ARC_REPOSITORIES='{"demo":"demo/product"}',ARC_CAMPAIGNS=raw,
-                                       ARC_POLICY_SHA=hashlib.sha256(raw.encode()).hexdigest()),clear=True):
-            self.assertFalse(personal_dispatch())
-            os.environ["ARC_PERSONAL_DISPATCH"]="1"
-            with self.assertRaises(ValueError):
-                personal_dispatch()
-            with patch("arc_lab.controller.live.registration",return_value=True):
-                self.assertTrue(personal_dispatch())
-                os.environ["ARC_CAMPAIGNS"]=raw+" "
-                with self.assertRaises(ValueError):
-                    personal_dispatch()
+    def test_runtime_dependency_errors(self):
+        from arc_lab.controller.server import validate_runtime
+        with patch.dict(os.environ, dict(ARC_DEVICE_LOGIN="1", ARC_PAIRING_REQUIRED="1",
+                ARC_GIT_CA="ca", ARC_GIT_STACK=STACK, ARC_WORKSPACE_TRANSPORT="mounted-v1",
+                ARC_CHECKS_IMAGE=PIN.format("evaluator")), clear=True):
+            validate_runtime()
+            for key in ("ARC_GIT_CA","ARC_DEVICE_LOGIN","ARC_WORKSPACE_TRANSPORT","ARC_CHECKS_IMAGE"):
+                with patch.dict(os.environ,{key:""}), self.assertRaises(ValueError):
+                    validate_runtime()
 
     def test_evaluator_attaches_to_existing_campaign(self):
         from arc_lab.controller import live
@@ -104,14 +57,14 @@ class Dispatch(unittest.TestCase):
         row = dict(name="demo", mode="subscription", repository=project["repository"], package="",
                    github_project=project, config=dict(model="subscription-default", objective="Test"),
                    budget=200000, spent=0, ceiling=None, unknowns=0, blockers=[])
-        grant = dict(automatic=True, transport="mounted-v1", evaluator=PIN.format("evaluator"),
+        grant = dict(evaluator=PIN.format("evaluator"),
                      paths=["**"], repository=project["repository"], id="77")
-        with patch.dict(os.environ, dict(ARC_PERSONAL_DISPATCH="1", ARC_GIT_STACK=STACK, ARC_GIT_CA="ca",
+        with patch.dict(os.environ, dict(ARC_GIT_STACK=STACK, ARC_GIT_CA="ca",
                 ARC_UPSTREAM="a"*32, ARC_GIT_PROJECTS=json.dumps({"demo":project}),
                 ARC_REPOSITORIES='{"demo":"demo/product"}', ARC_WORKSPACE_TRANSPORT="mounted-v1",
-                ARC_SUBSCRIPTION_IMAGE=PIN.format("subscription"), ARC_CAMPAIGNS="{}"), clear=True):
+                ARC_SUBSCRIPTION_IMAGE=PIN.format("subscription")), clear=True):
             self.assertFalse(live.ready(row))
-            os.environ["ARC_CAMPAIGNS"] = json.dumps({"demo":grant})
+            row["evaluator_grant"] = dict(grant, package=EMPTY_BASE, repository_id="77", resources={})
             policy, admission = live.admission(row)
             self.assertTrue(admission["eligible"], admission)
             self.assertEqual(policy["base"], EMPTY_BASE)

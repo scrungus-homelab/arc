@@ -37,15 +37,7 @@ def issue(db, identity, request):
 def chat_profile(row):
     from .. import execution, knowledge
 
-    if execution.automatic(row):
-        return "chat_knowledge", knowledge.standard(execution.generate(row))
-    from .. import live
-
-    try:
-        policy = live.policy(row) if row["approved"] == row["revision"] else {}
-    except ValueError:
-        policy = {}
-    return ("chat_knowledge" if "knowledge" in policy else "chat"), policy
+    return "chat_knowledge", knowledge.standard(execution.generate(row))
 
 
 def chat_grant(db, token):

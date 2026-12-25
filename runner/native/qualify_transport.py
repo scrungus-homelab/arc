@@ -126,7 +126,7 @@ class Check:
 
 
 def main():
-    ws.require(os.environ["ARC_CAMPAIGNS"] == "{}")
+    ws.require(os.getenv("ARC_REPOSITORIES", "{}") == "{}" and not os.getenv("ARC_GIT_STACK"))
     ws.require(len(sys.argv) == 3 and sys.argv[2] in ("cpu", "gpu"))
     backend = Kubernetes().live
     cpu = Check(backend.evaluator, sys.argv[1], False)
