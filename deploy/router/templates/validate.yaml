@@ -1,0 +1,8 @@
+{{- range $field, $role := dict "image" "router" "publisherImage" "provisioner" }}
+  {{- if not (regexMatch (printf "^%s/arc/%s@sha256:[a-f0-9]{64}$" (regexQuoteMeta $.Values.registry) $role) (default "" (get $.Values $field))) }}
+    {{- fail (printf "pin %s" $field) }}
+  {{- end }}
+{{- end }}
+{{- range $key := list "host" "githubGitIP" "githubApiIP" "accountsNamespace" "registry" }}
+  {{- if empty (get $.Values $key) }}{{ fail (printf "missing %s" $key) }}{{ end }}
+{{- end }}

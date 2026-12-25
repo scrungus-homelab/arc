@@ -141,9 +141,6 @@ spec:
         {{- end }}
             - {name: transfer-tls, mountPath: /transfer-tls, readOnly: true}
             {{- end }}
-            {{- range $name := .Values.proposalRepositories }}
-            - {name: proposal-{{ $name }}, mountPath: /proposal-keys/{{ $name }}, readOnly: true}
-            {{- end }}
             - {name: tmp, mountPath: /tmp}
             {{- if $offline }}
             - {name: archive, mountPath: /archive, readOnly: true}
@@ -155,18 +152,6 @@ spec:
         - {name: tools-tls, secret: {secretName: arc-tools-tls{{ .Values.tlsSuffix }}, defaultMode: 0440}}
         {{- end }}
         - {name: transfer-tls, secret: {secretName: arc-scheduler-tls{{ .Values.tlsSuffix }}, defaultMode: 0440}}
-        {{- end }}
-        {{- range $name := .Values.proposalRepositories }}
-        - name: proposal-{{ $name }}
-          secret:
-            defaultMode: 0440
-            {{- if $.Values.proposalApp }}
-            secretName: arc-proposal-app
-            items: [{key: app-id, path: app-id}, {key: app.pem, path: app.pem}]
-            {{- else }}
-            secretName: arc-proposal-{{ $name }}
-            items: [{key: token, path: token}]
-            {{- end }}
         {{- end }}
         - {name: tmp, emptyDir: {sizeLimit: 2Gi}}
         {{- if $offline }}
@@ -191,7 +176,7 @@ spec:
   {{- if .Values.routed }}
   ingress:
     - from:
-        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{ .Values.managementNamespace | quote }}}}
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: arc-router}}
           podSelector: {matchLabels: {app: arc-router}}
       ports: [{protocol: TCP, port: 8080}]
   {{- else if .Values.privateIngress }}

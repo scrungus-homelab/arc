@@ -1,0 +1,38 @@
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata: {name: arc-git-bootstrap, namespace: arc-router}
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: {name: arc-git-root, namespace: arc-router}
+spec:
+  isCA: true
+  commonName: ARC internal Git CA
+  duration: 87600h
+  secretName: arc-git-root
+  privateKey: {algorithm: ECDSA, size: 256}
+  issuerRef: {name: arc-git-bootstrap, kind: Issuer}
+---
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata: {name: arc-git-issuer, namespace: arc-router}
+spec:
+  ca: {secretName: arc-git-root}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: {name: arc-git, namespace: arc-router}
+spec:
+  secretName: arc-git-tls
+  dnsNames: [arc-git.arc-router.svc]
+  usages: [server auth]
+  issuerRef: {name: arc-git-issuer, kind: Issuer, group: cert-manager.io}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: arc-git, namespace: arc-router}
+spec:
+  selector: {app: arc-router}
+  ports: [{port: 9443, protocol: TCP}]

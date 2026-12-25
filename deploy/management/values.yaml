@@ -1,9 +1,3 @@
-enabled: false
-image: ""
-authServiceIP: ""
-authHost: ""
-issuerNamespace: ""
-controllerNamespaces: []
 registry: ""
 observerImage: ""
 accountsNamespace: ""

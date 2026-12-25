@@ -14,7 +14,6 @@ subscriptionImage: ""
 repositories: {}
 # Explicit opt-in per registered product after separate draft PR approval.
 proposalRepositories: []
-proposalApp: false
 evaluatorImages: []
 privatePolicyDigest: ""
 prepareDatabase: false
@@ -29,7 +28,7 @@ grmEnabled: false
 # Synthetic evaluator pin, valid only with an empty campaign policy map.
 qualificationImage: ""
 
-# Only the offline fleet renderer opts in.
+# Network traffic reaches the controller through the fleet router.
 routed: false
 personalID: ""
 apiPeers: []
@@ -38,7 +37,6 @@ apiPeers: []
 deviceLogin: false
 registry: ""
 origin: ""
-managementNamespace: arc-management
 automated: false
 mode: running
 tlsSuffix: ""

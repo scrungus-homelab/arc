@@ -1,0 +1,131 @@
+{{- if ne .Release.Namespace "argocd" }}{{ fail "install the fleet in argocd" }}{{ end }}
+{{- if not (regexMatch "^[0-9a-f]{40}$" .Values.release) }}{{ fail "pin ARC to a commit" }}{{ end }}
+{{- $repo := required "ARC repository required" .Values.repository }}
+{{- $host := required "dashboard host required" .Values.host }}
+{{- $reserved := list }}
+{{- $ids := list }}
+{{- $repositories := dict }}
+{{- $drafts := list }}
+{{- range $name, $project := .Values.owner.gitProjects }}
+  {{- if or (has $project.id $ids) (has $project.repository $reserved) }}{{ fail "duplicate owner grant" }}{{ end }}
+  {{- $_ := set $repositories $name $project.repository }}
+  {{- $ids = append $ids $project.id }}
+  {{- $reserved = append $reserved $project.repository }}
+  {{- if $project.draft }}{{ $drafts = append $drafts $name }}{{ end }}
+{{- end }}
+{{- $common := pick .Values "registry" "release" "checksImage" "controllerImage" "subscriptionImage" "workspaceTransferImage" "gitCA" }}
+{{- $stack := merge $common (dict "enabled" true "routed" true "agentSecrets" true) }}
+{{- $owner := merge (deepCopy $stack) (dict "origin" (printf "https://%s" $host)
+    "prepareDatabase" true "repositories" $repositories "proposalRepositories" $drafts)
+    (pick .Values.owner "gitProjects" "grmEnabled" "evaluatorImages") }}
+{{- $personal := merge (deepCopy $stack) (dict "origin" (printf "https://{{ .stack }}.%s" $host)
+    "automated" true "adminAlerts" true "deviceLogin" true "apiPeers" .Values.apiPeers) }}
+{{- $router := merge (pick .Values "registry" "host" "accountsNamespace" "publisherImage")
+    (dict "image" .Values.routerImage "ownerProjects" .Values.owner.gitProjects
+          "reservedRepositories" (sortAlpha $reserved)) .Values.router }}
+{{- $management := merge (pick .Values "registry" "accountsNamespace" "apiPeers")
+    (dict "observerImage" .Values.provisionerImage "writeStacks" true "renewInventory" true) }}
+{{- range $name, $component := dict "controller" (list "stack" $owner) "router" (list "router" $router) "management" (list "management" $management) }}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: {name: arc-{{ $name }}, namespace: argocd}
+spec:
+  project: default
+  source:
+    repoURL: {{ $repo | quote }}
+    targetRevision: {{ $.Values.release | quote }}
+    path: deploy/{{ first $component }}
+    helm:
+      valuesObject: {{ last $component | toJson }}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: arc-{{ $name }}
+  syncPolicy:
+    automated: {prune: true, selfHeal: true}
+    syncOptions: [CreateNamespace=true]
+    managedNamespaceMetadata:
+      labels:
+        pod-security.kubernetes.io/enforce: restricted
+{{- end }}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata: {name: arc-personal, namespace: argocd}
+spec:
+  sourceRepos: [{{ $repo | quote }}]
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: arc-u*-controller
+    - server: https://kubernetes.default.svc
+      namespace: arc-u*-evaluation
+    - server: https://kubernetes.default.svc
+      namespace: arc-u*-inference
+  clusterResourceWhitelist:
+    - {group: "", kind: Namespace}
+    - {group: admissionregistration.k8s.io, kind: ValidatingAdmissionPolicy}
+    - {group: admissionregistration.k8s.io, kind: ValidatingAdmissionPolicyBinding}
+  namespaceResourceWhitelist:
+    - {group: "", kind: PersistentVolumeClaim}
+    - {group: "", kind: ServiceAccount}
+    - {group: "", kind: Service}
+    - {group: "", kind: ResourceQuota}
+    - {group: apps, kind: Deployment}
+    - {group: networking.k8s.io, kind: NetworkPolicy}
+    - {group: postgresql.cnpg.io, kind: Cluster}
+    - {group: rbac.authorization.k8s.io, kind: Role}
+    - {group: rbac.authorization.k8s.io, kind: RoleBinding}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: arc-generator
+  namespace: argocd
+  labels: {app.kubernetes.io/part-of: argocd}
+data:
+  token: "$arc-generator-auth:token"
+  baseUrl: http://arc-generator.arc-management.svc:8081
+  requestTimeout: "10"
+---
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata: {name: arc-personal, namespace: argocd}
+spec:
+  goTemplate: true
+  goTemplateOptions: [missingkey=error]
+  generators:
+    - plugin:
+        configMapRef: {name: arc-generator}
+        requeueAfterSeconds: 30
+        input: {}
+        template: {metadata: {}, spec: {destination: {}, project: ""}}
+  syncPolicy:
+    preserveResourcesOnDeletion: true
+    applicationsSync: create-update
+  template:
+    metadata:
+      name: '{{`{{ if not (regexMatch "^u[a-f0-9]{19}$" .stack) }}`}}{{`{{ fail "invalid reservation" }}`}}{{`{{ end }}`}}arc-{{`{{ .stack }}`}}'
+    spec:
+      project: arc-personal
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: 'arc-{{`{{ .stack }}`}}-controller'
+      source:
+        repoURL: {{ $repo | quote }}
+        targetRevision: {{ .Values.release | quote }}
+        path: deploy/stack
+        helm:
+          parameters:
+            - name: personalID
+              value: '{{`{{ .stack }}`}}'
+              forceString: true
+            - name: tlsSuffix
+              value: '{{`{{ if hasKey . "tlsSuffix" }}`}}{{`{{ .tlsSuffix }}`}}{{`{{ end }}`}}'
+              forceString: true
+            - name: mode
+              value: '{{`{{ if not (has .mode (list "running" "suspended")) }}`}}{{`{{ fail "invalid mode" }}`}}{{`{{ end }}`}}{{`{{ .mode }}`}}'
+              forceString: true
+          valuesObject: {{ $personal | toJson }}
+      syncPolicy:
+        automated: {selfHeal: true}
+        syncOptions: [FailOnSharedResource=true]

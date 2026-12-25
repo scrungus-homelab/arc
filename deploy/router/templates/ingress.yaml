@@ -1,0 +1,73 @@
+{{- if ne .Release.Namespace "arc-router" }}{{ fail "router namespace required" }}{{ end }}
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: {name: arc-dashboard, namespace: {{ .Release.Namespace }}}
+spec:
+  secretName: arc-dashboard-tls
+  dnsNames: [{{ .Values.host | quote }}]
+  usages: [server auth]
+  issuerRef: {name: {{ required "certificate issuer required" .Values.clusterIssuer | quote }}, kind: ClusterIssuer, group: cert-manager.io}
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata: {name: tailnet-only, namespace: {{ .Release.Namespace }}}
+spec:
+  ipAllowList:
+    sourceRange: {{ required "configure private ingress ranges" .Values.sourceRanges | toJson }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: arc-dashboard
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.middlewares: {{ .Release.Namespace }}-tailnet-only@kubernetescrd
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts: [{{ .Values.host | quote }}]
+      secretName: arc-dashboard-tls
+  rules:
+    - host: {{ .Values.host | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: arc-router
+                port: {number: 8080}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: {name: arc-workspaces, namespace: {{ .Release.Namespace }}}
+spec:
+  secretName: arc-workspaces-tls
+  dnsNames: [{{ printf "*.%s" .Values.host | quote }}]
+  usages: [server auth]
+  issuerRef: {name: {{ required "certificate issuer required" .Values.clusterIssuer | quote }}, kind: ClusterIssuer, group: cert-manager.io}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: arc-workspaces
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.middlewares: {{ .Release.Namespace }}-tailnet-only@kubernetescrd
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts: [{{ printf "*.%s" .Values.host | quote }}]
+      secretName: arc-workspaces-tls
+  rules:
+    - host: {{ printf "*.%s" .Values.host | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: arc-router
+                port: {number: 8080}

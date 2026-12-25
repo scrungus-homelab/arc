@@ -1,0 +1,168 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: github-links
+  namespace: arc-router
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 64Mi}}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: arc-sessions
+  namespace: arc-router
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 64Mi}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: arc-router, namespace: arc-router}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: arc-router}}
+  template:
+    metadata: {labels: {app: arc-router}}
+    spec:
+      automountServiceAccountToken: false
+      hostAliases:
+        - {ip: {{ required "GitHub Git host" .Values.githubGitIP | quote }}, hostnames: [github.com]}
+        - {ip: {{ .Values.githubApiIP | quote }}, hostnames: [api.github.com]}
+        - ip: {{ required "Kanidm service address required" .Values.authServiceIP | quote }}
+          hostnames: [{{ required "auth host required" .Values.authHost | quote }}]
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        fsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: router
+          image: {{ .Values.image }}
+          env:
+            - {name: ARC_SESSION_DIR, value: /sessions}
+            {{- with .Values.workspaceLabels }}
+            - {name: ARC_WORKSPACE_LABELS, value: {{ . | toJson | quote }}}
+            {{- end }}
+            - {name: ARC_ISOLATED_ORIGINS, value: "1"}
+            - {name: ARC_PERSONAL_ROUTES, value: /fleet/routes.json}
+            - {name: ARC_GITHUB_APP, value: {{ required "GitHub App slug" .Values.githubApp | quote }}}
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          readinessProbe: {tcpSocket: {port: 8080}}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {cpu: "1", memory: 256Mi}
+          volumeMounts:
+            - {name: sessions, mountPath: /sessions}
+            - {name: session-key, mountPath: /session-key, readOnly: true}
+            - {name: fleet, mountPath: /fleet, readOnly: true}
+            - {name: inventory, mountPath: /inventory, readOnly: true}
+            - {name: config, mountPath: /config, readOnly: true}
+            - {name: pending, mountPath: /enrollment}
+        - name: source
+          image: {{ .Values.publisherImage | quote }}
+          command: [python3, -B, -m, provisioner.branches]
+          env:
+            - {name: ARC_OWNER_PROJECTS, value: {{ .Values.ownerProjects | toJson | quote }}}
+            - {name: ARC_OWNER_SCOPE, valueFrom: {secretKeyRef: {name: arc-owner-git, key: scope}}}
+            - {name: ARC_AUTO_PUBLISH, value: "1"}
+            - {name: ARC_RESERVED_REPOSITORIES, value: {{ .Values.reservedRepositories | toJson | quote }}}
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {cpu: 250m, memory: 128Mi}
+          volumeMounts:
+            - {name: approvals, mountPath: /products, readOnly: true}
+            - {name: checkout, mountPath: /tmp}
+            - {name: git-tls, mountPath: /git-tls, readOnly: true}
+            - {name: signer, mountPath: /signer, readOnly: true}
+            - {name: source, mountPath: /fleet, readOnly: true}
+            - {name: inventory, mountPath: /inventory}
+            - {name: links, mountPath: /state}
+      volumes:
+        - {name: sessions, persistentVolumeClaim: {claimName: arc-sessions}}
+        - {name: session-key, secret: {secretName: arc-router-session-key, defaultMode: 0440}}
+        - {name: approvals, configMap: {name: arc-publication-grants}}
+        - {name: checkout, emptyDir: {sizeLimit: 512Mi}}
+        - {name: git-tls, secret: {secretName: arc-git-tls, defaultMode: 0440}}
+        - {name: signer, secret: {secretName: github-source, defaultMode: 0440}}
+        - name: source
+          secret:
+            secretName: arc-personal-routes
+            defaultMode: 0440
+            optional: true
+            items: [{key: source.json, path: source.json}]
+        - {name: inventory, emptyDir: {medium: Memory, sizeLimit: 2Mi}}
+        - {name: links, persistentVolumeClaim: {claimName: github-links}}
+        - {name: fleet, secret: {secretName: arc-personal-routes, defaultMode: 0440}}
+        - {name: config, secret: {secretName: arc-router, defaultMode: 0440}}
+        - {name: pending, emptyDir: {medium: Memory, sizeLimit: 1Mi}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: arc-router, namespace: arc-router}
+spec:
+  selector: {app: arc-router}
+  ports: [{port: 8080}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: private-router, namespace: arc-router}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+  egress:
+    - to:
+        - ipBlock: {cidr: {{ .Values.githubApiIP }}/32}
+        - ipBlock: {cidr: {{ .Values.githubGitIP }}/32}
+      ports: [{port: 443, protocol: TCP}]
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {k8s-app: kube-dns}}
+      ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{ .Values.accountsNamespace | quote }}}}
+          podSelector: {matchLabels: {app: kanidm}}
+      ports: [{port: 8443, protocol: TCP}]
+    - to:
+        - namespaceSelector: {matchLabels: {arc.io/controller: personal}}
+          podSelector: {matchLabels: {app: arc-controller}}
+      ports: [{port: 8080, protocol: TCP}]
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: arc-controller}}
+          podSelector: {matchLabels: {app: arc-controller}}
+      ports: [{port: 8080, protocol: TCP}]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {arc.io/controller: personal}}
+          podSelector: {matchLabels: {app: arc-controller}}
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: arc-controller}}
+          podSelector: {matchLabels: {app: arc-controller}}
+      ports: [{port: 9443, protocol: TCP}]
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {app.kubernetes.io/name: traefik}}
+      ports: [{port: 8080}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: arc-router-issuer, namespace: {{ .Values.accountsNamespace | quote }}}
+spec:
+  podSelector: {matchLabels: {app: kanidm}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: arc-router}}
+          podSelector: {matchLabels: {app: arc-router}}
+      ports: [{port: 8443, protocol: TCP}]

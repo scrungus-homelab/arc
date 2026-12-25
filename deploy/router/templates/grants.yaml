@@ -1,0 +1,7 @@
+{{- if not (and .Values.ownerProjects .Values.reservedRepositories) }}{{ fail "owner reservations required" }}{{ end }}
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: arc-publication-grants, namespace: arc-router}
+data:
+  grants.json: |
+    {{ dict "products" (list) "reserved" .Values.reservedRepositories | toJson }}
