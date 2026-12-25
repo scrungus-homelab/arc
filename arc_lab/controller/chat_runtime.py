@@ -107,6 +107,7 @@ def settle(db, key, result, error, reason):
                 # a malformed receipt block every future turn on this workspace.
                 db.execute(
                     """UPDATE arc_message SET state='unknown',transport=NULL,tool_hash=NULL,
+                    unverified_delivery=delivery,delivery=NULL,
                     stop_reason=coalesce(stop_reason,'interrupted'),updated=now()
                     WHERE request=%s AND state='running'""",
                     (key,),

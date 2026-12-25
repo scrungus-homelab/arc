@@ -20,7 +20,8 @@ def baseline(db):
 
 
 def chat_receipts(db):
-    db.execute("""ALTER TABLE arc_message ADD COLUMN receipt_checked_at timestamptz;
+    db.execute("""ALTER TABLE arc_message ADD COLUMN receipt_checked_at timestamptz,
+        ADD COLUMN unverified_delivery jsonb;
         UPDATE arc_message SET answer=NULL
         WHERE state='unknown' AND answer='Chat usage unresolved. Research is independent.';
         CREATE INDEX arc_missing_chat_receipts ON arc_message(ordinal)

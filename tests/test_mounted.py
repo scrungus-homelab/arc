@@ -1406,7 +1406,7 @@ class Mounted(unittest.TestCase):
         ledger = self.db.execute("SELECT * FROM arc_usage").fetchall()
         # Recreate the pre-ledger deployment used by this upgrade fixture.
         self.db.execute(
-            "DROP TABLE arc_schema_migration; ALTER TABLE arc_message DROP COLUMN receipt_checked_at"
+            "DROP TABLE arc_schema_migration; ALTER TABLE arc_message DROP COLUMN receipt_checked_at, DROP COLUMN unverified_delivery"
         )
         with self.db.transaction(force_rollback=True):
             self.db.execute("UPDATE arc_usage SET tokens=tokens+1")

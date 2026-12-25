@@ -219,7 +219,7 @@ class Ledger(unittest.TestCase):
                         )
                         # Recreate the pre-ledger deployment used by this upgrade fixture.
                         self.db.execute(
-                            "DROP TABLE arc_schema_migration; ALTER TABLE arc_message DROP COLUMN receipt_checked_at"
+                            "DROP TABLE arc_schema_migration; ALTER TABLE arc_message DROP COLUMN receipt_checked_at, DROP COLUMN unverified_delivery"
                         )
                         storage.migrate(self.db)
                         storage.migrate(self.db)
@@ -315,8 +315,11 @@ class Ledger(unittest.TestCase):
         rt.finish(self.db, key)
         rt.finish(self.db, key, malformed)
         self.assertEqual(
-            self.db.execute("SELECT state,reserved FROM arc_message").fetchone(),
-            dict(state="unknown", reserved=32768),
+            self.db.execute(
+                "SELECT state,reserved,delivery,unverified_delivery FROM arc_message"
+            ).fetchone(),
+            dict(state="unknown", reserved=32768, delivery=None,
+                 unverified_delivery={"result": malformed}),
         )
         next_key = str(uuid.uuid4())
         self.chat.command(self.db, dict(self.send, request=next_key))

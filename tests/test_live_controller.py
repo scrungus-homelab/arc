@@ -337,7 +337,7 @@ class Research(unittest.TestCase):
         )
         # Recreate the pre-ledger deployment used by this upgrade fixture.
         self.db.execute(
-            "DROP TABLE arc_schema_migration; ALTER TABLE arc_message DROP COLUMN receipt_checked_at"
+            "DROP TABLE arc_schema_migration; ALTER TABLE arc_message DROP COLUMN receipt_checked_at, DROP COLUMN unverified_delivery"
         )
         storage.migrate(self.db)
         storage.migrate(self.db)
