@@ -15,19 +15,36 @@ class Branch(TestCase):
         source = Repository(1,2,3,"example/project")
         ref = "refs/heads/users/" + stack
         release = "a"*40
-        request = Mock(return_value={"ref":ref, "object":{"sha":release}})
+        tip = {"ref":"refs/heads/main", "object":{"type":"commit","sha":release}}
+        request = Mock(side_effect=[tip, {"ref":ref, "object":{"sha":release}}])
+        reserve = Mock(return_value=True)
         def scoped(*args):
             return args[-1]("token",{"owner":{"type":"Organization"}})
         with patch("provisioner.publication.operate", side_effect=scoped):
             for bad in (replace(binding,stack="owner"),replace(binding,active=False),
                         replace(binding,github=None),replace(binding,subject="other")):
                 with self.assertRaises(PermissionError):
-                    create_personal_ref(4,"jwt",source,bad,release,lambda:bad,request)
+                    create_personal_ref(4,"jwt",source,bad,lambda:bad,reserve,request)
             with self.assertRaises(PermissionError):
-                create_personal_ref(4,"jwt",source,binding,release,Mock(side_effect=[binding,None]),request)
+                create_personal_ref(4,"jwt",source,binding,Mock(side_effect=[binding,None]),reserve,request)
             request.assert_not_called()
-            self.assertEqual(create_personal_ref(4,"jwt",source,binding,release,lambda:binding,request),ref)
-            request.assert_called_once_with("POST","/repos/example/project/git/refs","token",{"ref":ref,"sha":release})
+            self.assertEqual(create_personal_ref(4,"jwt",source,binding,lambda:binding,reserve,request),ref)
+            reserve.assert_called_once_with(release)
+            self.assertEqual(request.call_args_list[0].args,("GET","/repos/example/project/git/ref/heads/main","token"))
+            request.assert_called_with("POST","/repos/example/project/git/refs","token",{"ref":ref,"sha":release})
+
+            for bad in (dict(tip,ref="refs/heads/other"),dict(tip,object=dict(type="tag",sha=release)),
+                        dict(tip,object=dict(type="commit",sha="bad"))):
+                with self.assertRaises(ValueError):
+                    create_personal_ref(4,"jwt",source,binding,lambda:binding,reserve,Mock(return_value=bad))
+            with self.assertRaises(PermissionError):
+                create_personal_ref(4,"jwt",source,binding,Mock(side_effect=[binding,binding,None]),
+                                    reserve,Mock(return_value=tip))
+            reserve.assert_called_once()
+            collision = Mock(return_value=tip)
+            with self.assertRaises(PermissionError):
+                create_personal_ref(4,"jwt",source,binding,lambda:binding,lambda revision:False,collision)
+            collision.assert_called_once_with("GET","/repos/example/project/git/ref/heads/main","token")
 
     def test_ready_verified_profiles_only(self):
         import sqlite3
@@ -37,7 +54,8 @@ class Branch(TestCase):
         route = dict(Subject="subject",ID="test",Ready=True,Source=False)
         doc = dict(Issued=999, Routes=[route])
         load = lambda: eligible(doc,1000)
-        create = Mock(revision="a"*40)
+        tips = iter(("a"*40, "b"*40))
+        create = Mock(side_effect=lambda binding,current,reserve: reserve(next(tips)))
         reconcile(db,load,create)
         create.assert_not_called()
         route["Source"] = True
@@ -60,3 +78,21 @@ class Branch(TestCase):
         self.assertEqual(create.call_count,2)
         self.assertEqual(db.execute("SELECT stack FROM source_refs WHERE github=123").fetchone()[0],"different")
         self.assertEqual(db.execute("SELECT COUNT(*) FROM source_refs").fetchone()[0],2)
+        self.assertEqual(dict(db.execute("SELECT stack,revision FROM source_refs")),
+                         {"test":"a"*40,"different":"b"*40})
+
+    def test_retry_reads_only(self):
+        import sqlite3
+        from provisioner.branches import reconcile
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        binding = Binding("subject","stack","subject",123,True)
+        def create(binding,current,reserve):
+            if worker.call_count > 1:
+                reserve("a"*40)
+            raise OSError()
+        worker=Mock(side_effect=create)
+        for _ in range(3):
+            reconcile(db,lambda:{"subject":binding},worker)
+        self.assertEqual(worker.call_count,2)
+        self.assertEqual(db.execute("SELECT status,revision FROM source_refs").fetchall(),[("review","a"*40)])

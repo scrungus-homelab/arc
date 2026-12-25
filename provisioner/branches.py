@@ -34,36 +34,46 @@ def reconcile(db, load, create):
     db.execute("""CREATE TABLE IF NOT EXISTS source_refs(
               stack TEXT PRIMARY KEY, github INTEGER UNIQUE, status TEXT, revision TEXT)""")
     for uid, binding in load().items():
-        with db:
-            # Only the stack owns the permanent ref. An ID explicitly linked
-            # to a different account later cannot inherit a previous stack.
-            db.execute("UPDATE source_refs SET github=NULL WHERE github=? AND stack!=?",
-                       (binding.github,binding.stack))
-            reserved = db.execute("INSERT OR IGNORE INTO source_refs VALUES(?,?,?,?)",
-                                  (binding.stack, binding.github, "pending", create.revision))
-        if not reserved.rowcount:
+        if db.execute("SELECT 1 FROM source_refs WHERE stack=?", (binding.stack,)).fetchone():
             continue
+
+        claimed = False
+
+        def reserve(revision):
+            nonlocal claimed
+            # Persist intent only after a successful read. A failed lookup is safe
+            # to retry, but a lost ref creation response needs inspection.
+            with db:
+                db.execute("UPDATE source_refs SET github=NULL WHERE github=? AND stack!=?",
+                           (binding.github, binding.stack))
+                row = db.execute("INSERT OR IGNORE INTO source_refs VALUES(?,?,?,?)",
+                                 (binding.stack, binding.github, "pending", revision))
+            claimed = row.rowcount == 1
+            return claimed
+
         try:
-            create(binding, lambda: load().get(uid))
+            create(binding, lambda: load().get(uid), reserve)
             state = "created"
         except Exception as exc:
-            # A lost response can mean GitHub already created the ref. Never adopt it.
-            print("Personal branch requires review", type(exc).__name__, flush=True)
             state = "review"
+            action = "requires review" if claimed else "lookup will retry"
+            print("Personal branch", action, type(exc).__name__, flush=True)
+        if not claimed:
+            continue
         with db:
-            db.execute("UPDATE source_refs SET status=? WHERE stack=?", (state, binding.stack))
+            db.execute("UPDATE source_refs SET status=? WHERE stack=? AND status='pending'",
+                       (state, binding.stack))
 
 
 class Creator:
     def __init__(self, config):
         self.app = config["id"]
         self.source = Repository(**config["source"])
-        self.revision = config["release"]
 
-    def __call__(self, binding, current):
+    def __call__(self, binding, current, reserve):
         jwt = sign(self.app, Path("/signer/key.pem").read_bytes())
         return create_personal_ref(self.app, jwt, self.source, binding,
-                                   self.revision, current)
+                                   current, reserve)
 
 
 def main():

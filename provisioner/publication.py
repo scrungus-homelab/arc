@@ -37,11 +37,11 @@ def _pin(value):
     return value
 
 
-def create_personal_ref(app_id, jwt, source, binding, release, current, request=github):
+def create_personal_ref(app_id, jwt, source, binding, current, reserve, request=github):
     """Create once, never adopt, move or delete an existing ref.
 
     current reads an independent profile + verified identity snapshot immediately
-    before the write. Source and release come from operator pins.
+    before the write. Record the exact main tip before attempting the POST.
     """
     uid = str(UUID(binding.uid))
     stack = "u" + hashlib.sha256(uid.encode()).hexdigest()[:19]
@@ -49,12 +49,18 @@ def create_personal_ref(app_id, jwt, source, binding, release, current, request=
             or binding.github <= 0 or binding.subject != uid or current() != binding):
         raise PermissionError("unverified source binding")
     ref = "refs/heads/users/" + stack
-    _pin(release)
 
     def create(token, repo):
         if current() != binding or repo["owner"]["type"] != "Organization":
             raise PermissionError("source grant changed")
-        result = request("POST", "/repos/" + source.full_name + "/git/refs", token,
+        root = "/repos/" + source.full_name
+        tip = request("GET", root + "/git/ref/heads/main", token)
+        if tip["ref"] != "refs/heads/main" or tip["object"]["type"] != "commit":
+            raise ValueError("invalid main branch")
+        release = _pin(tip["object"]["sha"])
+        if current() != binding or not reserve(release):
+            raise PermissionError("source grant changed or already claimed")
+        result = request("POST", root + "/git/refs", token,
                          {"ref": ref, "sha": release})
         if result["ref"] != ref or result["object"]["sha"] != release:
             raise ValueError("unconfirmed branch")
