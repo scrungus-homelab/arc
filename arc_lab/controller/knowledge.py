@@ -629,13 +629,14 @@ def apply(db, c, tool, a, live, base, author, report=None):
     )
     if report:
         graph.edge(db, c, key, report, "derived_from")
-    if author == "operator" and revision > 1:
+    if (author == "operator" and revision > 1) or tool=="knowledge.challenge":
         event = graph.node(
             db,
             c,
             "control",
             "Knowledge review requested",
             f"Review claim {key} revision {revision}",
+            metadata={"challenge":key} if tool=="knowledge.challenge" else {},
             author=author,
         )
         graph.edge(db, c, event, key, "reviews")

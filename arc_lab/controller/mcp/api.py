@@ -142,7 +142,9 @@ def call(db, token, body):
                 )
                 if k in args
             )
-            ids.update(args.get("artifact_ids", []))
+            for field in ("artifact_ids","depends_on","hypothesis_ids","combine"):
+                ids.update(args.get(field, []))
+            ids.update(args.get("escalation",{}).get("affects",[]))
             ids.update(link["target"] for link in args.get("links", []))
             if "id" in result:
                 ids.add(result["id"])

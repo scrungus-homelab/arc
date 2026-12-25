@@ -307,6 +307,73 @@ class Mounted(unittest.TestCase):
         self.assertEqual(self.git("show","arc/research:lookup.txt"),"indexed")
         self.assertEqual(self.control.campaigns(self.db)[0]["spent"],6)
 
+    def test_parallel_cancellation(self):
+        """Drain a running worker after two early findings and a leader restart."""
+        from arc_lab.controller import control
+        from arc_lab.controller.mcp import api
+        self.enterContext(patch.dict(os.environ, ARC_SUBSCRIPTION_SLOTS="2"))
+        self.p["budget"]=60
+        os.environ["ARC_CAMPAIGNS"]=json.dumps({"demo":self.p})
+        self.change("pause",revision=4)
+        self.change("budget",revision=5,budget=60)
+        self.change("approve",revision=6)
+        self.runtime.lost=False
+        plans=[]
+        def act(request,record,call):
+            if request["role"]=="mastermind":
+                plans.append(request["operation"])
+                if len(plans)==1:
+                    self.assertIn("id",call("investigations.create",request_id="report",title="audit",body="audit",
+                        priority=100,expected_output="report",wake_policy=dict(early_escalations=["execution_blocked"])))
+                else:
+                    for item in call("investigations.list")["items"]:
+                        if item["status"]=="active":
+                            result=call("investigations.cancel",request_id="stop",id=item["id"],
+                                expected_revision=item["revision"],reason="covered")
+                            self.assertEqual(result["status"],"draining")
+                    call("campaign.conclude",body="done",request_id="done")
+            elif request["role"]=="worker":
+                plan=request["packet"]["plan"]
+                if plan["title"]=="audit":
+                    for i,expected in enumerate(("requested","already requested")):
+                        result=call("research.record_finding",request_id=str(i),title="Missing input",body="Cannot read",
+                            escalation=dict(category="execution_blocked",reason="needed",affects=[plan["id"]]))
+                        self.assertEqual(result["attention"],expected)
+        observed=self.runtime.observe
+        held={}
+        def hold(body,uid):
+            key=body["metadata"]["annotations"]["arc.io/spec"]
+            req=self.runtime.requests[key]
+            if req["role"]=="worker" and req["packet"]["plan"]["title"]=="audit":
+                if key not in held:
+                    outcome=observed(body,uid)
+                    if outcome[0]=="completed":held[key]=outcome
+                return "submitted",self.runtime.sent[key],None
+            return observed(body,uid)
+        self.runtime.observe=hold
+        self.runtime.adaptive=act
+        for _ in range(35):
+            self.leader.tick()
+            if held:break
+        self.assertTrue(held)
+        self.leader=control.Coordinator(self.db,"restart",self.jobs)
+        for _ in range(28):self.leader.tick()
+        self.assertEqual(len(plans),2)
+        row=self.db.execute("SELECT * FROM arc_work WHERE cancel_reason IS NOT NULL").fetchone()
+        self.assertEqual(row["reserved_tokens"],5)
+        token=self.runtime.requests[next(iter(held))]["mcp"]["token"]
+        self.assertIn("error",api.call(self.db,token,dict(name="research.record_finding",arguments=dict(title="late",body="late",request_id="late"))))
+        self.runtime.observe=lambda body,uid:held[body["metadata"]["annotations"]["arc.io/spec"]]
+        for _ in range(12):self.leader.tick()
+        self.assertEqual(len(plans),2)
+        self.assertEqual(self.db.execute("SELECT status FROM arc_frontier WHERE cancellation IS NOT NULL").fetchone()["status"],"exhausted")
+        self.assertIsNone(self.db.execute("SELECT 1 FROM arc_review WHERE operation=%s",(row["operation"],)).fetchone())
+        campaign=self.db.execute("SELECT * FROM arc_campaign").fetchone()
+        self.assertEqual(campaign["desired"],"paused")
+        turn=self.db.execute("SELECT * FROM arc_turn WHERE operation=%s AND role='worker'",(row["operation"],)).fetchone()
+        self.jobs.live.settle(self.db,row,campaign,"worker",turn["job_uid"],turn["receipt"])
+        self.assertEqual(self.db.execute("SELECT spent FROM arc_campaign").fetchone()["spent"],self.db.execute("SELECT sum(tokens) AS n FROM arc_usage").fetchone()["n"])
+
     def test_parallel_research(self):
         """Hold A while B reports. A second decision launches C before A returns."""
         self.enterContext(patch.dict(os.environ, ARC_SUBSCRIPTION_SLOTS="2"))

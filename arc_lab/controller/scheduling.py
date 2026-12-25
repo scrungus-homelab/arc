@@ -29,8 +29,10 @@ def capacity(db,c,p):
     elif available<minimum(p):waiting="Insufficient unreserved tokens"
     elif busy>=limit(c,p):waiting="All campaign inference slots occupied"
     elif grades and not p.get("overlap_evaluation"):waiting="Waiting for evaluation"
-    elif db.execute("SELECT FROM arc_turn WHERE state='unknown' AND slot LIKE 'subscription%%' LIMIT 1").fetchone():waiting="Waiting for shared usage reconciliation"
-    elif not active and db.execute("SELECT FROM arc_frontier WHERE campaign=%s AND status='queued' LIMIT 1",(c["name"],)).fetchone() and not ready(db,c["name"],lock=False):waiting="Waiting for dependencies"
+    elif db.execute("SELECT 1 FROM arc_turn WHERE state='unknown' AND slot LIKE 'subscription%%' LIMIT 1").fetchone():waiting="Waiting for shared usage reconciliation"
+    elif busy<limit(c,p) and db.execute("SELECT count(*) AS n FROM arc_turn WHERE slot IN ('subscription','subscription:2') AND state IN ('dispatching','submitted')").fetchone()["n"]>=supported():
+        waiting="Waiting for shared inference capacity"
+    elif not active and db.execute("SELECT 1 FROM arc_frontier WHERE campaign=%s AND status='queued' LIMIT 1",(c["name"],)).fetchone() and not ready(db,c["name"],lock=False):waiting="Waiting for dependencies"
     return dict(waiting=waiting,budget=c["budget"],ceiling=c.get("ceiling"),spent=c["spent"],reserved=reserved+c.get("chat_reserved",0),
         available=available,inference=dict(configured=c["config"].get("concurrency","auto"),
         effective=limit(c,p),occupied=busy),evaluations=dict(running=sum(x["state"]=="submitted" for x in grades),
@@ -64,21 +66,25 @@ def signals(db,c,seen,idle):
     return db.execute("""SELECT n.id,n.author FROM arc_node n
        LEFT JOIN arc_work w ON w.operation=n.operation
        WHERE n.campaign=%s AND n.id>%s AND n.author NOT IN ('mastermind','import') AND (
-         n.author='operator' OR n.metadata->>'attention'='requested'
-         OR n.kind IN ('diagnostic','constraint','measurement','method_decision') AND n.author IN ('controller','evaluator')
+         (n.author='operator' AND NOT n.metadata ? 'challenge')
+         OR (n.metadata->>'attention'='requested' AND EXISTS (
+            SELECT FROM arc_edge e JOIN arc_frontier f ON f.id=e.target
+            WHERE e.source=n.id AND e.relation='affects' AND f.status IN ('active','queued') AND f.cancellation IS NULL))
+         OR (n.kind='control' AND n.metadata ? 'challenge' AND EXISTS (
+           WITH RECURSIVE relevant(id) AS (
+             SELECT id FROM arc_frontier WHERE campaign=n.campaign AND status='active' AND cancellation IS NULL
+             UNION SELECT e.target FROM arc_edge e JOIN relevant r ON e.source=r.id WHERE e.relation='depends_on')
+           SELECT FROM relevant r JOIN arc_edge e ON e.source=r.id WHERE e.target::text=n.metadata->>'challenge'))
+         OR n.kind IN ('diagnostic','constraint','measurement','method_decision','batch_complete') AND n.author IN ('controller','evaluator')
          OR n.kind IN ('report','evaluation') AND n.author IN ('worker','analist','evaluator') AND (
-           %s OR CASE WHEN w.spec#>>'{plan,metadata,wake_policy,batch}' IS NULL
-           THEN coalesce(w.spec#>>'{plan,metadata,wake_policy,on_completion}','true')='true'
-           ELSE NOT EXISTS (SELECT 1 FROM arc_frontier f JOIN arc_node b USING(campaign,id)
-             WHERE f.campaign=n.campaign AND f.status IN ('active','queued')
-             AND b.metadata#>>'{wake_policy,batch}'=w.spec#>>'{plan,metadata,wake_policy,batch}')
-           END))
+           %s OR (w.spec#>>'{plan,metadata,wake_policy,batch}' IS NULL AND
+           coalesce(w.spec#>>'{plan,metadata,wake_policy,on_completion}','true')='true')))
        ORDER BY n.author='operator' DESC,n.id DESC LIMIT 1""",(c["name"],seen,idle)).fetchone()
 
 def choose(db,c,p):
     name=c["name"]
     active=occupied(db,name)
-    if any(x["state"]=="unknown" or x["lane"]=="legacy" or (x["lane"]=="grade" and not x["evaluating"] and not p.get("overlap_evaluation")) for x in active):
+    if any(x["state"]=="unknown" or x["lane"]=="legacy" or (x["lane"]=="grade" and not x["evaluating"]) for x in active):
         return
     if sum(x["lane"]!="grade" for x in active)>=limit(c,p):return
     cursor=db.execute("SELECT * FROM arc_cursor WHERE campaign=%s AND approval=%s",(name,c["approved"])).fetchone()
@@ -100,7 +106,7 @@ def choose(db,c,p):
 
 def reserve_amount(p,budget,planning):
     if p.get("portable"):
-        count=2 if planning else 1
+        count=2 if planning and budget>=32000 else 1
         return min(p["reserve"],budget//count) if budget>=16000*count else 0
     return p["reserve"] if budget>=p["reserve"] else 0
 

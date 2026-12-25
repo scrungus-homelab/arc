@@ -217,6 +217,7 @@ class Authority(unittest.TestCase):
         from arc_lab.controller import live
 
         db = Mock()
+        db.execute.return_value.fetchone.return_value = {"state": "submitted"}
         db.transaction.side_effect = nullcontext
         w = dict(
             operation="id",

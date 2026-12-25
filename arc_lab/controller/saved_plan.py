@@ -165,7 +165,7 @@ def resume(db, args):
             )
             spec["live"] = dict(p, reserve=args.reserve)
         db.execute(
-            "UPDATE arc_work SET state='reserved',updated=now() WHERE operation=%s",
+            "UPDATE arc_work SET state='reserved',reserved_tokens=0,lane='grade',updated=now() WHERE operation=%s",
             (op,),
         )
         db.execute(
@@ -174,7 +174,7 @@ def resume(db, args):
             (name,),
         )
         if not grading:
-            live.assign(db, w, dict(c, desired="running"))
+            live.assign(db, w, dict(c, desired="running"),args.node)
         require(spec.get("plan", {}).get("id") == args.node)
         require(
             db.execute(

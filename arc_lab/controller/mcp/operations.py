@@ -148,6 +148,7 @@ def mutate(db, t, name, a):
         ).fetchone()
         if not row:
             return {"error": "queue conflict, refresh investigations.list"}, None
+        if name.endswith("exhaust"): graph.batch_review(db,c,a["id"])
         decision = graph.node(
             db,
             c,
@@ -206,7 +207,8 @@ def mutate(db, t, name, a):
     if kind=="finding" and "escalation" in a:
         return coordination.escalate(db,t,a,author)
     if kind=="investigation":
-        hints=coordination.overlap(db,c,dict(a,hypothesis_ids=[]))["matches"]
+        hypotheses=[link["target"] for link in a.get("links",[]) if graph.lookup(db,c,link["target"])["kind"]=="hypothesis"]
+        hints=coordination.overlap(db,c,dict(a,hypothesis_ids=hypotheses))["matches"]
     node = graph.add(db, c, dict(a, kind=kind), author, op)
     if kind=="investigation":
         return dict(id=node,status="committed",overlaps=hints),None

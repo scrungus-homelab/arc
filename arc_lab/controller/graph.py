@@ -83,6 +83,7 @@ def add(db, campaign, item, author, op=None, parent=None, *,signal=None):
         "objective",
         "conclusion",
         "diagnostic",
+        "batch_complete",
         "citation",
     ):
         raise ValueError("reserved or invalid kind")
@@ -159,7 +160,7 @@ def add(db, campaign, item, author, op=None, parent=None, *,signal=None):
         author=author,
         operation=op,
         confidence=confidence,
-        status="open" if kind in ("hypothesis", "question") else "recorded",
+        status="provisional" if signal else "open" if kind in ("hypothesis", "question") else "recorded",
         metadata=signal or meta,
     )
     if kind == "investigation":
@@ -735,6 +736,24 @@ def wake(db, c):
     ).fetchone()
 
 
+def batch_review(db,campaign,key):
+    # The campaign lock serialises terminal transitions. A dependency that
+    # failed or was withdrawn must not hold the rest of a batch open forever.
+    row=db.execute("""SELECT metadata#>>'{wake_policy,batch}' AS batch FROM arc_node
+        WHERE campaign=%s AND id=%s""",(campaign,key)).fetchone()
+    if not row or not row["batch"]:return
+    group=row["batch"]
+    if db.execute("""WITH RECURSIVE blocked(id) AS (
+         SELECT id FROM arc_frontier WHERE campaign=%s AND status IN ('exhausted','failed','paused')
+         UNION SELECT e.source FROM arc_edge e JOIN blocked b ON e.target=b.id WHERE e.relation='depends_on')
+       SELECT 1 FROM arc_frontier f JOIN arc_node n USING(campaign,id)
+       WHERE f.campaign=%s AND n.metadata#>>'{wake_policy,batch}'=%s
+       AND (f.status='active' OR f.status='queued' AND NOT EXISTS (SELECT FROM blocked WHERE id=f.id))""",
+       (campaign,campaign,group)).fetchone():return
+    event=node(db,campaign,"batch_complete","Batch review",group,author="controller",metadata={"batch":group})
+    edge(db,campaign,event,key,"closed_by")
+
+
 def complete(db, w, report):
     campaign = w["campaign"]
     op = w["operation"]
@@ -745,6 +764,7 @@ def complete(db, w, report):
         "UPDATE arc_frontier SET revision=revision+1,status='completed' WHERE operation=%s",
         (op,),
     )
+    if not report.get("cancelled"):batch_review(db,campaign,plan["id"])
     evaluation = report.get("evaluation")
     if evaluation:
         verdict = evaluation["verdict"]

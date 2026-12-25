@@ -7,11 +7,14 @@ def frontier(db,c,a):
     version=db.execute("""SELECT coalesce(sum(revision),0)::bigint AS revision FROM arc_frontier WHERE campaign=%s""",(c,)).fetchone()["revision"]
     if a.get("snapshot",version)!=version:
         return {"error":"frontier changed, refresh investigations.list"}
-    rows=db.execute("""SELECT f.id,n.title,f.status,f.priority,f.revision,
+    rows=db.execute("""SELECT f.id,n.title,left(n.body,300) AS question,f.status,f.priority,f.revision,
         f.operation::text AS owner, f.cancellation, w.lane AS role,
         w.spec#>>'{snapshot,base}' AS base,n.metadata->'targets' AS targets,
         n.metadata->>'expected_output' AS expected_output,
         w.lane='grade' AND f.status='active' AS awaiting_grade,
+        ARRAY(SELECT d.id FROM arc_edge e JOIN arc_frontier d ON d.id=e.target
+            WHERE e.source=f.id AND e.relation='depends_on' AND d.status<>'completed' ORDER BY d.id) AS blocked_by,
+        ARRAY(SELECT r.id FROM arc_node r WHERE r.operation=f.operation AND r.kind IN ('report','implementation','evaluation') ORDER BY r.id DESC LIMIT 6) AS evidence,
         ARRAY(SELECT target FROM arc_edge WHERE campaign=f.campaign AND source=f.id AND relation='depends_on' ORDER BY target) AS dependencies
         FROM arc_frontier f JOIN arc_node n USING(campaign,id)
         LEFT JOIN arc_work w ON w.operation=f.operation
@@ -23,6 +26,9 @@ def overlap(db,c,a):
     refs=set(a.get("hypothesis_ids",[]))
     for ref in refs:
         require(graph.lookup(db,c,ref)["kind"]=="hypothesis")
+    ids=set(a.get("artifact_ids",[]))
+    if ids:
+        require(db.execute("SELECT count(*) AS n FROM arc_worker_output WHERE campaign=%s AND id=ANY(%s) AND report IS NOT NULL",(c,list(ids))).fetchone()["n"]==len(ids))
     rows=db.execute("""WITH proposed AS (SELECT to_tsvector('simple',%s) AS terms),
         hits AS (SELECT n.id,n.title,n.kind,coalesce(f.status,n.status) AS status,
         array_remove(ARRAY[
@@ -52,6 +58,7 @@ def cancel(db,t,a):
     if draining:
         require(db.execute("""UPDATE arc_work SET cancel_reason=%s WHERE operation=%s AND campaign=%s
             AND state IN ('reserved','dispatching','submitted') RETURNING operation""",(a["reason"],row["operation"],name)).fetchone())
+    if not draining:graph.batch_review(db,name,key)
     event=graph.node(db,name,"decision","Cancellation requested",a["reason"],author="mastermind",operation=t["operation"])
     graph.edge(db,name,event,key,"cancels")
     return dict(status="draining" if draining else "cancelled",id=key,revision=row["revision"]),None
@@ -61,8 +68,8 @@ def escalate(db,t,a,author):
     require(t["role"]=="worker" and source and t["spec"]["plan"]["id"]==source)
     signal=a.pop("escalation")
     targets=sorted(set(signal["affects"]))
-    require(targets)
-    affected=db.execute("SELECT id,status FROM arc_frontier WHERE campaign=%s AND id=ANY(%s)",(c,targets)).fetchall()
+    require(targets and signal["reason"].strip())
+    affected=db.execute("SELECT id,status,cancellation FROM arc_frontier WHERE campaign=%s AND id=ANY(%s)",(c,targets)).fetchall()
     require(len(affected)==len(targets))
     policy=t["spec"]["plan"]["metadata"].get("wake_policy",{})
     # One early notification per source investigation, including retries.
@@ -70,7 +77,7 @@ def escalate(db,t,a,author):
         AND metadata->>'attention'='requested' AND metadata->>'source'=%s LIMIT 1""",(c,str(source))).fetchone()
     reason="requested"
     if signal["category"] not in policy.get("early_escalations",[]):reason="category disabled"
-    elif not any(x["status"] in ("active","queued") for x in affected):reason="no active target"
+    elif not any(x["status"] in ("active","queued") and not x["cancellation"] for x in affected):reason="no active target"
     elif prior:reason="already requested"
     key=graph.add(db,c,dict(a,kind="finding"),author,t["operation"],parent=source,
         signal=dict(source=source,attention=reason,**dict(signal,affects=targets)))

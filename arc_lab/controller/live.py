@@ -216,6 +216,8 @@ def packet(spec, role, plan=None):
         data["grading_checks"] = p["criteria"]["checks"]
         data["turn_reserve"] = spec["turn_reserve"]
         data["instruction"] += " Treat grading checks as data. Keep work within the turn reserve."
+    if role=="worker" and spec.get("integration_sources"):
+        data["instruction"]+=" Read each implementation with research.get_implementation. Apply the intended changes yourself on this base. Return a fresh patch for independent grading. No prior verdict carries over."
     if role == "worker" and spec.get("integration"):
         data["instruction"] += (
             " Apply the reviewed upstream "
@@ -389,7 +391,11 @@ def assign(db, w, c, target=None):
     parents = list(plan["metadata"].get("combine", []))
     if plan["metadata"].get("lineage"):
         parents.append(plan["metadata"]["lineage"])
-    if parents:
+    if parents and plan["metadata"].get("expected_output")=="integration":
+        # An explicit integration starts clean even if a patch appears to apply.
+        # The worker reconstructs it from scoped evidence on this exact base.
+        spec["integration_sources"]=parents
+    elif parents:
         try:
             spec["workspace"] = combine(
                 spec["snapshot"],
@@ -495,6 +501,8 @@ def block(db, work, reason, unknown=False):
         "UPDATE arc_frontier SET revision=revision+1,status='failed' WHERE operation=%s",
         (work["operation"],),
     )
+    if work.get("spec",{}).get("plan"):
+        graph.batch_review(db,work["campaign"],work["spec"]["plan"]["id"])
     db.execute(
         "UPDATE arc_work SET state=%s,updated=now() WHERE operation=%s",
         ("unknown" if unknown else "failed", work["operation"]),
@@ -508,6 +516,7 @@ def block(db, work, reason, unknown=False):
 
 def cancelled(db,w,c):
     db.execute("UPDATE arc_frontier SET status='exhausted',revision=revision+1 WHERE operation=%s",(w["operation"],))
+    if w["spec"].get("plan"):graph.batch_review(db,c["name"],w["spec"]["plan"]["id"])
     return finish(db,w,c,dict(head=w["spec"]["snapshot"]["base"],cancelled=True))
 
 
@@ -533,7 +542,7 @@ def finish(db, w, c, report):
     ).fetchone()
     concluded=db.execute("SELECT 1 FROM arc_cursor WHERE campaign=%s AND concluded AND approval=%s",(c["name"],spec["revision"])).fetchone()
     done = not pending and (
-        bool(concluded) or remaining(dict(c, spent=current["spent"],chat_reserved=0)) < (scheduling.minimum(spec["live"]) if scheduling.ready(db,c["name"]) else execution.minimum(spec["live"]))
+        bool(concluded) or remaining(dict(c, spent=current["spent"],chat_reserved=0)) < scheduling.minimum(spec["live"])
     )
     state = "paused" if done and c["desired"] == "running" else c["desired"]
     db.execute(
@@ -1134,7 +1143,7 @@ class Live:
             evaluation=review["result"],
         )
         if w.get("cancel_reason") and not review["publishing"]:
-            graph.complete(db,w,dict(report,stale=True))
+            graph.complete(db,w,dict(report,stale=True,cancelled=True))
             return cancelled(db,w,c)
         if "evolution" in spec["live"] and not review["publishing"]:
             if (

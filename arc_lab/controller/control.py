@@ -423,8 +423,8 @@ class Coordinator:
                 if not choice:continue
                 lane,target,origin,budget=choice
                 amount=scheduling.reserve_amount(policy,budget,lane=="mastermind")
-                if not amount or (lane=="mastermind" and budget<execution.minimum(policy)):
-                    if row["chat_reserved"] and live.ready(dict(row,chat_reserved=0)):
+                if not amount:
+                    if row["chat_reserved"] and budget+row["chat_reserved"]>=scheduling.minimum(policy):
                         continue
                     if not active(self.db,row["name"]):
                         self.db.execute("""UPDATE arc_campaign SET desired='paused',approved=NULL,
