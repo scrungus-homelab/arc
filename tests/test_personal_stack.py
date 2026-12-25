@@ -36,6 +36,19 @@ class PersonalChart(unittest.TestCase):
         self.assertNotEqual(self.render(enrollments={STACK:grant},
                                        reservedRepositories=["demo/product"]).returncode,0)
 
+    def test_generated_binding_without_policy_secret(self):
+        product = dict(full_name="demo/product", repository="77", evaluator=PIN.format("evaluator"), paths=["**"])
+        binding = dict(automatic=True, transport="mounted-v1", repository="demo/product", id="77",
+                       evaluator=product["evaluator"], paths=["**"])
+        raw = json.dumps({"demo": binding}, sort_keys=True, separators=(",", ":"))
+        grant = dict(automatic=True, policy=hashlib.sha256(raw.encode()).hexdigest(), products={"demo": product})
+        result = self.render(enrollments={STACK:grant})
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertIn(json.dumps(raw),result.stdout)
+        self.assertNotIn("arc-policies-",result.stdout)
+        product["paths"] = ["src/"]
+        self.assertNotEqual(self.render(enrollments={STACK:grant}).returncode,0)
+
     def test_dispatch_and_rotation(self):
         base = self.render()
         self.assertEqual(base.returncode,0,base.stderr)
@@ -76,3 +89,31 @@ class Dispatch(unittest.TestCase):
                 os.environ["ARC_CAMPAIGNS"]=raw+" "
                 with self.assertRaises(ValueError):
                     personal_dispatch()
+
+    def test_evaluator_attaches_to_existing_campaign(self):
+        from arc_lab.controller import live
+        from arc_lab.controller.repository import EMPTY_BASE
+        project = dict(repository="demo/product", id="77", head="")
+        row = dict(name="demo", mode="subscription", repository=project["repository"], package="",
+                   github_project=project, config=dict(model="subscription-default", objective="Test"),
+                   budget=200000, spent=0, ceiling=None, unknowns=0, blockers=[])
+        grant = dict(automatic=True, transport="mounted-v1", evaluator=PIN.format("evaluator"),
+                     paths=["**"], repository=project["repository"], id="77")
+        with patch.dict(os.environ, dict(ARC_PERSONAL_DISPATCH="1", ARC_GIT_STACK=STACK, ARC_GIT_CA="ca",
+                ARC_UPSTREAM="a"*32, ARC_GIT_PROJECTS=json.dumps({"demo":project}),
+                ARC_REPOSITORIES='{"demo":"demo/product"}', ARC_WORKSPACE_TRANSPORT="mounted-v1",
+                ARC_SUBSCRIPTION_IMAGE=PIN.format("subscription"), ARC_CAMPAIGNS="{}"), clear=True):
+            self.assertFalse(live.ready(row))
+            os.environ["ARC_CAMPAIGNS"] = json.dumps({"demo":grant})
+            policy, admission = live.admission(row)
+            self.assertTrue(admission["eligible"], admission)
+            self.assertEqual(policy["base"], EMPTY_BASE)
+            self.assertEqual(policy["resources"]["gpu_count"],0)
+            self.assertEqual(policy["evaluator"],grant["evaluator"])
+            row["config"]["objective"] = "Changed"
+            self.assertNotEqual(policy,live.policy(row))
+            row["budget"] = 1
+            self.assertFalse(live.ready(row))
+            row["budget"] = 200000
+            project["id"] = "88"
+            self.assertFalse(live.ready(row))

@@ -10,7 +10,7 @@ from pathlib import Path
 from psycopg.types.json import Jsonb
 
 from ..role_profiles import selection
-from . import batches, dispatch, evolution, graph, knowledge, resources
+from . import batches, dispatch, execution, evolution, graph, knowledge, resources
 from .live_jobs import Runtime, template
 from .repository import BRANCH, EMPTY_BASE, app_id, open_repository, app_transport, validate_changes
 from .storage import digest, encode, store
@@ -34,7 +34,9 @@ def effort(p, role):
 
 def policy(row):
     name = row["name"]
-    p = json.loads(os.getenv("ARC_CAMPAIGNS", "{}")).get(name)
+    p = execution.generate(row) if execution.automatic(row) else execution.installed(name)
+    if p and p.get("automatic") and not p.get("evaluator"):
+        raise ValueError("set up an evaluator")
     project = row.get("github_project")
     if project and project.get("head") == "" and not row["package"] and p:
         if p.get("base") != EMPTY_BASE or os.getenv("ARC_PERSONAL_DISPATCH") != "1":
@@ -94,9 +96,15 @@ def policy(row):
 
 def admission(row):
     """Use the same policy and reservation threshold for scheduling and display."""
-    if row.get("github_project") and not registration(row["name"],row["repository"]):
-        issue = "This workspace needs an evaluator and execution policy before trials can start."
-        return None, dict(remaining=remaining(row), required=None, issues=[issue], eligible=False)
+    if execution.automatic(row):
+        try:
+            generated = execution.generate(row)
+        except (KeyError, ValueError, TypeError):
+            return None, dict(remaining=remaining(row), required=None,
+                              issues=["Check the evaluator and repository binding."], eligible=False)
+        if not generated["evaluator"]:
+            return None, dict(remaining=remaining(row), required=2 * generated["reserve"],
+                              issues=["Set up an evaluator to start this campaign."], eligible=False)
     issues = []
     required = None
     try:
@@ -104,6 +112,9 @@ def admission(row):
         required = 2 * checked["reserve"]
     except (KeyError, TypeError, ValueError):
         checked = None
+        if execution.automatic(row):
+            return None, dict(remaining=remaining(row), required=2 * generated["reserve"],
+                              issues=["Check repository access and evaluator settings."], eligible=False)
         try:
             p = json.loads(os.environ["ARC_CAMPAIGNS"]).get(row["name"])
             if not isinstance(p, dict) or not p:
@@ -499,7 +510,7 @@ class Live:
             (c["name"],),
         ).fetchone()
         base = accepted["body"] if accepted else previous.get("head", p["base"])
-        with self.repository(c["name"], c["repository"]) as repo:
+        with self.repository(c["name"], c["repository"], *([c["github_project"]] if execution.automatic(c) else [])) as repo:
             previous = db.execute(
                 "SELECT * FROM arc_upstream WHERE campaign=%s FOR UPDATE", (c["name"],)
             ).fetchone()
@@ -526,7 +537,7 @@ class Live:
             pending = self.advance(leader, op)
             if pending:
                 c, base, candidate, changes, stamp, main, parent = pending
-                with self.repository(c["name"], c["repository"]) as repo:
+                with self.repository(c["name"], c["repository"], *([c["github_project"]] if execution.automatic(c) else [])) as repo:
                     if (
                         repo.commit_changes(
                             base, changes, str(op), stamp, upstream=parent
@@ -1020,7 +1031,7 @@ class Live:
             not review["publishing"] and c["desired"] != "running"
         ):
             return finish(db, w, c, report)
-        with self.repository(c["name"], c["repository"]) as repo:
+        with self.repository(c["name"], c["repository"], *([c["github_project"]] if execution.automatic(c) else [])) as repo:
             if review["publishing"]:
                 head = repo.heads().get(BRANCH)
                 if review.get("publication_request") and head == base:

@@ -26,6 +26,7 @@
   const digest = (value: unknown): value is string =>
     typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)
 
+  let policy = $derived(c.execution_policy)
   let live = $derived(c.mode === 'subscription')
   let testUnits = $derived(c.mode === 'fixture' || c.synthetic)
   let blocked = $derived(c.blockers.length > 0)
@@ -238,6 +239,23 @@
             {#if c.github_project || c.github_app}
               <h3>Repository access</h3>
               <span>GitHub App · {c.repository}</span>
+              {#if policy}
+                <details>
+                  <summary>Automatic execution policy</summary>
+                  <div>Publish to {policy.branch}</div>
+                  <div>
+                    Editable files · {policy.paths[0] === '**'
+                      ? 'Project text files except hidden paths'
+                      : policy.paths.join(', ')}
+                  </div>
+                  <div>Reasoning · {policy.effort} director / {policy.worker_effort} worker</div>
+                  <div>Turn timeout · {policy.timeout}s</div>
+                  <div>
+                    Evaluator limits · {policy.resources.cpu_milli / 1000} CPU / {policy.resources
+                      .memory_mib} MiB / {policy.resources.deadline}s
+                  </div>
+                </details>
+              {/if}
             {:else}
               <h3>Repository key status</h3>
               <span class={c.key_registered ? 'ok' : 'warning'}>

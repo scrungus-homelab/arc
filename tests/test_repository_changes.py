@@ -56,6 +56,24 @@ class RepositoryChanges(unittest.TestCase):
             root, str(self.remote), dict(PATH=os.environ["PATH"], HOME=root)
         )
 
+    def test_project_text_scope(self):
+        (self.remote / ".arc").mkdir()
+        (self.remote / ".arc/check").write_text("protected")
+        (self.remote / "data").write_bytes(b"\0binary")
+        self.git("add", ".")
+        self.git("-c", "user.name=T", "-c", "user.email=t@localhost", "commit", "-qm", "files")
+        head = self.git("rev-parse", "HEAD")
+        self.git("branch", "-f", "arc/research", head)
+        view = self.repo.snapshot(head, ["**"])
+        self.assertIn("lookup.txt", view["files"])
+        self.assertIn("src/scan.txt", view["files"])
+        for name in ("data", ".arc/check", "link"):
+            self.assertNotIn(name, view["files"])
+        self.assertEqual(validate_changes({}, {"src/new": "new"}, ["**"]), {"src/new": "new"})
+        for path in (".github/workflows/test.yml", ".arc/check", "../outside", "lib/.git/config"):
+            with self.assertRaises(ValueError):
+                validate_changes({}, {path: "bad"}, ["**"])
+
     def test_first_publication_preserves_default_branch(self):
         self.git("branch", "-D", "arc/research")
         self.git("branch", "-m", "trunk")

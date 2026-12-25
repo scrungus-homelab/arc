@@ -5,7 +5,7 @@ import uuid
 
 from psycopg.types.json import Jsonb
 
-from . import graph, live, resources
+from . import execution, graph, live, resources
 from .storage import audit, digest, encode, store
 
 LEADER = 12401655
@@ -25,6 +25,11 @@ def campaigns(db):
         row["synthetic"] = row["name"] in demos
         if row["mode"] == "subscription":
             policy, checks = live.admission(row)
+            if execution.automatic(row):
+                try:
+                    row["execution_policy"] = execution.generate(row)
+                except (KeyError, TypeError, ValueError):
+                    pass  # Admission reports invalid bindings without hiding other campaigns.
             if row["desired"] == "paused" and active(db, row["name"]):
                 checks["issues"].append(
                     "An outstanding operation must finish or be reconciled."
@@ -277,6 +282,9 @@ def change(db, data, source, fixtures=False, *, project=None):
             updated=str(new["updated"]),
             last_turn=str(new["last_turn"]) if new["last_turn"] else None,
         )
+        if execution.automatic(new) and action in ("create", "configure", "budget"):
+            result["execution_policy"] = execution.generate(new)
+            after["execution_policy"] = digest(encode(result["execution_policy"]))
         audit(
             db,
             request,
@@ -388,6 +396,7 @@ class Coordinator:
                 spec.pop("cost")
                 spec.pop("executor")
                 spec["live"] = live.policy(row)
+                spec["package"] = spec["live"]["package"]
                 spec["coordination"] = "mcp-v1"
                 spec["director_version"] = 5
             elif row["config"]["model"] == "native-sandbox":

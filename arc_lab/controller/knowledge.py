@@ -53,11 +53,15 @@ def validate(p):
 
 
 def configured(db, c):
+    from . import execution
+
     row = db.execute(
-        "SELECT package, repository FROM arc_campaign WHERE name=%s", (c,)
+        "SELECT * FROM arc_campaign WHERE name=%s", (c,)
     ).fetchone()
     require(row)
-    live = json.loads(os.getenv("ARC_CAMPAIGNS", "{}")).get(c, {})
+    if execution.automatic(row):
+        return standard(execution.generate(row))
+    live = execution.installed(c) or {}
     if all(live.get(key) == row[key] for key in ("package", "repository")):
         return standard(live)
     return standard(dict(row, turns=0, base="unbound"))

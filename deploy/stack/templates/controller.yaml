@@ -110,7 +110,7 @@ spec:
             - {name: ARC_WORKER_IMAGE, value: {{ .Values.workerImage | quote }}}
             - {name: ARC_SANDBOX_IMAGE, value: {{ .Values.sandboxImage | quote }}}
             - {name: ARC_REPOSITORIES, value: {{ .Values.repositories | toJson | quote }}}
-            {{- if .Values.privatePolicyDigest }}
+            {{- if and .Values.privatePolicyDigest (not .Values.automaticPolicy) }}
             {{- if or (not (regexMatch "^[0-9a-f]{64}$" .Values.privatePolicyDigest)) (not .Values.campaigns) (and (ne .Release.Namespace "arc-controller") (not .Values.personalDispatch)) .Values.fixtures $offline }}
             {{- fail "expected versioned production policy and public evaluator pins" }}
             {{- end }}

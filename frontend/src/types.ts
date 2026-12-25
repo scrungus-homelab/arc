@@ -17,6 +17,14 @@ export interface Campaign {
   eligible?: boolean
   admission?: { remaining: number; required: number | null; issues: string[] }
   synthetic?: boolean
+  execution_policy?: {
+    branch: string
+    effort: string
+    worker_effort: string
+    paths: string[]
+    timeout: number
+    resources: { cpu_milli: number; memory_mib: number; deadline: number }
+  }
   github_app?: boolean
   github_project?: { id: string; head: string } | null
   key_registered?: boolean

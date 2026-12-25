@@ -153,4 +153,12 @@ ARC verifies the repository identity and default branch on submission. An empty 
 
 ### Starting with an empty repository
 
-For a personal campaign attached before the first commit, use `adfc8b0acd6ccb50c93cf1c47cf99786eab72414` as both the reviewed package and base. ARC reconstructs this empty commit locally. The evaluator must accept an empty input tree and allow new files in the approved paths. The first accepted change creates `arc/research` with a lease that requires the branch to be absent. No placeholder is pushed to main. If someone initializes the repository first, review the new branch and update the binding before continuing.
+For a personal campaign attached before the first commit, ARC uses a deterministic empty Git revision as both package and base. ARC reconstructs this empty commit locally. The evaluator must accept an empty input tree and allow new files in the approved paths. The first accepted change creates `arc/research` with a lease that requires the branch to be absent. No placeholder is pushed to main. If someone initializes the repository first, review the new branch and update the binding before continuing.
+
+### Automatic personal execution policies
+
+The controller derives the policy from the verified GitHub selection and saved campaign fields. This applies to existing personal campaigns as well. No new wizard inputs are needed. Creation and edits record the policy digest. First approval binds the effective policy, including the evaluator and runtime image. A change requires fresh approval.
+
+The default branch provides the starting revision. Accepted work goes to `arc/research`. The default scope `["**"]` includes editable text files and new files within ARC's existing path and size limits. Hidden paths, symlinks and executables are excluded. An evaluator binding may narrow that scope. Defaults are medium director effort, low worker effort, 300 seconds per turn and an 80,000 token reservation per role. A trial needs 160,000 tokens remaining. CPU evaluator limits default to four cores, 8 GiB each of memory and scratch, one concurrent evaluation and a two-hour deadline.
+
+Evaluator setup supplies a trusted repository binding and pinned evaluator image. Until then, the campaign stays paused. The campaign API accepts no client-selected image, branch, policy or path override. Existing manually reviewed policies continue to use their pinned configuration.

@@ -36,6 +36,10 @@ def _path(path):
 def _scope(paths):
     if not isinstance(paths, (list, tuple)) or not paths:
         raise ValueError("missing editable paths")
+    if list(paths) == ["**"]:
+        # Match any path that passes _path. Dot paths, including .arc and
+        # .github, remain outside the editable tree.
+        return set(), ("",)
     exact, prefixes = set(), set()
     for path in paths:
         if isinstance(path, str) and path.endswith("/"):
@@ -155,7 +159,8 @@ class Repository:
 
     def _files(self, base, paths):
         exact, prefixes = _scope(paths)
-        selected = sorted(exact | {p[:-1] for p in prefixes})
+        project = prefixes == ("",)
+        selected = [] if project else sorted(exact | {p[:-1] for p in prefixes})
         # ls-tree silently treats a child of a symlink or a blob as missing.
         # Check each ancestor explicitly before permitting creation below it.
         parents = {name for path in selected for name in _parents(path)}
@@ -176,7 +181,14 @@ class Repository:
                 continue
             meta, name = row.split(b"\t", 1)
             mode, kind, oid, size = meta.split()
-            path = _path(name.decode())
+            try:
+                path = _path(name.decode())
+            except ValueError:
+                if project:
+                    continue
+                raise
+            if project and (mode != b"100644" or kind != b"blob"):
+                continue
             if mode != b"100644" or kind != b"blob" or path in blobs:
                 raise ValueError("invalid editable entry")
             if path not in exact and not path.startswith(prefixes):
@@ -195,8 +207,14 @@ class Repository:
                 if not data.startswith(header, pos):
                     raise ValueError("unexpected Git blob")
                 pos += len(header)
-                files[path] = data[pos : pos + size].decode()
+                raw = data[pos : pos + size]
                 pos += size + 1
+                try:
+                    if not project or b"\0" not in raw:
+                        files[path] = raw.decode()
+                except UnicodeDecodeError:
+                    if not project:
+                        raise
         _check_tree(files, exact, prefixes)
         return files
 
@@ -296,28 +314,35 @@ class Repository:
                 "diff", "--no-renames", "--name-only", integrated, main, "--", ".arc/"
             )
         )
-        outside = bool(
-            self.git(
+        if list(paths) == ["**"]:
+            # Never include skipped or protected files in upstream excerpts.
+            touched = self.git("diff", "--no-renames", "--name-only", "-z", integrated, main)
+            outside = set(touched.split(b"\0")[:-1]) != {k.encode() for k in changed}
+            diff = (self.git("diff", "--no-renames", "--no-ext-diff", "--no-textconv",
+                             integrated, main, "--", *changed[:32]) if changed else b"")
+        else:
+            outside = bool(
+                self.git(
+                    "diff",
+                    "--no-renames",
+                    "--name-only",
+                    integrated,
+                    main,
+                    "--",
+                    ".",
+                    *[":(exclude,literal)" + p.rstrip("/") for p in paths],
+                )
+            )
+            diff = self.git(
                 "diff",
                 "--no-renames",
-                "--name-only",
+                "--no-ext-diff",
+                "--no-textconv",
                 integrated,
                 main,
                 "--",
-                ".",
-                *[":(exclude,literal)" + p.rstrip("/") for p in paths],
+                *paths,
             )
-        )
-        diff = self.git(
-            "diff",
-            "--no-renames",
-            "--no-ext-diff",
-            "--no-textconv",
-            integrated,
-            main,
-            "--",
-            *paths,
-        )
         reviewed = previous.get("reviewed") if previous else None
         return dict(
             base=base,
@@ -481,6 +506,8 @@ def app_checkout(temp, name, repo, project):
                GIT_CONFIG_KEY_0="http.followRedirects", GIT_CONFIG_VALUE_0="false",
                GIT_CONFIG_KEY_1="http.extraHeader", GIT_CONFIG_VALUE_1="Authorization: " + auth)
     policy = json.loads(os.getenv("ARC_CAMPAIGNS", "{}")).get(name, {})
+    if policy.get("automatic") and project:
+        policy = dict(policy, base=project["head"] or EMPTY_BASE, package=project["head"] or EMPTY_BASE)
     empty = (os.getenv("ARC_PERSONAL_DISPATCH") == "1" and
              policy.get("package") == policy.get("base") == EMPTY_BASE)
     personal = policy.get("base") if os.getenv("ARC_PERSONAL_DISPATCH") == "1" else None

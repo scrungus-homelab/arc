@@ -63,7 +63,9 @@ async function modelOptions(mode, current) {
   display([])
   status.textContent = ''
   if (fixture) return
-  const policy = 'The model must match the reviewed campaign policy before approval.'
+  const policy = githubApp
+    ? 'ARC uses your selection for this campaign.'
+    : 'The model must match the reviewed campaign policy before approval.'
   status.textContent = 'Loading Codex models…'
   const load = (modelLoad = new AbortController())
   const { signal } = load

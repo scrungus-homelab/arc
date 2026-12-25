@@ -85,6 +85,18 @@ class Controller(unittest.TestCase):
         self.assertEqual((row["desired"], row["package"], row["github_project"]),
                          ("paused",project["head"],project))
         self.assertFalse(row["eligible"])
+        self.assertEqual(row["execution_policy"]["base"], project["head"])
+        self.assertIsNone(row["execution_policy"]["evaluator"])
+        self.assertEqual(row["execution_policy"]["branch"], "arc/research")
+        edit = self.control.change(self.db, dict(name="test", action="configure",
+            revision=1, request=str(uuid.uuid4()), objective="Updated", model="demo",
+            execution_policy={"paths":[".github/"]}), "test")
+        self.assertEqual(edit["execution_policy"]["objective"], "Updated")
+        self.assertEqual(edit["execution_policy"]["paths"], ["**"])
+        update = self.control.change(self.db, dict(name="test", action="budget",
+            revision=2, request=str(uuid.uuid4()), budget=400000), "test")
+        self.assertEqual(update["execution_policy"]["budget"], 400000)
+        self.assertEqual(update["execution_policy"]["model"], "demo")
 
         empty = dict(project, head="", id="4", repository="Owner/fresh")
         self.control.change(self.db,dict(data,name="fresh",repository=empty["repository"],github_id="4",request=str(uuid.uuid4())), "test", project=empty)
