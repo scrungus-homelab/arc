@@ -286,7 +286,7 @@ spec:
           variables.c.image=='{{ $agentImage }}'
           {{- if and $.Values.deviceLogin (eq $kind "pods") }}
           {{/* A rollout can change the pin before Job tracking removes its finalizer. */}}
-          || (request.operation=='UPDATE' && request.subResource=='' && variables.login &&
+          || (request.operation=='UPDATE' && (!has(request.subResource) || request.subResource=='') && variables.login &&
               oldObject.status.phase in ['Succeeded','Failed'] && object.spec==oldObject.spec)
           {{- end }}
         ) &&
