@@ -18,6 +18,11 @@ def link(node, relation):
 
 def direct(packet):
     nodes = packet["context"]["nodes"]
+    # The final review can run with only one turn left in the budget.
+    if any(n["kind"] == "acceptance" for n in nodes):
+        return dict(
+            report="Direct bisection passed. No further work is needed.", actions=[]
+        )
     known = {n["title"]: n for n in nodes}
     if "Preprocessing cost" not in known:
         return dict(

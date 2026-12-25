@@ -174,7 +174,7 @@ def resume(db, args):
             (name,),
         )
         if not grading:
-            live.assign(db, w, dict(c, desired="running"),args.node)
+            live.assign(db, w, dict(c, desired="running"), args.node)
         require(spec.get("plan", {}).get("id") == args.node)
         require(
             db.execute(

@@ -243,8 +243,13 @@ def watch(leader, session, now=None, *, subject=None):
                 ).fetchone()
             ):
                 causes["legacy"] = None
-            if (row["activity"] == "completed" and row["desired"] == "paused"
-                 and not db.execute("SELECT 1 FROM arc_cursor WHERE campaign=%s AND concluded",(name,)).fetchone()):
+            if (
+                row["activity"] == "completed"
+                and row["desired"] == "paused"
+                and not db.execute(
+                    "SELECT 1 FROM arc_cursor WHERE campaign=%s AND concluded", (name,)
+                ).fetchone()
+            ):
                 causes["budget"] = None
             for closed in db.execute(
                 """SELECT DISTINCT i.operation FROM arc_incident i JOIN arc_work w USING(operation)
@@ -441,7 +446,7 @@ def drain_publications(leader):
         leader.reconcile(row["operation"])
 
 
-def cancel_unsubmitted(db, work, role):
+def cancel_unsubmitted(db, work, role, *, withdraw=False):
     """Under the work and campaign locks, prove no Job POST was authorised."""
     op = work["operation"]
     workspace = db.execute(
@@ -458,6 +463,9 @@ def cancel_unsubmitted(db, work, role):
         WHERE operation=%s AND role=%s AND state='dispatching'""",
         (op, role),
     )
+    if withdraw:
+        # The caller closes the claim while preserving ownership and audit links.
+        return True
     db.execute(
         "UPDATE arc_work SET state='failed',updated=now() WHERE operation=%s", (op,)
     )

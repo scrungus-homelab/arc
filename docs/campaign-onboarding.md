@@ -106,7 +106,7 @@ campaigns:
     reserve: 80000
 ```
 
-Budget is a cumulative ceiling, including imported spend. Reserve is a per-turn admission allowance. Allow two turns per trial. The CLI reports usage after each call, so a single call can overrun a reservation. ARC records the charge and blocks further work. While unpaused, the campaign continues as long as the remaining token budget covers a trial. Do not reuse a repair grant as a general allowance.
+Budget is a cumulative ceiling, including imported spend. Reserve is a per-turn admission allowance. Allow two turns per trial. The CLI reports usage after each call, so a single call can overrun a reservation. ARC records the charge and blocks further work. Once running, the campaign reserves turns separately. A final review can use a single remaining turn. See [concurrent investigations](research-director.md#concurrent-investigations). Do not reuse a repair grant as a general allowance.
 
 The reviewed model applies to both roles and must match the campaign configuration. The mastermind uses `effort`. Workers inherit it unless the policy includes `worker_effort`. Codex calls light reasoning `low`. Changing either effort changes the approval binding. For existing campaigns, pause and drain first, deploy the matching controller and subscription images, update the reviewed policy and use Configure to match the model. Preserve the objective, resource settings and budget. Verify preflight and obtain separate approval before resuming.
 

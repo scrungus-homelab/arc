@@ -112,7 +112,12 @@ class Cluster:
                 return api.call(self.db(), token, dict(name=name, arguments=args))
 
             if request["role"] == "mastermind":
-                args = dict(title="index", body="try indexing", request_id="queue")
+                args = dict(
+                    title="index",
+                    body="try indexing",
+                    request_id="queue",
+                    **getattr(self, "assignment", {}),
+                )
                 first = call("investigations.create", **args)
                 assert first["status"] == "committed"
                 assert first == call("investigations.create", **args)
@@ -348,134 +353,434 @@ class Mounted(unittest.TestCase):
             sent.assert_called_once()
             self.assertFalse(self.db.execute("SELECT 1 FROM arc_incident WHERE resolved IS NULL AND operation IS NOT NULL").fetchone())
             self.assertTrue(self.db.execute("SELECT 1 FROM arc_incident WHERE resolved IS NOT NULL AND cause='transport'").fetchone())
-        self.assertEqual(len(self.runtime.sent),4)
+        self.assertEqual(len(self.runtime.sent), 5)
+        self.assertEqual(
+            sum(req["role"] == "mastermind" for req in self.runtime.requests.values()),
+            2,
+        )
         self.assertEqual(self.git("rev-parse","main"),self.tip)
         self.assertEqual(self.git("show","arc/research:lookup.txt"),"indexed")
-        self.assertEqual(self.control.campaigns(self.db)[0]["spent"],6)
+        self.assertEqual(self.control.campaigns(self.db)[0]["spent"], 9)
 
     def test_parallel_cancellation(self):
         """Drain a running worker after two early findings and a leader restart."""
         from arc_lab.controller import control
         from arc_lab.controller.mcp import api
+
         self.enterContext(patch.dict(os.environ, ARC_SUBSCRIPTION_SLOTS="2"))
-        self.p["budget"]=60
-        os.environ["ARC_CAMPAIGNS"]=json.dumps({"demo":self.p})
-        self.change("pause",revision=4)
-        self.change("budget",revision=5,budget=60)
-        self.change("approve",revision=6)
-        self.runtime.lost=False
-        plans=[]
-        def act(request,record,call):
-            if request["role"]=="mastermind":
+        self.p["budget"] = 60
+        os.environ["ARC_CAMPAIGNS"] = json.dumps({"demo": self.p})
+        self.change("pause", revision=4)
+        self.change("budget", revision=5, budget=60)
+        self.change("approve", revision=6)
+        self.runtime.lost = False
+        plans = []
+
+        def act(request, record, call):
+            if request["role"] == "mastermind":
                 plans.append(request["operation"])
-                if len(plans)==1:
-                    self.assertIn("id",call("investigations.create",request_id="report",title="audit",body="audit",
-                        priority=100,expected_output="report",wake_policy=dict(early_escalations=["execution_blocked"])))
+                if len(plans) == 1:
+                    self.assertIn(
+                        "id",
+                        call(
+                            "investigations.create",
+                            request_id="report",
+                            title="audit",
+                            body="audit",
+                            priority=100,
+                            expected_output="report",
+                            wake_policy=dict(early_escalations=["execution_blocked"]),
+                        ),
+                    )
                 else:
                     for item in call("investigations.list")["items"]:
-                        if item["status"]=="active":
-                            result=call("investigations.cancel",request_id="stop",id=item["id"],
-                                expected_revision=item["revision"],reason="covered")
-                            self.assertEqual(result["status"],"draining")
-                    call("campaign.conclude",body="done",request_id="done")
-            elif request["role"]=="worker":
-                plan=request["packet"]["plan"]
-                if plan["title"]=="audit":
-                    for i,expected in enumerate(("requested","already requested")):
-                        result=call("research.record_finding",request_id=str(i),title="Missing input",body="Cannot read",
-                            escalation=dict(category="execution_blocked",reason="needed",affects=[plan["id"]]))
-                        self.assertEqual(result["attention"],expected)
-        observed=self.runtime.observe
-        held={}
-        def hold(body,uid):
-            key=body["metadata"]["annotations"]["arc.io/spec"]
-            req=self.runtime.requests[key]
-            if req["role"]=="worker" and req["packet"]["plan"]["title"]=="audit":
+                        if item["status"] == "active":
+                            result = call(
+                                "investigations.cancel",
+                                request_id="stop",
+                                id=item["id"],
+                                expected_revision=item["revision"],
+                                reason="covered",
+                            )
+                            self.assertEqual(result["status"], "draining")
+                    call("campaign.conclude", body="done", request_id="done")
+            elif request["role"] == "worker":
+                plan = request["packet"]["plan"]
+                if plan["title"] == "audit":
+                    for i, expected in enumerate(("requested", "already requested")):
+                        result = call(
+                            "research.record_finding",
+                            request_id=str(i),
+                            title="Missing input",
+                            body="Cannot read",
+                            escalation=dict(
+                                category="execution_blocked",
+                                reason="needed",
+                                affects=[plan["id"]],
+                            ),
+                        )
+                        self.assertEqual(result["attention"], expected)
+
+        observed = self.runtime.observe
+        held = {}
+
+        def hold(body, uid):
+            key = body["metadata"]["annotations"]["arc.io/spec"]
+            req = self.runtime.requests[key]
+            if req["role"] == "worker" and req["packet"]["plan"]["title"] == "audit":
                 if key not in held:
-                    outcome=observed(body,uid)
-                    if outcome[0]=="completed":held[key]=outcome
-                return "submitted",self.runtime.sent[key],None
-            return observed(body,uid)
-        self.runtime.observe=hold
-        self.runtime.adaptive=act
+                    outcome = observed(body, uid)
+                    if outcome[0] == "completed":
+                        held[key] = outcome
+                return "submitted", self.runtime.sent[key], None
+            return observed(body, uid)
+
+        self.runtime.observe = hold
+        self.runtime.adaptive = act
         for _ in range(35):
             self.leader.tick()
-            if held:break
+            if held:
+                break
         self.assertTrue(held)
-        self.leader=control.Coordinator(self.db,"restart",self.jobs)
-        for _ in range(28):self.leader.tick()
-        self.assertEqual(len(plans),2)
-        row=self.db.execute("SELECT * FROM arc_work WHERE cancel_reason IS NOT NULL").fetchone()
-        self.assertEqual(row["reserved_tokens"],5)
-        token=self.runtime.requests[next(iter(held))]["mcp"]["token"]
-        self.assertIn("error",api.call(self.db,token,dict(name="research.record_finding",arguments=dict(title="late",body="late",request_id="late"))))
-        self.runtime.observe=lambda body,uid:held[body["metadata"]["annotations"]["arc.io/spec"]]
-        for _ in range(12):self.leader.tick()
-        self.assertEqual(len(plans),2)
-        self.assertEqual(self.db.execute("SELECT status FROM arc_frontier WHERE cancellation IS NOT NULL").fetchone()["status"],"exhausted")
-        self.assertIsNone(self.db.execute("SELECT 1 FROM arc_review WHERE operation=%s",(row["operation"],)).fetchone())
-        campaign=self.db.execute("SELECT * FROM arc_campaign").fetchone()
-        self.assertEqual(campaign["desired"],"paused")
-        turn=self.db.execute("SELECT * FROM arc_turn WHERE operation=%s AND role='worker'",(row["operation"],)).fetchone()
-        self.jobs.live.settle(self.db,row,campaign,"worker",turn["job_uid"],turn["receipt"])
-        self.assertEqual(self.db.execute("SELECT spent FROM arc_campaign").fetchone()["spent"],self.db.execute("SELECT sum(tokens) AS n FROM arc_usage").fetchone()["n"])
+        self.leader = control.Coordinator(self.db, "restart", self.jobs)
+        for _ in range(28):
+            self.leader.tick()
+        self.assertEqual(len(plans), 2)
+        row = self.db.execute(
+            "SELECT * FROM arc_work WHERE cancel_reason IS NOT NULL"
+        ).fetchone()
+        self.assertEqual(row["reserved_tokens"], 5)
+        token = self.runtime.requests[next(iter(held))]["mcp"]["token"]
+        self.assertIn(
+            "error",
+            api.call(
+                self.db,
+                token,
+                dict(
+                    name="research.record_finding",
+                    arguments=dict(title="late", body="late", request_id="late"),
+                ),
+            ),
+        )
+        self.runtime.observe = lambda body, uid: held[
+            body["metadata"]["annotations"]["arc.io/spec"]
+        ]
+        for _ in range(12):
+            self.leader.tick()
+        self.assertEqual(len(plans), 2)
+        self.assertEqual(
+            self.db.execute(
+                "SELECT status FROM arc_frontier WHERE cancellation IS NOT NULL"
+            ).fetchone()["status"],
+            "exhausted",
+        )
+        self.assertIsNone(
+            self.db.execute(
+                "SELECT 1 FROM arc_review WHERE operation=%s", (row["operation"],)
+            ).fetchone()
+        )
+        campaign = self.db.execute("SELECT * FROM arc_campaign").fetchone()
+        self.assertEqual(campaign["desired"], "paused")
+        turn = self.db.execute(
+            "SELECT * FROM arc_turn WHERE operation=%s AND role='worker'",
+            (row["operation"],),
+        ).fetchone()
+        self.jobs.live.settle(
+            self.db, row, campaign, "worker", turn["job_uid"], turn["receipt"]
+        )
+        self.assertEqual(
+            self.db.execute("SELECT spent FROM arc_campaign").fetchone()["spent"],
+            self.db.execute("SELECT sum(tokens) AS n FROM arc_usage").fetchone()["n"],
+        )
+
+    def test_one_slot_batch(self):
+        self.compare_slots(1)
+
+    def test_two_slot_batch(self):
+        self.compare_slots(2)
+
+    def compare_slots(self, slots):
+        """Same budget and evaluator. Hold a report while a separate patch is ready."""
+        self.enterContext(patch.dict(os.environ, ARC_SUBSCRIPTION_SLOTS="2"))
+        self.p["budget"] = 90
+        os.environ["ARC_CAMPAIGNS"] = json.dumps({"demo": self.p})
+        self.change("pause", revision=4)
+        self.change("budget", revision=5, budget=90)
+        self.change("configure", revision=6, model="demo", concurrency=slots)
+        self.change("approve", revision=7)
+        self.runtime.lost = False
+        self.runtime.assignment = dict(
+            expected_output="report", priority=10, wake_policy=dict(batch="matched")
+        )
+        observe = self.runtime.observe
+        starts = {}
+        plans = []
+
+        def hold(body, uid):
+            key = body["metadata"]["annotations"]["arc.io/spec"]
+            req = self.runtime.requests[key]
+            if req["role"] == "worker":
+                name = req["packet"]["plan"]["title"]
+                starts.setdefault(name, tick)
+                if name == "index" and tick < 35:
+                    return "submitted", self.runtime.sent[key], None
+            return observe(body, uid)
+
+        def act(request, record, call):
+            if request["role"] == "mastermind":
+                plans.append(tick)
+                if len(plans) == 1:
+                    args = dict(
+                        title="patch",
+                        body="apply index",
+                        expected_output="implementation",
+                        wake_policy=dict(batch="matched"),
+                    )
+                    results = [
+                        call("investigations.create", request_id=str(i), **args)
+                        for i in range(2)
+                    ]
+                    self.assertEqual(results[0]["id"], results[1]["id"])
+                else:
+                    call("campaign.conclude", body="batch complete", request_id="done")
+            elif (
+                request["role"] == "worker"
+                and request["packet"]["plan"]["title"] == "index"
+            ):
+                record["value"] = dict(
+                    report="inputs ordered", changes={"lookup.txt": "incidental"}
+                )
+                call(
+                    "research.record_finding",
+                    title="order",
+                    body="inputs ordered",
+                    request_id="finding",
+                )
+
+        self.runtime.observe = hold
+        self.runtime.adaptive = act
+        accepted = None
+        peak = 0
+        for tick in range(75):
+            self.leader.tick()
+            peak = max(
+                peak,
+                self.db.execute(
+                    "SELECT count(*) AS n FROM arc_turn WHERE role='worker' AND state='submitted'"
+                ).fetchone()["n"],
+            )
+            if (
+                accepted is None
+                and self.db.execute(
+                    "SELECT 1 FROM arc_node WHERE kind='acceptance'"
+                ).fetchone()
+            ):
+                accepted = tick
+        self.assertIsNotNone(accepted)
+        self.assertEqual(accepted < 35, slots == 2)
+        self.assertEqual(peak, slots)
+        self.assertEqual(len(plans), 2)
+        self.assertGreater(plans[-1], 34)
+        self.assertEqual(
+            self.db.execute("SELECT spent FROM arc_campaign").fetchone()["spent"], 12
+        )
+        self.assertEqual(
+            self.db.execute(
+                "SELECT count(DISTINCT workspace) AS n FROM arc_workspace WHERE role='worker'"
+            ).fetchone()["n"],
+            2,
+        )
+        self.assertEqual(
+            self.db.execute(
+                "SELECT count(*) AS n FROM arc_node WHERE kind='finding'"
+            ).fetchone()["n"],
+            1,
+        )
+        self.assertEqual(
+            self.db.execute("SELECT count(*) AS n FROM arc_review").fetchone()["n"], 1
+        )
+        self.assertEqual(
+            self.db.execute("SELECT count(*) AS n FROM arc_frontier").fetchone()["n"], 2
+        )
+        return starts, accepted, plans
 
     def test_parallel_research(self):
+        self.parallel(False)
+
+    def test_integrate_stale_patch(self):
+        self.parallel(True)
+
+    def parallel(self, integrate):
         """Hold A while B reports. A second decision launches C before A returns."""
         self.enterContext(patch.dict(os.environ, ARC_SUBSCRIPTION_SLOTS="2"))
-        self.p["budget"]=90
-        os.environ["ARC_CAMPAIGNS"]=json.dumps({"demo":self.p})
-        self.change("pause",revision=4)
-        self.change("budget",revision=5,budget=90)
-        self.change("approve",revision=6)
-        self.runtime.lost=False
-        original=self.runtime.observe
-        calls=[]
-        release=False
-        def hold(body,uid):
-            key=body["metadata"]["annotations"]["arc.io/spec"]
-            req=self.runtime.requests[key]
-            if req["role"]=="worker" and req["packet"]["plan"]["title"]=="index" and not release:
-                return "submitted",self.runtime.sent[key],None
-            return original(body,uid)
-        def act(request,record,call):
-            role=request["role"]
-            if role=="mastermind":
+        self.p["budget"] = 90
+        os.environ["ARC_CAMPAIGNS"] = json.dumps({"demo": self.p})
+        self.change("pause", revision=4)
+        self.change("budget", revision=5, budget=90)
+        self.change("approve", revision=6)
+        self.runtime.lost = False
+        original = self.runtime.observe
+        calls = []
+        release = False
+
+        def hold(body, uid):
+            key = body["metadata"]["annotations"]["arc.io/spec"]
+            req = self.runtime.requests[key]
+            if (
+                req["role"] == "worker"
+                and req["packet"]["plan"]["title"] == "index"
+                and not release
+            ):
+                return "submitted", self.runtime.sent[key], None
+            return original(body, uid)
+
+        def act(request, record, call):
+            role = request["role"]
+            if role == "mastermind":
                 calls.append("plan")
-                if calls.count("plan")==1:
-                    result=call("investigations.create",title="inspect",body="Sort order",expected_output="report",
-                        targets=["lookup.txt"],request_id="B")
-                    self.assertIn("id",result)
-                    self.assertTrue(call("investigations.check_overlap",title="inspect",targets=["lookup.txt"])["matches"])
-                elif calls.count("plan")==2:
-                    listing=call("investigations.list")
-                    self.assertTrue(any(i["title"]=="index" and i["status"]=="active" for i in listing["items"]))
-                    self.assertTrue(any(i["title"]=="inspect" and i["status"]=="completed" for i in listing["items"]))
-                    self.assertEqual(call("campaign.capacity")["reserved"],10)
-                    self.assertEqual(len(call("agents.list")["agents"]),2)
-                    self.assertIn("id",call("investigations.create",title="simplify",body="Apply B",expected_output="implementation",request_id="C"))
+                if calls.count("plan") == 1:
+                    result = call(
+                        "investigations.create",
+                        title="inspect",
+                        body="Sort order",
+                        expected_output="report",
+                        targets=["lookup.txt"],
+                        request_id="B",
+                    )
+                    self.assertIn("id", result)
+                    self.assertTrue(
+                        call(
+                            "investigations.check_overlap",
+                            title="inspect",
+                            targets=["lookup.txt"],
+                        )["matches"]
+                    )
+                elif calls.count("plan") == 2:
+                    listing = call("investigations.list")
+                    self.assertTrue(
+                        any(
+                            i["title"] == "index" and i["status"] == "active"
+                            for i in listing["items"]
+                        )
+                    )
+                    self.assertTrue(
+                        any(
+                            i["title"] == "inspect" and i["status"] == "completed"
+                            for i in listing["items"]
+                        )
+                    )
+                    self.assertEqual(call("campaign.capacity")["reserved"], 10)
+                    self.assertEqual(len(call("agents.list")["agents"]), 2)
+                    self.assertIn(
+                        "id",
+                        call(
+                            "investigations.create",
+                            title="simplify",
+                            body="Apply B",
+                            expected_output="implementation",
+                            request_id="C",
+                        ),
+                    )
+                elif integrate and "index" not in calls:
+                    # C has advanced the branch. Stay idle until A reports.
+                    return
+                elif integrate and "integrate" not in calls:
+                    self.assertEqual(
+                        self.db.execute(
+                            "SELECT count(*) AS n FROM arc_node WHERE kind='acceptance'"
+                        ).fetchone()["n"],
+                        1,
+                    )
+                    listing = call("investigations.list")["items"]
+                    sources = []
+                    for item in listing:
+                        if item["title"] in ("index", "simplify"):
+                            ids = [
+                                k
+                                for k in item["evidence"]
+                                if call("research.get_node", node=k)["node"]["kind"]
+                                == "implementation"
+                            ]
+                            self.assertEqual(len(ids), 1)
+                            sources += ids
+                    self.assertEqual(len(sources), 2)
+                    self.assertIn(
+                        "id",
+                        call(
+                            "investigations.create",
+                            title="integrate",
+                            body="Apply A on top of C",
+                            expected_output="integration",
+                            combine=sources,
+                            request_id="D",
+                        ),
+                    )
                 else:
-                    call("campaign.conclude",body="done",request_id="done")
-            elif role=="worker":
-                title=request["packet"]["plan"]["title"]
+                    call("campaign.conclude", body="done", request_id="done")
+            elif role == "worker":
+                title = request["packet"]["plan"]["title"]
                 calls.append(title)
-                if title=="inspect":
-                    self.assertIn("error",call("campaign.capacity"))
-                    record["value"]=dict(report="inputs already sorted",changes={})
-        self.runtime.observe=hold
-        self.runtime.adaptive=act
+                if title == "index":
+                    record["value"]["changes"] = {"lookup.txt": "fast\n"}
+                elif title == "integrate":
+                    plan = request["packet"]["plan"]
+                    current = request["packet"]["snapshot"]
+                    self.assertEqual(current["files"]["lookup.txt"], "indexed\n")
+                    self.assertNotEqual(current["base"], self.tip)
+                    patches = [
+                        call("research.get_implementation", node=k, path="lookup.txt")[
+                            "text"
+                        ]
+                        for k in plan["metadata"]["combine"]
+                    ]
+                    self.assertCountEqual(patches, ["fast\n", "indexed\n"])
+                    record["value"]["changes"] = {"lookup.txt": "fast indexed\n"}
+                elif title == "inspect":
+                    self.assertIn("error", call("campaign.capacity"))
+                    record["value"] = dict(report="inputs already sorted", changes={})
+
+        self.runtime.observe = hold
+        self.runtime.adaptive = act
+
         def tick(n):
             for _ in range(n):
                 self.leader.tick()
+
         tick(45)
-        self.assertEqual(calls[:4],["plan","inspect","plan","simplify"],str(self.db.execute("SELECT state,lane,spec->>'planner' parent FROM arc_work").fetchall()))
-        self.assertNotIn("index",calls)
-        release=True
-        tick(25)
-        self.assertIn("index",calls)
-        self.assertEqual(self.db.execute("SELECT count(*) AS n FROM arc_review").fetchone()["n"],2)
-        self.assertEqual(self.db.execute("SELECT count(*) AS n FROM arc_node WHERE kind='acceptance'").fetchone()["n"],1)
-        self.assertEqual(self.db.execute("SELECT count(*) AS n FROM arc_node WHERE kind='evaluation' AND metadata->>'stale'='true'").fetchone()["n"],1)
+        self.assertEqual(
+            calls[:4],
+            ["plan", "inspect", "plan", "simplify"],
+            str(
+                self.db.execute(
+                    "SELECT state,lane,spec->>'planner' parent FROM arc_work"
+                ).fetchall()
+            ),
+        )
+        self.assertNotIn("index", calls)
+        release = True
+        tick(55)
+        self.assertEqual(calls.count("index"), 1)
+        if integrate:
+            self.assertEqual(calls.count("integrate"), 1)
+            self.assertEqual(
+                self.git("show", "arc/research:lookup.txt"), "fast indexed"
+            )
+        self.assertEqual(
+            self.db.execute("SELECT count(*) AS n FROM arc_review").fetchone()["n"],
+            3 if integrate else 2,
+        )
+        self.assertEqual(
+            self.db.execute(
+                "SELECT count(*) AS n FROM arc_node WHERE kind='acceptance'"
+            ).fetchone()["n"],
+            2 if integrate else 1,
+        )
+        self.assertEqual(
+            self.db.execute(
+                "SELECT count(*) AS n FROM arc_node WHERE kind='evaluation' AND metadata->>'stale'='true'"
+            ).fetchone()["n"],
+            1,
+        )
 
     def test_concurrent_subscription_slots(self):
         from arc_lab.controller import capacity, control
@@ -511,7 +816,9 @@ class Mounted(unittest.TestCase):
         self.assertEqual(len(self.runtime.sent), 2)
         self.assertEqual(self.db.execute("SELECT count(*) n FROM arc_usage").fetchone()["n"], 1)
         self.assertEqual(self.db.execute("SELECT state FROM arc_turn WHERE slot='subscription:2'").fetchone()["state"],"finished")
-        self.assertEqual(capacity.fleet(self.db)["token_reservation"], 10)  # worker reserved before dispatch
+        self.assertEqual(
+            capacity.fleet(self.db)["token_reservation"], 10
+        )  # worker reserved before dispatch
         self.assertEqual(capacity.subscription_slot(self.db, policy), "subscription:2")
         self.assertIsNone(capacity.subscription_slot(self.db, dict(policy, image="old")))
         with patch.dict(os.environ, ARC_SUBSCRIPTION_SLOTS="1"):

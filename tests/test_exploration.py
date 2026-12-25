@@ -166,7 +166,10 @@ class Exploration(unittest.TestCase):
         usage = self.db.execute(
             "SELECT role,tokens,receipt FROM arc_usage WHERE campaign='demo'"
         ).fetchall()
-        self.assertCountEqual([u["role"] for u in usage], ["mastermind", "worker"] * 3)
+        # Six tokens remain after grading. One final review fits, a new pair does not.
+        self.assertCountEqual(
+            [u["role"] for u in usage], ["mastermind", "worker"] * 3 + ["mastermind"]
+        )
         for row in usage:
             receipt = row["receipt"]
             self.assertTrue(receipt["synthetic"])
@@ -174,8 +177,8 @@ class Exploration(unittest.TestCase):
                 receipt["input_tokens"] + receipt["output_tokens"], row["tokens"]
             )
         self.assertEqual(sum(u["tokens"] for u in usage), campaign["spent"])
-        self.assertEqual(campaign["spent"], 18)
-        self.assertEqual(len(self.runtime.dispatched), 8)
+        self.assertEqual(campaign["spent"], 21)
+        self.assertEqual(len(self.runtime.dispatched), 9)
 
     def check_publication(self, first):
         rows = self.db.execute("""
@@ -309,4 +312,4 @@ class Exploration(unittest.TestCase):
         self.tick_until(
             lambda: self.control.campaigns(self.db)[0]["desired"] == "paused"
         )
-        self.assertEqual(self.control.campaigns(self.db)[0]["spent"], 18)
+        self.assertEqual(self.control.campaigns(self.db)[0]["spent"], 21)

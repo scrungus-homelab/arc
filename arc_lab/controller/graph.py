@@ -63,7 +63,7 @@ def lookup(db, campaign, key):
     return item
 
 
-def add(db, campaign, item, author, op=None, parent=None, *,signal=None):
+def add(db, campaign, item, author, op=None, parent=None, *, signal=None):
     """Only proposals enter here. Reserved assertions have separate trusted paths."""
     kind = item["kind"]
     if not re.fullmatch("[a-z][a-z_]{0,47}", kind) or kind in (
@@ -102,17 +102,33 @@ def add(db, campaign, item, author, op=None, parent=None, *,signal=None):
             meta[field] = target["id"]
     if kind == "investigation":
         from .mcp import registry
-        for field in ("targets","expected_output","wake_policy","depends_on"):
+
+        for field in ("targets", "expected_output", "wake_policy", "depends_on"):
             if field in item:
-                if author!="mastermind":raise ValueError("director only")
-                registry.validate(registry.TOOLS["investigations.create"][2]["inputSchema"]["properties"][field],item[field])
-                meta[field]=item[field] if not isinstance(item[field],list) else sorted(set(item[field]))
-        if meta.get("expected_output")=="replication" and not (meta.get("replicates") and item.get("reason")):
-            raise ValueError("identify the original investigation and replication rationale")
-        if meta.get("expected_output")=="integration" and not item.get("combine"):
+                if author != "mastermind":
+                    raise ValueError("director only")
+                registry.validate(
+                    registry.TOOLS["investigations.create"][2]["inputSchema"][
+                        "properties"
+                    ][field],
+                    item[field],
+                )
+                meta[field] = (
+                    item[field]
+                    if not isinstance(item[field], list)
+                    else sorted(set(item[field]))
+                )
+        if meta.get("expected_output") == "replication" and not (
+            meta.get("replicates") and item.get("reason")
+        ):
+            raise ValueError(
+                "identify the original investigation and replication rationale"
+            )
+        if meta.get("expected_output") == "integration" and not item.get("combine"):
             raise ValueError("identify retained implementations")
-        for ref in meta.get("depends_on",[]):
-            if lookup(db,campaign,ref)["kind"]!="investigation":raise ValueError("invalid dependency")
+        for ref in meta.get("depends_on", []):
+            if lookup(db, campaign, ref)["kind"] != "investigation":
+                raise ValueError("invalid dependency")
         if item.get("artifact_ids") and author == "mastermind":
             meta["artifact_ids"] = sorted(set(item["artifact_ids"]))
         parents = item.get("combine", [])
@@ -131,7 +147,7 @@ def add(db, campaign, item, author, op=None, parent=None, *,signal=None):
             encode(
                 [
                     normalized,
-                    {k:v for k,v in meta.items() if k!="wake_policy"},
+                    {k: v for k, v in meta.items() if k != "wake_policy"},
                     str(op or uuid.uuid4()) if "replicates" in meta else None,
                 ]
             )
@@ -160,7 +176,11 @@ def add(db, campaign, item, author, op=None, parent=None, *,signal=None):
         author=author,
         operation=op,
         confidence=confidence,
-        status="provisional" if signal else "open" if kind in ("hypothesis", "question") else "recorded",
+        status=(
+            "provisional"
+            if signal
+            else "open" if kind in ("hypothesis", "question") else "recorded"
+        ),
         metadata=signal or meta,
     )
     if kind == "investigation":
@@ -178,10 +198,11 @@ def add(db, campaign, item, author, op=None, parent=None, *,signal=None):
     if parent:
         edge(db, campaign, key, parent, "derived_from")
     for field, target in meta.items():
-        if field=="depends_on":
-            for dependency in target:edge(db,campaign,key,dependency,"depends_on")
+        if field == "depends_on":
+            for dependency in target:
+                edge(db, campaign, key, dependency, "depends_on")
             continue
-        if field in ("artifact_ids","targets","expected_output","wake_policy"):
+        if field in ("artifact_ids", "targets", "expected_output", "wake_policy"):
             continue
         if field == "combine":
             for implementation in target:
@@ -195,7 +216,11 @@ def add(db, campaign, item, author, op=None, parent=None, *,signal=None):
             "continues" if field == "lineage" else "reproduces",
         )
     for link in item.get("links", []):
-        if link["relation"]=="depends_on" and (kind!="investigation" or link["target"]>=key or lookup(db,campaign,link["target"])["kind"]!="investigation"):
+        if link["relation"] == "depends_on" and (
+            kind != "investigation"
+            or link["target"] >= key
+            or lookup(db, campaign, link["target"])["kind"] != "investigation"
+        ):
             raise ValueError("dependencies must reference prior investigations")
         edge(
             db,
@@ -515,7 +540,19 @@ def context(db, campaign, focus=None):
         row["metadata"] = {
             k: v
             for k, v in row["metadata"].items()
-            if k in ("lineage", "verdict", "head", "file_count", "output_error","attention","category","affects","reason","source")
+            if k
+            in (
+                "lineage",
+                "verdict",
+                "head",
+                "file_count",
+                "output_error",
+                "attention",
+                "category",
+                "affects",
+                "reason",
+                "source",
+            )
         }
     # The dashboard cursor indexes a different sort order. The agent can
     # retrieve the complete list through investigations.list, newest first.
@@ -709,7 +746,7 @@ def select(db, campaign, operation, target=None):
             SELECT 1 FROM arc_edge e JOIN arc_frontier d ON d.id=e.target
             WHERE e.source=f.id AND e.relation='depends_on' AND d.status<>'completed')
         ORDER BY f.priority DESC,f.id LIMIT 1 FOR UPDATE OF f""",
-        (campaign,target),
+        (campaign, target),
     ).fetchone()
     if row:
         db.execute(
@@ -736,22 +773,37 @@ def wake(db, c):
     ).fetchone()
 
 
-def batch_review(db,campaign,key):
+def batch_review(db, campaign, key):
     # The campaign lock serialises terminal transitions. A dependency that
     # failed or was withdrawn must not hold the rest of a batch open forever.
-    row=db.execute("""SELECT metadata#>>'{wake_policy,batch}' AS batch FROM arc_node
-        WHERE campaign=%s AND id=%s""",(campaign,key)).fetchone()
-    if not row or not row["batch"]:return
-    group=row["batch"]
-    if db.execute("""WITH RECURSIVE blocked(id) AS (
+    row = db.execute(
+        """SELECT metadata#>>'{wake_policy,batch}' AS batch FROM arc_node
+        WHERE campaign=%s AND id=%s""",
+        (campaign, key),
+    ).fetchone()
+    if not row or not row["batch"]:
+        return
+    group = row["batch"]
+    if db.execute(
+        """WITH RECURSIVE blocked(id) AS (
          SELECT id FROM arc_frontier WHERE campaign=%s AND status IN ('exhausted','failed','paused')
          UNION SELECT e.source FROM arc_edge e JOIN blocked b ON e.target=b.id WHERE e.relation='depends_on')
        SELECT 1 FROM arc_frontier f JOIN arc_node n USING(campaign,id)
        WHERE f.campaign=%s AND n.metadata#>>'{wake_policy,batch}'=%s
        AND (f.status='active' OR f.status='queued' AND NOT EXISTS (SELECT FROM blocked WHERE id=f.id))""",
-       (campaign,campaign,group)).fetchone():return
-    event=node(db,campaign,"batch_complete","Batch review",group,author="controller",metadata={"batch":group})
-    edge(db,campaign,event,key,"closed_by")
+        (campaign, campaign, group),
+    ).fetchone():
+        return
+    event = node(
+        db,
+        campaign,
+        "batch_complete",
+        "Batch review",
+        group,
+        author="controller",
+        metadata={"batch": group},
+    )
+    edge(db, campaign, event, key, "closed_by")
 
 
 def complete(db, w, report):
@@ -764,7 +816,8 @@ def complete(db, w, report):
         "UPDATE arc_frontier SET revision=revision+1,status='completed' WHERE operation=%s",
         (op,),
     )
-    if not report.get("cancelled"):batch_review(db,campaign,plan["id"])
+    if not report.get("cancelled"):
+        batch_review(db, campaign, plan["id"])
     evaluation = report.get("evaluation")
     if evaluation:
         verdict = evaluation["verdict"]

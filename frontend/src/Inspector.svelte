@@ -39,6 +39,7 @@
   let required = $derived(c.admission?.required)
   let jobs = $derived(gpu.filter((job) => job.campaign === c.name))
   let history = $derived(Object.entries(c.history_counts ?? {}))
+  let capacity = $derived(c.capacity_status)
   let resources = $derived(Object.entries(c.capacity?.effective ?? {}))
   let upstream = $derived(c.upstream)
   let draft = $derived(c.proposal)
@@ -107,8 +108,7 @@
         </div>
       </dl>
 
-      {#if c.capacity_status}
-        {@const capacity = c.capacity_status}
+      {#if capacity}
         <section class="research-capacity" aria-label="Research capacity">
           <h3>Research capacity</h3>
           <div>

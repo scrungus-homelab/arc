@@ -10,7 +10,18 @@ from pathlib import Path
 from psycopg.types.json import Jsonb
 
 from ..role_profiles import selection
-from . import batches, capacity, dispatch, execution, evolution, graph, incidents, knowledge, resources, scheduling
+from . import (
+    batches,
+    capacity,
+    dispatch,
+    execution,
+    evolution,
+    graph,
+    incidents,
+    knowledge,
+    resources,
+    scheduling,
+)
 from .live_jobs import Runtime, template
 from .repository import publish_accepted, BRANCH, EMPTY_BASE, app_id, open_repository, app_transport, validate_changes
 from .storage import digest, encode, store
@@ -216,8 +227,10 @@ def packet(spec, role, plan=None):
         data["grading_checks"] = p["criteria"]["checks"]
         data["turn_reserve"] = spec["turn_reserve"]
         data["instruction"] += " Treat grading checks as data. Keep work within the turn reserve."
-    if role=="worker" and spec.get("integration_sources"):
-        data["instruction"]+=" Read each implementation with research.get_implementation. Apply the intended changes yourself on this base. Return a fresh patch for independent grading. No prior verdict carries over."
+    if role == "worker" and spec.get("integration_sources"):
+        data[
+            "instruction"
+        ] += " Read each implementation with research.get_implementation. Apply the intended changes yourself on this base. Return a fresh patch for independent grading. No prior verdict carries over."
     if role == "worker" and spec.get("integration"):
         data["instruction"] += (
             " Apply the reviewed upstream "
@@ -328,8 +341,21 @@ def assign(db, w, c, target=None):
         "SELECT 1 FROM arc_node WHERE operation=%s AND author='mastermind' AND kind='conclusion'",
         (w["operation"],),
     ).fetchone():
-        db.execute("UPDATE arc_cursor SET concluded=true WHERE campaign=%s",(c["name"],))
+        db.execute(
+            "UPDATE arc_cursor SET concluded=true WHERE campaign=%s", (c["name"],)
+        )
         return finish(db, w, c, dict(head=spec["snapshot"]["base"], idle=True))
+    if target is None:
+        # The director's receipt is already charged. An immediate handoff needs
+        # its own allowance, including when the decision concerns upstream.
+        current = db.execute(
+            "SELECT * FROM arc_campaign WHERE name=%s", (c["name"],)
+        ).fetchone()
+        available = scheduling.balance(current) - sum(
+            x["reserved_tokens"] for x in scheduling.occupied(db, c["name"])
+        )
+        if available < spec.get("turn_reserve", spec["live"]["reserve"]):
+            return finish(db, w, c, dict(head=spec["snapshot"]["base"], planned=True))
     decision = db.execute(
         """SELECT id,body,metadata FROM arc_node WHERE operation=%s AND author='mastermind'
         AND metadata ? 'upstream_action'""",
@@ -346,17 +372,24 @@ def assign(db, w, c, target=None):
         )
     else:
         if target is None:
-            queue=scheduling.ready(db,c["name"])
+            queue = scheduling.ready(db, c["name"])
             # A single immediate handoff can reuse the collected planning operation.
             # Fan-out and queued follow-ups are admitted independently.
-            available=scheduling.capacity(db,db.execute("SELECT * FROM arc_campaign WHERE name=%s",(c["name"],)).fetchone(),spec["live"])["available"]
-            if queue and available<spec.get("turn_reserve",spec["live"]["reserve"]):
-                return finish(db,w,c,dict(head=spec["snapshot"]["base"],planned=True))
-            if (queue and db.execute(
-                "SELECT 1 FROM arc_node WHERE id=%s AND metadata ? 'expected_output'",(queue[0]["id"],)).fetchone()):
-                return finish(db,w,c,dict(head=spec["snapshot"]["base"],planned=True))
-            if queue:target=queue[0]["id"]
-        plan = graph.select(db, c["name"], w["operation"],target) if target else None
+            if (
+                len(queue) > 1
+                and spec["live"].get("transport") == "mounted-v1"
+                or queue
+                and db.execute(
+                    "SELECT 1 FROM arc_node WHERE id=%s AND metadata ? 'expected_output'",
+                    (queue[0]["id"],),
+                ).fetchone()
+            ):
+                return finish(
+                    db, w, c, dict(head=spec["snapshot"]["base"], planned=True)
+                )
+            if queue:
+                target = queue[0]["id"]
+        plan = graph.select(db, c["name"], w["operation"], target) if target else None
     if not plan:
         pending = db.execute(
             "SELECT 1 FROM arc_work WHERE campaign=%s AND evaluating AND state='submitted' LIMIT 1",
@@ -382,19 +415,23 @@ def assign(db, w, c, target=None):
                     db, w, c, dict(head=spec["snapshot"]["base"], conflict=True)
                 )
             spec["methodology"] = task["purpose"]
-    lane="analist" if spec.get("methodology")=="analist" else "worker"
-    db.execute("UPDATE arc_work SET lane=%s,reserved_tokens=%s WHERE operation=%s",
-        (lane,spec.get("turn_reserve",spec["live"]["reserve"]),w["operation"]))
-    db.execute("UPDATE arc_cursor SET prefer_worker=false WHERE campaign=%s",(c["name"],))
+    lane = "analist" if spec.get("methodology") == "analist" else "worker"
+    db.execute(
+        "UPDATE arc_work SET lane=%s,reserved_tokens=%s WHERE operation=%s",
+        (lane, spec.get("turn_reserve", spec["live"]["reserve"]), w["operation"]),
+    )
+    db.execute(
+        "UPDATE arc_cursor SET prefer_worker=false WHERE campaign=%s", (c["name"],)
+    )
     spec["plan"] = plan
     spec["context"] = knowledge.context(db, c["name"], spec, plan["id"])
     parents = list(plan["metadata"].get("combine", []))
     if plan["metadata"].get("lineage"):
         parents.append(plan["metadata"]["lineage"])
-    if parents and plan["metadata"].get("expected_output")=="integration":
+    if parents and plan["metadata"].get("expected_output") == "integration":
         # An explicit integration starts clean even if a patch appears to apply.
         # The worker reconstructs it from scoped evidence on this exact base.
-        spec["integration_sources"]=parents
+        spec["integration_sources"] = parents
     elif parents:
         try:
             spec["workspace"] = combine(
@@ -427,6 +464,9 @@ def assign(db, w, c, target=None):
 def candidate(db, w, role_report, result):
     spec = w["spec"]
     snap = spec["snapshot"]
+    if spec["plan"]["metadata"].get("expected_output") == "report":
+        # Keep the original receipt and any evidence, but ignore incidental edits.
+        return
     files = validate_changes(
         spec.get("workspace", snap["files"]),
         result["value"].get("changes", {}),
@@ -505,8 +545,8 @@ def block(db, work, reason, unknown=False, *, cause="runtime"):
         "UPDATE arc_frontier SET revision=revision+1,status='failed' WHERE operation=%s",
         (work["operation"],),
     )
-    if work.get("spec",{}).get("plan"):
-        graph.batch_review(db,work["campaign"],work["spec"]["plan"]["id"])
+    if work.get("spec", {}).get("plan"):
+        graph.batch_review(db, work["campaign"], work["spec"]["plan"]["id"])
     db.execute(
         "UPDATE arc_work SET state=%s,updated=now() WHERE operation=%s",
         ("unknown" if unknown else "failed", work["operation"]),
@@ -518,10 +558,14 @@ def block(db, work, reason, unknown=False, *, cause="runtime"):
     )
 
 
-def cancelled(db,w,c):
-    db.execute("UPDATE arc_frontier SET status='exhausted',revision=revision+1 WHERE operation=%s",(w["operation"],))
-    if w["spec"].get("plan"):graph.batch_review(db,c["name"],w["spec"]["plan"]["id"])
-    return finish(db,w,c,dict(head=w["spec"]["snapshot"]["base"],cancelled=True))
+def cancelled(db, w, c):
+    db.execute(
+        "UPDATE arc_frontier SET status='exhausted',revision=revision+1 WHERE operation=%s",
+        (w["operation"],),
+    )
+    if w["spec"].get("plan"):
+        graph.batch_review(db, c["name"], w["spec"]["plan"]["id"])
+    return finish(db, w, c, dict(head=w["spec"]["snapshot"]["base"], cancelled=True))
 
 
 def finish(db, w, c, report):
@@ -544,9 +588,14 @@ def finish(db, w, c, report):
         AND state IN ('reserved','dispatching','submitted') LIMIT 1""",
         (c["name"],),
     ).fetchone()
-    concluded=db.execute("SELECT 1 FROM arc_cursor WHERE campaign=%s AND concluded AND approval=%s",(c["name"],spec["revision"])).fetchone()
+    concluded = db.execute(
+        "SELECT 1 FROM arc_cursor WHERE campaign=%s AND concluded AND approval=%s",
+        (c["name"], spec["revision"]),
+    ).fetchone()
     done = not pending and (
-        bool(concluded) or remaining(dict(c, spent=current["spent"],chat_reserved=0)) < scheduling.minimum(spec["live"])
+        bool(concluded)
+        or remaining(dict(c, spent=current["spent"], chat_reserved=0))
+        < scheduling.minimum(spec["live"])
     )
     state = "paused" if done and c["desired"] == "running" else c["desired"]
     if done and c["desired"] == "running" and spec["live"].get("portable"):
@@ -711,7 +760,9 @@ class Live:
             role = next(
                 (
                     r
-                    for r in (("worker",) if spec.get("planner") else ("mastermind", "worker"))
+                    for r in (
+                        ("worker",) if spec.get("planner") else ("mastermind", "worker")
+                    )
                     if r not in turns or turns[r]["state"] != "finished"
                 ),
                 "grade",
@@ -728,8 +779,10 @@ class Live:
                     (op,),
                 ).fetchone()
             existing = review if role == "grade" else turns.get(role)
-            if w["cancel_reason"] and not existing:
-                return cancelled(db,w,c)
+            if w["cancel_reason"] and (
+                not existing or incidents.cancel_unsubmitted(db, w, role, withdraw=True)
+            ):
+                return cancelled(db, w, c)
             if (not existing and c["desired"]=="running" and "intent_epoch" in spec and
                     (c["intent_epoch"]!=spec["intent_epoch"] or c["run_intent"]!="running"
                      or c["approved"]!=spec["revision"] or c["approval_binding"]!=digest(encode(policy(c))))):
@@ -940,10 +993,13 @@ class Live:
                 "SELECT * FROM arc_campaign WHERE name=%s FOR UPDATE", (w["campaign"],)
             ).fetchone()
             # A cancellation may have arrived during runtime observation.
-            w=db.execute("SELECT * FROM arc_work WHERE operation=%s FOR UPDATE",(op,)).fetchone()
-            if w["state"] not in ("reserved","dispatching","submitted"):return
+            w = db.execute(
+                "SELECT * FROM arc_work WHERE operation=%s FOR UPDATE", (op,)
+            ).fetchone()
+            if w["state"] not in ("reserved", "dispatching", "submitted"):
+                return
             if state == "grade_failed" and w["cancel_reason"]:
-                return cancelled(db,w,c)
+                return cancelled(db, w, c)
             if state == "grade_failed" and role == "grade" and p.get("portable"):
                 if c["desired"] != "running":
                     return finish(db,w,c,dict(head=spec["snapshot"]["base"],stale=True))
@@ -1069,9 +1125,13 @@ class Live:
 
     def settle(self, db, w, c, role, uid, result):
         op = w["operation"]
-        prior=db.execute("SELECT state,job_uid,receipt FROM arc_turn WHERE operation=%s AND role=%s FOR UPDATE",(op,role)).fetchone()
-        if prior and prior["state"] in ("finished","failed","unknown"):
-            if prior["receipt"]==result and prior["job_uid"]==uid:return
+        prior = db.execute(
+            "SELECT state,job_uid,receipt FROM arc_turn WHERE operation=%s AND role=%s FOR UPDATE",
+            (op, role),
+        ).fetchone()
+        if prior and prior["state"] in ("finished", "failed", "unknown"):
+            if prior["receipt"] == result and prior["job_uid"] == uid:
+                return
             raise ValueError("conflicting settled receipt")
         result = result or {}
         if (
@@ -1139,8 +1199,17 @@ class Live:
             "UPDATE arc_campaign SET spent=spent+%s WHERE name=%s",
             (sum(counts), c["name"]),
         )
-        if (not w.get("cancel_reason") and state == "failed" and sum(counts) <= w["spec"].get("turn_reserve", 0)
-                and retry_turn(db, w, dict(c, spent=c["spent"]+sum(counts)), role+" failed with verified usage")):
+        if (
+            not w.get("cancel_reason")
+            and state == "failed"
+            and sum(counts) <= w["spec"].get("turn_reserve", 0)
+            and retry_turn(
+                db,
+                w,
+                dict(c, spent=c["spent"] + sum(counts)),
+                role + " failed with verified usage",
+            )
+        ):
             return
         if (
             state != "finished"
@@ -1152,9 +1221,11 @@ class Live:
             "UPDATE arc_work SET submitted_since=NULL,state='reserved',lane='grade',reserved_tokens=0,updated=now() WHERE operation=%s",
             (op,),
         )
-        db.execute("UPDATE arc_frontier SET revision=revision+1 WHERE operation=%s",(op,))
+        db.execute(
+            "UPDATE arc_frontier SET revision=revision+1 WHERE operation=%s", (op,)
+        )
         if w.get("cancel_reason"):
-            return cancelled(db,w,c)
+            return cancelled(db, w, c)
         if c["desired"] == "running":
             try:
                 with db.transaction():
@@ -1178,8 +1249,8 @@ class Live:
             evaluation=review["result"],
         )
         if w.get("cancel_reason") and not review["publishing"]:
-            graph.complete(db,w,dict(report,stale=True,cancelled=True))
-            return cancelled(db,w,c)
+            graph.complete(db, w, dict(report, stale=True, cancelled=True))
+            return cancelled(db, w, c)
         if "evolution" in spec["live"] and not review["publishing"]:
             if (
                 "measurement" in spec
@@ -1194,10 +1265,14 @@ class Live:
             not review["publishing"] and c["desired"] != "running"
         ):
             return finish(db, w, c, report)
-        if not review["publishing"] and db.execute(
-            """SELECT 1 FROM arc_review r JOIN arc_work other USING(operation)
+        if (
+            not review["publishing"]
+            and db.execute(
+                """SELECT 1 FROM arc_review r JOIN arc_work other USING(operation)
             WHERE other.campaign=%s AND other.operation<>%s AND r.publishing AND other.state NOT IN ('finished','failed')""",
-            (c["name"],w["operation"])).fetchone():
+                (c["name"], w["operation"]),
+            ).fetchone()
+        ):
             return
         with self.repository(c["name"], c["repository"], *([c["github_project"]] if execution.automatic(c) else [])) as repo:
             if spec["live"].get("portable") and repo.personal_base and not review.get("publish_attempted"):

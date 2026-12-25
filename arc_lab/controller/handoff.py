@@ -66,14 +66,24 @@ def allocate(db, identity, files, *, part=0):
                 ).fetchone()
             )
         elif m["parent"]:
-            origin=m["operation"]
-            if m["role"]=="worker" and work["spec"].get("planner"):
-                origin=work["spec"]["planner"]
-                require(db.execute("""SELECT 1 FROM arc_work p JOIN arc_turn t USING(operation)
+            origin = m["operation"]
+            if m["role"] == "worker" and work["spec"].get("planner"):
+                origin = work["spec"]["planner"]
+                require(
+                    db.execute(
+                        """SELECT 1 FROM arc_work p JOIN arc_turn t USING(operation)
                     JOIN arc_frontier f ON f.campaign=p.campaign
                     WHERE p.operation=%s AND p.campaign=%s AND t.role='mastermind' AND t.state='finished'
                     AND p.spec->>'revision'=%s AND f.operation=%s AND f.status='active' AND f.id=%s""",
-                    (origin,m["campaign"],str(work["spec"]["revision"]),m["operation"],work["spec"]["plan"]["id"])).fetchone())
+                        (
+                            origin,
+                            m["campaign"],
+                            str(work["spec"]["revision"]),
+                            m["operation"],
+                            work["spec"]["plan"]["id"],
+                        ),
+                    ).fetchone()
+                )
             parent = db.execute(
                 "SELECT role,state,manifest FROM arc_workspace WHERE operation=%s AND attempt=%s FOR UPDATE",
                 (origin, m["parent"]),
@@ -86,13 +96,25 @@ def allocate(db, identity, files, *, part=0):
                 )
                 expected = "mastermind"
             require(
-                parent and parent["role"] == expected and (parent["state"] == "collected" or (origin!=m["operation"] and parent["state"] in ("cleaning","removed")))
+                parent
+                and parent["role"] == expected
+                and (
+                    parent["state"] == "collected"
+                    or (
+                        origin != m["operation"]
+                        and parent["state"] in ("cleaning", "removed")
+                    )
+                )
             )
-            prior = open_manifest(read(db, parent["manifest"]), parent["manifest"],at=0 if origin!=m["operation"] else None)
+            prior = open_manifest(
+                read(db, parent["manifest"]),
+                parent["manifest"],
+                at=0 if origin != m["operation"] else None,
+            )
             require(
-                prior["operation"]==origin and all(
-                    prior[k] == m[k]
-                    for k in ("base", "main", "package", "campaign")
+                prior["operation"] == origin
+                and all(
+                    prior[k] == m[k] for k in ("base", "main", "package", "campaign")
                 )
             )
         key = storage.store(db, raw)

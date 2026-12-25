@@ -328,3 +328,57 @@ Repeat the chosen command with `--apply "$DIGEST"` using its preview digest. A c
 - Check `capped` for inputs exceeding the scan limits, `skipped` for empty or unsupported content inside those limits and `truncated` for shortened titles or excerpts. These counts exclude unrelated record types. Review the included items before consuming the one-time import.
 
 Each item enters the review queue as an unverified assertion with a source reference. The mastermind can commission the analist to withdraw a lead or propose a scoped revision with evidence. The usual validation checks apply. Importing never starts a turn, grants approval, changes spending or moves a Git reference.
+
+## Asynchronous investigations
+
+A campaign's optional integer `concurrency` is an upper bound of one or two
+inference turns. Omit it on creation or send `"auto"` to follow shared
+capacity. Omitting it on Configure retains the existing choice. The campaign
+response includes `capacity_status` and `agents`. These are snapshots and
+grant no permission to start work.
+
+The mastermind can submit this `investigations.create` request and continue
+planning immediately. Use a unique request ID for each distinct write.
+
+```json
+{
+  "request_id": "inspect-order-1",
+  "title": "Check whether inputs are already ordered",
+  "body": "Measure ordered runs on the held-out inputs and report exceptions.",
+  "targets": ["lookup.txt"],
+  "expected_output": "report",
+  "wake_policy": {
+    "batch": "ordering",
+    "early_escalations": ["invalidated_assumption"]
+  }
+}
+```
+
+| Tool | Behaviour |
+| --- | --- |
+| `agents.list` | Show local assignments, roles, states, starting revisions, targets, elapsed time and slot counts. |
+| `campaign.capacity` | Mastermind and analist only. Inspect limits, usage, holds, available tokens and pending grades. |
+| `investigations.check_overlap` | Supply title and optional targets, hypothesis IDs or artifact IDs. Inspect match reasons before delegating. Shared files alone do not prohibit work. |
+| `investigations.list` | Pass the returned snapshot with the next page's `before` cursor. Refresh after a queue change. Inspect owner, dependencies, grades and evidence IDs. |
+| `investigations.create` | Return an ID and overlap hints. Equivalent work reuses its ID. Workers can propose follow-ups. Only the mastermind schedules agent proposals. |
+| `investigations.reprioritise`, `investigations.exhaust` | Mastermind only. Use the queued item's ID and expected revision. Refresh after a conflict. |
+| `investigations.cancel` | Mastermind only. Supply ID, expected revision and reason. Active work drains and still incurs usage. |
+| `research.record_finding` | Optionally request provisional attention with a structured escalation. A finding cannot validate a claim or confer a grade. |
+
+Expected outputs are `report`, `implementation`, `experiment`, `replication`
+and `integration`. For replication supply `replicates` and `reason`. For
+integration supply `combine` with retained implementation IDs and inspect
+each through `research.get_implementation`. Use `depends_on` for prerequisite
+investigation IDs. Incomplete prerequisites block dispatch without a hold.
+
+The default policy reviews completed work and grades. Set `on_completion`
+to false inside `wake_policy` to suppress individual notifications, or give
+related tasks the same `batch` for a single review after outstanding grades.
+If nothing else can run, unreviewed results can still trigger one review.
+
+Workers may supply an `escalation` object with a `category` of
+`execution_blocked` or `invalidated_assumption`, an `affects` array of local
+investigation IDs and a `reason`. The controller checks the assignment's
+allowlist and affected work. Only one early request per investigation is
+eligible, even across fresh request IDs. Inspect the returned `attention`
+field for the disposition. A request never interrupts another agent.

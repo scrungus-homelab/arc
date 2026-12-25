@@ -28,9 +28,12 @@ def reserve(db, work, request, image):
         previous = (
             "mastermind" if role == "worker" or "nomination" in spec else "worker"
         )
-        origin=spec.get("planner",op) if role=="worker" else op
-        row, _, _, result = handoff.recover(db, origin, previous, archive=origin!=op)
-        ws.require(row["state"] == "collected" or (origin!=op and row["state"] in ("cleaning","removed")))
+        origin = spec.get("planner", op) if role == "worker" else op
+        row, _, _, result = handoff.recover(db, origin, previous, archive=origin != op)
+        ws.require(
+            row["state"] == "collected"
+            or (origin != op and row["state"] in ("cleaning", "removed"))
+        )
         parent = str(row["attempt"])
         if role == "worker":
             attachments = mounted.decode_artifacts(json.loads(result))
@@ -125,7 +128,7 @@ def poll(leader, runtime, request, body, resources=None, *, recovered=None):
         with db.transaction():
             leader.fence()
             owner = db.execute(
-                """SELECT c.run_intent,c.intent_epoch,c.desired,c.revision,c.blockers,c.unknowns,c.waived_unknowns,c.approved,c.package,c.approval_binding,w.spec FROM arc_work w JOIN arc_campaign c
+                """SELECT c.run_intent,c.intent_epoch,c.desired,c.revision,c.blockers,c.unknowns,c.waived_unknowns,c.approved,c.package,c.approval_binding,w.spec,w.cancel_reason FROM arc_work w JOIN arc_campaign c
                              ON w.campaign=c.name WHERE w.operation=%s FOR UPDATE""",
                 (op,),
             ).fetchone()
@@ -135,6 +138,8 @@ def poll(leader, runtime, request, body, resources=None, *, recovered=None):
                 (row["workspace"],),
             ).fetchone()
             if not intent:
+                if owner["cancel_reason"]:
+                    return
                 if "intent_epoch" in owner["spec"] and owner["desired"]!="running":
                     # Pause won the race with preparation. The next pass drains it.
                     return

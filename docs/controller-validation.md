@@ -414,3 +414,43 @@ returned measurement-only evidence for its smoke comparison. The four
 Job UIDs, package pins, images and receipt hashes are in the private
 activation record. Neither campaign started. These controls do not establish
 a performance gain or authorize a change to a product branch.
+
+## Concurrent campaign release checks
+
+Drain active subscription work before upgrading the director and MCP contract.
+Back up PostgreSQL and the accepted Git store together. Apply the previous
+schema and run the new migration twice on a disposable database. The current
+knowledge-enabled director uses contract version 6. Keep the controller,
+subscription and transfer images on the same revision.
+
+Run `test_scheduling`, `test_exploration` and the mounted suite against
+disposable PostgreSQL. In `test_parallel_research`, hold A, finish B, then
+verify a second decision starts C before A returns. Two passing candidates
+must produce one acceptance and one stale evaluation. In
+`test_parallel_cancellation`, replace the leader after an escalation, drain
+the original Job and replay its receipt. Verify one charge and no publication.
+Run the frontend browser checks for creation, editing, holds and agent state.
+
+Before enabling a second live slot, rehearse simultaneous renewal, failure
+recovery and a return to one slot on the intended paired runtime under an
+approved test allowance. Verify mounted isolation and evaluator network
+denial in the target namespace. Synthetic Jobs do not validate provider
+capacity or authorise campaign starts.
+
+### Matched synthetic scheduling check
+
+The mounted one-slot and two-slot batch tests use identical tasks, a
+90-token synthetic allowance and a deterministic passing evaluator. The
+first report stays in flight until controller cycle 35. The second task
+submits a patch. A repeated create with a fresh request ID must reuse its
+investigation. Incidental edits in the report must never go to the grader.
+
+| Campaign cap | Report start | Patch start | First acceptance | Final review | Tokens charged |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 8 | 40 | 47 | 52 | 12 |
+| 2 | 8 | 9 | 16 | 42 | 12 |
+
+These are zero-based reconciliation cycles on a disposable PostgreSQL and
+local Git fixture. Both runs settled one finding, one patch and one grade
+without duplicate workers. The comparison measures queue delay under a
+scripted hold. It cannot establish live throughput or research quality.

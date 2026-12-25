@@ -823,6 +823,12 @@ class Research(unittest.TestCase):
 
         op = self.leader.reserve()
         self.db.execute(
+            "UPDATE arc_work SET spec=jsonb_set(spec,'{director_version}','5') WHERE operation=%s",
+            (op,),
+        )
+        with self.assertRaisesRegex(ValueError, "drain legacy"):
+            storage.migrate(self.db)
+        self.db.execute(
             "UPDATE arc_work SET spec=spec-'director_version' WHERE operation=%s", (op,)
         )
         with self.assertRaisesRegex(ValueError, "drain legacy"):

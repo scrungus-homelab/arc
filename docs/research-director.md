@@ -1,19 +1,56 @@
 # Research director
 
-## Audit before implementation
+## Concurrent investigations
 
-The live k3s controller and provider match the GitOps production digest for
-d2169d2. The controller uses a single PostgreSQL advisory-lock leader, immutable
-operation specifications, native subscription Jobs with a shared credential
-volume, and separate evaluator Jobs. The active work index serializes a whole
-campaign. A turn previously selected one filename and supplied one substring
-replacement. Only the last finished result informed the next planner. A 4 KiB
-Kubernetes termination message also constrained the result. The old CLI
-SQLite campaigns are a different executor, not the cluster scheduler.
+The mastermind sets direction. It can delegate several investigations in one
+turn, return, then review new evidence while a worker is still running. Each
+campaign has one logical mastermind, at most one active analist and independent
+worker claims. The controller makes no inference calls to select work. It
+orders eligible campaigns by their last admission and ready investigations by
+priority, then age. Operator guidance takes precedence. A waiting worker gets
+a chance between successive evidence reviews.
 
-Keep the leader, admission controls, account slot, receipts, repository lease
-and approval gates. Replace the live edit grammar, last-result prompt and
-implicit assumption that a useful investigation must produce a patch.
+Choose **Auto**, **1** or **2** in New Campaign or Configure. Auto follows the
+shared profile. Two simultaneous turns require mounted workspaces, matching
+subscription images and a profile configured for two slots. A lower deployment
+limit restricts new starts while existing Jobs drain. One slot uses the same
+queue, evidence and wake rules. A grade releases the inference reservation.
+Evaluator capacity and approved overlap policy still apply.
+
+Each claim names an immutable investigation and starting revision. A queued
+worker can use a collected planning handoff from the same campaign, approval
+and source revisions, including after the original volumes have been removed.
+ARC checks the archived manifest and issues a fresh workspace. An immediate
+single handoff can retain the planning operation and has a separate worker
+receipt. Each additional assignment owns a separate operation. Grades stay
+attached to the operation that produced their candidate.
+
+The controller reserves one turn under the campaign lock. Available tokens
+equal the lower of budget and ceiling less settled usage, research holds and
+chat holds. The start check still allows for an initial planning and worker
+pair. An already running campaign can spend its last single-turn allowance
+on a review or a ready worker. A reservation is an admission estimate. ARC
+records actual usage, blocks overruns and holds uncertain charges for review.
+
+### Review and cancellation
+
+Ordinary tool calls and progress reports do not buy a planning turn. The
+controller checks the stored policy and current dependencies at admission.
+It advances the graph cursor in the reservation transaction. Events that
+arrive during a review remain eligible for the next review. An idle campaign
+can review previously suppressed results once. An unchanged queue stays asleep.
+An explicit conclusion stops new claims and drains outstanding work.
+
+Withdraw a redundant queued item or request cancellation of its active owner.
+Before dispatch intent, ARC can prove that no Job started. After intent, it
+reconciles the original Job, retains the receipt and prevents publication.
+A committed publication intent is already past the cancellation boundary.
+
+When two candidates pass from the same base, only one can advance the leased
+research tip. The other result remains attached to its original base. For an
+explicit integration, the worker reads retained changes onto a clean current
+snapshot and submits a fresh patch. The original verdict never transfers.
+See the [campaign tool contract](projects.md#asynchronous-investigations).
 
 ## State and trust
 

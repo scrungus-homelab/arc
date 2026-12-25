@@ -26,8 +26,8 @@ def campaigns(db):
         row["synthetic"] = row["name"] in demos
         if row["mode"] == "subscription":
             policy, checks = live.admission(row)
-            row["capacity_status"]=scheduling.capacity(db,row,policy or {})
-            row["agents"]=scheduling.agents(db,row["name"])
+            row["capacity_status"] = scheduling.capacity(db, row, policy or {})
+            row["agents"] = scheduling.agents(db, row["name"])
             if execution.automatic(row):
                 try:
                     row["execution_policy"] = execution.generate(row)
@@ -77,11 +77,11 @@ def config(data):
     if not isinstance(model, str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,80}", model):
         raise ValueError("invalid model")
     result = dict(objective=objective, model=model)
-    limit = data.get("concurrency","auto")
+    limit = data.get("concurrency", "auto")
     if limit != "auto":
         if type(limit) is not int or not 1 <= limit <= 2:
             raise ValueError("Choose automatic, one or two concurrent research turns")
-        result["concurrency"]=limit
+        result["concurrency"] = limit
     return result
 
 
@@ -202,7 +202,9 @@ def change(db, data, source, fixtures=False, *, project=None):
                 else:
                     previous = row["config"].get("resources", {})
                     prior = row["config"]
-                    row["config"] = config(dict({"concurrency":prior.get("concurrency","auto")}, **data))
+                    row["config"] = config(
+                        dict({"concurrency": prior.get("concurrency", "auto")}, **data)
+                    )
                     if "checks" in data and not execution.portable(row):
                         raise ValueError("Portable checks unavailable.")
                     if execution.portable(row):
@@ -392,16 +394,16 @@ class Coordinator:
         with self.db.transaction():
             self.fence()
             if (
-                self.db.execute("""SELECT count(*) AS n FROM arc_work WHERE NOT evaluating AND state IN
-                                ('reserved','dispatching','submitted')""").fetchone()[
-                    "n"
-                ]
+                self.db.execute(
+                    """SELECT count(*) AS n FROM arc_work WHERE NOT evaluating AND state IN
+                                ('reserved','dispatching','submitted')"""
+                ).fetchone()["n"]
                 >= self.capacity
             ):
                 return
             if getattr(self.backend, "live", None):
                 self.promote()
-            candidates=self.db.execute(
+            candidates = self.db.execute(
                 """SELECT * FROM arc_campaign c WHERE desired='running'
                 AND c.activity NOT IN ('login_required','waiting_login') AND (c.retry_at IS NULL OR c.retry_at<=now())
                 AND ((mode='fixture' AND %s) OR (mode='subscription' AND %s)) AND blockers='[]' AND unknowns=waived_unknowns AND approved IS NOT NULL
@@ -409,39 +411,65 @@ class Coordinator:
                 AND NOT EXISTS (SELECT FROM arc_review r JOIN arc_work w USING(operation)
                        WHERE w.campaign=c.name AND r.publishing AND w.state<>'finished')
                 ORDER BY last_turn NULLS FIRST,name FOR UPDATE SKIP LOCKED""",
-                (getattr(self.backend,"fixtures",True),bool(getattr(self.backend,"live",None)))
+                (
+                    getattr(self.backend, "fixtures", True),
+                    bool(getattr(self.backend, "live", None)),
+                ),
             ).fetchall()
             for row in candidates:
-                lane,amount,target="legacy",0,None
-                if row["mode"]=="fixture":
-                    if not active(self.db,row["name"]):break
+                lane, amount, target = "legacy", 0, None
+                if row["mode"] == "fixture":
+                    if not active(self.db, row["name"]):
+                        break
                     continue
-                policy,checks=live.admission(row)
-                if not policy or digest(encode(policy))!=row["approval_binding"]:
-                    if not active(self.db,row["name"]):
-                        self.db.execute("""UPDATE arc_campaign SET desired='paused',approved=NULL,
-                           activity='blocked',revision=revision+1 WHERE name=%s""",(row["name"],))
+                policy, _ = live.admission(row)
+                if not policy or digest(encode(policy)) != row["approval_binding"]:
+                    if not active(self.db, row["name"]):
+                        self.db.execute(
+                            """UPDATE arc_campaign SET desired='paused',approved=NULL,
+                           activity='blocked',revision=revision+1 WHERE name=%s""",
+                            (row["name"],),
+                        )
                     continue
-                if incidents.enabled() and policy.get("portable") and (
-                    row["identity_hold"] or row["run_intent"]!="running" or
-                    getattr(self,"paired_subject",None) and row["run_subject"]!=self.paired_subject):
+                if (
+                    incidents.enabled()
+                    and policy.get("portable")
+                    and (
+                        row["identity_hold"]
+                        or row["run_intent"] != "running"
+                        or getattr(self, "paired_subject", None)
+                        and row["run_subject"] != self.paired_subject
+                    )
+                ):
                     continue
-                choice=scheduling.choose(self.db,row,policy)
-                if not choice:continue
-                lane,target,origin,budget=choice
-                amount=scheduling.reserve_amount(policy,budget,lane=="mastermind")
+                choice = scheduling.choose(self.db, row, policy)
+                if not choice:
+                    continue
+                lane, target, origin, budget = choice
+                amount = scheduling.reserve_amount(policy, budget, lane == "mastermind")
                 if not amount:
-                    if row["chat_reserved"] and budget+row["chat_reserved"]>=scheduling.minimum(policy):
+                    if row["chat_reserved"] and budget + row[
+                        "chat_reserved"
+                    ] >= scheduling.minimum(policy):
                         continue
-                    if not active(self.db,row["name"]):
-                        self.db.execute("""UPDATE arc_campaign SET desired='paused',approved=NULL,
-                            activity='completed',run_intent='paused',revision=revision+1 WHERE name=%s""",(row["name"],))
+                    if not active(self.db, row["name"]):
+                        self.db.execute(
+                            """UPDATE arc_campaign SET desired='paused',approved=NULL,
+                            activity='completed',run_intent='paused',revision=revision+1 WHERE name=%s""",
+                            (row["name"],),
+                        )
                     continue
-                if lane=="mastermind":
-                    graph.wake(self.db,row)
-                    self.db.execute("UPDATE arc_cursor SET concluded=false,prefer_worker=true WHERE campaign=%s",(row["name"],))
+                if lane == "mastermind":
+                    graph.wake(self.db, row)
+                    self.db.execute(
+                        "UPDATE arc_cursor SET concluded=false,prefer_worker=true WHERE campaign=%s",
+                        (row["name"],),
+                    )
                 else:
-                    self.db.execute("UPDATE arc_cursor SET prefer_worker=false WHERE campaign=%s",(row["name"],))
+                    self.db.execute(
+                        "UPDATE arc_cursor SET prefer_worker=false WHERE campaign=%s",
+                        (row["name"],),
+                    )
                 break
             else:
                 return
@@ -460,9 +488,11 @@ class Coordinator:
                 spec.pop("executor")
                 spec["live"] = policy
                 if target:
-                    spec.update(planner=str(origin["operation"]),snapshot=origin["snapshot"])
+                    spec.update(
+                        planner=str(origin["operation"]), snapshot=origin["snapshot"]
+                    )
                 if policy.get("portable"):
-                    spec["turn_reserve"]=amount
+                    spec["turn_reserve"] = amount
                 spec["package"] = spec["live"]["package"]
                 if incidents.enabled() and spec["live"].get("portable"):
                     spec["intent_epoch"] = row["intent_epoch"]
@@ -481,11 +511,11 @@ class Coordinator:
             self.db.execute(
                 """INSERT INTO arc_work(operation,campaign,generation,spec,state,lane,reserved_tokens)
                              VALUES (%s,%s,%s,%s,'reserved',%s,%s)""",
-                (operation, row["name"], self.generation, Jsonb(spec),lane,amount),
+                (operation, row["name"], self.generation, Jsonb(spec), lane, amount),
             )
             if target:
-                work=dict(operation=operation,campaign=row["name"],spec=spec)
-                live.assign(self.db,work,row,target)
+                work = dict(operation=operation, campaign=row["name"], spec=spec)
+                live.assign(self.db, work, row, target)
             self.db.execute(
                 "UPDATE arc_campaign SET last_turn=now(),activity='reserved' WHERE name=%s",
                 (row["name"],),

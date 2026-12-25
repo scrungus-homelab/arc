@@ -76,15 +76,15 @@ def invoke(db, t, name, args):
         return artifacts.page(db, c, args)
     if name == "artifacts.read":
         return artifacts.read(db, c, args)
-    if name=="investigations.list":
-        return coordination.frontier(db,c,args)
-    if name=="investigations.check_overlap":
-        return coordination.overlap(db,c,args)
-    if name in ("agents.list","campaign.capacity"):
-        row=db.execute("SELECT * FROM arc_campaign WHERE name=%s",(c,)).fetchone()
-        result=scheduling.capacity(db,row,t["spec"]["live"])
-        if name=="agents.list":
-            return dict(agents=scheduling.agents(db,c),inference=result["inference"])
+    if name == "investigations.list":
+        return coordination.frontier(db, c, args)
+    if name == "investigations.check_overlap":
+        return coordination.overlap(db, c, args)
+    if name in ("agents.list", "campaign.capacity"):
+        row = db.execute("SELECT * FROM arc_campaign WHERE name=%s", (c,)).fetchone()
+        result = scheduling.capacity(db, row, t["spec"]["live"])
+        if name == "agents.list":
+            return dict(agents=scheduling.agents(db, c), inference=result["inference"])
         return result
     if name == "evaluators.inspect":
         from .. import evolution
@@ -110,7 +110,8 @@ def invoke(db, t, name, args):
         if old["fingerprint"] != fingerprint:
             return {"error": "request_id conflict"}
         return old["outcome"]
-    if t.get("cancel_reason"):return {"error":"investigation cancelled"}
+    if t.get("cancel_reason"):
+        return {"error": "investigation cancelled"}
     outcome, pending = mutate(db, t, name, a)
     db.execute(
         "INSERT INTO arc_mcp_write VALUES (%s,%s,%s,%s,%s)",
@@ -131,7 +132,8 @@ def mutate(db, t, name, a):
         from .. import evolution
 
         return evolution.stage(db, t, name, a)
-    if name=="investigations.cancel":return coordination.cancel(db,t,a)
+    if name == "investigations.cancel":
+        return coordination.cancel(db, t, a)
     if name in ("investigations.reprioritise", "investigations.exhaust"):
         row = db.execute(
             """UPDATE arc_frontier SET revision=revision+1,status=%s,
@@ -148,7 +150,8 @@ def mutate(db, t, name, a):
         ).fetchone()
         if not row:
             return {"error": "queue conflict, refresh investigations.list"}, None
-        if name.endswith("exhaust"): graph.batch_review(db,c,a["id"])
+        if name.endswith("exhaust"):
+            graph.batch_review(db, c, a["id"])
         decision = graph.node(
             db,
             c,
@@ -204,14 +207,20 @@ def mutate(db, t, name, a):
         in ("analist", *registry.KNOWLEDGE_ANALISTS)
         else role
     )
-    if kind=="finding" and "escalation" in a:
-        return coordination.escalate(db,t,a,author)
-    if kind=="investigation":
-        hypotheses=[link["target"] for link in a.get("links",[]) if graph.lookup(db,c,link["target"])["kind"]=="hypothesis"]
-        hints=coordination.overlap(db,c,dict(a,hypothesis_ids=hypotheses))["matches"]
+    if kind == "finding" and "escalation" in a:
+        return coordination.escalate(db, t, a, author)
+    if kind == "investigation":
+        hypotheses = [
+            link["target"]
+            for link in a.get("links", [])
+            if graph.lookup(db, c, link["target"])["kind"] == "hypothesis"
+        ]
+        hints = coordination.overlap(db, c, dict(a, hypothesis_ids=hypotheses))[
+            "matches"
+        ]
     node = graph.add(db, c, dict(a, kind=kind), author, op)
-    if kind=="investigation":
-        return dict(id=node,status="committed",overlaps=hints),None
+    if kind == "investigation":
+        return dict(id=node, status="committed", overlaps=hints), None
     return (
         dict(id=node, status="proposed" if kind == "follow_up" else "committed"),
         None,

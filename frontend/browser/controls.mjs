@@ -122,6 +122,24 @@ test('reviewed limit, start checks and package comparison', async (t) => {
   const p = await browser.newPage()
   p.setDefaultTimeout(6000)
   const c = fixture.state.api.campaigns[3]
+  c.capacity_status = {
+    inference: { configured: 2, effective: 2, occupied: 1 },
+    evaluations: { running: 1, queued: 0 },
+    available: 5000,
+    reserved: 5000,
+    waiting: 'Waiting for dependencies',
+  }
+  c.agents = [
+    {
+      agent: 'test',
+      role: 'worker',
+      state: 'submitted',
+      investigation: 42,
+      task: 'Review inputs',
+      elapsed_seconds: 12,
+      cancelling: true,
+    },
+  ]
   c.ceiling = 630000
   c.eligible = false
   c.admission = { issues: ['Set model in Configure.'], remaining: 10000, required: 160000 }
@@ -148,6 +166,10 @@ test('reviewed limit, start checks and package comparison', async (t) => {
   assert.match(text, /620,000 \/ 630,000/)
   assert.match(text, /10,000 tokens/)
   assert.match(text, /160,000 required/)
+  assert.match(text, /5,000 reserved/)
+  assert.match(text, /Waiting for dependencies/)
+  assert.match(text, /Draining/)
+  assert.match(text, /#42 Review inputs/)
   assert.match(text, /150,000 tokens/)
   assert.doesNotMatch(text, /1,000,000/)
   const compare = details.getByRole('button', { name: 'Compare .arc with main' })
