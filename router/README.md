@@ -108,3 +108,22 @@ Exercise with `python3 -B -m unittest discover -s tests -p test_pairing.py`
 in the controller test environment with OpenSSL. These tests use synthetic
 provider messages. Local session detection proves neither provider access nor
 renewal. Verify both separately before considering campaign dispatch.
+
+## Admin workspace access
+
+Open `/_arc/workspaces` on the trusted entry host. Only the verified owner
+with the admin claim and isolated origins enabled can list active deployments.
+Optional `ARC_WORKSPACE_LABELS` JSON maps stack IDs to display names. It has no
+effect on permissions. Use the stack ID to distinguish duplicate names.
+
+Each explicit selection opens the live workspace in a new tab with normal
+workspace controls. Operations affect real user data and can consume the
+user's campaign budget. The router records entry and POST paths in its log
+under the owner role. Controller activity still belongs to the target stack.
+
+A same-origin POST with CSRF protection issues a single-use 30-second transfer.
+The isolated host gets a fresh session cookie and CSRF token. The child
+references its parent server-side and depends on its lifetime and renewal.
+Logging out of the child ends that session. Logging out of the owner ends
+access for all its children. A route withdrawal invalidates its epoch.
+Delegations are memory-only. Reopen the picker after a router replacement.

@@ -33,6 +33,8 @@ type Config struct {
 	Routes                                             []Route
 }
 type session struct {
+	Parent                                           string
+	Picker                                           bool
 	Refresh                                          string
 	VerifyBy                                         time.Time
 	LoginNonce                                       string
@@ -45,6 +47,7 @@ type session struct {
 var upstreamTransport = &http.Transport{ResponseHeaderTimeout: 15 * time.Second, DisableCompression: true, IdleConnTimeout: time.Minute}
 
 type router struct {
+	labels          map[string]string
 	sessions        *sessionFile
 	renew           [64]sync.Mutex
 	dynamic         map[string]Route
@@ -117,7 +120,7 @@ func (a *router) get(k string, consume bool) (s session) {
 		}
 		a.store.Delete(k)
 		for key, cancel := range a.active {
-			if strings.HasPrefix(key, k+".") {
+			if strings.HasPrefix(key, k+".") || strings.Contains(key, "."+k+".") {
 				cancel()
 				delete(a.active, key)
 			}
@@ -172,6 +175,10 @@ func (a *router) callback(w http.ResponseWriter, r *http.Request, s session) {
 		return
 	}
 	a.put(w, next)
+	if s.Picker && a.isAdmin(next) {
+		http.Redirect(w, r, directory, 303)
+		return
+	}
 	http.Redirect(w, r, "/", 303)
 }
 func (a *router) lookup(sub string) Route {
@@ -211,8 +218,15 @@ func (a *router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	k := ""
 	if c, e := r.Cookie(cookie); e == nil {
-		k = c.Value
+		if !strings.Contains(c.Value, ":") {
+			k = c.Value
+		}
 	}
+	if path == supportPath {
+		a.acceptSupport(w, r, origin)
+		return
+	}
+	adminPath := origin == a.Origin && directoryPath(path)
 	if path == "/_arc/begin" || path == "/_arc/issue" || path == "/_arc/accept" {
 		a.bridge(w, r, k, origin)
 		return
@@ -225,7 +239,7 @@ func (a *router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		switch path {
 		case "/_arc/login":
 			a.get(k, true)
-			s := session{State: random(), Nonce: random(), Verifier: oauth2.GenerateVerifier(), Until: time.Now().Add(5 * time.Minute)}
+			s := session{Picker: r.URL.RawQuery == "workspaces=1", State: random(), Nonce: random(), Verifier: oauth2.GenerateVerifier(), Until: time.Now().Add(5 * time.Minute)}
 			a.put(w, s)
 			http.Redirect(w, r, a.oauth.AuthCodeURL(s.State, oidc.Nonce(s.Nonce), oauth2.S256ChallengeOption(s.Verifier)), 302)
 			return
@@ -237,7 +251,7 @@ func (a *router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	info := path == "/_arc/session" && r.Method == "GET"
 	logout := path == "/_arc/logout" && r.Method == "POST"
 	github := a.githubApp != "" && r.Method == "GET" && r.URL.RawPath == "" && r.URL.RawQuery == "" && (path == "/_arc/github/status" || path == "/_arc/github")
-	if strings.HasPrefix(path, "/_arc") && !info && !logout && !github || path == "/health" || path == "/ready" {
+	if strings.HasPrefix(path, "/_arc") && !adminPath && !info && !logout && !github || path == "/health" || path == "/ready" {
 		http.NotFound(w, r)
 		return
 	}
@@ -252,6 +266,10 @@ func (a *router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.Subject == "" {
+		if html && adminPath && path == directory {
+			http.Redirect(w, r, "/_arc/login?workspaces=1", 302)
+			return
+		}
 		if html && !info && origin != a.Origin {
 			http.Redirect(w, r, a.Origin+"/_arc/login", 302)
 			return
@@ -267,7 +285,7 @@ func (a *router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(403)
 		return
 	}
-	if r.Method != "GET" && r.Method != "HEAD" {
+	if !adminPath && r.Method != "GET" && r.Method != "HEAD" {
 		single := func(name, want string) bool { return len(r.Header.Values(name)) == 1 && r.Header.Get(name) == want }
 		control := single("Content-Type", "application/json") && single("X-ARC-Control", "1")
 		if r.Method != "POST" || !single("Origin", origin) || !single("X-ARC-CSRF", s.CSRF) || (!logout && !control) {
@@ -288,7 +306,11 @@ func (a *router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if logout {
 		a.get(k, true)
 		http.SetCookie(w, &http.Cookie{Name: cookie, Secure: true, HttpOnly: true, Path: "/", MaxAge: -1, SameSite: http.SameSiteLaxMode})
-		w.Header().Set("Clear-Site-Data", `"cache", "storage", "cookies"`)
+		if s.Parent == "" {
+			w.Header().Set("Clear-Site-Data", `"cache", "storage", "cookies"`)
+		} else {
+			w.Header().Set("Clear-Site-Data", `"cache", "storage"`)
+		}
 		w.WriteHeader(204)
 		return
 	}
@@ -299,6 +321,18 @@ func (a *router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(status)
 			return
 		}
+	}
+	if adminPath {
+		a.workspaces(w, r, k, s)
+		return
+	}
+	if s.Parent != "" {
+		parent, status := a.supportParent(s.Parent)
+		if status != 200 {
+			w.WriteHeader(status)
+			return
+		}
+		s.VerifyBy = parent.VerifyBy
 	}
 	v, epoch := a.binding(s.Subject)
 	if epoch != s.Epoch || github && !v.Ready {
@@ -350,8 +384,15 @@ func (a *router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithDeadline(r.Context(), deadline)
 	defer cancel()
 	key := k + "." + random()
+	if s.Parent != "" {
+		key = s.Parent + "." + key
+	}
 	a.mu.Lock()
 	_, valid, _ := a.store.Find(k)
+	if s.Parent != "" {
+		_, ok, _ := a.store.Find(s.Parent)
+		valid = valid && ok
+	}
 	valid = valid && a.epochs[s.Subject] == s.Epoch
 	if valid {
 		if a.streams == nil {
@@ -376,6 +417,9 @@ func (a *router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			io.WriteString(w, `{"error":"Could not verify GitHub access. Check the selected repositories and retry."}`)
 			return
 		}
+	}
+	if s.Parent != "" && r.Method == "POST" {
+		log.Printf("admin workspace operation actor=%s target=%s endpoint=%q", a.Admin, v.ID, path)
 	}
 	target, _ := url.Parse(v.Target)
 	proxy := httputil.ReverseProxy{Transport: upstreamTransport, ErrorLog: log.New(io.Discard, "", 0),
@@ -437,6 +481,11 @@ func main() {
 	}
 	if slug := os.Getenv("ARC_GITHUB_APP"); slug != "" && len(slug) <= 100 && strings.Trim(slug, "abcdefghijklmnopqrstuvwxyz0123456789-") == "" {
 		a.githubApp = slug
+	}
+	if names := os.Getenv("ARC_WORKSPACE_LABELS"); names != "" {
+		if json.Unmarshal([]byte(names), &a.labels) != nil {
+			log.Fatal("invalid workspace labels")
+		}
 	}
 	a.isolated = os.Getenv("ARC_ISOLATED_ORIGINS") == "1"
 	a.startFleet(context.Background())
