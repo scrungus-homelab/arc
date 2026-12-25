@@ -40,7 +40,7 @@ class Conversation(Server):
         if subscription.inspect(session.CLI, session.PROFILE) != "session_detected":
             raise RenewalRequired("login required")
         args = [
-            'permissions.arc.filesystem={"/profile"="deny","/work"="deny"}'
+            'permissions.arc.filesystem={"/profile"="deny","/work"="deny","/tmp/arc-chat"="deny","/transfer-tls"="deny"}'
             if option.startswith("permissions.arc.filesystem=")
             else option
             for option in session.BASE
@@ -52,6 +52,10 @@ class Conversation(Server):
             "--disable",
             "unified_exec",
         ]
+        if getattr(self, "tools", None):
+            from .mcp.registry import launcher
+
+            args += launcher(self.tools)
         self.start(
             args,
             developerInstructions="Answer questions only. Do not run commands or change files.",
@@ -122,3 +126,96 @@ class Conversation(Server):
                     (charge, session.encode(result), operation),
                 )
             return result
+
+
+def lookup(scope, request):
+    """Recover only a matching durable reply. Never retry a paid request."""
+    root = session.PROFILE.parent / "turns" / "chat"
+    with _exclusive(root):
+        if not (root / "usage.db").exists():
+            return None
+        with contextlib.closing(sqlite3.connect(root / "usage.db")) as db:
+            row = db.execute(
+                "SELECT scope,result FROM replies WHERE operation=?", (request,)
+            ).fetchone()
+            if row is None:
+                return None
+            if row[0] != scope or row[1] is None:
+                raise RuntimeError("unresolved chat usage")
+            return json.loads(row[1])
+
+
+def serve(key):
+    import re
+    import resource
+    import socket
+    from . import device, transfer
+
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    device.check(re.fullmatch("[0-9a-f]{64}", key))
+    identity = [key, *[(transfer.CERTS / k).read_text() for k in device.FIELDS]]
+    with socket.create_server(("0.0.0.0", 8443)) as listener:
+        listener.settimeout(35)
+        sock, _ = listener.accept()
+        with sock:
+            sock.settimeout(10)
+            with transfer.context(True).wrap_socket(sock, server_side=True) as channel:
+                device.check(
+                    ("DNS", "arc-scheduler") in channel.getpeercert()["subjectAltName"]
+                )
+                device.send(channel, ["chat-v1", *identity])
+                channel.settimeout(60)
+                exchange(channel)
+
+
+def exchange(channel):
+    from . import device, transfer
+
+    with contextlib.ExitStack() as stack:
+        client = None
+        for _ in range(16):
+            packet = device.receive(channel, 1 << 20)
+            if packet == {"close": True}:
+                return
+            scope = str(uuid.UUID(packet["thread"]))
+            operation = str(uuid.UUID(packet["request"]))
+            if not client:
+                client = stack.enter_context(Conversation(scope))
+            if client.scope != scope:
+                raise ValueError("thread mismatch")
+
+            def send(**fields):
+                transfer.send(
+                    channel, session.encode(dict(request=operation, **fields))
+                )
+
+            if packet.get("recover"):
+                result = lookup(scope, operation)
+            else:
+
+                def delta(text):
+                    if 0 < len(text) <= 8192:
+                        send(delta=text)
+
+                if "mcp" in packet:
+                    from pathlib import Path
+
+                    directory = Path("/tmp/arc-chat")
+                    directory.mkdir(mode=0o700, exist_ok=True)
+                    tmp = directory / "next"
+                    tmp.write_bytes(session.encode(packet["mcp"]))
+                    tmp.replace(directory / "config.json")
+                    client.tools = packet["mcp"]["profile"]
+                client.delta = delta
+                try:
+                    result = client.reply(
+                        operation,
+                        packet["message"],
+                        allowance=packet["allowance"],
+                        timeout=100,
+                    )
+                except (OSError, ValueError, RuntimeError):
+                    result = lookup(scope, operation)
+            send(result=result)
+            if not result or result["state"] != "finished":
+                return

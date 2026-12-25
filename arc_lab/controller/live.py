@@ -171,7 +171,7 @@ def remaining(row):
             row["budget"],
             row["ceiling"] if row["ceiling"] is not None else row["budget"],
         )
-        - row["spent"]
+        - row["spent"] - row.get("chat_reserved",0)
     )
 
 
@@ -347,6 +347,9 @@ def assign(db, w, c, target=None):
             queue=scheduling.ready(db,c["name"])
             # A single immediate handoff can reuse the collected planning operation.
             # Fan-out and queued follow-ups are admitted independently.
+            available=scheduling.capacity(db,db.execute("SELECT * FROM arc_campaign WHERE name=%s",(c["name"],)).fetchone(),spec["live"])["available"]
+            if queue and available<spec.get("turn_reserve",spec["live"]["reserve"]):
+                return finish(db,w,c,dict(head=spec["snapshot"]["base"],planned=True))
             if (queue and db.execute(
                 "SELECT 1 FROM arc_node WHERE id=%s AND metadata ? 'expected_output'",(queue[0]["id"],)).fetchone()):
                 return finish(db,w,c,dict(head=spec["snapshot"]["base"],planned=True))
@@ -530,7 +533,7 @@ def finish(db, w, c, report):
     ).fetchone()
     concluded=db.execute("SELECT 1 FROM arc_cursor WHERE campaign=%s AND concluded AND approval=%s",(c["name"],spec["revision"])).fetchone()
     done = not pending and (
-        bool(concluded) or remaining(dict(c, spent=current["spent"])) < execution.minimum(spec["live"])
+        bool(concluded) or remaining(dict(c, spent=current["spent"],chat_reserved=0)) < (scheduling.minimum(spec["live"]) if scheduling.ready(db,c["name"]) else execution.minimum(spec["live"]))
     )
     state = "paused" if done and c["desired"] == "running" else c["desired"]
     db.execute(

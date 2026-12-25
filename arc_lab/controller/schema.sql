@@ -460,3 +460,45 @@ ALTER TABLE arc_cursor ADD COLUMN IF NOT EXISTS concluded boolean NOT NULL DEFAU
 ALTER TABLE arc_cursor ADD COLUMN IF NOT EXISTS prefer_worker boolean NOT NULL DEFAULT false;
 ALTER TABLE arc_frontier ADD COLUMN IF NOT EXISTS cancellation text;
 CREATE INDEX IF NOT EXISTS arc_work_open ON arc_work(campaign,lane) WHERE state NOT IN ('finished','failed');
+-- Chat admission and delivery are independent of research reservations and cursors.
+CREATE TABLE IF NOT EXISTS arc_chat (
+    id uuid PRIMARY KEY,
+    audience text NOT NULL,
+    campaign text REFERENCES arc_campaign,
+    repository text NOT NULL,
+    project jsonb,
+    binding text NOT NULL,
+    revision text NOT NULL,
+    created timestamptz NOT NULL DEFAULT now(),
+    UNIQUE(audience,campaign)
+);
+CREATE TABLE IF NOT EXISTS arc_message (
+    ordinal bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    request uuid NOT NULL UNIQUE,
+    thread uuid NOT NULL REFERENCES arc_chat,
+    kind text NOT NULL CHECK (kind IN ('question','objective','evaluator')),
+    body text NOT NULL,
+    objective text NOT NULL,
+    selected bigint,
+    parent uuid REFERENCES arc_message(request),
+    guidance bigint,
+    state text NOT NULL CHECK(state IN ('waiting','starting','running','answered','failed','unknown')),
+    answer text,
+    sources jsonb NOT NULL DEFAULT '[]',
+    receipt jsonb,
+    review text CHECK(review IN ('accepted','rejected')),
+    created timestamptz NOT NULL DEFAULT clock_timestamp(),
+    updated timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE INDEX IF NOT EXISTS arc_chat_history ON arc_message(thread,ordinal);
+CREATE UNIQUE INDEX IF NOT EXISTS arc_chat_pending ON arc_message(thread)
+    WHERE state IN ('waiting','starting','running');
+CREATE UNIQUE INDEX IF NOT EXISTS arc_chat_dispatch ON arc_message((true))
+    WHERE state IN ('starting','running','unknown');
+ALTER TABLE arc_campaign ADD COLUMN IF NOT EXISTS chat_reserved bigint NOT NULL DEFAULT 0 CHECK(chat_reserved >= 0);
+ALTER TABLE arc_chat ADD COLUMN IF NOT EXISTS budget bigint NOT NULL DEFAULT 0;
+ALTER TABLE arc_message ADD COLUMN IF NOT EXISTS reserved bigint NOT NULL DEFAULT 0;
+ALTER TABLE arc_message ADD COLUMN IF NOT EXISTS tokens bigint;
+ALTER TABLE arc_message ADD COLUMN IF NOT EXISTS tool_hash text;
+ALTER TABLE arc_message ADD COLUMN IF NOT EXISTS tool_calls int NOT NULL DEFAULT 0;
+CREATE UNIQUE INDEX IF NOT EXISTS arc_chat_token ON arc_message(tool_hash) WHERE state='running';

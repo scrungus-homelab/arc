@@ -63,6 +63,7 @@ class Server:
     """One isolated process. Only the profile owner can rotate credentials."""
 
     def __init__(self):
+        self.delta = None
         self.activity = deque(maxlen=64)
         self.refreshed = False
         self.access_hash = None
@@ -212,6 +213,8 @@ class Server:
                 )
             if params.get("turnId") != turn:
                 continue
+            if method == "item/agentMessage/delta" and self.delta:
+                self.delta(params["delta"])
             if method == "thread/tokenUsage/updated":
                 total = params["tokenUsage"]["total"]
             if method == "item/completed":

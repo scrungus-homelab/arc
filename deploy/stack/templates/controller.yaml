@@ -126,6 +126,9 @@ spec:
             {{- if .Values.subscriptionDispatch }}
             {{- if and .Values.workspaceTransferImage (not .Values.workspaceProbeImage) }}
             - {name: ARC_SUBSCRIPTION_SLOTS, value: "2"}
+            {{- if and .Values.routed .Values.gitCA }}
+            - {name: ARC_CHAT, value: "1"}
+            {{- end }}
             {{- end }}
             - {name: ARC_SUBSCRIPTION_IMAGE, value: {{ required "subscription image" .Values.subscriptionImage | quote }}}
             {{- end }}

@@ -11,7 +11,7 @@ from .storage import audit, digest, encode, store
 
 LEADER = 12401655
 VISIBLE = """name,repository,package,github_project,mode,desired,activity,config,blockers,revision,
-             approved,budget,ceiling,spent,unknowns,waived_unknowns,source_digest,updated,last_turn,report->'counts' AS history_counts"""
+             approved,budget,ceiling,spent,chat_reserved,unknowns,waived_unknowns,source_digest,updated,last_turn,report->'counts' AS history_counts"""
 MAX = 2**53 - 1
 
 
@@ -164,8 +164,17 @@ def change(db, data, source, fixtures=False, *, project=None):
                     Jsonb(project) if project is not None else None,
                 ),
             )
+            if data.get("checks") is not None:
+                created=db.execute("SELECT * FROM arc_campaign WHERE name=%s",(name,)).fetchone()
+                if not execution.portable(created):
+                    raise ValueError("Portable checks unavailable.")
+                cfg=dict(created["config"],checks=checks.validate(data["checks"]))
+                db.execute("UPDATE arc_campaign SET config=%s WHERE name=%s",(Jsonb(cfg),name))
             if discovery:
                 onboarding(db, data, pin, project)
+            if mode == "subscription":
+                from .chat import attach
+                attach(db,name,repo.lower(),project,amount(data),data.get("draft"))
             before = {}
         else:
             if row is None or row["revision"] != data["revision"]:
@@ -181,7 +190,7 @@ def change(db, data, source, fixtures=False, *, project=None):
                 if desired != "paused" or active(db, name):
                     raise ValueError("pause and drain before editing")
                 if action == "budget":
-                    if amount(data) < row["spent"]:
+                    if amount(data) < row["spent"] + row["chat_reserved"]:
                         raise ValueError("budget below known usage")
                     if row["ceiling"] is not None and amount(data) > row["ceiling"]:
                         raise ValueError(
@@ -393,14 +402,14 @@ class Coordinator:
                 AND (c.retry_at IS NULL OR c.retry_at<=now())
                 AND ((mode='fixture' AND %s) OR (mode='subscription' AND %s))
                 AND blockers='[]' AND unknowns=waived_unknowns AND approved IS NOT NULL
-                AND spent<least(budget,ceiling)
+                AND spent+chat_reserved<least(budget,ceiling)
                 AND NOT EXISTS (SELECT FROM arc_review r JOIN arc_work w USING(operation)
                        WHERE w.campaign=c.name AND r.publishing AND w.state<>'finished')
                 ORDER BY last_turn NULLS FIRST,name FOR UPDATE SKIP LOCKED""",
                 (getattr(self.backend,"fixtures",True),bool(getattr(self.backend,"live",None)))
             ).fetchall()
-            lane,amount,target="legacy",0,None
             for row in candidates:
+                lane,amount,target="legacy",0,None
                 if row["mode"]=="fixture":
                     if not active(self.db,row["name"]):break
                     continue
@@ -415,6 +424,8 @@ class Coordinator:
                 lane,target,origin,budget=choice
                 amount=scheduling.reserve_amount(policy,budget,lane=="mastermind")
                 if not amount or (lane=="mastermind" and budget<execution.minimum(policy)):
+                    if row["chat_reserved"] and live.ready(dict(row,chat_reserved=0)):
+                        continue
                     if not active(self.db,row["name"]):
                         self.db.execute("""UPDATE arc_campaign SET desired='paused',approved=NULL,
                             activity='completed',revision=revision+1 WHERE name=%s""",(row["name"],))

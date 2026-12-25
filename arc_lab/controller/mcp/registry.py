@@ -31,7 +31,7 @@ def output_schema(name, write):
     if name=="agents.list":
         fields=dict(agents="array",inference="object")
     elif name=="campaign.capacity":
-        fields=dict(budget="integer",ceiling=["integer","null"],spent="integer",reserved="integer",available="integer",inference="object",evaluations="object")
+        fields=dict(waiting=["string","null"],budget="integer",ceiling=["integer","null"],spent="integer",reserved="integer",available="integer",inference="object",evaluations="object")
     elif name.startswith(("knowledge.", "observations.")):
         if write:
             fields = dict(status="string", unmet="array")
@@ -481,7 +481,39 @@ def is_worker(role):
     )
 
 
+CHAT_READS = frozenset(
+    {
+        "research.search",
+        "research.get_node",
+        "research.get_related",
+        "research.get_evidence",
+        "research.compare_results",
+        "investigations.list",
+        "artifacts.list",
+        "artifacts.read",
+    }
+)
+CHAT_KNOWLEDGE = frozenset(
+    {
+        "knowledge.search",
+        "knowledge.read",
+        "observations.search",
+        "observations.inspect",
+    }
+)
+
+
+def chat_allowed(role, name):
+    return name in CHAT_READS or role == "chat_knowledge" and name in CHAT_KNOWLEDGE
+
+
 def catalog(role):
+    if role in ("chat", "chat_knowledge"):
+        return [
+            copy.deepcopy(spec)
+            for name, (_, write, spec) in TOOLS.items()
+            if not write and chat_allowed(role, name)
+        ]
 
     tools = [
         copy.deepcopy(spec) for roles, _, spec in TOOLS.values() if allowed(role, roles)
@@ -547,6 +579,10 @@ def validate(schema, value):
 
 
 def check(role, name, args):
+    if role in ("chat", "chat_knowledge"):
+        if not chat_allowed(role, name) or TOOLS[name][1]:
+            raise ValueError("tool unavailable")
+        role = "k_mastermind" if role == "chat_knowledge" else "mastermind"
     if name not in TOOLS or not allowed(role, TOOLS[name][0]):
         raise ValueError("tool unavailable")
     _, write, spec = TOOLS[name]
@@ -570,7 +606,9 @@ def launcher(role):
     names = [item["name"] for item in catalog(role)]
     settings = [
         "command=" + json.dumps(sys.executable),
-        'args=["-I","-B","/opt/arc/mcp_stdio.py"]',
+        'args=["-I","-B","/opt/arc/mcp_stdio.py","chat"]'
+        if role in ("chat", "chat_knowledge")
+        else 'args=["-I","-B","/opt/arc/mcp_stdio.py"]',
         "required=true",
         "enabled_tools=" + json.dumps(names),
     ]

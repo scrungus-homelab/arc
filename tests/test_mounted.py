@@ -398,7 +398,7 @@ class Mounted(unittest.TestCase):
         self.assertEqual(len(self.runtime.sent), 2)
         self.assertEqual(self.db.execute("SELECT count(*) n FROM arc_usage").fetchone()["n"], 1)
         self.assertEqual(self.db.execute("SELECT state FROM arc_turn WHERE slot='subscription:2'").fetchone()["state"],"finished")
-        self.assertEqual(capacity.fleet(self.db)["token_reservation"], 5)
+        self.assertEqual(capacity.fleet(self.db)["token_reservation"], 10)  # worker reserved before dispatch
         self.assertEqual(capacity.subscription_slot(self.db, policy), "subscription:2")
         self.assertIsNone(capacity.subscription_slot(self.db, dict(policy, image="old")))
         with patch.dict(os.environ, ARC_SUBSCRIPTION_SLOTS="1"):

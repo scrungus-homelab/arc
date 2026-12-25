@@ -33,7 +33,7 @@ def send(sock, data):
     transfer.send(sock, raw)
 
 
-def receive(sock):
+def receive(sock, limit=1024):
     def read(count):
         data = bytearray()
         while len(data) < count:
@@ -43,7 +43,7 @@ def receive(sock):
         return data
 
     size = int.from_bytes(read(4), "big")
-    check(0 < size <= 1024)
+    check(0 < size <= limit)
     return json.loads(read(size))
 
 

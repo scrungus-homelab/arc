@@ -97,14 +97,18 @@ class Driver:
         return all(terminal(job) for job in jobs["items"])
 
     def run(self, image, mode, cancel, publish):
-        rt = self.runtime
         # On controller restart an orphan loses its socket. Wait for Job
         # termination, including its deadline, before touching the profile.
         until = time.monotonic() + 315
         while not self.idle():
             check(time.monotonic() < until and not cancel.wait(1))
         check(not cancel.is_set())
-        body = login_job(image, mode)
+        return self.transport(login_job(image,mode), "arc-pairing", cancel,
+            lambda channel,identity: exchange(channel, ["login-v1",mode,*identity],cancel,publish))
+
+    def transport(self, body, hostname, cancel, handler):
+        """Open only a verified single-attempt Job with the expected TLS identity."""
+        rt = self.runtime
         key = body["metadata"]["annotations"]["arc.io/spec"]
         uid = str(uuid.UUID(rt.dispatch(body)))
         path = "/" + body["metadata"]["name"]
@@ -147,9 +151,9 @@ class Driver:
                 cancel.wait(0.5)
                 continue
             with sock, transfer.context(False).wrap_socket(
-                sock, server_hostname="arc-pairing"
+                sock, server_hostname=hostname
             ) as channel:
-                binding = ["login-v1", mode, key, rt.namespace, uid, pod_id]
+                binding = [key, rt.namespace, uid, pod_id]
                 channel.settimeout(max(1, until - time.monotonic()))
 
                 def interrupt():
@@ -160,7 +164,7 @@ class Driver:
 
                 cancel.attach(interrupt)
                 try:
-                    result = exchange(channel, binding, cancel, publish)
+                    result = handler(channel, binding)
                 finally:
                     cancel.detach()
             while time.monotonic() < until:

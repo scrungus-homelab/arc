@@ -172,6 +172,8 @@ spec:
     - name: login
       expression: variables.agent && variables.c.args.size()==3 && variables.c.args[0]=='login-v1'
     {{- end }}
+    - name: chat
+      expression: variables.agent && variables.c.args.size()==2 && variables.c.args[0]=='chat-v1'
     - name: refresh
       expression: variables.agent && variables.c.args.size()==2 && variables.c.args[0] in ['refresh-v1','models-v1']
   validations:
@@ -243,7 +245,7 @@ spec:
     {{- end }}
     {{- if $.Values.deviceLogin }}
     - expression: >-
-        !variables.agent ||
+        !variables.agent || variables.chat ||
         {{- if $.Values.personalDispatch }}
         (!variables.login && variables.c.args.size()==2 && variables.c.args[0] in ['mounted-v1','refresh-v1','models-v1']) ||
         {{- end }}
@@ -293,7 +295,7 @@ spec:
               oldObject.status.phase in ['Succeeded','Failed'] && object.spec==oldObject.spec)
           {{- end }}
         ) &&
-        variables.c.name=='agent' && ({{ if $.Values.deviceLogin }}(variables.login || variables.refresh){{ else }}variables.refresh{{ end }} ?
+        variables.c.name=='agent' && (variables.chat || {{ if $.Values.deviceLogin }}(variables.login || variables.refresh){{ else }}variables.refresh{{ end }} ?
           (!has(variables.c.securityContext.procMount) && !has(variables.c.securityContext.seccompProfile) &&
            !has(variables.c.securityContext.appArmorProfile) && variables.p.securityContext.seccompProfile.type=='RuntimeDefault') :
           (variables.c.securityContext.procMount=='Unmasked' &&
@@ -321,6 +323,34 @@ spec:
         {{- if $.Values.deviceLogin }}
         variables.login ? true :
         {{- end }}
+        variables.chat ?
+        (!has(variables.c.command) && variables.c.args[1].matches('^[0-9a-f]{64}$') &&
+          {{- if eq $kind "jobs" }}
+          object.metadata.name.matches('^arc-chat-[a-f0-9-]{36}$') &&
+          object.metadata.annotations['arc.io/spec']==variables.c.args[1] &&
+          object.spec.activeDeadlineSeconds==300 &&
+          object.spec.template.metadata.labels['arc.io/chat']=='v1' &&
+          object.spec.template.metadata.labels.app=='arc-subscription' &&
+          {{- else }}
+          object.metadata.labels['arc.io/chat']=='v1' && object.metadata.labels.app=='arc-subscription' &&
+          object.metadata.ownerReferences.exists(o,o.kind=='Job' && o.controller && o.name.startsWith('arc-chat-') && o.uid==object.metadata.labels['batch.kubernetes.io/controller-uid']) &&
+          {{- end }}
+          variables.c.volumeMounts.size()==4 && variables.p.volumes.size()==4 &&
+          variables.p.volumes.exists(v,v.name=='tmp' && v.emptyDir.medium=='Memory') &&
+          variables.p.volumes.all(v,
+            (v.name in ['tmp','work'] && has(v.emptyDir) && v.emptyDir.sizeLimit=='16Mi') ||
+            (v.name=='profile' && v.persistentVolumeClaim.claimName=='subscription-profile') ||
+            (v.name=='identity' && v.projected.defaultMode==288 && v.projected.sources.size()==2 &&
+              v.projected.sources[0].secret.name=='arc-transfer-tls{{ $.Values.tlsSuffix }}' &&
+              !has(v.projected.sources[0].secret.items) &&
+              v.projected.sources[1].downwardAPI.items.size()==3 &&
+              v.projected.sources[1].downwardAPI.items.all(i,
+                (i.path=='namespace' && i.fieldRef.fieldPath=='metadata.namespace') ||
+                (i.path=='pod' && i.fieldRef.fieldPath=='metadata.uid') ||
+                (i.path=='job' && i.fieldRef.fieldPath=="metadata.labels['batch.kubernetes.io/controller-uid']")))) &&
+          variables.c.volumeMounts.all(m,
+            m.name=='identity' ? (m.mountPath=='/transfer-tls' && m.readOnly) :
+            m.mountPath=='/'+m.name)) :
         variables.refresh ?
         (!has(variables.c.command) && variables.c.args[1].matches('^[0-9a-f]{64}$') &&
          variables.c.volumeMounts.size()==3 && variables.p.volumes.size()==3 &&
@@ -461,4 +491,31 @@ spec:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{ .Release.Namespace }}}}
           podSelector: {matchLabels: {app: arc-controller}}
       ports: [{protocol: TCP, port: 8446}]
+{{- end }}
+
+{{- if and .Values.routed .Values.gitCA .Values.workspaceTransferImage .Values.subscriptionDispatch (not .Values.workspaceProbeImage) }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: arc-chat, namespace: {{ $prefix }}-inference}
+spec:
+  podSelector: {matchLabels: {app: arc-subscription, arc.io/chat: v1}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{ .Release.Namespace }}}}
+          podSelector: {matchLabels: {app: arc-controller}}
+      ports: [{protocol: TCP, port: 8443}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: arc-chat, namespace: {{ .Release.Namespace }}}
+spec:
+  podSelector: {matchLabels: {app: arc-controller}}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{ $prefix }}-inference}}
+          podSelector: {matchLabels: {app: arc-subscription, arc.io/chat: v1}}
+      ports: [{protocol: TCP, port: 8443}]
 {{- end }}

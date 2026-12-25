@@ -1,8 +1,7 @@
 """Deterministic, campaign-locked scheduling. No external calls in admission."""
 import os
-from . import graph
-
-OPEN="state NOT IN ('finished','failed')"
+def minimum(p):
+    return 16000 if p.get("portable") else p.get("reserve",0)
 
 def supported():
     return 2 if os.getenv("ARC_SUBSCRIPTION_SLOTS")=="2" else 1
@@ -16,19 +15,28 @@ def occupied(db,name):
         FROM arc_work WHERE campaign=%s AND state NOT IN ('finished','failed')""",(name,)).fetchall()
 
 def balance(c):
-    return min(c["budget"],c["ceiling"] if c.get("ceiling") is not None else c["budget"])-c["spent"]
+    return min(c["budget"],c["ceiling"] if c.get("ceiling") is not None else c["budget"])-c["spent"]-c.get("chat_reserved",0)
 
 def capacity(db,c,p):
     active=occupied(db,c["name"])
     reserved=sum(x["reserved_tokens"] for x in active)
     busy=sum(x["lane"] in ("mastermind","worker","analist","legacy") and not x["evaluating"] for x in active)
     grades=[x for x in active if x["lane"]=="grade" or x["evaluating"]]
-    return dict(budget=c["budget"],ceiling=c.get("ceiling"),spent=c["spent"],reserved=reserved,
-        available=max(0,balance(c)-reserved),inference=dict(configured=c["config"].get("concurrency","auto"),
+    available=max(0,balance(c)-reserved)
+    waiting=None
+    if any(x["state"]=="unknown" for x in active):waiting="Waiting for usage reconciliation"
+    elif c.get("desired")!="running":waiting="Campaign "+c.get("desired","paused")
+    elif available<minimum(p):waiting="Insufficient unreserved tokens"
+    elif busy>=limit(c,p):waiting="All campaign inference slots occupied"
+    elif grades and not p.get("overlap_evaluation"):waiting="Waiting for evaluation"
+    elif db.execute("SELECT FROM arc_turn WHERE state='unknown' AND slot LIKE 'subscription%%' LIMIT 1").fetchone():waiting="Waiting for shared usage reconciliation"
+    elif not active and db.execute("SELECT FROM arc_frontier WHERE campaign=%s AND status='queued' LIMIT 1",(c["name"],)).fetchone() and not ready(db,c["name"],lock=False):waiting="Waiting for dependencies"
+    return dict(waiting=waiting,budget=c["budget"],ceiling=c.get("ceiling"),spent=c["spent"],reserved=reserved+c.get("chat_reserved",0),
+        available=available,inference=dict(configured=c["config"].get("concurrency","auto"),
         effective=limit(c,p),occupied=busy),evaluations=dict(running=sum(x["state"]=="submitted" for x in grades),
         queued=sum(x["state"]!="submitted" for x in grades)))
 
-def ready(db,name):
+def ready(db,name,lock=True):
     return db.execute("""SELECT f.id,coalesce(t.purpose,'worker') AS purpose
         FROM arc_frontier f LEFT JOIN arc_method_task t ON t.campaign=f.campaign AND t.investigation=f.id
         WHERE f.campaign=%s AND f.status='queued'
@@ -37,7 +45,7 @@ def ready(db,name):
           AND w.state NOT IN ('finished','failed')))
         AND NOT EXISTS (SELECT FROM arc_edge e JOIN arc_frontier d ON d.id=e.target
           WHERE e.source=f.id AND e.relation='depends_on' AND d.status<>'completed')
-        ORDER BY f.priority DESC,f.id LIMIT 2 FOR UPDATE OF f""",(name,)).fetchall()
+        ORDER BY f.priority DESC,f.id LIMIT 2""" + (" FOR UPDATE OF f" if lock else ""),(name,)).fetchall()
 
 def parent(db,c):
     # Only an approved, successfully collected director may seed a sibling.
@@ -79,7 +87,7 @@ def choose(db,c,p):
     queue=ready(db,name)
     planning=any(x["lane"]=="mastermind" for x in active)
     notice=signals(db,c,cursor["seen"],not active and not queue) if cursor else None
-    prefer=bool(queue and cursor and cursor["prefer_worker"] and (not notice or notice["author"]!="operator"))
+    prefer=bool(queue and cursor and (cursor["prefer_worker"] or budget<2*minimum(p)) and (not notice or notice["author"]!="operator"))
     if not planning and (not cursor or notice and not prefer):
         return ("mastermind",None,None,budget)
     if not queue or planning:return

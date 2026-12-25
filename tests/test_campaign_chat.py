@@ -1,0 +1,367 @@
+import json
+import os
+import socket
+import tempfile
+import threading
+import unittest
+import uuid
+from pathlib import Path
+from unittest.mock import patch
+
+import test_live_controller
+from arc_lab.controller import device, chat_context, chat_session, session, transfer
+
+
+def answer(text="Next experiment: measure 100 repeated lookups"):
+    return dict(
+        state="finished",
+        thread=str(uuid.uuid4()),
+        turn=str(uuid.uuid4()),
+        text=text,
+        usage=dict(input_tokens=2, output_tokens=1),
+    )
+
+
+class Transport(unittest.TestCase):
+    def test_stream_reconnect_and_no_retry(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(session, "PROFILE", root / "login"))
+
+        def request():
+            a, b = socket.socketpair()
+            self.addCleanup(a.close)
+            self.addCleanup(b.close)
+            a.settimeout(5)
+            worker = threading.Thread(
+                target=chat_session.exchange, args=(b,), daemon=True
+            )
+            worker.start()
+            return a, worker
+
+        def run(client, prompt):
+            client.delta("ok")
+            client.delta("more")
+            return answer()
+
+        with (
+            patch.object(
+                chat_session,
+                "_grant",
+                return_value=dict(chatgptAccountId="account", accessToken="dummy"),
+            ),
+            patch.object(chat_session.Conversation, "_start"),
+            patch.object(chat_session.Conversation, "_reply", run),
+        ):
+            channel, worker = request()
+            packet = dict(
+                thread=str(uuid.uuid4()),
+                request=str(uuid.uuid4()),
+                message="test",
+                allowance=10,
+            )
+            transfer.send(channel, session.encode(packet))
+            self.assertEqual(device.receive(channel)["delta"], "ok")
+            self.assertEqual(device.receive(channel)["delta"], "more")
+            response = transfer.receive(channel)
+            transfer.send(channel, session.encode(dict(close=True)))
+            worker.join(5)
+            self.assertFalse(worker.is_alive())
+        channel, worker = request()
+        transfer.send(channel, session.encode(dict(packet, recover=True)))
+        self.assertEqual(response, transfer.receive(channel))
+        transfer.send(channel, session.encode(dict(close=True)))
+        worker.join(5)
+
+    def test_excerpts_bound_and_filter(self):
+        class Repo:
+            def git(self, cmd, *args):
+                if cmd == "ls-tree":
+                    return b"100644 blob aa 25\tREADME.md\x00100644 blob bb 40\tbench/run.py\x00120644 blob cc 3\tlink.py\x00100644 blob dd 8\tprotected/test.py\x00100644 blob ee 5\t.env\x00"
+                return {"aa": b"lookup includes setup", "bb": b"def lookup(): pass"}[
+                    args[1]
+                ]
+
+        items = chat_context.excerpts(Repo(), "a" * 40, "lookup")
+        self.assertEqual({i["path"] for i in items}, {"README.md", "bench/run.py"})
+
+
+@unittest.skipUnless(
+    os.getenv("ARC_TEST_POSTGRES") == "1", "disposable Postgres required"
+)
+class Ledger(unittest.TestCase):
+    connection = test_live_controller.Research.connection
+    change = test_live_controller.Research.change
+    work = test_live_controller.Research.work
+
+    def setUp(self):
+        from arc_lab.controller import chat, chat_runtime
+
+        self.chat, self.runtime_module = chat, chat_runtime
+        test_live_controller.Research.setUp(self)
+        self.enterContext(patch.dict(os.environ, ARC_ROUTED="1", ARC_GIT_STACK="owner"))
+        self.send = dict(
+            verb="send",
+            campaign="demo",
+            kind="question",
+            body="How is the latest run going?",
+            request=str(uuid.uuid4()),
+        )
+
+    def test_running_chat_and_guidance(self):
+        self.change("pause", revision=2)
+        os.environ["ARC_CAMPAIGNS"] = json.dumps({"demo": dict(self.p, budget=100)})
+        self.change("budget", revision=3, budget=100)
+        self.change("approve", revision=4)
+        self.runtime.pending = True
+        for _ in range(6):
+            self.leader.tick()
+        work = self.work()
+        self.assertIsNotNone(work)
+        initial = self.db.execute("SELECT * FROM arc_turn").fetchall()
+        self.assertTrue(initial)
+        m = self.chat.command(self.db, self.send)
+        self.assertIsNone(m["messages"][0]["guidance"])
+        self.assertEqual(self.chat.command(self.db, self.send), m)
+        with self.assertRaises(ValueError):
+            self.chat.command(self.db, dict(self.send, body="changed"))
+        self.assertEqual(self.runtime_module.claim(self.db)["reserved"], 90)
+        self.runtime_module.finish(self.db, self.send["request"], answer())
+        self.runtime_module.finish(self.db, self.send["request"], answer())
+        msg = dict(self.send, request=str(uuid.uuid4()), body="Yeah, try that next")
+        result = self.chat.command(self.db, msg)
+        self.assertEqual(self.chat.command(self.db, msg), result)
+        self.assertTrue(result["messages"][-1]["guidance"])
+        self.runtime_module.finish(self.db, msg["request"], answer())
+        for text in [
+            "Stop everything",
+            "Please pause this",
+            "Try increasing the budget",
+            "“try that next”",
+            "What if we test A?",
+        ]:
+            msg = dict(self.send, request=str(uuid.uuid4()), body=text)
+            self.assertIsNone(
+                self.chat.command(self.db, msg)["messages"][-1]["guidance"]
+            )
+            self.runtime_module.finish(self.db, msg["request"])
+        self.assertEqual(
+            self.db.execute(
+                "SELECT count(*) n FROM arc_node WHERE kind='guidance'"
+            ).fetchone()["n"],
+            1,
+        )
+        self.assertEqual(self.db.execute("SELECT * FROM arc_turn").fetchall(), initial)
+        self.assertEqual(self.work(), work)
+        self.assertEqual(
+            self.db.execute(
+                "SELECT desired,spent,chat_reserved FROM arc_campaign"
+            ).fetchone(),
+            dict(desired="running", spent=6, chat_reserved=0),
+        )
+        self.assertEqual(len(self.runtime.sent), 1)
+
+    def test_budget_and_thread_scope(self):
+        self.db.execute("UPDATE arc_campaign SET ceiling=10")
+        with self.assertRaisesRegex(ValueError, "unreserved"):
+            self.chat.command(self.db, self.send)
+        self.change("pause", revision=2)
+        msg = self.chat.command(self.db, self.send)
+        with self.assertRaises(ValueError):
+            self.change("budget", revision=3, budget=5)
+        with self.assertRaises(ValueError):
+            self.chat.command(
+                self.db, dict(self.send, thread=str(uuid.uuid4()), verb="read")
+            )
+        self.runtime_module.finish(self.db, self.send["request"], answer())
+        self.assertEqual(
+            self.chat.command(self.db, dict(self.send, verb="read"))["spent"], 3
+        )
+        with self.assertRaises(ValueError):
+            self.chat.command(
+                self.db, dict(self.send, campaign="wrong", thread=str(msg["thread"]))
+            )
+
+    def test_setup_carries_charges_only(self):
+        args = dict(
+            draft=str(uuid.uuid4()),
+            name="other",
+            repository="owner/other",
+            verb="send",
+            kind="objective",
+            budget=30,
+            body="Try another algorithm",
+            request=str(uuid.uuid4()),
+        )
+        data = self.chat.command(self.db, args)
+        self.assertIsNone(data["messages"][-1]["guidance"])
+        other = self.chat.command(
+            self.db, dict(args, verb="read", draft=str(uuid.uuid4()))
+        )
+        self.assertEqual(other["messages"], [])
+        self.assertNotEqual(other["thread"], data["thread"])
+
+        def create(budget):
+            return self.change(
+                "create",
+                draft=args["draft"],
+                name="other",
+                mode="subscription",
+                package="a" * 40,
+                model="demo",
+                budget=budget,
+            )
+
+        with self.assertRaisesRegex(ValueError, "receipt"):
+            create(30)
+        self.runtime_module.finish(self.db, args["request"], answer("Test lookups"))
+        second = dict(
+            args,
+            request=str(uuid.uuid4()),
+            parent=args["request"],
+            body="Include construction",
+        )
+        self.chat.command(self.db, second)
+        self.runtime_module.finish(
+            self.db, second["request"], answer("Time index construction and lookups.")
+        )
+        with self.assertRaisesRegex(ValueError, "Preview changed"):
+            self.chat.command(self.db, dict(args, verb="accepted"))
+        self.chat.command(self.db, dict(second, verb="accepted"))
+        with self.assertRaisesRegex(ValueError, "below"):
+            create(5)
+        row = create(30)
+        self.assertEqual((row["spent"], row["desired"]), (6, "paused"))
+        history = self.chat.command(self.db, dict(campaign="other", verb="read"))
+        self.assertEqual(history["thread"], data["thread"])
+        self.assertEqual(history["messages"][-1]["review"], "accepted")
+        self.assertFalse(
+            self.db.execute(
+                "SELECT 1 FROM arc_node WHERE campaign='other' AND kind='guidance'"
+            ).fetchone()
+        )
+
+    def test_read_only_grant_expires(self):
+        from arc_lab.controller.mcp import api, registry
+        from arc_lab.controller.storage import digest
+
+        self.change("pause", revision=2)
+        self.chat.command(self.db, self.send)
+        key = self.send["request"]
+        token = "e" * 64
+        self.db.execute(
+            "UPDATE arc_message SET state='running',tool_hash=%s WHERE request=%s",
+            (digest(token.encode()), key),
+        )
+
+        def invoke(name, args):
+            return api.call(self.db, token, dict(name=name, arguments=args))
+
+        self.assertIn("items", invoke("investigations.list", {}))
+        for record in registry.catalog("chat_knowledge"):
+            self.assertFalse(registry.TOOLS[record["name"]][1])
+        for name in (
+            "campaign.conclude",
+            "knowledge.propose_update",
+            "investigations.create",
+            "knowledge.search",
+        ):
+            self.assertIn("error", invoke(name, {}))
+        self.assertIn("error", api.call(self.db, token, {"outputs": []}))
+        self.assertIn("error", invoke("investigations.list", {"campaign": "other"}))
+        self.runtime_module.finish(self.db, key, answer())
+        self.assertIn("error", invoke("investigations.list", {}))
+
+    def test_warm_follow_up(self):
+        from arc_lab.controller import repository
+        from unittest.mock import Mock
+
+        self.change("pause", revision=2)
+        self.db.execute("UPDATE arc_campaign SET package=%s", (self.tip,))
+        self.chat.command(self.db, self.send)
+        second = dict(
+            self.send, body="What about the baseline?", request=str(uuid.uuid4())
+        )
+        driver = Mock()
+        service = self.runtime_module.Service(
+            os.environ["ARC_SUBSCRIPTION_IMAGE"], driver
+        )
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(session, "PROFILE", root / "login"))
+        self.enterContext(
+            patch.object(
+                repository,
+                "open_repository",
+                lambda name, repo, project: self.jobs.live.repository(name, repo),
+            )
+        )
+
+        def transport(body, host, cancel, run):
+            self.assertEqual(
+                body["spec"]["template"]["spec"]["containers"][0]["args"][0], "chat-v1"
+            )
+            a, b = socket.socketpair()
+            with a, b:
+                device.send(b, ["chat-v1", "key"])
+                worker = threading.Thread(
+                    target=chat_session.exchange, args=(b,), daemon=True
+                )
+                worker.start()
+                run(a, ["key"])
+                worker.join(5)
+                self.assertFalse(worker.is_alive())
+
+        driver.transport.side_effect = transport
+
+        def follow(seconds):
+            if (
+                self.db.execute("SELECT count(*) n FROM arc_message").fetchone()["n"]
+                == 1
+            ):
+                self.chat.command(self.db, second)
+            else:
+                service.cancel.set()
+
+        service.wait = follow
+        prompts = []
+
+        def reply(client, message):
+            prompts.append(message)
+            client.delta("partial")
+            return answer()
+
+        with (
+            patch.object(
+                chat_session,
+                "_grant",
+                return_value=dict(chatgptAccountId="account", accessToken="dummy"),
+            ),
+            patch.object(chat_session.Conversation, "_start"),
+            patch.object(chat_session.Conversation, "_reply", reply),
+        ):
+            service.work(self.db, self.runtime_module.claim(self.db))
+        driver.transport.assert_called_once()
+        self.assertEqual(len(prompts), 2)
+        self.assertIn("linear", prompts[0])
+        self.assertIn("100 repeated lookups", prompts[1])
+        self.assertEqual(
+            self.db.execute("SELECT spent,chat_reserved FROM arc_campaign").fetchone(),
+            dict(spent=6, chat_reserved=0),
+        )
+
+    def test_portable_preview(self):
+        valid = [dict(path="result.txt", test="equals", value="42")]
+
+        def parse(rules):
+            return self.chat.proposed_checks("```json\n" + json.dumps(rules) + "\n```")
+
+        self.assertEqual(parse(valid), valid)
+        self.assertIsNone(parse([dict(valid[0], test="execute")]))
+        self.assertIsNone(parse([dict(valid[0], path="../escape")]))
+
+    def test_paused_campaign_before_configuration(self):
+        self.change("pause", revision=2)
+        self.db.execute("UPDATE arc_campaign SET config='{}'")
+        read = self.chat.command(self.db, dict(self.send, verb="read"))
+        self.assertEqual(read["objective"], "")
+        message = self.chat.command(self.db, self.send)
+        self.assertEqual(message["messages"][0]["objective"], "")
