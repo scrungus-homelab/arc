@@ -142,6 +142,7 @@
           <p id="repo-status" role="status"></p>
           <small id="repo-help" role="status"></small>
           <nav aria-label="Repository setup">
+            <button type="button" id="repo-refresh" hidden>Refresh repositories</button>
             <a id="repo-connect" target="_blank" rel="noopener noreferrer" hidden
               >Grant GitHub access ↗</a
             >
@@ -159,6 +160,7 @@
           </select></label
         >
         <label>Reviewed package commit<input name="package" minlength="40" maxlength="40" /></label>
+        <div id="codex-slot"></div>
         <label>Objective<textarea name="objective" required maxlength="2000"></textarea></label>
         <label
           >Model<select name="model" required aria-describedby="model-status"></select>

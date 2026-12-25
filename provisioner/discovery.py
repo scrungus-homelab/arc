@@ -6,7 +6,7 @@ from .github import personal_repository
 
 
 def pages(read, key=None):
-    for page in range(1, 21):
+    for page in range(1, 101):
         response = read(page)
         rows = response[key] if key else response
         if not isinstance(rows, list):
@@ -51,7 +51,7 @@ def inventory(bindings, app, jwt, api):
         binding = by_id.get(account["id"])
         if not binding or account["type"] != "User" or item["app_id"] != app:
             continue
-        if item["suspended_at"] is not None or item["repository_selection"] != "selected":
+        if item["suspended_at"] is not None or item["repository_selection"] not in ("selected", "all"):
             result[binding.uid] = dict(state="restricted", projects=[])
             continue
         try:

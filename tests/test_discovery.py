@@ -28,8 +28,17 @@ class Inventory(unittest.TestCase):
                          ("POST","/app/installations/22/access_tokens","jwt",{"permissions":{"metadata":"read"}}))
         api.assert_called_with("DELETE","/installation/token","temporary")
 
+    def test_all_personal_pages(self):
+        items = [dict(self.repo, id=100+i,full_name="person/test"+str(i)) for i in range(50)]
+        api=Mock(side_effect=[[dict(self.item,repository_selection="all")],
+            dict(permissions={"metadata":"read"},token="temporary"),
+            dict(repositories=items),dict(repositories=[dict(self.repo,full_name="person/.github")]),None])
+        entry=inventory(self.bound,31,"jwt",api)["one"]
+        self.assertEqual(len(entry["projects"]),51)
+        self.assertEqual(entry["ids"]["person/.github"],"77")
+
     def test_no_tokens_for_unrelated_or_unavailable_installations(self):
-        for patch in ({"repository_selection":"all"}, {"app_id":42}, {"suspended_at":"now"},
+        for patch in ({"repository_selection":"invalid"}, {"app_id":42}, {"suspended_at":"now"},
                       {"account":dict(self.owner, type="Organization")},
                       {"account":dict(self.owner, id=42)}):
             api = Mock(return_value=[dict(self.item, **patch)])

@@ -219,8 +219,15 @@ test('routed contexts keep independent tokens and clear open edits', async (t) =
     await page.getByText('Log out · ' + id).waitFor()
   }
   assert.ok(await pages[1].getByText('Connect Codex').isDisabled())
-  await pages[0].getByText('Connect Codex').click()
-  await pages[0].getByText('DEMO-0000').waitFor()
+  await pages[0].locator('#add').click()
+  await pages[0].locator('#editor').getByText('Connect Codex').click()
+  await pages[0].locator('#editor').getByText('DEMO-0000').waitFor()
+  assert.equal(
+    await pages[0].locator('#editor').getByText('Open device login').getAttribute('href'),
+    'https://example.invalid/',
+  )
+  await pages[0].keyboard.press('Escape')
+  await pages[0].locator('#codex-home').getByText('DEMO-0000').waitFor()
   await pages[0].getByText('Cancel login').click()
   await pages[0].getByText('Connect Codex').waitFor()
   assert.equal(await pages[0].getByText('DEMO-0000').count(), 0)
@@ -241,8 +248,17 @@ test('routed contexts keep independent tokens and clear open edits', async (t) =
       },
     }),
   )
-  await pages[1].evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  const auto = pages[1].waitForRequest(
+    (r) => r.url().endsWith('/_arc/github/status') && r.headers()['x-arc-refresh'] === '1',
+  )
+  await pages[1].evaluate(() => window.dispatchEvent(new Event('focus')))
+  await auto
   await pages[1].getByText(/ARC will use the default branch/).waitFor()
+  const freshRequest = pages[1].waitForRequest(
+    (r) => r.url().endsWith('/_arc/github/status') && r.headers()['x-arc-refresh'] === '1',
+  )
+  await pages[1].getByRole('button', { name: 'Refresh repositories' }).click()
+  await freshRequest
   assert.equal(await picker.inputValue(), 'demo/private')
   assert.equal(await picker.evaluate((s) => s.checkValidity()), true)
   assert.equal(await pages[1].locator('input[name=name]').inputValue(), 'private')
@@ -315,6 +331,15 @@ test('campaign picker retains the draft and limits selection to enrolled reposit
   assert.equal(await p.locator('#controls input[name=name]').inputValue(), 'demo')
   assert.equal(await p.locator('#controls input[name=repository]').inputValue(), 'example/project')
   assert.equal(await objective.inputValue(), 'Preserve this draft')
+  const editor = p.locator('#editor')
+  const box = await editor.boundingBox()
+  await p.mouse.click(box.x + 5, box.y + 10)
+  assert.ok(await editor.isVisible())
+  await p.mouse.click(3, 100)
+  await editor.waitFor({ state: 'hidden' })
+  await p.locator('#add').click()
+  await p.keyboard.press('Escape')
+  await editor.waitFor({ state: 'hidden' })
 })
 
 test('two tabs revalidate rotated cookies without losing the active draft or following a different account', async (t) => {

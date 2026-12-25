@@ -20,9 +20,16 @@ class Scope(unittest.TestCase):
                         replace(self.binding, github=None)):
             with self.assertRaises(PermissionError):
                 personal_repository(binding, self.install, self.repo, 3)
-        for patch in (dict(suspended_at="today"), dict(repository_selection="all"), dict(app_id=7)):
+        for patch in (dict(suspended_at="today"), dict(repository_selection="unknown"), dict(app_id=7)):
             with self.assertRaises(PermissionError):
                 personal_repository(self.binding, self.install | patch, self.repo, 3)
+
+    def test_all_only_for_personal_accounts(self):
+        from provisioner.github import check_installation
+        broad = self.install | dict(repository_selection="all")
+        self.assertEqual(personal_repository(self.binding,broad,self.repo,3), self.target)
+        with self.assertRaises(PermissionError):
+            check_installation(self.target,broad | dict(account=dict(broad["account"],type="Organization")),3)
 
     def test_single_repo_and_revocation(self):
         for count, name in [(1, "person/test"), (2, "person/test"), (1, "person/renamed")]:

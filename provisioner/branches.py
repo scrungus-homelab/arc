@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import sqlite3
 import time
+import threading
 
 from .github import Repository
 from .planner import Binding
@@ -74,13 +75,28 @@ def main():
         return eligible(json.loads(Path("/fleet/source.json").read_text()), int(time.time()))
 
     from .checkout import start
-    start(Path("/inventory"), load, create.app)
+    lock = threading.Lock()
+    last = 0
+    def update(subject=None, stack=None):
+        nonlocal last
+        with lock:
+            bindings = load()
+            if subject is not None:
+                if subject not in bindings:
+                    return True
+                if bindings[subject].stack != stack:
+                    return False
+                if time.monotonic() - last < 3:
+                    return True
+            jwt = sign(create.app, Path("/signer/key.pem").read_bytes()) if bindings else None
+            refresh(Path("/inventory"), bindings, create.app, jwt, load)
+            last = time.monotonic()
+            return True
+    start(Path("/inventory"), load, create.app, update)
     while True:
         try:
             reconcile(db, load, create)
-            bindings = load()
-            jwt = sign(create.app, Path("/signer/key.pem").read_bytes()) if bindings else None
-            refresh(Path("/inventory"), bindings, create.app, jwt, load)
+            update()
         except Exception as exc:
             print("Source inventory unavailable", type(exc).__name__, flush=True)
         time.sleep(30)

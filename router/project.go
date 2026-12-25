@@ -31,3 +31,18 @@ func verifyProject(ctx context.Context, socket, subject, stack, repository, id s
 	raw, err := json.Marshal(result)
 	return string(raw), err
 }
+
+// The source companion serializes refreshes with background inventory updates.
+func refreshInventory(ctx context.Context, subject, stack string) bool {
+	conn, err := (&net.Dialer{Timeout: time.Second}).DialContext(ctx, "unix", "/inventory/selection.sock")
+	if err != nil {
+		return false
+	}
+	defer conn.Close()
+	conn.SetDeadline(time.Now().Add(16 * time.Second))
+	if json.NewEncoder(conn).Encode(map[string]string{"subject": subject, "stack": stack, "action": "refresh"}) != nil {
+		return false
+	}
+	var result struct{ Refreshed bool }
+	return json.NewDecoder(io.LimitReader(conn, 1024)).Decode(&result) == nil && result.Refreshed
+}
