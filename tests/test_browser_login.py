@@ -27,7 +27,7 @@ class Browser(unittest.TestCase):
             device.forward(URL, dict(state=STATE, code="example"))
             client.assert_called_once_with("127.0.0.1", 1455, timeout=20)
             client.return_value.request.assert_called_once_with(
-                "GET", "/auth/callback?code=example&state=" + STATE
+                "GET", "/auth/callback?state=" + STATE + "&code=example"
             )
 
     def test_browser_binding(self):
