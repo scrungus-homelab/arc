@@ -2,6 +2,7 @@ import { request } from './session'
 import './chat.css'
 
 const notes = new Map()
+const composers = new Map()
 function item(parent, tag, text, cls) {
   const node = document.createElement(tag)
   if (text !== undefined) node.textContent = text
@@ -30,8 +31,13 @@ function download(text) {
 export function chat(
   root,
   scope,
-  { form, ready, close, inspect, selected, applyObjective, applyChecks } = {},
+  { form, ready, close, inspect, selected, applyObjective, applyChecks, guide, hasChecks } = {},
 ) {
+  const key = scope.draft ?? scope.campaign
+  const composer = composers.get(key) ?? { text: '' }
+  composers.set(key, composer)
+  let snapshot
+  const rows = new Map()
   root.replaceChildren()
   root.classList.add('arc-chat')
   const header = item(root, 'header')
@@ -61,6 +67,10 @@ export function chat(
     call({ verb: 'cancel', request: active.request })
   })
   const input = item(box, 'textarea')
+  input.value = composer.text
+  input.oninput = () => {
+    composer.text = input.value
+  }
   input.maxLength = 4000
   input.rows = 3
   input.placeholder = form
@@ -70,11 +80,15 @@ export function chat(
   const actions = item(box, 'div', undefined, 'chat-actions')
   if (form || applyObjective)
     button(actions, 'Generate objective', () =>
-      send('objective', 'Generate the objective from our discussion.'),
+      send(
+        'objective',
+        input.value.trim() ? input.value : 'Generate the objective from our discussion.',
+      ),
     )
-  button(actions, 'Set up my first evaluator', () =>
-    send('evaluator', 'Help me set up my first evaluator.'),
+  const evaluator = button(actions, 'Draft evaluator', () =>
+    send('evaluator', input.value.trim() ? input.value : 'Help me set up my first evaluator.'),
   )
+  if (guide) button(actions, 'Send as guidance…', () => guide(input.value))
   const submit = button(actions, 'Send', () => send('question', input.value), 'chat-send')
   const meter = item(box, 'small', 'Chat counts towards the campaign token budget.')
   if (form) {
@@ -90,16 +104,17 @@ export function chat(
   }
   const status = item(box, 'small')
   status.setAttribute('role', 'status')
+  const retryRead = button(box, 'Refresh chat', () => call({ verb: 'read' }))
+  retryRead.hidden = true
   const signal = new AbortController()
   let timer,
     thread,
     pending = false,
-    busy = false,
-    retry
+    busy = false
   function lock(value) {
     busy = value
     for (const b of root.querySelectorAll('.chat-actions button,.chat-review button'))
-      b.disabled = value || pending
+      b.disabled = value || pending || !!composer.uncertain || !retryRead.hidden
   }
   function preview(parent, m, messages) {
     const review = item(parent, 'div', undefined, 'chat-review')
@@ -182,7 +197,7 @@ export function chat(
     if (stale || (objective && !form && !applyObjective)) return
     button(
       row,
-      'Accept',
+      objective || (m.checks && checksEditable && applyChecks) ? 'Use in form' : 'Save for review',
       async () => {
         const target = form?.elements.objective
         if (objective && (!text.trim() || text.length > (target?.maxLength ?? 2000))) {
@@ -201,14 +216,7 @@ export function chat(
         )
           return
         if (!(await call({ verb: 'accepted', request: m.request }))) return
-        if (
-          !objective &&
-          form &&
-          m.checks &&
-          applyChecks &&
-          checksEditable &&
-          !signal.signal.aborted
-        ) {
+        if (!objective && m.checks && applyChecks && checksEditable && !signal.signal.aborted) {
           applyChecks(m.checks)
           return
         }
@@ -226,11 +234,40 @@ export function chat(
   let checksEditable = false,
     dataObjective
   function render(data) {
+    if (data.update && snapshot) {
+      data = {
+        ...snapshot,
+        messages: snapshot.messages.map((m) =>
+          m.request === data.update.request ? data.update : m,
+        ),
+      }
+    }
+    snapshot = data
     checksEditable = data.checks_editable
+    evaluator.hidden = !!(
+      data.evaluator_configured ||
+      hasChecks?.() ||
+      (!form && !applyChecks && !applyObjective)
+    )
+    if (composer.retry) {
+      const recorded = data.messages.some((m) => m.request === composer.retry.id)
+      if (recorded) {
+        if (input.value === composer.retry.text) input.value = composer.text = ''
+        composer.retry = null
+      } else if (composer.uncertain)
+        status.textContent = 'Message not confirmed. Send again to retry the same request.'
+      composer.uncertain = false
+    }
     dataObjective = data.objective
     const previous = log.scrollTop
     const end = log.scrollHeight - previous <= log.clientHeight + 80
-    log.replaceChildren()
+    if (!rows.size) log.replaceChildren()
+    for (const [id, row] of rows) {
+      if (!data.messages.some((m) => m.request === id)) {
+        row.node.remove()
+        rows.delete(id)
+      }
+    }
     ready?.()
     thread = data.thread
     meter.textContent =
@@ -271,11 +308,21 @@ export function chat(
         'p',
         form
           ? 'Explore the selected repository, describe your goal or ask how to measure it. Review each proposal before accepting.'
-          : 'Questions stay in chat. Clear research directions are saved as guidance. Use the dashboard to change campaign controls.',
+          : guide
+            ? 'Messages stay in chat. Choose Send as guidance to review a direction for the next planning decision.'
+            : 'Ask about previous experiments, results or evidence.',
       )
     }
     for (const m of data.messages) {
-      const sent = item(log, 'article', undefined, 'chat-human')
+      const previousRow = rows.get(m.request)
+      const revised = data.messages.some((x) => x.parent === m.request && x.state !== 'failed')
+      const signature = JSON.stringify([m, revised, dataObjective, checksEditable])
+      if (previousRow?.signature === signature) continue
+      const node = document.createElement('div')
+      if (previousRow) previousRow.node.replaceWith(node)
+      else log.append(node)
+      rows.set(m.request, { node, signature })
+      const sent = item(node, 'article', undefined, 'chat-human')
       item(
         sent,
         'small',
@@ -284,7 +331,7 @@ export function chat(
       )
       item(sent, 'p', m.body)
       if (m.guidance) button(sent, 'Guidance saved · #' + m.guidance, () => inspect?.(m.guidance))
-      const reply = item(log, 'article', undefined, 'chat-reply')
+      const reply = item(node, 'article', undefined, 'chat-reply')
       item(
         reply,
         'small',
@@ -306,26 +353,28 @@ export function chat(
             (m.state === 'unknown'
               ? ' Usage unconfirmed. ' +
                 (m.reserved || 0).toLocaleString() +
-                ' tokens held. You can send a new message.'
+                ' tokens held. New messages use the remaining budget.'
               : '') +
-            (m.answer && m.answer !== 'Chat usage unresolved. Research is independent.'
-              ? ' Partial response below.'
-              : ''),
+            (m.answer ? ' Partial response below.' : ''),
           'chat-notice',
         )
+      }
+      if (m.state === 'unknown') {
+        if (m.checking) item(reply, 'small', 'Checking usage receipt…')
+        else
+          button(reply, 'Check usage receipt', () =>
+            call({ verb: 'check_receipt', request: m.request }),
+          )
       }
       const open =
         m.state === 'answered' &&
         m.kind !== 'question' &&
         !m.review &&
         !m.answer.startsWith('Question:') &&
-        !data.messages.some((x) => x.parent === m.request && x.state !== 'failed')
+        !revised
       if (open) preview(reply, m, data.messages)
       else {
-        if (
-          m.answer !== 'Chat usage unresolved. Research is independent.' &&
-          (m.answer || m.state !== 'unknown')
-        )
+        if (m.answer || m.state !== 'unknown')
           item(
             reply,
             'p',
@@ -357,6 +406,7 @@ export function chat(
       }
       if (m.sources?.length) {
         const list = item(reply, 'details')
+        list.open = !!previousRow?.node.querySelector('.chat-reply > details')?.open
         item(list, 'summary', 'Context · ' + m.sources.length + ' sources')
         for (const ref of m.sources) {
           if (ref.node && inspect)
@@ -380,7 +430,9 @@ export function chat(
     }
     if (end) log.scrollTop = log.scrollHeight
     else log.scrollTop = previous
-    if (pending) timer = setTimeout(() => call({ verb: 'read' }), scope.github_id ? 2200 : 700)
+    const tracking = active?.request ?? data.messages.find((m) => m.checking)?.request
+    if (tracking)
+      timer = setTimeout(() => call({ verb: 'read', tracking }), scope.github_id ? 2200 : 1000)
   }
   async function call(payload) {
     if (signal.signal.aborted || busy) return false
@@ -398,28 +450,47 @@ export function chat(
       headers['X-ARC-Project'] = scope.repository
       headers['X-ARC-Repository-ID'] = scope.github_id
     }
+    let rejected = false
     try {
       const body = JSON.stringify({ action: 'chat', ...scope, thread, ...payload })
       if (new TextEncoder().encode(body).length > 8192)
         throw Error('Message too large. Shorten the annotations or message.')
+      if (payload.verb === 'send') composer.uncertain = true
       const r = await request('/api', { method: 'POST', signal: signal.signal, headers, body })
-      const data = await r.json()
+      rejected = r.status >= 400 && r.status < 500 && ![408, 429].includes(r.status)
+      if (rejected && payload.verb === 'send') composer.uncertain = false
+      const data = await r.json().catch(() => ({}))
       if (!r.ok) throw Error(data.error || 'Chat unavailable. Reopen to retry.')
+      if (!data.update && !Array.isArray(data.messages)) throw Error('Invalid chat response.')
+      retryRead.hidden = true
       if (signal.signal.aborted) return false
       render(data)
       return true
     } catch (e) {
       if (!signal.signal.aborted) {
         status.textContent = e.message
-        if (pending) {
-          phase.textContent = 'Reconnecting…'
-          timer = setTimeout(() => call({ verb: 'read' }), 5000)
+        if (rejected && payload.verb === 'read') {
+          activity.hidden = true
+          retryRead.hidden = false
+        } else if (
+          pending ||
+          composer.uncertain ||
+          !snapshot ||
+          payload.tracking ||
+          e.message.includes('already pending')
+        ) {
+          activity.hidden = false
+          phase.textContent = composer.uncertain
+            ? 'Checking whether your message arrived…'
+            : 'Reconnecting…'
+          if (!active) stop.disabled = true
+          timer = setTimeout(() => call({ verb: 'read' }), payload.verb === 'send' ? 250 : 2500)
         }
       }
       return false
     } finally {
       lock(false)
-      if (!pending) activity.hidden = true
+      if (!pending && !composer.uncertain && snapshot) activity.hidden = true
       const queued = cancelQueued
       cancelQueued = false
       if (queued && active?.request === queued && !active.stop_reason)
@@ -427,7 +498,7 @@ export function chat(
     }
   }
   async function send(kind, body, parent) {
-    if (!body.trim() || busy || pending) return
+    if (!body.trim() || busy || pending || composer.uncertain || !retryRead.hidden) return
     const budget = Number(form?.elements.budget.value)
     if (form && budget <= 0) {
       status.textContent = 'Set a campaign token budget before sending a message.'
@@ -443,10 +514,9 @@ export function chat(
       budget: form ? budget : undefined,
     }
     const signature = JSON.stringify(payload)
-    if (signature !== retry?.signature) retry = { signature, id: crypto.randomUUID() }
-    if (await call({ ...payload, request: retry.id })) {
-      retry = null
-      if (kind === 'question' && input.value === body) input.value = ''
+    if (signature !== composer.retry?.signature)
+      composer.retry = { signature, id: crypto.randomUUID(), text: parent ? '' : input.value }
+    if (await call({ ...payload, request: composer.retry.id })) {
       log.scrollTop = log.scrollHeight
     }
   }

@@ -162,6 +162,14 @@
           </select></label
         >
         <label>Reviewed package commit<input name="package" minlength="40" maxlength="40" /></label>
+        <label
+          >Token budget<input name="budget" type="number" min="0" required /><small
+            >Chat and research share this total, including tokens already used.</small
+          ></label
+        >
+        <div id="codex-slot"></div>
+        <button type="button" id="chat-launch" hidden>Chat about this</button>
+        <label>Objective<textarea name="objective" required maxlength="2000"></textarea></label>
         <section id="discovery" hidden aria-label="Repository history">
           <label
             >Repository history<select id="historyMode">
@@ -170,7 +178,7 @@
               <option value="import">Review and import existing work</option>
             </select></label
           >
-          <small
+          <small id="history-auto"
             >Automatic discovery records the directory and document index and up to 20 recent commit
             subjects as unverified leads. No model tokens are used until you chat or start
             research.</small
@@ -210,25 +218,25 @@
             </div>
           </div>
         </section>
-        <div id="codex-slot"></div>
-        <button type="button" id="chat-launch" hidden>Chat about this</button>
-        <label>Objective<textarea name="objective" required maxlength="2000"></textarea></label>
-        <label
-          >Model<select name="model" required aria-describedby="model-status"></select>
-          <small id="model-status" role="status"></small
-        ></label>
-        <label
-          >Maximum concurrent research turns
-          <select name="concurrency">
-            <option value="auto">Auto · use available capacity</option>
-            <option value="1">1 · one agent at a time</option>
-            <option value="2">2 · up to two agents</option>
-          </select>
-          <small
-            >Mastermind, analist and workers share these slots. Evaluations run separately.
-            Available capacity and budget may limit parallel work.</small
-          >
-        </label>
+        <details id="advanced">
+          <summary>Model and concurrency</summary>
+          <label
+            >Model<select name="model" required aria-describedby="model-status"></select>
+            <small id="model-status" role="status"></small
+          ></label>
+          <label
+            >Maximum concurrent research turns
+            <select name="concurrency">
+              <option value="auto">Auto · use available capacity</option>
+              <option value="1">1 · one agent at a time</option>
+              <option value="2">2 · up to two agents</option>
+            </select>
+            <small
+              >Mastermind, analist and workers share these slots. Evaluations run separately.
+              Available capacity and budget may limit parallel work.</small
+            >
+          </label>
+        </details>
         <details id="agent-environment" hidden>
           <summary>Agent environment</summary>
           <p>
@@ -272,20 +280,16 @@
           <div id="check-list"></div>
           <button type="button" id="add-check">Add check</button>
         </fieldset>
-        <label
-          >Evaluator overrides (JSON, use {} for reviewed defaults)<textarea
-            name="resources"
-            maxlength="500"
-          ></textarea>
-        </label>
-        <label
-          >Token budget<input name="budget" type="number" min="0" required /><small
-            >Enter the total, including tokens already used.</small
-          ></label
-        >
+        <details id="resource-limits" hidden>
+          <summary>Evaluator resource limits</summary>
+          <small>Leave fields blank to use the reviewed defaults.</small>
+          <div></div>
+        </details>
+        <p id="permission-summary" hidden></p>
         <p role="alert" id="error"></p>
         <div class="bar">
-          <button type="button" id="cancel">Cancel</button><button id="confirm">Confirm</button>
+          <button type="button" id="discard-draft" hidden>Discard draft</button
+          ><button type="button" id="cancel">Cancel</button><button id="confirm">Confirm</button>
         </div>
       </form>
     </dialog>

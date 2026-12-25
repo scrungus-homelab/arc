@@ -76,6 +76,7 @@ export async function waitDraw(page, n, campaign = 'dendrite') {
 const rounded = (n) => Math.round(n * 10) / 10
 export async function measure(page, url) {
   await page.goto(url)
+  await page.getByRole('button', { name: 'Exploration graph', exact: true }).click()
   const name = new URL(url).searchParams.get('campaign') || 'dendrite'
   await page.waitForFunction(
     () => probe.jobs.length && probe.frames.at(-1) >= probe.jobs.at(-1).done,

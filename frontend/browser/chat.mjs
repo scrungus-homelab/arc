@@ -56,9 +56,11 @@ test('review and annotate an objective without submitting, then ask about resear
   await page.fill('[name=budget]', '50000')
   const click = (name) => page.getByRole('button', { name, exact: true }).click()
   await click('Chat about this')
+  await page.getByLabel('Message', { exact: true }).fill('Focus on query latency')
   await click('Generate objective')
   const field = page.getByLabel('Objective preview')
   await field.waitFor()
+  assert.equal(sent[0].body, 'Focus on query latency')
   assert.equal(await field.inputValue(), 'Time 100 lookups.')
   await field.evaluate((el) => el.setSelectionRange(5, 8))
   await page.getByLabel('Annotation').fill('Make it 500')
@@ -73,7 +75,7 @@ test('review and annotate an objective without submitting, then ask about resear
   await page.getByText('Compare with previous revision').waitFor()
   assert.match(sent[1].body, /100.*Make it 500/)
   assert.equal(await page.locator('[name=objective]').inputValue(), 'Speed up queries')
-  await click('Accept')
+  await click('Use in form')
   await page.locator('#draft-chat').waitFor({ state: 'hidden' })
   assert.equal(await page.locator('[name=objective]').inputValue(), 'Time 500 correct lookups.')
   assert.equal(await page.locator('[name=budget]').inputValue(), '50000')
@@ -83,8 +85,8 @@ test('review and annotate an objective without submitting, then ask about resear
   await page.locator('#draft-chat .chat-review').waitFor({ state: 'hidden' })
   await click('Close')
   await click('Chat about this')
-  await click('Set up my first evaluator')
-  await click('Accept')
+  await click('Draft evaluator')
+  await click('Use in form')
   await page.locator('#draft-chat').waitFor({ state: 'hidden' })
   assert.equal(await page.locator('#check-list input').inputValue(), 'result.txt')
   assert.equal(await page.locator('#check-list textarea').inputValue(), '42')
@@ -92,6 +94,12 @@ test('review and annotate an objective without submitting, then ask about resear
   await page.click('#cancel')
   await page.locator('[data-research]').first().click()
   await page.click('#research-chat summary')
+  await page.waitForURL(/view=chat/)
+  await page.reload()
+  await page.getByLabel('Message', { exact: true }).waitFor()
+  await page.goBack()
+  await page.locator('#research').waitFor({ state: 'hidden' })
+  await page.goForward()
   await page.locator('#campaign-conversation textarea').first().fill('Which step?')
   await click('Send')
   await page.getByText('Still running.').waitFor()
@@ -114,4 +122,96 @@ test('review and annotate an objective without submitting, then ask about resear
   assert.ok(await page.getByRole('button', { name: 'Send', exact: true }).isEnabled())
   assert.deepEqual(fixture.state.writes, [])
   assert.deepEqual(errors, [])
+})
+test('lost send acknowledgements reconcile without replay and keep the composer and citations', async (t) => {
+  const fixture = await serve()
+  t.after(fixture.close)
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const p = await browser.newPage()
+  p.setDefaultTimeout(5500)
+  let sends = 0,
+    reads = 0,
+    active
+  await p.route('**/api', (route) => {
+    if (route.request().method() !== 'POST') return route.continue()
+    const b = route.request().postDataJSON()
+    if (b.verb === 'send') {
+      sends++
+      active = {
+        ...b,
+        created: new Date().toISOString(),
+        state: 'running',
+        answer: 'Looking',
+        sources: [{ commit: 'a'.repeat(40), line: 1, path: 'README.md' }],
+      }
+      return route.abort('connectionreset')
+    }
+    reads++
+    if (b.tracking && active.state === 'running')
+      return route.fulfill({ json: { update: { ...active, observed_tokens: reads } } })
+    return route.fulfill({
+      json: {
+        status: 'running',
+        spent: 0,
+        thread: 't',
+        messages: active ? [active] : [],
+        repository: 'org/demo',
+      },
+    })
+  })
+  await p.goto(fixture.url)
+  await p.locator('[data-research]').click()
+  const toggle = p.locator('#research-chat > summary')
+  await toggle.click()
+  const input = p.getByLabel('Message', { exact: true })
+  await input.fill('check the README for me')
+  await p.getByRole('button', { name: 'Send', exact: true }).click()
+  await p.getByText('Working…', { exact: true }).waitFor()
+  assert.equal(sends, 1)
+  assert.equal(await input.inputValue(), '')
+  await p.locator('.chat-reply summary').click()
+  await input.fill('Next question')
+  await p.waitForTimeout(1250)
+  assert.ok(reads >= 3)
+  assert.equal(await p.locator('.chat-reply details').evaluate((n) => n.open), true)
+  active.state = 'answered'
+  await p.locator('.chat-spinner').waitFor({ state: 'hidden' })
+  await toggle.click()
+  await input.waitFor({ state: 'detached' })
+  await toggle.click()
+  assert.equal(await input.inputValue(), 'Next question')
+  await p.getByRole('button', { name: /Send as guidance/ }).click()
+  assert.equal(await p.locator('#proposal [name=body]').inputValue(), 'Next question')
+  assert.equal(sends, 1)
+})
+
+test('a rejected chat read stops polling and offers a read-only retry', async (t) => {
+  const fixture = await serve()
+  t.after(fixture.close)
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const page = await browser.newPage()
+  page.setDefaultTimeout(5000)
+  let reads = 0
+  await page.route('**/api', (route) => {
+    if (route.request().method() !== 'POST') return route.continue()
+    assert.equal(route.request().postDataJSON().verb, 'read')
+    if (++reads === 1) return route.fulfill({ status: 403, json: { error: 'Access unavailable' } })
+    return route.fulfill({ json: { messages: [], spent: 0, status: 'Paused' } })
+  })
+  await page.goto(fixture.url)
+  await page.locator('[data-research]').click()
+  await page.click('#research-chat summary')
+  await page.getByText('Access unavailable').waitFor()
+  await page.getByLabel('Message', { exact: true }).fill('Waiting')
+  const send = page.getByRole('button', { name: 'Send', exact: true })
+  assert.ok(await send.isDisabled())
+  await page.waitForTimeout(2700)
+  assert.equal(reads, 1)
+  await page.getByRole('button', { name: 'Refresh chat' }).click()
+  await page.getByText(/0 chat tokens/).waitFor()
+  assert.ok(await send.isEnabled())
+  assert.equal(reads, 2)
+  assert.equal(await page.getByLabel('Message', { exact: true }).inputValue(), 'Waiting')
 })

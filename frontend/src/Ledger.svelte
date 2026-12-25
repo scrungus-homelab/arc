@@ -16,6 +16,13 @@
   } = $props()
   let filter = $state('')
   let audit = $state(false)
+  let initial = true
+  $effect(() => {
+    if (initial) {
+      initial = false
+      audit = !data.work.length && !!data.audit.length
+    }
+  })
   let page = $derived<Page>(audit ? 'audit' : 'work')
   let names = $derived(new Set(visible.map((c) => c.name)))
   let rows = $derived(

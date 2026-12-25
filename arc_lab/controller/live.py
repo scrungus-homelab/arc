@@ -5,7 +5,7 @@ import json
 import os
 import re
 import subprocess
-from pathlib import Path
+from dataclasses import dataclass
 
 from psycopg.types.json import Jsonb
 
@@ -33,11 +33,7 @@ IMAGE = r"registry\.lab/arc/{}@sha256:[0-9a-f]{{64}}"
 
 def registration(name, repo):
     registered = json.loads(os.getenv("ARC_REPOSITORIES", "{}"))
-    if app_transport():
-        return registered.get(name) == repo and bool(app_id(name, repo))
-    return registered.get(name) == repo and all(
-        (Path("/repos") / name / f).is_file() for f in ("id", "known_hosts", "id.pub")
-    )
+    return registered.get(name) == repo and bool(app_id(name, repo))
 
 
 def effort(p, role):
@@ -58,8 +54,6 @@ def policy(row):
     if not p or not (app_id(name, row["repository"], project) if project
                      else registration(name, row["repository"])):
         raise ValueError("review repository access and campaign policy")
-    if app_transport() and row.get("github_project") and not app_id(name,row["repository"],row["github_project"]):
-        raise ValueError("GitHub repository identity changed")
     if (
         p["transport"] != "mounted-v1"
         or type(p.get("workspace_seconds", 172800)) is not int
@@ -134,13 +128,7 @@ def ready(row):
 
 
 def remaining(row):
-    return (
-        min(
-            row["budget"],
-            row["ceiling"] if row["ceiling"] is not None else row["budget"],
-        )
-        - row["spent"] - row.get("chat_reserved",0)
-    )
+    return scheduling.balance(row)
 
 
 DIRECTOR = """Direct this campaign. Use evidence, cost, uncertainty, novelty and remaining
@@ -647,6 +635,16 @@ def finish(db, w, c, report):
     )
 
 
+@dataclass(frozen=True)
+class SnapshotRequest:
+    campaign: dict
+    policy: dict
+    base: str
+    accepted: bool
+    upstream: dict | None
+    spec: dict
+
+
 class Live:
     repository = staticmethod(open_repository)
 
@@ -657,7 +655,7 @@ class Live:
         )
         self.gpu = Runtime(tls, "gpu-batch")
 
-    def snapshot(self, db, w, c):
+    def snapshot_request(self, db, w, c):
         p = w["spec"]["live"]
         last = db.execute(
             """SELECT a.data FROM arc_work w JOIN arc_artifact a ON a.digest=w.evidence
@@ -676,11 +674,30 @@ class Live:
                 AND x.github_project->>'id'=%s AND x.repository=%s
                 ORDER BY n.id DESC LIMIT 1""", (p["repository_id"], c["repository"])).fetchone()
         base = accepted["body"] if accepted else previous.get("head", p["base"])
+        upstream = db.execute(
+            "SELECT * FROM arc_upstream WHERE campaign=%s FOR UPDATE", (c["name"],)
+        ).fetchone()
+        fields = (
+            "name",
+            "repository",
+            "github_project",
+            "config",
+            "package",
+            "revision",
+            "approved",
+            "approval_binding",
+            "intent_epoch",
+            "desired",
+        )
+        return SnapshotRequest(
+            {k: c[k] for k in fields}, p, base, bool(accepted), upstream, w["spec"]
+        )
+
+    def read_snapshot(self, request):
+        c, p, base = request.campaign, request.policy, request.base
+        previous = request.upstream
         with self.repository(c["name"], c["repository"], *([c["github_project"]] if c.get("github_project") else [])) as repo:
-            previous = db.execute(
-                "SELECT * FROM arc_upstream WHERE campaign=%s FOR UPDATE", (c["name"],)
-            ).fetchone()
-            if not accepted:
+            if not request.accepted:
                 base = repo.initial_tip(base)
             if p["paths"] == ["**"] and c["config"].get("checks"):
                 checked = sorted({r["path"] for r in p["criteria"]["checks"]})
@@ -692,6 +709,9 @@ class Live:
 
             snap["development"] = development_files(repo, snap)
             snap["commits"] = history(repo, base, 20)
+        return base, snap
+
+    def save_snapshot(self, db, w, c, base, snap):
         db.execute(
             """INSERT INTO arc_upstream(campaign,observed,research,integrated,package_changed)
             VALUES (%s,%s,%s,%s,%s) ON CONFLICT(campaign) DO UPDATE SET
@@ -711,8 +731,16 @@ class Live:
     def send_candidate(self, campaign, intent):
         """Publish once using the credential authorized for this repository."""
         project = campaign.get("github_project")
-        if app_transport() and (not project or project["id"] not in json.loads(os.getenv("ARC_GIT_PUSH_IDS", "[]"))):
-            return publish_accepted(campaign, intent)
+        if app_transport():
+            if os.environ["ARC_GIT_STACK"] != "owner":
+                if not project:
+                    raise ValueError("missing personal publication binding")
+                return publish_accepted(campaign, intent)
+            number = app_id(campaign["name"], campaign["repository"], project)
+            if not number or number not in json.loads(
+                os.getenv("ARC_GIT_PUSH_IDS", "[]")
+            ):
+                raise ValueError("owner publication permission unavailable")
         with self.repository(campaign["name"], campaign["repository"], *([project] if project else [])) as repo:
             candidate = repo.commit_changes(
                 intent["base"], intent["changes"], intent["operation"], intent["stamp"],
@@ -780,6 +808,15 @@ class Live:
         return (request, outcome)
 
     def advance(self, leader, op, *, observe_only=False):
+        request = self._advance(leader, op, observe_only)
+        if not isinstance(request, SnapshotRequest):
+            return request
+        # Neither the leader fence nor campaign/work locks span remote reads.
+        # Re-run normal admission and reject stale inputs before persisting.
+        base, snapshot = self.read_snapshot(request)
+        return self._advance(leader, op, observe_only, (request, base, snapshot))
+
+    def _advance(self, leader, op, observe_only, prepared=None):
         db = leader.db
         with db.transaction():
             leader.fence()
@@ -790,6 +827,8 @@ class Live:
             if w["state"] not in ("reserved", "submitted", "dispatching"):
                 return
             spec = w["spec"]
+            if prepared and "snapshot" in spec:
+                return
             p = spec["live"]
             turns = {
                 t["role"]: t
@@ -854,7 +893,13 @@ class Live:
                     (c["name"],),
                 ).fetchone():
                     return
-                spec = self.snapshot(db, w, c)
+                request = self.snapshot_request(db, w, c)
+                if prepared is None:
+                    return request
+                original, base, snapshot = prepared
+                if request != original:
+                    return
+                spec = self.save_snapshot(db, w, c, base, snapshot)
                 db.execute(
                     "UPDATE arc_work SET spec=%s WHERE operation=%s", (Jsonb(spec), op)
                 )

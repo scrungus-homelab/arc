@@ -62,6 +62,7 @@ async function smoke(page, { url, state }) {
     assert.equal(await page.locator('.inspector h2').textContent(), name)
   }
   await page.goto(url)
+  await page.getByRole('button', { name: 'Exploration graph', exact: true }).click()
   await waitDraw(page, 38)
   await page.evaluate(() => document.fonts.ready)
   stats.renderer = await surface.evaluate((el) => {
@@ -130,6 +131,12 @@ async function smoke(page, { url, state }) {
   })
   await button(/pause drift/i).click()
   await idle(page)
+  const layouts = await page.evaluate(() => probe.jobs.length)
+  const overview = page.waitForResponse((r) => new URL(r.url()).pathname === '/api')
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  await (await overview).finished()
+  await idle(page)
+  assert.equal(await page.evaluate(() => probe.jobs.length), layouts, 'poll reset the graph')
   const still = await shot('paused')
   await surface.press('ArrowRight')
   assert.ok(!still.equals(await shot('rotated')), 'camera did not rotate')
@@ -143,6 +150,7 @@ async function smoke(page, { url, state }) {
   await page.locator('#add').click()
   assert.ok(await page.locator('#editor input[name=name]').isVisible())
   await page.locator('#cancel').click()
+  await page.getByText('More actions', { exact: true }).click()
   await page.locator('.inspector .stop').click()
   assert.equal(await page.locator('#editor input[name=reason]').count(), 0)
   await page.locator('#cancel').click()
@@ -241,6 +249,7 @@ async function fallback(browser, url) {
     }
   })
   await page.goto(url)
+  await page.getByRole('button', { name: 'Exploration graph', exact: true }).click()
   await page.waitForFunction(() => probe.jobs.length)
   await page.getByRole('button', { name: /resume drift/i }).waitFor()
   await page.waitForFunction((selector) => {
@@ -273,6 +282,7 @@ async function video(browser, url) {
     Element.prototype.requestFullscreen = undefined
   })
   await page.goto(url)
+  await page.getByRole('button', { name: 'Exploration graph', exact: true }).click()
   await waitDraw(page, 38)
   await page.getByRole('button', { name: /full.?screen/i }).click()
   await page.waitForSelector('#topology.full')

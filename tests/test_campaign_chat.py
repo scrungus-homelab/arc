@@ -6,7 +6,7 @@ import threading
 import unittest
 import uuid
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import test_live_controller
 from arc_lab.controller import device, chat_context, chat_session, session, transfer
@@ -161,7 +161,7 @@ class Ledger(unittest.TestCase):
     def test_retry_and_existing_discovery(self):
         from arc_lab.controller import control, knowledge_import, repository
 
-        self.assertIsNone(self.chat.direction("Please try again!", None))
+        self.assertTrue(self.chat.retry("Please try again!"))
         self.change("pause", revision=2)
         self.db.execute(
             """UPDATE arc_campaign SET package=%s,github_project=jsonb_build_object('id','123','repository',repository,'head',%s::text)""",
@@ -217,6 +217,10 @@ class Ledger(unittest.TestCase):
                         self.db.execute(
                             "ALTER TABLE arc_message DROP COLUMN observed_tokens,DROP COLUMN progress_at,DROP COLUMN stop_reason"
                         )
+                        # Recreate the pre-ledger deployment used by this upgrade fixture.
+                        self.db.execute(
+                            "DROP TABLE arc_schema_migration; ALTER TABLE arc_message DROP COLUMN receipt_checked_at"
+                        )
                         storage.migrate(self.db)
                         storage.migrate(self.db)
                     msg = dict(self.send, request=str(uuid.uuid4()))
@@ -243,6 +247,134 @@ class Ledger(unittest.TestCase):
                     )
                     with self.assertRaisesRegex(ValueError, "No unreserved"):
                         self.chat.command(self.db, dict(msg, request=str(uuid.uuid4())))
+
+    def test_idle_recovery_uses_only_receipt_lookup(self):
+        rt = self.runtime_module
+        key = self.send["request"]
+        thread = self.chat.command(self.db, self.send)["thread"]
+        self.db.execute("UPDATE arc_message SET state='running'")
+        rt.unresolved(self.db, key, partial="Partial reply")
+        driver = Mock()
+        service = rt.Service("fixture", driver)
+        channel = Mock()
+        driver.transport.side_effect = lambda body, role, cancel, run: run(channel, [])
+        receipt = answer()
+        with (
+            patch.object(rt, "job", return_value={}),
+            patch.object(
+                device,
+                "receive",
+                side_effect=[
+                    ["chat-v1"],
+                    dict(request=key, unresolved=True),
+                    ["chat-v1"],
+                    dict(request=key, result=receipt),
+                ],
+            ),
+            patch.object(transfer, "send") as sent,
+        ):
+            self.assertTrue(service.check_receipt(self.db))
+            self.assertFalse(service.check_receipt(self.db))
+            self.assertEqual(
+                self.db.execute("SELECT chat_reserved FROM arc_campaign").fetchone()[
+                    "chat_reserved"
+                ],
+                10,
+            )
+            self.chat.command(self.db, dict(self.send, verb="check_receipt"))
+            self.assertTrue(
+                rt.Service("fixture", driver).check_receipt(self.connection())
+            )
+            self.assertEqual(sent.call_count, 4)
+            for call in sent.call_args_list[::2]:
+                self.assertEqual(
+                    json.loads(call.args[1]),
+                    dict(request=key, thread=str(thread), recover=True),
+                )
+        rt.deliver(self.db, key, receipt, None, "")
+        self.assertEqual(
+            self.db.execute(
+                "SELECT state,answer,stop_reason FROM arc_message"
+            ).fetchone(),
+            dict(state="answered", answer=receipt["text"], stop_reason=None),
+        )
+        self.assertEqual(
+            self.db.execute("SELECT spent,chat_reserved FROM arc_campaign").fetchone(),
+            dict(spent=3, chat_reserved=0),
+        )
+
+    def test_invalid_receipt_retains_hold_without_blocking_other_turns(self):
+        rt = self.runtime_module
+        self.change("pause", revision=2)
+        self.change("budget", revision=3, budget=100000)
+        key = self.send["request"]
+        self.chat.command(self.db, self.send)
+        self.db.execute("UPDATE arc_message SET state='running'")
+        malformed = dict(answer(), usage={"input_tokens": -1, "output_tokens": 2})
+        rt.deliver(self.db, key, malformed, None, "")
+        rt.finish(self.db, key)
+        rt.finish(self.db, key, malformed)
+        self.assertEqual(
+            self.db.execute("SELECT state,reserved FROM arc_message").fetchone(),
+            dict(state="unknown", reserved=32768),
+        )
+        next_key = str(uuid.uuid4())
+        self.chat.command(self.db, dict(self.send, request=next_key))
+        self.assertEqual(str(rt.claim(self.db)["request"]), next_key)
+        rt.finish(self.db, key, answer())
+        self.assertEqual(
+            self.db.execute("SELECT spent,chat_reserved FROM arc_campaign").fetchone(),
+            dict(spent=3, chat_reserved=32768),
+        )
+
+    def test_stable_pulses_and_current_schema_do_not_wait_for_campaign(self):
+        from arc_lab.controller import storage
+
+        self.change("pause", revision=2)
+        self.change("budget", revision=3, budget=500000)
+        self.chat.command(self.db, self.send)
+        key = self.send["request"]
+        rt = self.runtime_module
+        self.db.execute("UPDATE arc_message SET state='running'")
+        rt.progress(self.db, key, 47365, True)
+        m = self.db.execute("SELECT * FROM arc_message").fetchone()
+        frame = dict(request=key, progress=47365, active=False)
+        other = self.connection()
+        self.db.execute("SET lock_timeout='250ms'")
+        with other.transaction():
+            other.execute("SELECT * FROM arc_campaign FOR UPDATE")
+            storage.migrate(self.db)
+            with (
+                patch.object(
+                    rt,
+                    "locked",
+                    side_effect=AssertionError("unnecessary reservation lock"),
+                ),
+                patch.object(
+                    device, "receive", side_effect=[frame] * 10 + [EOFError()]
+                ),
+                patch.object(transfer, "send") as send,
+                self.assertRaises(EOFError),
+            ):
+                rt.receive_turn(self.db, None, m, Mock())
+            self.assertEqual(send.call_count, 10)
+        self.assertEqual(
+            self.db.execute("SELECT reserved FROM arc_message").fetchone()["reserved"],
+            80133,
+        )
+        data = self.chat.command(self.db, dict(self.send, verb="read", tracking=key))
+        self.assertEqual(str(data["update"]["request"]), key)
+
+    def test_available_amount_matches_admission(self):
+        self.db.execute(
+            """INSERT INTO arc_work(operation,campaign,generation,spec,state,reserved_tokens)
+                        VALUES(gen_random_uuid(),'demo',1,'{}','submitted',10)"""
+        )
+        self.assertEqual(
+            self.chat.command(self.db, dict(self.send, verb="read"))["remaining"], 0
+        )
+        with self.assertRaisesRegex(ValueError, "No unreserved"):
+            self.chat.command(self.db, self.send)
 
     def test_orphan_is_not_a_workspace_lock(self):
         self.change("pause", revision=2)
@@ -277,6 +409,12 @@ class Ledger(unittest.TestCase):
         receipt = answer()
         rt.finish(self.db, key, receipt)
         rt.finish(self.db, key, receipt)
+        self.assertEqual(
+            self.db.execute(
+                "SELECT state,stop_reason FROM arc_message WHERE request=%s", (key,)
+            ).fetchone(),
+            dict(state="failed", stop_reason="cancelled"),
+        )
         self.assertEqual(
             self.db.execute("SELECT spent,chat_reserved FROM arc_campaign").fetchone(),
             dict(spent=3, chat_reserved=0),
@@ -326,9 +464,11 @@ class Ledger(unittest.TestCase):
         msg = dict(self.send, request=str(uuid.uuid4()), body="Yeah, try that next")
         result = self.chat.command(self.db, msg)
         self.assertEqual(self.chat.command(self.db, msg), result)
-        self.assertTrue(result["messages"][-1]["guidance"])
+        self.assertIsNone(result["messages"][-1]["guidance"])
         self.runtime_module.finish(self.db, msg["request"], answer())
         for text in [
+            "check the README for me",
+            "Please test the cache",
             "Stop everything",
             "Please pause this",
             "Try increasing the budget",
@@ -344,7 +484,7 @@ class Ledger(unittest.TestCase):
             self.db.execute(
                 "SELECT count(*) n FROM arc_node WHERE kind='guidance'"
             ).fetchone()["n"],
-            1,
+            0,
         )
         self.assertEqual(self.db.execute("SELECT * FROM arc_turn").fetchall(), initial)
         self.assertEqual(self.work(), work)

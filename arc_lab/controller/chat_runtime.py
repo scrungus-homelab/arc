@@ -58,16 +58,21 @@ def locked(db, key):
 
 def deliver(db, key, result, reason, partial):
     """Durably hand off the reply before touching the campaign ledger."""
-    if result and isinstance(result.get("text"), str):
+    if isinstance(result, dict) and isinstance(result.get("text"), str):
         result = dict(result, text=result["text"].replace("\x00", ""))
-    answer = (result or {}).get("text") or partial
-    db.execute(
+    answer = result.get("text") if isinstance(result, dict) else None
+    if not isinstance(answer, str) or not answer:
+        answer = partial
+    staged = db.execute(
         """UPDATE arc_message SET tool_hash=NULL,transport=NULL,
         answer=coalesce(nullif(%s,''),answer),delivery=%s,
         stop_reason=coalesce(stop_reason,%s),updated=clock_timestamp()
         WHERE request=%s AND state='running' AND delivery IS NULL""",
         (answer.replace("\x00", "")[:65536], Jsonb(dict(result=result)), reason, key),
     )
+    if not staged.rowcount and result:
+        # Late authenticated journal result. A duplicate after settlement is inert.
+        finish(db, key, result, reason=reason)
 
 
 def finish(db, key, result=None, error=None, reason=None):
@@ -82,36 +87,54 @@ def settle(db, key, result, error, reason):
             m["state"] not in chat.PENDING and not (m["state"] == "unknown" and result)
         ):
             return
-        if m["delivery"] is not None:
+        if m["state"] == "running" and m["delivery"] is not None:
             result = m["delivery"]["result"]
+        reason = m["stop_reason"] or reason
         tokens = receipt = None
         text = error or "Chat could not start. Check the Codex connection."
         state = "failed"
-        if result:
-            usage = counts(result["usage"])
+        if result is not None:
+            usage = counts(result.get("usage")) if isinstance(result, dict) else None
             if (
                 not usage
-                or not result["turn"]
-                or not result["thread"]
+                or not all(
+                    isinstance(result.get(k), str) and result[k]
+                    for k in ("turn", "thread")
+                )
                 or not 0 < sum(usage) < 10**10
             ):
-                raise ValueError("Invalid chat receipt.")
+                # Preserve the original delivery for inspection, but do not let
+                # a malformed receipt block every future turn on this workspace.
+                db.execute(
+                    """UPDATE arc_message SET state='unknown',transport=NULL,tool_hash=NULL,
+                    stop_reason=coalesce(stop_reason,'interrupted'),updated=now()
+                    WHERE request=%s AND state='running'""",
+                    (key,),
+                )
+                return
             tokens = sum(usage)
             receipt = dict(
                 usage=result["usage"],
                 receipt=digest(encode([result["thread"], result["turn"]])),
             )
             if (
-                not (m["stop_reason"] or reason)
-                and result["state"] == "finished"
-                and isinstance(result["text"], str)
+                reason in (None, "interrupted")
+                and result.get("state") == "finished"
+                and isinstance(result.get("text"), str)
                 and 0 < len(result["text"]) <= 65536
             ):
+                # A complete journal reply supersedes a transport interruption.
+                # Explicit user stops and budget cancellations stay interrupted.
+                reason = None
                 state, text = "answered", result["text"].replace("\x00", "")
             else:
                 text = (
                     m["answer"]
-                    or result.get("text")
+                    or (
+                        result.get("text")
+                        if isinstance(result.get("text"), str)
+                        else None
+                    )
                     or "The reply was incomplete. Usage was recorded."
                 )
         if t["campaign"]:
@@ -122,7 +145,7 @@ def settle(db, key, result, error, reason):
             if tokens:
                 chat.charge(db, t["campaign"], dict(m, tokens=tokens, receipt=receipt))
         db.execute(
-            """UPDATE arc_message SET delivery=NULL,transport=NULL,tool_hash=NULL,stop_reason=coalesce(stop_reason,%s),state=%s,answer=%s,receipt=%s,tokens=%s,reserved=0,updated=now()
+            """UPDATE arc_message SET delivery=NULL,transport=NULL,tool_hash=NULL,stop_reason=%s,state=%s,answer=%s,receipt=%s,tokens=%s,reserved=0,updated=now()
                  WHERE request=%s""",
             (reason, state, text, Jsonb(receipt), tokens, key),
         )
@@ -202,6 +225,7 @@ def receive_turn(db, channel, m, events):
     key = str(m["request"])
     partial = m.get("answer") or ""
     used = m.get("observed_tokens", 0)
+    checked = -1
     while True:
         response = device.receive(channel, 1 << 20)
         if response.get("request") != key:
@@ -217,13 +241,28 @@ def receive_turn(db, channel, m, events):
                 (key,),
             ).fetchone()
             reason = state["stop_reason"] if state else "cancelled"
-            if not reason and used and used >= state["reserved"] // 2:
+            if (
+                not reason
+                and used
+                and used > checked
+                and state["reserved"] - used
+                <= min(chat.RESERVE, state["reserved"]) // 2
+            ):
                 reason = retry_conflicts(
                     lambda: progress(db, key, used, response["active"])
                 )
+                checked = used
             events.publish(partial, used, response["active"])
             transfer.send(channel, encode(dict(request=key, stop=reason)))
             continue
+        if m["state"] == "unknown":
+            # A receipt-only request is scoped by the authenticated worker to the
+            # original thread and message UUID. It never carries a prompt.
+            if response.get("result"):
+                finish(db, key, response["result"], reason=response.get("reason"))
+            elif not response.get("unresolved"):
+                raise ValueError("Invalid journal response.")
+            return False
         if response.get("unresolved"):
             retry_conflicts(
                 lambda: unresolved(db, key, response.get("reason"), partial)
@@ -236,7 +275,9 @@ def receive_turn(db, channel, m, events):
             )
             finish(db, key)
             return bool(
-                not response.get("reason") and result and result["state"] == "finished"
+                not response.get("reason")
+                and isinstance(result, dict)
+                and result.get("state") == "finished"
             )
         if "snapshot" in response:
             partial = response["snapshot"]
@@ -370,6 +411,23 @@ class Service:
         args = {"existing": existing} if existing else {}
         self.driver.transport(body, "arc-transfer", self.cancel, run, **args)
 
+    def check_receipt(self, db):
+        # Only check while idle. A missing journal entry does not spin up
+        # another Job on every poll. A later operator check is read-only too.
+        m = db.execute("""SELECT * FROM arc_message WHERE state='unknown'
+            AND receipt_checked_at IS NULL ORDER BY ordinal LIMIT 1""").fetchone()
+        if not m:
+            return False
+        try:
+            self.work(db, m)
+        finally:
+            db.execute(
+                """UPDATE arc_message SET receipt_checked_at=now()
+                WHERE request=%s AND state='unknown'""",
+                (m["request"],),
+            )
+        return True
+
     def loop(self):
         while not self.cancel.is_set():
             try:
@@ -398,6 +456,8 @@ class Service:
                             continue
                         message = old or claim(db)
                         if not message:
+                            if self.check_receipt(db):
+                                continue
                             self.wait(2)
                             continue
                         try:

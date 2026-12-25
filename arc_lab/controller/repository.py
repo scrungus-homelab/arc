@@ -620,28 +620,10 @@ def open_repository(name, repo, project=None):
         r"[a-zA-Z0-9_-]+/(?![.]{1,2}$)[a-zA-Z0-9._-]+", repo
     ):
         raise ValueError("invalid repository")
-    if app_transport():
-        with tempfile.TemporaryDirectory() as temp:
-            yield app_checkout(temp, name, repo, project)
-        return
-    if project:
+    if not app_transport():
         raise ValueError("GitHub App transport required")
-    mount = Path("/repos") / name
     with tempfile.TemporaryDirectory() as temp:
-        key = Path(temp) / "key"
-        key.write_bytes((mount / "id").read_bytes())
-        key.chmod(0o600)
-        env = dict(
-            PATH="/usr/bin:/bin",
-            HOME=temp,
-            GIT_CONFIG_NOSYSTEM="1",
-            GIT_TERMINAL_PROMPT="0",
-            GIT_ALLOW_PROTOCOL="ssh",
-            GIT_SSH_COMMAND=f"ssh -F /dev/null -oBatchMode=yes -oConnectTimeout=8 "
-            f"-oIdentitiesOnly=yes -oStrictHostKeyChecking=yes "
-            f"-oUserKnownHostsFile={mount}/known_hosts -i {key}",
-        )
-        yield Repository(temp, "git@github.com:" + repo + ".git", env)
+        yield app_checkout(temp, name, repo, project)
 
 
 def publish_accepted(campaign, intent):

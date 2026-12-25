@@ -10,7 +10,7 @@ An operator can enroll a project, review its constraints, approve a bounded tria
 
 ### Starting point
 
-- One production controller runs in Kubernetes with PostgreSQL, a private dashboard, dedicated product deploy keys and a subscription-backed Codex runtime. Argo CD applies pinned GitOps changes. Trusted builds publish release events. Homelab Actions updates changed digest pins.
+- One production controller runs in Kubernetes with PostgreSQL, a private dashboard, repository-scoped GitHub App access and a subscription-backed Codex runtime. Argo CD applies pinned GitOps changes. Trusted builds publish release events. Homelab Actions updates changed digest pins.
 - JEV and Dendrite have already been imported paused. Both have an accepted research branch. Preserve their existing identities, original package pins, evidence and ledgers. Neither has an approved active production policy. Planning stays outside scope.
 - A two-turn synthetic subscription trial exercised planning, editing, grading and disposable Git publication. Separate checks exercised both product evaluators, synthetic upgrades and database restoration. At import neither product had run an autonomous production trial.
 - The first implementation still embeds source in Job arguments, limits input to 90,000 bytes and uses a small termination message for results. Agent and evaluator resources are fixed. Product GPU diagnostics used a separate submission path.
@@ -101,7 +101,7 @@ The [mounted CUDA run](controller-validation.md#mounted-cuda-and-cpu-overlap) pa
 
 - [x] Reuse [research integration](research-integration.md) in the production coordinator. Poll product main on resume and before planning. Persist observed, reviewed and integrated tips separately. Show pending changes, conflicts and package changes to the mastermind. Review package activation independently.
 - [x] Support clean merge, scoped adaptation, metered conflict delegation and explicit deferral. Use the existing worker patch acceptance path. Keep deferred changes visible. Stop on rewritten history, missing evidence or a competing writer.
-- [x] Maintain one writer and one persistent `arc/research` branch per product. Journal publication intent and reconcile the expected remote SHA after interruption. For promotion, rerun checks and benchmarks against current main, freeze a snapshot and open one evidence-linked draft PR. Provision narrowly scoped PR authorization separately from SSH deploy keys. Require human review for product main.
+- [x] Maintain one writer and one persistent `arc/research` branch per product. Journal publication intent and reconcile the expected remote SHA after interruption. For promotion, rerun checks and benchmarks against current main, freeze a snapshot and open one evidence-linked draft PR. Provision narrowly scoped PR authorization separately from research branch access. Require human review for product main.
 
 **Development evidence, 22 December.** The Linux suite passed 188 tests with
 PostgreSQL. The coordinator tests exercised all four choices against disposable

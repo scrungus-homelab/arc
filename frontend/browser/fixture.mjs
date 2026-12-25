@@ -83,8 +83,8 @@ export function overview() {
         research: digest(i).slice(0, 40),
       },
       capacity: {
-        effective: { cpu: 4, memory: 8192 },
-        ceiling: { cpu: 8, memory: 16384 },
+        effective: { cpu_milli: 4000, memory_mib: 8192 },
+        ceiling: { cpu_milli: 4000, memory_mib: 8192, priority: 'normal' },
       },
     }
   })

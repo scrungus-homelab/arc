@@ -53,6 +53,38 @@ class Controller(unittest.TestCase):
         db.execute("SET search_path TO " + self.schema)
         return db
 
+    def test_migration_retries_interrupted_step_once_across_concurrent_starts(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from unittest.mock import patch
+        from arc_lab.controller import storage
+
+        def upgrade(db):
+            db.execute("CREATE TABLE arc_upgrade_test(id int)")
+
+        def interrupted(db):
+            upgrade(db)
+            raise RuntimeError("interrupted")
+
+        steps = storage.MIGRATIONS
+        with patch.object(storage, "MIGRATIONS", (*steps, interrupted)):
+            with self.assertRaisesRegex(RuntimeError, "interrupted"):
+                storage.migrate(self.db)
+        self.assertIsNone(
+            self.db.execute("SELECT to_regclass('arc_upgrade_test') AS t").fetchone()[
+                "t"
+            ]
+        )
+        other = self.connection()
+        with patch.object(storage, "MIGRATIONS", (*steps, upgrade)):
+            with ThreadPoolExecutor(2) as pool:
+                list(pool.map(storage.migrate, (self.db, other), timeout=10))
+        self.assertEqual(
+            self.db.execute(
+                "SELECT count(*) AS n FROM arc_schema_migration"
+            ).fetchone()["n"],
+            len(steps) + 1,
+        )
+
     def change(self, action, name="demo", **params):
         data = dict(
             action=action,
@@ -455,7 +487,8 @@ class Controller(unittest.TestCase):
 
     def test_subscription_fail_closed(self):
         from unittest.mock import patch
-        with self.assertRaisesRegex(ValueError,"deploy key"):
+
+        with self.assertRaisesRegex(ValueError, "GitHub App access"):
             self.change("create", mode="subscription", package="a" * 40)
         with patch("arc_lab.controller.live.registration",return_value=True):
             self.change("create", mode="subscription", package="a" * 40)

@@ -50,13 +50,6 @@ def registered_pins(scoped_job):
                 job_policy=POLICY,images={c["name"]:c["image"] for c in spec["initContainers"]+spec["containers"]})
 
 
-def begin_attempt(db,operation,origin,pins):
-    db.execute("""CREATE TABLE IF NOT EXISTS scoped_bootstrap_attempts
-        (operation TEXT PRIMARY KEY, origin TEXT NOT NULL, pins TEXT NOT NULL, outcome TEXT)""")
-    db.execute("INSERT INTO scoped_bootstrap_attempts VALUES(?,?,?,NULL)",
-               (operation,origin,json.dumps(pins,sort_keys=True)))
-
-
 def observe(db, *, operation, job_uid, required, producer, scoped_job, request, expected_pod_uid=None):
     """Trusted composition seam. Caller supplies registered modules and controller API transport.
 

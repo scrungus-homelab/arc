@@ -12,15 +12,18 @@ from .publication import create_personal_ref, sign
 from .discovery import refresh, StaleRoutes
 
 
+def eligible(doc, now):
+    try:
+        return fresh_bindings(doc, now)
+    except StaleRoutes:
+        # Authorization consumers deny stale grants. The inventory writer
+        # propagates StaleRoutes so that it never publishes a false deletion.
+        return {}
+
+
 def fresh_bindings(doc, now):
     if not 0 <= now - doc["Issued"] < 90:
         raise StaleRoutes()
-    return eligible(doc, now)
-
-
-def eligible(doc, now):
-    if not 0 <= now - doc["Issued"] < 90:
-        return {}
     result = {}
     for route in doc["Routes"]:
         if route.get("Source") is not True or route["Ready"] is not True:

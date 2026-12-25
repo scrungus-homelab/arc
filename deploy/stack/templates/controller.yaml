@@ -77,21 +77,25 @@ spec:
           env:
             {{- if .Values.routed }}
             - {name: ARC_ROUTED, value: "1"}
+            - {name: ARC_GIT_CA, value: {{ .Values.gitCA | quote }}}
+            - {name: ARC_GIT_STACK, value: {{ .Values.personalID | default "owner" | quote }}}
+            - {name: ARC_GIT_PROJECTS, value: {{ .Values.gitProjects | toJson | quote }}}
+            - {name: ARC_CHECKS_IMAGE, value: {{ .Values.checksImage | quote }}}
             {{- if .Values.personalID }}
             - {name: ARC_TLS_SUFFIX, value: {{ .Values.tlsSuffix | quote }}}
-            {{- if .Values.gitCA }}
-            - {name: ARC_GIT_CA, value: {{ .Values.gitCA | quote }}}
-            - {name: ARC_GIT_STACK, value: {{ .Values.personalID | quote }}}
-            - {name: ARC_GIT_PROJECTS, value: {{ .Values.gitProjects | toJson | quote }}}
-            {{- end }}
             {{- if .Values.adminAlerts }}
             - {name: ARC_ALERT_PULL, value: "admin"}
             {{- end }}
-            - {name: ARC_CHECKS_IMAGE, value: {{ .Values.checksImage | quote }}}
             - {name: ARC_PAIRING_REQUIRED, value: "1"}
             {{- if .Values.deviceLogin }}
             - {name: ARC_DEVICE_LOGIN, value: "1"}
             {{- end }}
+            {{- else }}
+            {{- $ids := list }}
+            {{- range $project := .Values.gitProjects }}
+            {{- $ids = append $ids $project.id }}
+            {{- end }}
+            - {name: ARC_GIT_PUSH_IDS, value: {{ sortAlpha $ids | toJson | quote }}}
             {{- end }}
             {{- if .Values.agentSecrets }}
             - {name: ARC_EGRESS_KEY, valueFrom: {secretKeyRef: {name: arc-env-v1, key: egress}}}
@@ -137,9 +141,6 @@ spec:
         {{- end }}
             - {name: transfer-tls, mountPath: /transfer-tls, readOnly: true}
             {{- end }}
-            {{- range $name, $repo := (ternary (dict) .Values.repositories (ne .Values.personalID "")) }}
-            - {name: repo-{{ $name }}, mountPath: /repos/{{ $name }}, readOnly: true}
-            {{- end }}
             {{- range $name := .Values.proposalRepositories }}
             - {name: proposal-{{ $name }}, mountPath: /proposal-keys/{{ $name }}, readOnly: true}
             {{- end }}
@@ -154,10 +155,6 @@ spec:
         - {name: tools-tls, secret: {secretName: arc-tools-tls{{ .Values.tlsSuffix }}, defaultMode: 0440}}
         {{- end }}
         - {name: transfer-tls, secret: {secretName: arc-scheduler-tls{{ .Values.tlsSuffix }}, defaultMode: 0440}}
-        {{- end }}
-        {{- range $name, $repo := (ternary (dict) .Values.repositories (ne .Values.personalID "")) }}
-        - name: repo-{{ $name }}
-          secret: {secretName: arc-repo-{{ $name }}, defaultMode: 0440}
         {{- end }}
         {{- range $name := .Values.proposalRepositories }}
         - name: proposal-{{ $name }}

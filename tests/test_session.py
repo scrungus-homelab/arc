@@ -351,6 +351,50 @@ emit(type="turn.completed",usage=dict(input_tokens=31,output_tokens=7))
         self.assertNotIn("actions", result["value"])
         self.assertEqual(result["input_tokens"], 30)
 
+    def test_both_slots_preserve_tool_usage_failure_and_interrupted_turns(self):
+        from arc_lab.controller import codex_server
+
+        self.enterContext(patch.object(session, "scratch_git"))
+        self.enterContext(
+            patch("arc_lab.controller.renew.sample_weekly", return_value=None)
+        )
+        tool = dict(
+            type="item.completed",
+            item=dict(type="command_execution", exit_code=0, output="result"),
+        )
+        complete = self.events[:2] + [tool] + self.events[2:]
+        for slot in (1, 2):
+            spec = dict(self.spec, role="worker")
+            if slot == 2:
+                spec["session_slot"] = 2
+            for events, code, expected in (
+                (complete, 0, "finished"),
+                (complete, 1, "failed"),
+                (complete[:-1], -15, "unknown"),
+            ):
+                with self.subTest(slot=slot, state=expected):
+                    spec["operation"] = str(uuid.uuid4())
+                    self.launch.reset_mock()
+                    self.launch.return_value = (events, code)
+                    with patch.object(
+                        codex_server, "research", return_value=(events, code)
+                    ) as second:
+                        result = session.execute(spec, mounted_key="f" * 64)
+                        self.assertEqual(result["state"], expected)
+                        self.assertEqual(result["log"], [tool["item"]])
+                        if expected == "unknown":
+                            with self.assertRaisesRegex(RuntimeError, "unresolved"):
+                                session.execute(spec, mounted_key="f" * 64)
+                        else:
+                            self.assertEqual(
+                                result["input_tokens"] + result["output_tokens"], 34
+                            )
+                            self.assertEqual(
+                                session.execute(spec, mounted_key="f" * 64), result
+                            )
+                        self.assertEqual(self.launch.call_count, int(slot == 1))
+                        self.assertEqual(second.call_count, int(slot == 2))
+
     def test_independent_research_journals(self):
         from arc_lab.controller import codex_server, renew
 

@@ -82,9 +82,10 @@ blocks startup.
 
 ## Device login
 
-Personal controllers with `ARC_PAIRING_REQUIRED=1` always disable campaign dispatch.
-The separate `ARC_DEVICE_LOGIN=1` switch enables setup only on routed instances.
-Leave it unset until infrastructure and identity checks pass.
+Personal controllers with `ARC_PAIRING_REQUIRED=1` dispatch work only while
+the paired account is connected, the expected identity matches and no device
+operation is in progress. A login failure disconnects the account. Routed
+personal stacks use `ARC_DEVICE_LOGIN=1` for setup.
 
 Each operation gets a new, tokenless subscription Job. The controller checks its
 pinned spec, namespace, owner reference, Job UID and Pod UID before opening a

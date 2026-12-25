@@ -16,6 +16,7 @@
   let blocked = $derived(data?.subscription !== 'configured')
   let pending = $state(false)
   let error = $state('')
+  let metrics = $state(false)
   const messages: Record<string, string> = {
     renewing: 'Renewing the existing subscription.',
     queued: 'Session refresh queued.',
@@ -59,6 +60,9 @@
             ? 'Controller ready'
             : 'Tick overdue'}
   </div>
+  {#if data}<button aria-expanded={metrics} onclick={() => (metrics = !metrics)}>
+      System status
+    </button>{/if}
   {#if data && !data.fixtures}<button disabled={stale} onclick={manageSecrets}>Secrets</button>{/if}
   <button id="add" disabled={!data || stale} onclick={create}>+ New campaign</button>
 </header>
@@ -75,7 +79,7 @@
     {#if detail}<span>{detail}</span>{/if}
   </div>
 {/snippet}
-<dl class="telemetry">
+<dl class="telemetry" hidden={!metrics}>
   {@render metric(
     'DB read',
     f?.observed ? utc(f.observed).slice(11) + ' UTC' : '—',

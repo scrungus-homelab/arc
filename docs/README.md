@@ -2,7 +2,7 @@
 
 Use the [production roadmap](production-roadmap.md) for remaining implementation work, acceptance tests and campaign approval gates.
 
-For Kubernetes research campaigns, follow the [campaign onboarding runbook](campaign-onboarding.md). Verify a dedicated product deploy key before enrollment and obtain separate first-run approval.
+For Kubernetes research campaigns, follow the [campaign onboarding runbook](campaign-onboarding.md). Verify the GitHub App installation and repository scope before enrollment and obtain separate first-run approval.
 
 ## Current release
 

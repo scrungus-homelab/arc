@@ -92,11 +92,56 @@ def chat_call(db, token, body, active):
         return {"error": "invalid request or inaccessible record"}
 
 
+def research_turn(db, token, *, lock):
+    return db.execute(
+        """SELECT s.attempt,s.operation,s.role,w.campaign,c.github_project,c.external_hosts,w.spec,w.cancel_reason,t.investigation,m.calls,m.bytes
+        FROM arc_mcp_turn m JOIN arc_workspace s USING(attempt)
+        JOIN arc_work w ON w.operation=s.operation JOIN arc_campaign c ON c.name=w.campaign
+        JOIN arc_turn t ON t.operation=s.operation AND t.role=s.role
+        WHERE m.token_hash=%s AND m.expires>clock_timestamp()
+        AND s.state='consuming' AND s.job_uid::text=t.job_uid AND t.state='submitted'
+        AND w.state='submitted' AND w.spec->>'coordination'='mcp-v1' AND c.desired='running' AND c.approved::text=w.spec->>'revision'
+        AND c.blockers='[]' AND c.unknowns=c.waived_unknowns
+        """
+        + (" FOR NO KEY UPDATE OF w,t,s,m" if lock else ""),
+        (digest(token.encode()),),
+    ).fetchone()
+
+
+def repository_result(db, token, body):
+    # The worker can be paused or revoked during Git I/O. Only the locked
+    # recheck below can charge and release this result to the caller.
+    from .. import agent_env
+    from ..secret_filter import contains
+
+    turn = research_turn(db, token, lock=False)
+    if not turn or turn["cancel_reason"]:
+        return None, {"error": "turn inactive"}
+    if turn["calls"] >= 128 or turn["bytes"] >= 1024 * 1024:
+        return None, {"error": "turn tool budget exhausted"}
+    if agent_env.enabled() and contains(body, agent_env.resolve(db, turn["campaign"])):
+        return None, {"error": "Remove secret values from tool data."}
+    try:
+        return turn, operations.invoke(db, turn, body["name"], body["arguments"])
+    except (KeyError, ValueError, TypeError, OverflowError, AttributeError):
+        return turn, {"error": "invalid request or inaccessible record"}
+
+
 def call(db, token, body):
     require(re.fullmatch("[0-9a-f]{64}", token))
     active = chat_grant(db, token)
     if active:
         return chat_call(db, token, body, active)
+    original = None
+    if (
+        isinstance(body, dict)
+        and isinstance(body.get("name"), str)
+        and body["name"] in registry.REPO_READS
+    ):
+        require(set(body) == {"name", "arguments"} and len(encode(body)) <= 65536)
+        original, page = repository_result(db, token, body)
+        if not original:
+            return page
     with db.transaction():
         db.execute("SET LOCAL statement_timeout='4s'")
         # Acquire the campaign first, independent of the planner's join order.
@@ -111,19 +156,13 @@ def call(db, token, body):
         ).fetchone()
         if not owner:
             return {"error": "turn inactive"}
-        turn = db.execute(
-            """SELECT s.attempt,s.operation,s.role,w.campaign,c.github_project,c.external_hosts,w.spec,w.cancel_reason,t.investigation,m.calls,m.bytes
-            FROM arc_mcp_turn m JOIN arc_workspace s USING(attempt)
-            JOIN arc_work w ON w.operation=s.operation JOIN arc_campaign c ON c.name=w.campaign
-            JOIN arc_turn t ON t.operation=s.operation AND t.role=s.role
-            WHERE m.token_hash=%s AND m.expires>clock_timestamp()
-            AND s.state='consuming' AND s.job_uid::text=t.job_uid AND t.state='submitted'
-            AND w.state='submitted' AND w.spec->>'coordination'='mcp-v1' AND c.desired='running' AND c.approved::text=w.spec->>'revision'
-            AND c.blockers='[]' AND c.unknowns=c.waived_unknowns
-            FOR NO KEY UPDATE OF w,t,s,m""",
-            (digest(token.encode()),),
-        ).fetchone()
-        if not turn:
+        turn = research_turn(db, token, lock=True)
+        if not turn or (
+            original
+            and any(
+                turn[k] != original[k] for k in original if k not in ("calls", "bytes")
+            )
+        ):
             return {"error": "turn inactive"}
         from .. import agent_env, egress
         from ..secret_filter import contains
@@ -164,7 +203,11 @@ def call(db, token, body):
             return {"error": "turn tool budget exhausted"}
         try:
             with db.transaction():
-                result = operations.invoke(db, turn, body["name"], body["arguments"])
+                result = (
+                    page
+                    if original
+                    else operations.invoke(db, turn, body["name"], body["arguments"])
+                )
                 if len(encode(result)) > min(32768, 1024 * 1024 - turn["bytes"]):
                     raise ValueError("oversize")
         except (KeyError, ValueError, TypeError, OverflowError, AttributeError):

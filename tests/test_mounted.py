@@ -276,6 +276,45 @@ class Mounted(unittest.TestCase):
         self.change("approve",revision=6)
         return opened
 
+    def test_repository_read_rechecks_grant_after_unlocked_io(self):
+        from arc_lab.controller import repository_tools
+        from arc_lab.controller.mcp import api
+
+        other = self.connection()
+        other.execute("SET lock_timeout='250ms'")
+        verified = []
+
+        def verify(request, token):
+            if verified:
+                return
+
+            def invalidate(turn, name, args):
+                # Commit cancellation while the worker is waiting on Git.
+                with other.transaction():
+                    other.execute("SELECT * FROM arc_campaign FOR NO KEY UPDATE")
+                    other.execute(
+                        "UPDATE arc_work SET cancel_reason='paused' WHERE operation=%s",
+                        (turn["operation"],),
+                    )
+                return {"files": ["stale"]}
+
+            with patch.object(repository_tools, "research_read", invalidate):
+                try:
+                    result = api.call(
+                        self.db, token, dict(name="repository.list", arguments={})
+                    )
+                    self.assertEqual(result, {"error": "turn inactive"})
+                finally:
+                    other.execute("UPDATE arc_work SET cancel_reason=NULL")
+            verified.append(True)
+
+        self.runtime.verify_environment = verify
+        for _ in range(20):
+            self.leader.tick()
+            if verified:
+                break
+        self.assertTrue(verified)
+
     def test_scoped_environment_delivery(self):
         from arc_lab.controller import agent_env
         from arc_lab.controller.mcp import api
@@ -1365,6 +1404,10 @@ class Mounted(unittest.TestCase):
         self.historical_block("mastermind")
         self.assertEqual(self.work()["state"], "failed")
         ledger = self.db.execute("SELECT * FROM arc_usage").fetchall()
+        # Recreate the pre-ledger deployment used by this upgrade fixture.
+        self.db.execute(
+            "DROP TABLE arc_schema_migration; ALTER TABLE arc_message DROP COLUMN receipt_checked_at"
+        )
         with self.db.transaction(force_rollback=True):
             self.db.execute("UPDATE arc_usage SET tokens=tokens+1")
             storage.migrate(self.db)

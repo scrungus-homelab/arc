@@ -18,8 +18,20 @@ class Inventory(unittest.TestCase):
         import json
         from pathlib import Path
         from tempfile import TemporaryDirectory
-        from provisioner.branches import fresh_bindings, StaleRoutes
+        from provisioner.branches import eligible, fresh_bindings, StaleRoutes
         from provisioner.discovery import refresh
+
+        valid = dict(
+            Issued=100,
+            Routes=[
+                dict(Source=True, Ready=True, Subject="one", ID="stack", GitHub=12)
+            ],
+        )
+        self.assertEqual(eligible(valid, 189), self.bound)
+        for now in (99, 190):
+            self.assertEqual(eligible(valid, now), {})
+            with self.assertRaises(StaleRoutes):
+                fresh_bindings(valid, now)
         routes = dict(Issued=100, Routes=[])
         with TemporaryDirectory() as root:
             path = Path(root) / "repositories.json"

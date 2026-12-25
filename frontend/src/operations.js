@@ -1,6 +1,8 @@
+import { resourceLimits } from './resourceLimits'
 import { environment, attachEnvironment } from './environment.js'
 import { chat } from './chat'
-import { resetDiscovery, selectRepository, attachDiscovery } from './discovery'
+import { identity, remember, forget, switchDraft, checkRules } from './repositoryDraft'
+import { resetDiscovery, attachDiscovery } from './discovery'
 import { knowledgePanel } from './knowledge'
 import { githubApp, owner, request as fetch } from './session'
 import { effectiveLimit } from './metrics'
@@ -8,8 +10,9 @@ import './operations.css'
 
 // The dashboard owns polling. Dialog requests keep the reviewed revision and
 // operation identity across refreshes and ambiguous network failures.
-let refresh
-export function initialize(callback) {
+let refresh, selectCampaign
+export function initialize(callback, select) {
+  selectCampaign = select
   refresh = callback
 }
 export function setOverview(data) {
@@ -82,6 +85,8 @@ async function modelOptions(mode, current) {
     for (const id of models) options.push(new Option(id, id))
     if (!options.some((o) => o.value === initial))
       options.push(new Option(initial + ' (saved)', initial))
+    if (!options.some((o) => o.value === selected))
+      options.push(new Option(selected + ' (draft)', selected))
     select.replaceChildren(...options)
     select.value = selected
   }
@@ -133,6 +138,7 @@ form.elements.mode.onchange = () => modelOptions(form.elements.mode.value)
 let inventory,
   projectTimer,
   refreshUntil = 0
+let inventoryUnavailable = false
 let connected = [],
   projectIds = {}
 async function refreshProjects(fresh = true) {
@@ -158,6 +164,8 @@ async function refreshProjects(fresh = true) {
       restricted: 'Check whether the GitHub App installation is suspended.',
       unavailable: 'GitHub is unavailable. ARC will retry automatically.',
     }
+    if (state === 'unavailable') throw Error()
+    inventoryUnavailable = false
     const link = byId('repo-connect')
     link.hidden = state === 'unmapped'
     projectIds = ids ?? {}
@@ -168,7 +176,7 @@ async function refreshProjects(fresh = true) {
       messages[state] ?? '@' + login + ' · ' + projects.length + ' connected'
   } catch {
     if (load !== inventory) return
-    connected = []
+    inventoryUnavailable = true
     byId('repo-status').textContent = 'Repository list unavailable. ARC will retry automatically.'
   } finally {
     if (inventory === load) inventory = null
@@ -176,6 +184,8 @@ async function refreshProjects(fresh = true) {
   if (overview) repositoryOptions()
 }
 dialog.addEventListener('close', () => {
+  remember(request)
+  inventoryUnavailable = false
   resetDiscovery()
   const connection = byId('codex-connection')
   if (connection) byId('codex-home').append(connection)
@@ -201,6 +211,8 @@ byId('repo-connect').addEventListener('click', () => {
 })
 
 function repositoryOptions() {
+  // Keep the submitted selection fixed until the controller answers.
+  if (form.inert) return
   const panel = byId('repo-setup')
   panel.hidden = overview.fixtures || !Array.isArray(overview.repositories)
   if (panel.hidden) return
@@ -223,7 +235,13 @@ function repositoryOptions() {
   )
   const personal = connected.filter((repo) => !known.has(repo.toLowerCase()))
   const choice = form.elements.repository.value.toLowerCase()
-  const signature = JSON.stringify([bindings, personal, projectIds, connect.hidden])
+  const signature = JSON.stringify([
+    bindings,
+    personal,
+    projectIds,
+    connect.hidden,
+    inventoryUnavailable,
+  ])
   if (!picker.disabled && picker.dataset.bindings === signature) return
   picker.dataset.bindings = signature
   const options = bindings.map(({ name, repository }) => new Option(repository, name))
@@ -235,16 +253,36 @@ function repositoryOptions() {
   const previous =
     bindings.find((b) => b.repository.toLowerCase() === choice)?.name ??
     personal.find((repo) => repo.toLowerCase() === choice)
-  picker.value =
-    previous ?? (!choice && !bindings.length && personal.length === 1 ? personal[0] : '')
+  const enrollment = bindings.find((b) => b.name === previous)
+  const matches =
+    previous &&
+    request.identity ===
+      identity(choice, enrollment ? undefined : projectIds[previous], enrollment?.name)
+  picker.value = matches
+    ? previous
+    : !request.selectedBefore && !choice && !bindings.length && personal.length === 1
+      ? personal[0]
+      : ''
   picker.required = true
   picker.disabled = false
   form.elements.repository.parentElement.hidden = true
-  form.elements.name.readOnly = true
+  const availability = () => {
+    const unavailable = inventoryUnavailable && request.githubId
+    picker.setCustomValidity(unavailable ? 'Waiting to verify repository access.' : '')
+    byId('chat-launch').disabled = !request.identity || !!unavailable
+    byId('discard-draft').hidden = !request.identity
+    byId('cancel').textContent = request.identity ? 'Save draft & close' : 'Cancel'
+  }
   picker.onchange = () => {
     const selected = bindings.find((b) => b.name === picker.value)
     const project = personal.find((repo) => repo === picker.value)
-    form.elements.repository.value = selected?.repository ?? project ?? ''
+    const repository = selected?.repository ?? project ?? ''
+    const githubId = project ? projectIds[project] : undefined
+    const key = identity(repository, githubId, selected?.name)
+    if (request.identity === key) {
+      availability()
+      return
+    }
     let slug = project
       ?.split('/')[1]
       .toLowerCase()
@@ -259,31 +297,24 @@ function repositoryOptions() {
         slug = base.slice(0, 63 - suffix.length) + suffix
       }
     }
-    form.elements.name.readOnly = !project
-    if (!project || project.toLowerCase() !== choice || !form.elements.name.value)
-      form.elements.name.value = selected?.name ?? slug ?? ''
-    form.elements.package.disabled = Boolean(project)
-    form.elements.package.parentElement.hidden = Boolean(project)
     if (draft.open) dismiss()
-    if (choice !== form.elements.repository.value.toLowerCase()) {
-      delete request.draft
-      byId('check-list').replaceChildren()
-      byId('editable-paths').value = ''
-      byId('checks').hidden = !project
-    }
-    selectRepository({
-      repository: form.elements.repository.value,
-      github_id: project ? projectIds[project] : undefined,
-    })
+    switchDraft(request, key, repository, githubId, selected?.name ?? slug ?? '', addCheck)
+    availability()
     byId('repo-help').textContent = project
-      ? 'ARC starts from the default branch or an empty workspace. Accepted changes go to arc/research. Your campaign starts paused.'
+      ? 'Accepted changes go to arc/research.'
       : selected
         ? 'Ready for campaign setup.'
         : connect.hidden
           ? 'Choose an available repository.'
           : 'Choose all repositories or specific ones on GitHub. This list updates automatically.'
   }
-  picker.onchange()
+  if (matches) availability()
+  else {
+    picker.onchange()
+    if (choice)
+      byId('error').textContent =
+        'Repository access changed. Choose a verified repository to continue.'
+  }
 }
 
 const draft = byId('draft-chat')
@@ -309,10 +340,11 @@ byId('chat-launch').onclick = () => {
       repository,
       draft: draftId,
       name: form.elements.name.value,
-      github_id: form.elements.package.disabled ? projectIds[repository] : undefined,
+      github_id: request.githubId,
     },
     {
       form,
+      hasChecks: () => byId('check-list').childElementCount > 0,
       ready: () => (request.draft = draftId),
       close: dismiss,
       applyChecks: (rules) => {
@@ -368,11 +400,13 @@ export function edit(action, c = {}) {
   byId('automatic-workspace').hidden = !byId('restricted-workspace').hidden
   byId('checks').hidden = action !== 'configure' || !c.checks_editable
   if (!byId('checks').hidden) (c.config.checks || []).forEach(addCheck)
+  byId('chat-launch').disabled = false
   byId('chat-launch').hidden = action !== 'create' || overview.fixtures
   resetDiscovery()
-  environment(!overview.fixtures && ['configure', 'create'].includes(action), c.name)
+  environment(!overview.fixtures && action === 'configure', c.name)
   byId('repo-setup').hidden = true
   byId('repo-picker').disabled = true
+  byId('repo-picker').setCustomValidity('')
   byId('repo-picker').value = ''
   form.elements.name.readOnly = false
   const fields = {
@@ -384,16 +418,18 @@ export function edit(action, c = {}) {
     fields.create.push('concurrency')
     fields.configure.push('concurrency')
   }
-  if (c.capacity) fields.configure.push('resources')
+  const applyResources = resourceLimits(action === 'configure' ? c : null)
   form.dataset.budgetCampaign = action === 'budget' ? c.name : ''
-  request = { action, name: c.name, revision: c.revision }
+  request = { action, name: c.name, revision: c.revision, applyResources }
+  byId('discard-draft').hidden = true
+  byId('cancel').textContent = 'Cancel'
   const title =
     action === 'approve'
       ? 'Start'
       : action === 'pause' && c.activity === 'queued'
         ? 'Cancel start'
         : titles[action]
-  byId('confirm').textContent = title
+  byId('confirm').textContent = action === 'configure' ? 'Save changes' : title
   byId('confirm').classList.toggle('destructive', action === 'stop')
   byId('heading').textContent = title
   byId('context').textContent = c.name
@@ -425,16 +461,21 @@ export function edit(action, c = {}) {
   for (const el of form.querySelectorAll('[name]')) {
     el.disabled = !(fields[action] || []).includes(el.name)
     el.parentElement.hidden = el.disabled
-    el.value =
-      el.name === 'resources' ? JSON.stringify(values.resources || {}) : (values[el.name] ?? '')
+    el.value = values[el.name] ?? ''
   }
   if (action === 'create') {
+    if (!overview.fixtures) form.elements.mode.parentElement.hidden = true
+    if (!form.elements.model.disabled) modelOptions(values.mode)
     repositoryOptions()
     if (!byId('repo-setup').hidden)
-      byId('context').textContent = 'Choose a project first. New campaigns start paused.'
+      byId('context').textContent = 'Drafts stay in this tab. Campaigns start paused.'
   }
+  const advanced = byId('advanced')
+  advanced.hidden = form.elements.concurrency.disabled && form.elements.model.disabled
+  advanced.open = action === 'configure' || overview.fixtures
   form.elements.mode.querySelector('[value=fixture]').disabled = !overview.fixtures
-  if (!form.elements.model.disabled) modelOptions(c.mode || values.mode, c.config?.model)
+  if (action !== 'create' && !form.elements.model.disabled)
+    modelOptions(c.mode || values.mode, c.config?.model)
   const connection = byId('codex-connection')
   if (connection && action === 'create' && !overview.fixtures) byId('codex-slot').append(connection)
   if (overview && c.mode === 'subscription' && ['approve', 'resume', 'pause'].includes(action)) {
@@ -474,6 +515,12 @@ dialog.oncancel = (event) => {
   if (byId('confirm').disabled) event.preventDefault()
 }
 byId('cancel').onclick = () => dialog.close()
+byId('discard-draft').onclick = () => {
+  if (!confirm('Discard this form draft? Submitted chat messages and usage are kept.')) return
+  forget(request)
+  request.identity = ''
+  dialog.close()
+}
 form.onsubmit = async (event) => {
   event.preventDefault()
   if (byId('confirm').disabled) return
@@ -487,17 +534,18 @@ form.onsubmit = async (event) => {
     revision: request.revision,
     ...Object.fromEntries(new FormData(form)),
   }
-  attachEnvironment(body)
+  try {
+    attachEnvironment(body)
+  } catch (e) {
+    byId('error').textContent = e.message
+    return
+  }
   if ('concurrency' in body && body.concurrency !== 'auto')
     body.concurrency = Number(body.concurrency)
   for (const k of ['budget']) if (k in body) body[k] = Number(body[k])
   const old = overview.campaigns.find((c) => c.name === body.name)
   if (!byId('checks').hidden) {
-    const rules = Array.from(byId('check-list').children, (row) => ({
-      path: row.querySelector('input').value.trim(),
-      test: row.querySelector('select').value,
-      value: row.querySelector('textarea').value,
-    }))
+    const rules = checkRules()
     body.checks = rules.length ? rules : null
     const paths = byId('editable-paths')
       .value.split('\n')
@@ -505,32 +553,19 @@ form.onsubmit = async (event) => {
       .filter(Boolean)
     if (paths.length || old?.config.paths) body.paths = paths.length ? paths : ['**']
   }
-  if ('resources' in body) {
-    try {
-      body.resources = JSON.parse(body.resources)
-    } catch {
-      byId('error').textContent = 'Enter a JSON object of resource limits.'
-      return
-    }
-    if (JSON.stringify(body.resources) === JSON.stringify(old?.config.resources || {})) {
-      delete body.resources
-    } else if (
-      !old?.capacity ||
-      !window.confirm(
-        'Replace evaluator overrides for ' +
-          body.name +
-          ' from ' +
-          JSON.stringify(old.config.resources || {}) +
-          ' to ' +
-          JSON.stringify(body.resources) +
-          '? Omitted limits revert to reviewed defaults.',
-      )
-    )
-      return
-  }
+  if (request.applyResources && !request.applyResources(body)) return
   const headers = { 'Content-Type': 'application/json', 'X-ARC-Control': '1' }
   if (body.action === 'create' && !byId('repo-picker').disabled && form.elements.package.disabled) {
-    body.github_id = projectIds[body.repository]
+    if (
+      inventoryUnavailable ||
+      !request.githubId ||
+      request.githubId !== projectIds[body.repository] ||
+      request.identity !== identity(body.repository, request.githubId)
+    ) {
+      byId('error').textContent = 'Verify the selected repository before creating.'
+      return
+    }
+    body.github_id = request.githubId
     headers['X-ARC-Project'] = body.repository
     headers['X-ARC-Repository-ID'] = body.github_id
   }
@@ -549,7 +584,11 @@ form.onsubmit = async (event) => {
     request.id = crypto.randomUUID()
   }
   body.request = request.id
-  byId('confirm').disabled = byId('cancel').disabled = true
+  const confirm = byId('confirm')
+  const title = confirm.textContent
+  form.inert = true
+  confirm.textContent = 'Saving…'
+  byId('discard-draft').disabled = confirm.disabled = byId('cancel').disabled = true
   try {
     const r = await fetch('/api', {
       method: 'POST',
@@ -557,13 +596,20 @@ form.onsubmit = async (event) => {
       body: JSON.stringify(body),
     })
     if (!r.ok) throw Error((await r.json()).error || 'Request denied')
+    forget(request)
+    request.identity = ''
     dialog.close()
     await refresh()
+    if (request.action === 'create' && overview?.campaigns.some((c) => c.name === body.name))
+      selectCampaign(body.name)
   } catch (e) {
     if (!dialog.open) dialog.showModal()
     byId('error').textContent = e.message
   } finally {
-    byId('confirm').disabled = byId('cancel').disabled = false
+    form.inert = false
+    confirm.textContent = title
+    byId('discard-draft').disabled = confirm.disabled = byId('cancel').disabled = false
+    if (dialog.open && overview && request.action === 'create') repositoryOptions()
   }
 }
 
@@ -595,13 +641,31 @@ function options(id, values, label) {
   for (const value of [...new Set(values.filter(Boolean))].sort())
     select.add(new Option(value, value))
 }
-export function openResearch(c) {
+export function restoreResearch(data) {
+  const params = new URL(location.href).searchParams
+  const view = params.get('view')
+  const c = data.campaigns.find((row) => row.name === params.get('campaign'))
+  if (research) closeWorkspace()
+  if (c && ['research', 'chat'].includes(view)) openResearch(c, view === 'chat', false)
+}
+
+export function openResearch(c, conversation = false, navigate = true) {
+  if (navigate) {
+    const url = new URL(location.href)
+    url.searchParams.set('campaign', c.name)
+    url.searchParams.set('view', conversation ? 'chat' : 'research')
+    history.pushState({ research: true }, '', url)
+  }
   research = { campaign: c.name, q: '', cursors: [''], nodes: [], frontier: [], read: 0 }
   closeResearch?.()
   const panel = byId('research-chat')
-  panel.open = false
+  panel.open = conversation && c.mode === 'subscription'
   panel.hidden = c.mode !== 'subscription'
   panel.ontoggle = () => {
+    if (!research || research.campaign !== c.name) return
+    const url = new URL(location.href)
+    url.searchParams.set('view', panel.open ? 'chat' : 'research')
+    history.replaceState(history.state, '', url)
     closeResearch?.()
     closeResearch =
       panel.open && research?.campaign === c.name
@@ -610,6 +674,15 @@ export function openResearch(c) {
             { campaign: c.name },
             {
               inspect,
+              guide:
+                c.desired === 'stopped'
+                  ? null
+                  : (text) => {
+                      propose('guidance')
+                      proposal.elements.title.value = 'Research direction'
+                      proposal.elements.body.value = text
+                      proposal.elements.body.focus()
+                    },
               applyObjective:
                 c.desired === 'paused'
                   ? (text) => {
@@ -677,7 +750,16 @@ export function openResearch(c) {
   loadResearch()
 }
 byId('back').onclick = () => {
+  if (history.state?.research) return history.back()
+  const url = new URL(location.href)
+  url.searchParams.delete('view')
+  history.replaceState(null, '', url)
+  closeWorkspace()
+}
+function closeWorkspace() {
+  byId('research-chat').ontoggle = null
   closeResearch?.()
+  closeResearch = null
   byId('research-chat').open = false
   research.knowledge.close()
   research = null

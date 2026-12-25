@@ -46,6 +46,7 @@ test('live-mode eligibility, confirmations, telemetry recovery and immutable cur
     return route.continue()
   })
   await p.goto(fixture.url + '/?campaign=' + campaign.name)
+  await p.getByText('GitHub App · ' + campaign.repository, { exact: true }).waitFor()
   await button('Refresh existing session').click()
   await p.waitForFunction(() => !document.querySelector('.warning button')?.disabled)
   assert.equal(calls[0].path, '/refresh')
@@ -97,21 +98,24 @@ test('live-mode eligibility, confirmations, telemetry recovery and immutable cur
   assert.equal(await model.inputValue(), campaign.config.model)
   await model.selectOption('extra')
   await p.selectOption('#controls select[name=concurrency]', '1')
-  const input = p.locator('#controls [name=resources]')
-  await input.fill('{"cpu":3}')
+  await p.click('#resource-limits summary')
+  assert.equal(await p.locator('#controls [data-limit=priority]').count(), 0)
+  const input = p.locator('#controls [data-limit=cpu_milli]')
+  await input.fill('3000')
   campaign.revision = 6
   await refresh()
-  assert.equal(await input.inputValue(), '{"cpu":3}')
+  assert.equal(await input.inputValue(), '3000')
   p.once('dialog', (dialog) => dialog.accept())
   await p.click('#confirm')
   await p.locator('#editor').waitFor({ state: 'hidden' })
   assert.equal(calls.at(-1).body.model, 'extra')
   assert.equal(calls.at(-1).body.concurrency, 1)
-  assert.deepEqual(calls.at(-1).body.resources, { cpu: 3 })
+  assert.deepEqual(calls.at(-1).body.resources, { cpu_milli: 3000 })
   assert.equal(calls.at(-1).body.revision, 5)
   campaign.desired = 'running'
   await refresh()
   await action('Pause', 'pause')
+  await p.getByText('More actions', { exact: true }).click()
   await action('Stop permanently', 'stop')
   assert.ok(calls.every((c) => c.header === '1' && c.body.request))
   assert.equal(new Set(calls.map((c) => c.body.request)).size, 6)
@@ -181,7 +185,7 @@ test('reviewed limit, start checks and package comparison', async (t) => {
   await details.getByText('Set model in Configure.').waitFor()
   const text = await details.innerText()
   assert.match(text, /620,000 \/ 630,000/)
-  assert.match(text, /10,000 tokens/)
+  assert.match(text, /5,000 tokens/)
   assert.doesNotMatch(text, /required for two turns/)
   assert.match(text, /5,000 reserved/)
   assert.match(text, /Waiting for dependencies/)
@@ -442,10 +446,13 @@ test('routed contexts keep independent tokens and clear open edits', async (t) =
   assert.equal(await wizard.locator('#historyReview').isHidden(), true)
   fixture.state.api.repositories = [{ name: 'approved', repository: 'demo/private' }]
   await pages[1].evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  // The same path is now a different enrollment. Do not transfer its draft.
+  await pages[1].getByText(/Repository access changed/).waitFor()
+  await picker.selectOption('approved')
   await pages[1].getByText('Ready for campaign setup.').waitFor()
   assert.equal(await picker.inputValue(), 'approved')
   assert.equal(await picker.evaluate((s) => s.checkValidity()), true)
-  assert.equal(await objective.inputValue(), 'unsaved')
+  assert.equal(await objective.inputValue(), '')
   assert.equal(
     await pages[1].locator('#repo-connect').getAttribute('href'),
     'https://github.com/apps/example-code/installations/new',
@@ -807,4 +814,138 @@ test('budget survives session outages and fresh sign-in without replaying a writ
   assert.equal(await input.inputValue(), '9000000')
   assert.equal(writes, 0)
   assert.equal(await p.evaluate(() => sessionStorage.getItem('arc.pendingBudget')), null)
+})
+test('repository identity partitions drafts and clears grants even after a failed inventory refresh', async (t) => {
+  const fixture = await serve()
+  t.after(fixture.close)
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const p = await browser.newPage()
+  p.setDefaultTimeout(5000)
+  fixture.state.api.repositories = []
+  let ids = { 'org/alpha': '12', 'org/beta': '13' },
+    offline = false
+  await p.route(fixture.url + '/', async (route) => {
+    const response = await route.fetch()
+    return route.fulfill({
+      response,
+      body: (await response.text()).replace('<html ', '<html data-routed '),
+    })
+  })
+  await p.route('**/_arc/session', (route) =>
+    route.fulfill({
+      json: {
+        id: 'test',
+        csrf: 'test',
+        github: true,
+        githubApp: 'test',
+        expires: new Date(Date.now() + 90000).toISOString(),
+      },
+    }),
+  )
+  await p.route('**/_arc/github/status', (route) =>
+    offline
+      ? route.fulfill({ status: 503, json: {} })
+      : route.fulfill({ json: { state: 'ready', login: 'test', projects: Object.keys(ids), ids } }),
+  )
+  await p.route('**/agent-secrets', (route) =>
+    route.fulfill({
+      json: { secrets: [{ id: 'abc', version: 1, name: 'EXAMPLE_KEY', campaigns: [] }], hosts: {} },
+    }),
+  )
+  const calls = []
+  await p.route('**/api', (route) => {
+    if (route.request().method() !== 'POST') return route.continue()
+    const body = route.request().postDataJSON()
+    if (body.action === 'chat')
+      return route.fulfill({ json: { messages: [], spent: 0, status: 'Draft' } })
+    calls.push(body)
+    return route.fulfill({ status: 409, json: { error: 'Test stop' } })
+  })
+  const refresh = async () => {
+    const req = p.waitForResponse('**/_arc/github/status')
+    await p.evaluate(() => window.dispatchEvent(new Event('focus')))
+    await req
+  }
+  await p.goto(fixture.url)
+  const select = (repo) => p.selectOption('#repo-picker', 'org/' + repo)
+  const objective = p.locator('[name=objective]')
+  await p.click('#add')
+  await select('alpha')
+  await objective.fill('Alpha only')
+  await p.fill('[name=budget]', '100000')
+  await p.click('#add-check')
+  await p.fill('#check-list input', 'test.txt')
+  await p.fill('#check-list textarea', 'ok')
+  await p.click('#agent-environment summary')
+  await p.check('#env-options input')
+  await p.fill('#env-hosts', 'api.example.com')
+  await p.click('#agent-environment summary')
+  await p.getByText(/Agent access for org\/alpha/).waitFor()
+  await p.click('#chat-launch')
+  await p.fill('#draft-chat textarea', 'Still drafting')
+  ids['org/gamma'] = '14'
+  await refresh()
+  await p.getByText(/3 connected/).waitFor({ state: 'attached' })
+  assert.equal(await p.locator('#draft-chat textarea').inputValue(), 'Still drafting')
+  await p.keyboard.press('Escape')
+  offline = true
+  await refresh()
+  await p.getByText(/Repository list unavailable/).waitFor()
+  assert.equal(await p.locator('#check-list input').inputValue(), 'test.txt')
+  await p.click('#confirm')
+  assert.equal(calls.length, 0)
+  offline = false
+  await refresh()
+  await p.getByText(/3 connected/).waitFor()
+  await select('beta')
+  assert.equal(await objective.inputValue(), '')
+  assert.equal(await p.locator('[name=budget]').inputValue(), '0')
+  assert.equal(await p.locator('#check-list input').count(), 0)
+  await objective.fill('Beta only')
+  await p.click('#confirm')
+  await p.getByText('Test stop').waitFor()
+  assert.equal(calls[0].github_id, '13')
+  for (const key of ['environment', 'hosts', 'draft']) assert.equal(calls[0][key], undefined)
+  await select('alpha')
+  assert.equal(await objective.inputValue(), 'Alpha only')
+  assert.equal(await p.locator('#check-list input').inputValue(), 'test.txt')
+  await p.click('#agent-environment summary')
+  assert.equal(await p.locator('#env-options input').isChecked(), false)
+  assert.equal(await p.locator('#env-hosts').inputValue(), '')
+  await p.keyboard.press('Escape')
+  await p.click('#add')
+  await select('alpha')
+  assert.equal(await objective.inputValue(), 'Alpha only')
+  let release
+  const delayed = new Promise((resolve) => {
+    release = resolve
+  })
+  await p.route(
+    '**/agent-secrets',
+    async (route) => {
+      await delayed
+      await route.fulfill({
+        json: { secrets: [{ id: 'late', version: 1, name: 'OLD_KEY', campaigns: [] }], hosts: {} },
+      })
+    },
+    { times: 1 },
+  )
+  const started = p.waitForRequest('**/agent-secrets')
+  await p.click('#agent-environment summary')
+  await started
+  await select('beta')
+  await p.click('#agent-environment summary')
+  await p.getByText('EXAMPLE_KEY', { exact: true }).waitFor()
+  const finished = p.waitForResponse('**/agent-secrets')
+  release()
+  await (await finished).finished()
+  await p.waitForTimeout(100)
+  assert.equal(await p.locator('#env-options').innerText(), 'EXAMPLE_KEY')
+  await select('alpha')
+  ids['org/alpha'] = '22'
+  await refresh()
+  await p.getByText(/Repository access changed/).waitFor()
+  await select('alpha')
+  assert.equal(await objective.inputValue(), '')
 })

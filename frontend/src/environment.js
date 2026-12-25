@@ -114,7 +114,20 @@ manager.onclose = () => {
   if (!field.hidden && byId('editor').open) load(campaign, true)
 }
 byId('manage-secrets').onclick = manageSecrets
+function describePermissions() {
+  const summary = byId('permission-summary')
+  const names = [...byId('env-options').querySelectorAll('input:checked')].map(
+    (input) => input.parentElement.textContent,
+  )
+  const hosts = byId('env-hosts').value.trim()
+  summary.hidden = field.hidden || (!names.length && !hosts)
+  const target = campaign || byId('controls').elements.repository.value
+  summary.textContent =
+    'Agent access for ' + target + ' · ' + [names.join(', '), hosts].filter(Boolean).join(' · ')
+}
+field.addEventListener('input', describePermissions)
 export function environment(enabled, name) {
+  byId('permission-summary').hidden = true
   revision++
   field.hidden = !enabled
   field.open = false
@@ -133,6 +146,7 @@ async function load(name, preserve) {
   const box = byId('env-options')
   const choices = new Map([...box.querySelectorAll('input')].map((el) => [el.value, el.checked]))
   delete box.dataset.ready
+  box.dataset.ready = 'loading'
   box.textContent = 'Loading…'
   try {
     const { secrets: rows, hosts } = await api('list')
@@ -153,13 +167,19 @@ async function load(name, preserve) {
     if (!preserve) byId('env-hosts').value = (hosts?.[name] || []).join(', ')
     byId('env-hosts').disabled = false
     box.dataset.ready = 'yes'
+    describePermissions()
   } catch {
-    if (id === revision)
-      box.textContent = 'Secrets unavailable. Existing grants will stay unchanged.'
+    if (id !== revision) return
+    delete box.dataset.ready
+    byId('permission-summary').hidden = true
+    byId('env-hosts').disabled = true
+    box.textContent = 'Secrets unavailable. Existing grants will stay unchanged.'
   }
 }
 export function attachEnvironment(body) {
   const box = byId('env-options')
+  if (!field.hidden && box.dataset.ready === 'loading')
+    throw Error('Wait for agent permissions to load before saving.')
   if (field.hidden || !['configure', 'create'].includes(body.action) || box.dataset.ready !== 'yes')
     return
   body.hosts = byId('env-hosts')

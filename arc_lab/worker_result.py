@@ -165,13 +165,6 @@ def release_before_exec(db, operation):
         db.execute("UPDATE worker_handoffs SET state='never started' WHERE planner=? AND state='pending'",(operation,))
         db.execute("UPDATE worker_archives SET delivered_to=NULL WHERE delivered_to=?",(operation,))
 
-def recover_prelaunch(db):
-    """Under the campaign writer lock, recover proven wrapper creation failures only."""
-    if has_handoffs(db):
-        for op, in db.execute("SELECT planner FROM worker_handoffs WHERE state='pending'").fetchall():
-            release_before_exec(db, op)
-
-
 if __name__ == "__main__":
     import argparse
     import sqlite3

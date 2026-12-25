@@ -313,7 +313,7 @@ ARC re-reads the selection on confirmation. A changed digest or failed import ro
 
 #### Controller command for existing campaigns
 
-Start with a paused, drained controller campaign. For first-generation histories, finish the existing frozen `import-history` process first if the data is still outside PostgreSQL. For a repository new to ARC, register its deploy key and create the campaign. No previous ARC run or research branch is needed.
+Start with a paused, drained controller campaign. For first-generation histories, finish the existing frozen `import-history` process first if the data is still outside PostgreSQL. For a repository new to ARC, verify GitHub App access for that repository and create the campaign. No previous ARC run or research branch is needed.
 
 Preview either source in the controller environment. Treat the JSON as private. Review every excerpt for confidential content, misleading claims and embedded instructions before applying.
 

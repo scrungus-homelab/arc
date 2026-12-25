@@ -47,7 +47,13 @@
     c.desired === 'paused' && !blocked && ((c.mode === 'fixture' && fixtures) || c.eligible),
   )
   let spend = $derived(usage(c))
-  let remaining = $derived(spend.limit == null || c.spent == null ? null : spend.limit - c.spent)
+  let remaining = $derived(
+    spend.limit == null || c.spent == null
+      ? null
+      : spend.excess
+        ? -spend.excess
+        : (c.capacity_status?.available ?? spend.limit - c.spent),
+  )
   let required = $derived(c.admission?.required)
   let paused = $derived(c.desired === 'paused' && c.activity !== 'queued')
   let incidents = $derived(c.recovery?.incidents ?? [])
@@ -110,7 +116,9 @@
           <span class="badge" data-state={status}>{status}</span>
         </div>
         <span class="runtime">
-          {c.mode} · {c.recovery ? c.activity.replaceAll('_', ' ') : 'desired ' + c.desired}
+          {live ? 'Codex subscription' : c.mode}
+          {#if c.activity && c.activity !== status}
+            · {c.activity.replaceAll('_', ' ')}{/if}
         </span>
         <div class="revision">
           {#if repo}{@render github(c.repository, '')}{:else}{c.repository}{/if}
@@ -134,7 +142,7 @@
             </small>{/if}
         </div>
         <div>
-          <dt>{remaining != null && remaining < 0 ? 'Over limit' : 'Remaining'}</dt>
+          <dt>{remaining != null && remaining < 0 ? 'Over limit' : 'Available now'}</dt>
           <dd class={{ over: spend.excess > 0 }}>
             {remaining == null ? '—' : fmt(Math.abs(remaining))}
             {testUnits ? 'units' : 'tokens'}
@@ -151,7 +159,9 @@
             </p>
           {/each}
           {#each issues as issue}
-            {@const operation = /^([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}) (.+)$/i.exec(issue)}
+            {const operation = $derived(
+              /^([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}) (.+)$/i.exec(issue),
+            )}
             {#if operation}
               <p class="warning">{operation[2]}</p>
               <p>Ask an administrator to check this operation and its usage before resuming.</p>
@@ -198,7 +208,10 @@
               ? 'Auto'
               : capacity.inference.configured}
           </div>
-          <div>{fmt(capacity.available)} tokens available · {fmt(capacity.reserved)} reserved</div>
+          <div>
+            {fmt(capacity.reserved)} reserved{#if capacity.chat_reserved}
+              · {fmt(capacity.chat_reserved)} for chat · {fmt(capacity.research_reserved ?? 0)} for research{/if}
+          </div>
           <div>
             Evaluations · {capacity.evaluations.running} running · {capacity.evaluations.queued} queued
           </div>
@@ -217,7 +230,7 @@
         {#if c.history_counts}
           <details>
             <summary>
-              Imported history
+              Prior ARC records
               <span>
                 {history
                   .slice(0, 2)
@@ -232,11 +245,6 @@
             {/each}
             {#if c.source_digest}<div>Snapshot {c.source_digest}</div>{/if}
           </details>
-        {:else}
-          <section>
-            <h3>Imported history</h3>
-            None recorded
-          </section>
         {/if}
 
         {#if live}
@@ -344,8 +352,8 @@
             </section>
           {/if}
           <section>
-            {#if c.github_project || c.github_app}
-              <h3>Repository access</h3>
+            <h3>Repository access</h3>
+            {#if c.github_project || c.key_registered}
               <span>GitHub App · {c.repository}</span>
               {#if policy}
                 <details>
@@ -356,7 +364,7 @@
                       ? 'Selected automatically per task'
                       : policy.paths.join(', ')}
                   </div>
-                  <div>Reasoning · {policy.effort} director / {policy.worker_effort} worker</div>
+                  <div>Reasoning · {policy.effort} mastermind / {policy.worker_effort} worker</div>
                   <div>Turn timeout · {policy.timeout}s</div>
                   <div>
                     Evaluator limits · {policy.resources.cpu_milli / 1000} CPU / {policy.resources
@@ -365,50 +373,11 @@
                 </details>
               {/if}
             {:else}
-              <h3>Repository key status</h3>
-              <span class={c.key_registered ? 'ok' : 'warning'}>
-                Repository key {c.key_registered ? 'mounted' : 'required'}
-              </span>
+              <span class="warning">Verify GitHub App access to {c.repository}.</span>
             {/if}
           </section>
         {/if}
       </div>
-
-      {#if live && c.github_project && paused && (c.discovery_status !== 'complete' || c.checks_editable)}
-        <div class="setup-guide">
-          <strong>Campaign setup</strong>
-          {#if !c.github_project.head}
-            <p>
-              Empty repository. Start with an objective and a check for a file ARC should create.
-            </p>
-          {:else if c.discovery_status === 'pending'}
-            <p>Discovering repository structure, documents and recent commits…</p>
-          {:else if c.discovery_status !== 'complete'}
-            {#if c.discovery_status === 'failed'}<p class="warning">
-                Discovery failed. Check GitHub App access and retry.
-              </p>{/if}
-            <button type="button" onclick={() => onedit('discover', c)}>
-              Discover repository
-            </button>
-          {/if}
-          {#if c.checks_editable}
-            <p>
-              Use chat to refine your objective and draft evaluator checks. Review them in Configure
-              before starting.
-            </p>
-            <button
-              type="button"
-              onclick={() => {
-                onresearch(c)
-                const panel = document.getElementById('research-chat') as HTMLDetailsElement
-                if (panel) panel.open = true
-              }}
-            >
-              Open setup chat
-            </button>
-          {/if}
-        </div>
-      {/if}
 
       {#key JSON.stringify([c.name, c.repository, c.package, checkPackage])}
         <PackageReview name={c.name} pin={c.package} {repo} enabled={checkPackage}>
@@ -473,9 +442,6 @@
 
     <nav aria-label="Campaign actions">
       <button type="button" class="research" data-research onclick={() => onresearch(c)}>
-        <svg aria-hidden="true" width="15" height="15" viewBox="0 0 15 15">
-          <path d="M5 4L10 7.5L5 11Z" stroke="currentColor" fill="none" />
-        </svg>
         Research
       </button>
       {#if c.activity === 'queued'}
@@ -487,6 +453,7 @@
           <button type="button" onclick={() => onedit('pause', c)}>Pause</button>
         {/if}
         <button
+          class={{ primary: canStart }}
           disabled={!canStart}
           aria-describedby={needsAction ? 'campaign-restrictions' : undefined}
           title={!canStart && needsAction ? 'See required actions above' : undefined}
@@ -499,9 +466,12 @@
         <button type="button" onclick={() => onedit('budget', c)}>Change budget</button>
       {/if}
       {#if c.desired !== 'stopped'}
-        <button type="button" class="stop" onclick={() => onedit('stop', c)}>
-          Stop permanently
-        </button>
+        <details class="more-actions">
+          <summary>More actions</summary>
+          <button type="button" class="stop" onclick={() => onedit('stop', c)}>
+            Stop permanently
+          </button>
+        </details>
       {/if}
     </nav>
   {/key}

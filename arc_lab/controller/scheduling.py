@@ -28,8 +28,28 @@ def balance(c):
     )
 
 
+def available(c, work):
+    return max(0, balance(c) - sum(w["reserved_tokens"] for w in work))
+
+
+def fleet(db):
+    return db.execute("""SELECT bool_or(state='unknown') AS unresolved,
+                  count(*) FILTER (WHERE state IN ('dispatching','submitted')) AS busy
+           FROM arc_turn WHERE slot IN ('subscription','subscription:2')
+           AND state IN ('dispatching','submitted','unknown')""").fetchone()
+
+
 def capacity(db, c, p):
-    active = occupied(db, c["name"])
+    return capacity_status(
+        c,
+        p,
+        occupied(db, c["name"]),
+        fleet(db),
+        c["name"] in waiting_for_dependencies(db, c["name"]),
+    )
+
+
+def capacity_status(c, p, active, shared, waiting_on_dependencies):
     reserved = sum(x["reserved_tokens"] for x in active)
     busy = sum(
         x["lane"] in ("mastermind", "worker", "analist")
@@ -37,38 +57,23 @@ def capacity(db, c, p):
         for x in active
     )
     grades = [x for x in active if x["lane"] == "grade" or x["evaluating"]]
-    available = max(0, balance(c) - reserved)
+    free = available(c, active)
     waiting = None
     if any(x["state"] == "unknown" for x in active):
         waiting = "Waiting for usage reconciliation"
     elif c.get("desired") != "running":
         waiting = "Campaign " + c.get("desired", "paused")
-    elif available <= 0:
+    elif free <= 0:
         waiting = "Insufficient unreserved tokens"
     elif busy >= limit(c, p):
         waiting = "All campaign inference slots occupied"
     elif grades and not p.get("overlap_evaluation"):
         waiting = "Waiting for evaluation"
-    elif db.execute(
-        "SELECT 1 FROM arc_turn WHERE state='unknown' AND slot IN ('subscription','subscription:2') LIMIT 1"
-    ).fetchone():
+    elif shared["unresolved"]:
         waiting = "Waiting for shared usage reconciliation"
-    elif (
-        busy < limit(c, p)
-        and db.execute(
-            "SELECT count(*) AS n FROM arc_turn WHERE slot IN ('subscription','subscription:2') AND state IN ('dispatching','submitted')"
-        ).fetchone()["n"]
-        >= supported()
-    ):
+    elif shared["busy"] >= supported():
         waiting = "Waiting for shared inference capacity"
-    elif (
-        not active
-        and db.execute(
-            "SELECT 1 FROM arc_frontier WHERE campaign=%s AND status='queued' LIMIT 1",
-            (c["name"],),
-        ).fetchone()
-        and not ready(db, c["name"], lock=False)
-    ):
+    elif not active and waiting_on_dependencies:
         waiting = "Waiting for dependencies"
     return dict(
         waiting=waiting,
@@ -76,7 +81,9 @@ def capacity(db, c, p):
         ceiling=c.get("ceiling"),
         spent=c["spent"],
         reserved=reserved + c.get("chat_reserved", 0),
-        available=available,
+        available=free,
+        research_reserved=reserved,
+        chat_reserved=c.get("chat_reserved", 0),
         inference=dict(
             configured=c["config"].get("concurrency", "auto"),
             effective=limit(c, p),
@@ -89,17 +96,38 @@ def capacity(db, c, p):
     )
 
 
-def ready(db, name, lock=True):
-    return db.execute(
-        """SELECT f.id,coalesce(t.purpose,'worker') AS purpose
-        FROM arc_frontier f LEFT JOIN arc_method_task t ON t.campaign=f.campaign AND t.investigation=f.id
-        WHERE f.campaign=%s AND f.status='queued'
-        AND (t.purpose IS DISTINCT FROM 'analist' OR NOT EXISTS (
+READY = """
+        (t.purpose IS DISTINCT FROM 'analist' OR NOT EXISTS (
           SELECT FROM arc_work w WHERE w.campaign=f.campaign AND w.lane='analist'
           AND w.state NOT IN ('finished','failed')))
         AND NOT EXISTS (SELECT FROM arc_edge e JOIN arc_frontier d ON d.id=e.target
           WHERE e.source=f.id AND e.relation='depends_on' AND d.status<>'completed')
-        ORDER BY f.priority DESC,f.id LIMIT 2""" + (" FOR UPDATE OF f" if lock else ""),
+"""
+
+
+def waiting_for_dependencies(db, name=None):
+    return {
+        row["campaign"]
+        for row in db.execute(
+            """SELECT f.campaign FROM arc_frontier f
+        LEFT JOIN arc_method_task t ON t.campaign=f.campaign AND t.investigation=f.id
+        WHERE f.status='queued' AND (%s::text IS NULL OR f.campaign=%s)
+        GROUP BY f.campaign HAVING NOT bool_or(""" + READY + ")",
+            (name, name),
+        )
+    }
+
+
+def ready(db, name, lock=True):
+    return db.execute(
+        """SELECT f.id,coalesce(t.purpose,'worker') AS purpose
+        FROM arc_frontier f LEFT JOIN arc_method_task t ON t.campaign=f.campaign AND t.investigation=f.id
+        WHERE f.campaign=%s AND f.status='queued' AND
+        """
+        + READY
+        + """
+        ORDER BY f.priority DESC,f.id LIMIT 2"""
+        + (" FOR UPDATE OF f" if lock else ""),
         (name,),
     ).fetchall()
 
@@ -227,13 +255,28 @@ def refit(db, campaign, operation):
     return amount
 
 
-def agents(db, name):
-    return db.execute(
-        """SELECT w.operation::text AS agent,w.lane AS role,w.state,
+AGENT_COLUMNS = """w.operation::text AS agent,w.lane AS role,w.state,
         (w.spec#>>'{plan,id}')::bigint AS investigation,w.spec#>>'{plan,title}' AS task,
         w.spec#>>'{snapshot,base}' AS base,w.spec#>'{plan,metadata,targets}' AS targets,
         w.reserved_tokens,w.cancel_reason IS NOT NULL AS cancelling,
-        greatest(0,extract(epoch FROM now()-w.created)::int) AS elapsed_seconds
+        greatest(0,extract(epoch FROM now()-w.created)::int) AS elapsed_seconds"""
+
+
+def dashboard_work(db):
+    from collections import defaultdict
+
+    by_campaign = defaultdict(list)
+    for row in db.execute(
+        "SELECT campaign, lane, evaluating, " + AGENT_COLUMNS + """
+        FROM arc_work w WHERE w.state NOT IN ('finished','failed') ORDER BY w.created"""
+    ):
+        by_campaign[row.pop("campaign")].append(row)
+    return by_campaign
+
+
+def agents(db, name):
+    return db.execute(
+        "SELECT " + AGENT_COLUMNS + """
         FROM arc_work w WHERE campaign=%s AND w.state NOT IN ('finished','failed')
         ORDER BY w.created LIMIT 24""",
         (name,),

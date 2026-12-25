@@ -23,7 +23,7 @@ export interface Campaign {
   repository: string
   package: string
   revision: number
-  config: { objective: string; resources?: Record<string, unknown> }
+  config: { objective: string; checks?: unknown[]; resources?: Record<string, unknown> }
   blockers: string[]
   budget: number
   spent: number
@@ -43,12 +43,13 @@ export interface Campaign {
     timeout: number
     resources: { cpu_milli: number; memory_mib: number; deadline: number }
   }
-  github_app?: boolean
   github_project?: { id: string; head: string } | null
   key_registered?: boolean
   history_counts?: Record<string, number>
   source_digest?: string
   capacity_status?: {
+    chat_reserved?: number
+    research_reserved?: number
     reserved: number
     available: number
     inference: { configured: 'auto' | number; effective: number; occupied: number }

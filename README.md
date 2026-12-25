@@ -1,6 +1,6 @@
 # Autonomous Research Centre (ARC)
 
-For Kubernetes research campaigns, follow the [campaign onboarding runbook](docs/campaign-onboarding.md). Verify a dedicated product deploy key before enrollment and obtain separate first-run approval.
+For Kubernetes research campaigns, follow the [campaign onboarding runbook](docs/campaign-onboarding.md). Verify the GitHub App installation and repository scope before enrollment and obtain separate first-run approval.
 
 The [research director](docs/research-director.md) keeps questions, independent investigations, experimental lineages and their evidence in PostgreSQL. Review negative results and continue rejected implementations without changing the accepted Git tip. Try the [offline exploration campaign](runner/exploration/README.md) before connecting any product or provider.
 
@@ -42,4 +42,4 @@ See [Research branches and production changes](docs/research-integration.md) for
 
 [Register a reviewed project and run its evaluator](docs/projects.md) from a product repository. A single ARC installation can serve multiple independently pinned projects.
 
-See the [documentation index](docs/README.md) for current guides and the proposed [Kubernetes controller migration](docs/controller-plan.md).
+See the [documentation index](docs/README.md) for current guides and the [controller validation checklist](docs/controller-validation.md).

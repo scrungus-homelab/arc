@@ -11,10 +11,50 @@ def connect():
     return psycopg.connect(autocommit=True, row_factory=dict_row, connect_timeout=5)
 
 
+def baseline(db):
+    # This is the last cumulative, pre-ledger schema. Freeze it for upgrades.
+    db.execute(Path(__file__).with_name("schema.sql").read_text())
+    from .saved_plan import reconcile_conclusions
+
+    reconcile_conclusions(db)
+
+
+def chat_receipts(db):
+    db.execute("""ALTER TABLE arc_message ADD COLUMN receipt_checked_at timestamptz;
+        UPDATE arc_message SET answer=NULL
+        WHERE state='unknown' AND answer='Chat usage unresolved. Research is independent.';
+        CREATE INDEX arc_missing_chat_receipts ON arc_message(ordinal)
+        WHERE state='unknown' AND receipt_checked_at IS NULL""")
+
+
+MIGRATIONS = (baseline, chat_receipts)
+
+
 def migrate(db):
     with db.transaction():
         db.execute("SELECT pg_advisory_xact_lock(12401653)")
-        db.execute(Path(__file__).with_name("schema.sql").read_text())
+        if not db.execute(
+            "SELECT to_regclass('arc_schema_migration') AS ledger"
+        ).fetchone()["ledger"]:
+            db.execute("""CREATE TABLE arc_schema_migration(
+                version int PRIMARY KEY, applied timestamptz NOT NULL DEFAULT now())""")
+        applied = [
+            r["version"]
+            for r in db.execute(
+                "SELECT version FROM arc_schema_migration ORDER BY version"
+            )
+        ]
+        if applied != list(range(1, len(applied) + 1)) or len(applied) > len(
+            MIGRATIONS
+        ):
+            raise ValueError("unsupported controller migrations")
+        for number, apply in enumerate(MIGRATIONS, 1):
+            if number > len(applied):
+                apply(db)
+                db.execute(
+                    "INSERT INTO arc_schema_migration(version) VALUES(%s)", (number,)
+                )
+        # Compatibility checks are ongoing safety checks, even on a current database.
         if db.execute(
             """SELECT 1 FROM arc_work WHERE spec ? 'live'
                 AND (lane NOT IN ('mastermind','worker','analist','grade')
@@ -30,9 +70,6 @@ def migrate(db):
             raise ValueError("drain legacy subscription work before migrating")
         if db.execute("SELECT version FROM arc_version").fetchone()["version"] != 1:
             raise ValueError("unsupported controller schema")
-        from .saved_plan import reconcile_conclusions
-
-        reconcile_conclusions(db)
 
 
 def lock_owner(db, operation):

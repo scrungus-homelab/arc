@@ -38,6 +38,7 @@ export function selectRepository(repo) {
   if (!repo.repository) return
   mode.querySelector('[value=auto]').hidden = !repo.github_id
   mode.value = repo.github_id ? 'auto' : 'empty'
+  get('history-auto').hidden = mode.value !== 'auto'
   identity = repo
   panel.hidden = false
 }
@@ -80,6 +81,7 @@ export function attachDiscovery(body) {
 }
 
 mode.onchange = () => {
+  get('history-auto').hidden = mode.value !== 'auto'
   clear()
   get('historyScope').hidden = mode.value !== 'import'
 }

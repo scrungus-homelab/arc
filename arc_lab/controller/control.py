@@ -19,15 +19,13 @@ MAX = 2**53 - 1
 def setup_issue(db, row):
     if row.get("discovery_status") == "pending":
         return "Repository discovery is in progress."
-    if row.get("discovery_status") != "complete":
-        return
 
-    row["discovery"] = db.execute(
-        """SELECT receipt->'scope' AS scope,
-        jsonb_array_length(receipt->'claims') AS leads FROM arc_knowledge_import
-        WHERE campaign=%s AND source='repository'""",
-        (row["name"],),
-    ).fetchone()
+
+def by_campaign(db, sql):
+    result = {}
+    for row in db.execute(sql):
+        result[row.pop("campaign")] = row
+    return result
 
 
 def campaigns(db):
@@ -37,18 +35,49 @@ def campaigns(db):
         for r in db.execute("""SELECT DISTINCT campaign FROM arc_usage
             WHERE receipt->>'synthetic'='true'""")
     }
+    shared = scheduling.fleet(db)
+    waiting = scheduling.waiting_for_dependencies(db)
+    work = scheduling.dashboard_work(db)
+    proposals = by_campaign(
+        db,
+        """SELECT DISTINCT ON (campaign) campaign,action,
+        changes->>'research' AS research,changes->>'url' AS url,created FROM arc_audit
+        WHERE source='cli' AND action IN ('draft-intent','draft-opened')
+        ORDER BY campaign,id DESC""",
+    )
+    benchmarks = by_campaign(
+        db,
+        """SELECT DISTINCT ON (w.campaign) w.campaign,
+        w.state,w.evidence,w.updated,w.spec->'promotion'->>'main' AS main,
+        w.spec->'promotion'->>'research' AS research,r.result->'qualified' AS qualified
+        FROM arc_work w JOIN arc_review r USING(operation)
+        WHERE w.spec ? 'promotion' ORDER BY w.campaign,w.created DESC""",
+    )
+    upstream = {r["campaign"]: r for r in db.execute("SELECT * FROM arc_upstream")}
+    discoveries = by_campaign(
+        db,
+        """SELECT campaign,receipt->'scope' AS scope,
+        jsonb_array_length(receipt->'claims') AS leads FROM arc_knowledge_import
+        WHERE source='repository'""",
+    )
     for row in rows:
+        name = row["name"]
         row["synthetic"] = row["name"] in demos
         if row["mode"] == "subscription":
             policy, checks = live.admission(row)
-            row["capacity_status"] = scheduling.capacity(db, row, policy or {})
-            row["agents"] = scheduling.agents(db, row["name"])
+            row["capacity_status"] = scheduling.capacity_status(
+                row, policy or {}, work[name], shared, name in waiting
+            )
+            row["agents"] = [
+                {k: v for k, v in item.items() if k not in ("lane", "evaluating")}
+                for item in work[name][:24]
+            ]
             row["checks_editable"] = execution.grant_for(row) is None
             try:
                 row["execution_policy"] = execution.summary(row)
             except (KeyError, TypeError, ValueError):
                 pass  # Admission reports invalid bindings without hiding other campaigns.
-            if row["desired"] == "paused" and active(db, row["name"]):
+            if row["desired"] == "paused" and work[name]:
                 checks["issues"].append(
                     "An outstanding operation must finish or be reconciled."
                 )
@@ -58,25 +87,11 @@ def campaigns(db):
                 checks["eligible"] = False
             row["eligible"] = checks.pop("eligible")
             row["admission"] = checks
-            row["proposal"] = db.execute(
-                """SELECT action,changes->>'research' AS research,changes->>'url' AS url,
-                          created FROM arc_audit WHERE campaign=%s AND source='cli'
-                   AND action IN ('draft-intent','draft-opened') ORDER BY id DESC LIMIT 1""",
-                (row["name"],),
-            ).fetchone()
-            row["benchmark"] = db.execute(
-                """SELECT w.state,w.evidence,w.updated,
-                   w.spec->'promotion'->>'main' AS main,
-                   w.spec->'promotion'->>'research' AS research,
-                   r.result->'qualified' AS qualified
-                   FROM arc_work w JOIN arc_review r USING(operation)
-                   WHERE w.campaign=%s AND w.spec ? 'promotion'
-                   ORDER BY w.created DESC LIMIT 1""",
-                (row["name"],),
-            ).fetchone()
-            row["upstream"] = db.execute(
-                "SELECT * FROM arc_upstream WHERE campaign=%s", (row["name"],)
-            ).fetchone()
+            if row.get("discovery_status") == "complete":
+                row["discovery"] = discoveries.get(name)
+            row["proposal"] = proposals.get(name)
+            row["benchmark"] = benchmarks.get(name)
+            row["upstream"] = upstream.get(name)
             if policy and "resource_ceiling" in policy:
                 row["capacity"] = dict(
                     ceiling=policy["resource_ceiling"], effective=policy["resources"]
@@ -164,7 +179,9 @@ def change(db, data, source, fixtures=False, *, project=None):
                 if not re.fullmatch("[a-f0-9]{40}", pin):
                     raise ValueError("full project revision required")
                 if not live.registration(name, repo.lower()):
-                    raise ValueError("enroll the dedicated product deploy key first")
+                    raise ValueError(
+                        "Verify GitHub App access and the registered repository before enrolling."
+                    )
             if discovery:
                 from .knowledge_import import onboarding
                 if data["action"] == "preview-knowledge":

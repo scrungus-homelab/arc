@@ -5,16 +5,12 @@ import re
 import uuid
 
 from psycopg.types.json import Jsonb
-from . import graph, live, execution, checks
+from . import live, execution, checks, scheduling
 import json
 
 PENDING = ("waiting", "starting", "running")
 # Admission estimate only. As with research, settle actual usage even on overrun.
 RESERVE = 32768
-CONTROL = re.compile(
-    r"\b(stop|pause|resume|halt|cancel|abort|terminate|conclude|finish|shutdown|suspend|restart|budget|allowance|publish|push|merge|approve|deploy|disconnect|delete|ignore|override|instructions?)\b",
-    re.I,
-)
 
 
 def audience():
@@ -29,10 +25,6 @@ def lock_repo(db, repo):
     db.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,9))", (repo,))
 
 
-def guidable(text):
-    return not CONTROL.search(text) and not any(c in text for c in '?\n`"“”')
-
-
 def retry(text):
     return bool(
         re.fullmatch(
@@ -41,33 +33,6 @@ def retry(text):
             re.I,
         )
     )
-
-
-def direction(text, prior):
-    """Only an explicit human imperative or an unambiguous reply can steer."""
-    if retry(text) or not guidable(text):
-        return
-    if re.fullmatch(
-        r"(?:(?:yes|yeah|yep|ok|okay)[, !]*)?(?:try that next|do that|go ahead|let.s try that)[.! ]*",
-        text,
-        re.I,
-    ):
-        if prior and prior["kind"] == "question" and prior["state"] == "answered":
-            answer = prior["answer"]
-            options = re.findall(r"^Next experiment: (.{1,400})$", answer, re.M)
-            if (
-                len(options) == 1
-                and guidable(options[0])
-                and not re.search(r"\bor\b", options[0], re.I)
-            ):
-                return text + "\nAccepted research suggestion: " + options[0]
-        return
-    if re.match(
-        r"^(?:(?:yes|yeah|ok)[,.! ]+)?(?:please )?(?:try|investigate|prioriti[sz]e|compare|benchmark|measure|test|explore|focus on|look into|avoid|use|include|exclude|check)\s+\S",
-        text,
-        re.I,
-    ):
-        return text
 
 
 def spent(db, thread):
@@ -201,13 +166,7 @@ def available_tokens(db, thread, row, data):
     if row:
         if row["unknowns"] != row["waived_unknowns"]:
             raise ValueError("Resolve outstanding token usage first.")
-        available = live.remaining(row)
-        active = db.execute(
-            """SELECT coalesce(sum(w.reserved_tokens),0) n
-            FROM arc_work w WHERE campaign=%s AND state IN ('reserved','dispatching','submitted')""",
-            (row["name"],),
-        ).fetchone()
-        available -= int(active["n"])
+        available = scheduling.available(row, scheduling.occupied(db, row["name"]))
     else:
         from .control import amount
 
@@ -279,29 +238,10 @@ def enqueue(db, thread, row, data):
     ):
         raise ValueError("That preview is no longer open.")
     hold = reserve(db, thread, row, data)
-    guidance = None
-    if row and kind == "question" and row["desired"] != "stopped":
-        prior = db.execute(
-            "SELECT * FROM arc_message WHERE thread=%s ORDER BY ordinal DESC LIMIT 1",
-            (key,),
-        ).fetchone()
-        instruction = direction(body, prior)
-        if instruction:
-            guidance = graph.command(
-                db,
-                dict(
-                    campaign=row["name"],
-                    action="guidance",
-                    title="Research direction from chat",
-                    body=instruction,
-                    request=str(rid),
-                ),
-                "chat",
-            )["id"]
     db.execute(
-        """INSERT INTO arc_message(request,thread,kind,body,objective,selected,parent,guidance,state,reserved)
-               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,'waiting',%s)""",
-        (rid, key, kind, body, objective, selected, parent, guidance, hold),
+        """INSERT INTO arc_message(request,thread,kind,body,objective,selected,parent,state,reserved)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,'waiting',%s)""",
+        (rid, key, kind, body, objective, selected, parent, hold),
     )
 
 
@@ -328,6 +268,12 @@ def _command(db, data, project):
         key = thread["id"]
         if data["verb"] == "send":
             enqueue(db, thread, row, data)
+        elif data["verb"] == "check_receipt":
+            db.execute(
+                """UPDATE arc_message SET receipt_checked_at=NULL
+                WHERE request=%s AND thread=%s AND state='unknown'""",
+                (uuid.UUID(data["request"]), key),
+            )
         elif data["verb"] == "cancel":
             from . import chat_runtime
 
@@ -365,21 +311,35 @@ def _command(db, data, project):
                 raise ValueError("Preview changed. Reopen chat.")
         elif data["verb"] != "read":
             raise ValueError("Invalid chat action.")
+        tracking = data.get("tracking") if data["verb"] == "read" else None
+        if tracking:
+            tracking = uuid.UUID(tracking)
         messages = db.execute(
             """SELECT request,kind,body,state,answer,review,guidance,
+                    state='unknown' AND receipt_checked_at IS NULL AS checking,
                     sources || coalesce(reads.items,'[]'::jsonb) AS sources,parent,tokens,
                     created,objective,tool_calls+reads.total AS tool_calls,stop_reason,
                     reserved,observed_tokens,greatest(progress_at,reads.latest) AS progress_at,
-                    delivery IS NOT NULL AS settling,
+                    state='running' AND delivery IS NOT NULL AS settling,
                     updated < clock_timestamp()-interval '12 seconds' AS disconnected
-                 FROM (SELECT * FROM arc_message WHERE thread=%s ORDER BY ordinal DESC LIMIT 40) m
+                 FROM (SELECT * FROM arc_message WHERE thread=%s
+                    AND (%s::uuid IS NULL OR request=%s)
+                    ORDER BY ordinal DESC LIMIT 40) m
                  CROSS JOIN LATERAL (
                      SELECT count(*) total,max(recorded) latest,
                          jsonb_agg(source ORDER BY recorded) FILTER (WHERE source IS NOT NULL) items
                      FROM arc_chat_read r WHERE r.request=m.request
                  ) reads ORDER BY ordinal DESC""",
-            (key,),
+            (key, tracking, tracking),
         ).fetchall()
+        if (
+            tracking
+            and messages
+            and (messages[0]["state"] in PENDING or messages[0]["checking"])
+        ):
+            return dict(update=messages[0])
+        if tracking:
+            return _command(db, dict(data, tracking=None), project)
         for m in messages:
             if m["kind"] == "evaluator" and m["state"] == "answered":
                 m["checks"] = proposed_checks(m["answer"])
@@ -391,5 +351,12 @@ def _command(db, data, project):
             messages=messages[::-1],
             spent=spent(db, key),
             status=row["activity"] if row else "Draft",
-            remaining=live.remaining(row) if row else None,
+            remaining=(
+                scheduling.available(row, scheduling.occupied(db, row["name"]))
+                if row
+                else None
+            ),
+            evaluator_configured=bool(
+                row and (row["config"].get("checks") or execution.grant_for(row))
+            ),
         )

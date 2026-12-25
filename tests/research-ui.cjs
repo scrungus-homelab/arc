@@ -101,6 +101,7 @@ test("research graph, isolation, pagination and authenticated operator actions",
   assert.ok(controls[0].request);
   assert.deepEqual(controls,Array(2).fill({header:"1",action:"budget",name:"Alpha",
     budget:20,request:controls[0].request,revision:3}));
+  await page.getByText("More actions",{exact:true}).click();
   await page.getByRole("button",{name:"Stop permanently",exact:true}).click();
   await page.keyboard.press("Escape");
   assert.equal(controls.length,2);

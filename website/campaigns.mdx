@@ -8,31 +8,37 @@ A **campaign** keeps the objective, evidence and resource limits for one line of
 
 ## Discuss the objective
 
-In **New campaign**, choose a repository and enter a token budget. You can type the objective directly or open **Chat about this**. Ask about a benchmark or point to a file. ARC supplies selected text excerpts from the authorised repository. Open **Context** to see which files and revisions were included.
+In **New campaign**, choose a repository and set a token budget. You can enter the objective directly or open **Chat about this**. Ask about a benchmark or point to a file. The agent can search the repository and read files as needed. Open **Context** to see the sources and revisions it used.
 
-Select **Generate objective** to review a proposal. Highlight a passage, add comments and choose **Revise with feedback** to compare versions. **Reject** leaves the field unchanged. **Accept** copies the proposal into the editable field. Only **New campaign** creates the campaign, which starts paused.
+Type any requirements before selecting **Generate objective**. Highlight a passage, add comments and choose **Revise with feedback** to compare versions. **Reject** leaves your field unchanged. **Use in form** copies the suggestion into an editable field. Review the form, then select **New campaign** or **Save changes** to apply it.
 
-Use **Set up my first evaluator** to discuss what counts as success. Review suggested file checks in the form when available. For a custom benchmark, download the proposed changes and validate them separately. Chat cannot install or run an evaluator.
+Choose **Draft evaluator** to discuss what counts as success. Review suggested file checks in the form when available. **Save for review** records the proposal. For a custom benchmark, download and validate the proposed changes separately. Chat cannot install or run an evaluator.
+
+**Save draft & close** keeps your form in this tab until you reload. Select the same repository to resume. Switching repositories clears selected secrets and allowed hosts. Review the access summary before creating the campaign.
+
+## Review the campaign
+
+New campaigns start paused. The overview shows the next setup step, such as adding checks or reviewing the budget. After you start, look here for current assignments, blockers and recent results. Open the graph for a closer look. **Pause** keeps the campaign available to resume. **Stop permanently** is under **More actions**.
+
+When you connect a GitHub repository, automatic discovery indexes mastermindies, documents and up to 20 recent commit subjects without spending model tokens. Choose **Review and import existing work** to preview specific excerpts and commits before importing them. Imported leads still need verification.
 
 ## Ask about research
 
-Open a campaign’s **Research** panel and expand its conversation. Select a research record to include it in your question. A separate Codex session answers while the current assignment continues. Clear directions such as “Compare the two fastest versions” appear as **Guidance saved** for the next planning decision. You can also say “Yeah, try that next” after one suggested experiment. Use dashboard controls for pausing, stopping, approving, publishing and changing limits.
+Open the campaign chat or select a record in **Research** to include it in your question. The current assignment can continue while you chat. **Send** asks a question without directing future work. To give the mastermind an instruction, type it, select **Send as guidance** and review the text before submitting it.
 
-Chat and research share the campaign token budget. Draft chat charges carry into the campaign on creation. ARC sets aside tokens for research before admitting a chat request. Actual usage arrives after each turn and can exceed the estimate. Closing chat leaves a submitted reply running. Use **Stop reply** to cancel it.
+Closing chat leaves a submitted reply running. Use **Stop reply** to cancel it. If you see **Reconnecting…**, ARC is checking the same reply. **Recording usage…** means ARC is updating the budget. You can reopen the conversation later. **Refresh chat** checks the conversation without resending a message.
 
-If you see **Reconnecting…**, leave the conversation open or return later. ARC tries to rejoin the same reply. **Recording usage…** means the reply has arrived and ARC is updating the budget. You don't need to send the message again.
-
-If a reply is interrupted, ARC shows any saved text. When usage is unconfirmed, the reservation stays on hold. You can send a new message using the remaining budget. Asking the agent to continue starts another billable turn.
+If a reply is interrupted, ARC shows any saved text. Unconfirmed usage stays on hold. **Check usage receipt** looks for the original result without starting another paid turn. Asking the agent to continue starts a new turn using the remaining allowance.
 
 ## Check whether a campaign can start
 
-The dashboard uses the lower of the campaign budget and any reviewed spending ceiling. The remaining allowance must cover two turns, one for planning and one for a worker. If spending has already exceeded the limit, the displayed shortfall includes the overage. Changing the budget cannot override a reviewed ceiling.
+Chat and research share the budget. Draft chat charges carry into the campaign. **Available now** starts with the lower of the budget and any applicable spending ceiling, then subtracts spending, chat holds and research reservations. ARC rechecks the balance before admitting work. Actual usage can exceed an estimate.
 
-Select **Compare .arc with main** to check for incoming package changes. The comparison uses the registered package revision. A research branch may still need to integrate product changes even when the package is current. Checking the files leaves the campaign and its approvals unchanged.
+Check the objective, evaluator, budget and any blockers in the overview. **Compare .arc with main** checks for incoming changes against the registered package revision. A research branch may still need to integrate product changes even when the package is current. Checking the files leaves approvals unchanged.
 
 ## Choose a model
 
-In **New campaign** or **Configure**, open **Model** to choose from the models Codex lists for the subscription. **Subscription default** lets Codex choose. A saved model stays selected even if the list is unavailable. Reopen the dialog to retry.
+In **New campaign** or **Configure**, open **Model and concurrency** to choose from the models Codex lists for the subscription. **Subscription default** lets Codex choose. A saved model stays selected even if the list is unavailable. Reopen the dialog to retry.
 
 Saving configuration leaves the campaign paused and clears the previous approval. Select **Start** to authorize work with the saved objective, model and total budget. Use **Resume** after a pause when the approved settings still match.
 
@@ -56,7 +62,7 @@ A brief describes intent. The project evaluator enforces the test, and the appro
 
 ## Follow the research history
 
-The **director** chooses among open investigations using the objective, existing observations and remaining resources. A worker can inspect the project, test an idea or propose an implementation. A separate evaluator measures eligible candidates.
+The **mastermind** chooses among open investigations using the objective, existing observations and remaining resources. A worker can inspect the project, test an idea or propose an implementation. A separate evaluator measures eligible candidates.
 
 ARC links these records in a **research graph**. You can trace a claim back to the investigation that made it, the implementation it used and the measurement that tested it. A chain of related implementations is a **lineage**. A child can build on a rejected parent while the accepted version stays unchanged.
 

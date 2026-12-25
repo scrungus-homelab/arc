@@ -187,6 +187,43 @@ class Research(unittest.TestCase):
         for _ in range(14):
             self.leader.tick()
 
+    def test_snapshot_releases_locks_and_observes_pause(self):
+        from arc_lab.controller.repository import Repository
+
+        self.leader.reserve()
+        other = self.connection()
+        other.execute("SET lock_timeout='250ms'")
+        original = Repository.snapshot
+
+        def pause(repo, *args, **kwargs):
+            with other.transaction():
+                other.execute("SELECT * FROM arc_version FOR UPDATE")
+                other.execute(
+                    "UPDATE arc_campaign SET desired='paused' WHERE name='demo'"
+                )
+            return original(repo, *args, **kwargs)
+
+        with patch.object(Repository, "snapshot", pause):
+            self.jobs.live.advance(self.leader, self.work()["operation"])
+        self.assertNotIn("snapshot", self.work()["spec"])
+        self.assertFalse(self.db.execute("SELECT * FROM arc_upstream").fetchall())
+        self.assertFalse(self.runtime.sent)
+
+    def test_dashboard_queries_bounded_by_section(self):
+        from unittest.mock import Mock
+
+        proxy = Mock(wraps=self.db)
+        self.assertEqual(len(self.control.campaigns(proxy)), 1)
+        queries = proxy.execute.call_count
+        self.db.execute(
+            """INSERT INTO arc_campaign(name,repository,package,mode,config,budget,spent,blockers)
+            SELECT 'demo'||s,repository||s,package,mode,config,budget,spent,blockers
+            FROM arc_campaign CROSS JOIN generate_series(2,10) s WHERE name='demo'"""
+        )
+        proxy.reset_mock()
+        self.assertEqual(len(self.control.campaigns(proxy)), 10)
+        self.assertEqual(proxy.execute.call_count, queries)
+
     def test_resume_across_subscription_upgrade(self):
         self.change("pause", revision=2)
         image = "registry.lab/arc/subscription@sha256:" + "c" * 64
@@ -297,6 +334,10 @@ class Research(unittest.TestCase):
         self.run_cycle()
         self.db.execute(
             "UPDATE arc_turn SET requested_model=NULL,effort=NULL,investigation=NULL"
+        )
+        # Recreate the pre-ledger deployment used by this upgrade fixture.
+        self.db.execute(
+            "DROP TABLE arc_schema_migration; ALTER TABLE arc_message DROP COLUMN receipt_checked_at"
         )
         storage.migrate(self.db)
         storage.migrate(self.db)

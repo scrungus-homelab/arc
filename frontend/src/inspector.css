@@ -161,7 +161,7 @@
   border-top: 1px solid #303336;
   gap: 8px;
   max-height: 50%;
-  overflow: auto;
+  overflow: visible;
   flex: none;
 }
 
@@ -179,12 +179,12 @@
 .inspector button:hover {
   border-color: #a8acae;
 }
-.inspector .research {
+.inspector .primary {
   background: #ff5c1a;
   border-color: #ff5c1a;
   color: #0c0d0e;
 }
-.inspector .research:hover {
+.inspector .primary:hover {
   background: #ff8a5b;
   border-color: #ff8a5b;
 }
@@ -240,4 +240,21 @@
 .incident > div {
   font-size: 0.9em;
   opacity: 0.8;
+}
+.inspector .more-actions {
+  margin-left: auto;
+  position: relative;
+}
+.more-actions summary {
+  cursor: pointer;
+  padding: 8px 4px;
+}
+.inspector .more-actions button {
+  position: absolute;
+  bottom: 100%;
+  right: 0;
+  white-space: nowrap;
+  background: var(--bg);
+  z-index: 2;
+  border: 1px solid currentColor;
 }

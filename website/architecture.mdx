@@ -4,11 +4,11 @@ sidebarTitle: "Architecture"
 description: "Follow a research decision from the work queue to an independently evaluated Git change."
 ---
 
-The controller coordinates campaign work. The director chooses what to investigate, a worker carries out the investigation, and a separate evaluator checks proposed changes. The controller keeps the records needed to recover and review those decisions.
+The controller coordinates campaign work. The mastermind chooses what to investigate, a worker carries out the investigation, and a separate evaluator checks proposed changes. The controller keeps the records needed to recover and review those decisions.
 
 ```mermaid
 flowchart TD
-  H["Campaign history and remaining budget"] --> D["Director selects an investigation"]
+  H["Campaign history and remaining budget"] --> D["Mastermind selects an investigation"]
   D --> W["Worker examines a snapshot"]
   W -->|Observation| G["Research graph"]
   W -->|Candidate| E["Independent evaluator"]
@@ -20,9 +20,9 @@ flowchart TD
 
 ## Looking up earlier work
 
-During a mounted campaign, the director and workers can search prior investigations and inspect evidence through MCP tools in the same turn. For example, a worker investigating repeated lookups can check whether an earlier measurement included index construction before deciding how to run the comparison.
+During a mounted campaign, the mastermind, analist and workers can search prior investigations and inspect evidence through MCP tools in the same turn. For example, a worker investigating repeated lookups can check whether an earlier measurement included index construction before deciding how to run the comparison.
 
-A worker can leave a supplementary file such as a timing table alongside its report. The briefing shows how many files are available. The director can request an excerpt or forward a selected file to a follow-up investigation. The evaluator checks source changes independently.
+A worker can leave a supplementary file such as a timing table alongside its report. The briefing shows how many files are available. The mastermind can request an excerpt or forward a selected file to a follow-up investigation. The evaluator checks source changes independently.
 
 ## Campaign knowledge
 
@@ -32,9 +32,9 @@ Every campaign can search settled events in the observation timeline. A worker c
 
 ## Experimental evaluator reviews
 
-In the opt-in synthetic lookup example, a worker can request a shuffled-input test of an earlier implementation. The research graph links the test version, implementation and outcome. A counterexample can trigger an independent review by the analist.
+In the synthetic lookup example, a worker can request a shuffled-input test of an earlier implementation. The research graph links the test version, implementation and outcome. A counterexample can trigger an independent review by the analist.
 
-The analist and mastermind must both approve a test before ARC can mark it as validated. The controller also checks the test against known correct and broken implementations. Validation is advisory. With nomination enabled, the mastermind chooses which candidates reach the human-approved primary evaluator. Only a passing primary grade can lead to research acceptance.
+The analist and mastermind must both approve a test before ARC can mark it as validated. The controller also checks the test against known correct and broken implementations. Validation is advisory. For tests that require nomination, the mastermind chooses which candidates reach the human-approved primary evaluator. Only a passing primary grade can lead to research acceptance.
 
 ## What gets stored?
 
