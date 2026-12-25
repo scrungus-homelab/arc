@@ -64,8 +64,17 @@ def generate(row):
     extra = {}
     if portable(row):
         extra["portable"] = True
+        paths = cfg.get("paths", paths)
+        if not isinstance(paths, list) or len(paths) > 64:
+            raise ValueError("Choose up to 64 editable files or folders.")
+        exact, prefixes = _scope(paths)
         if cfg.get("checks"):
             extra["criteria"] = {"checks": checks.validate(cfg["checks"])}
+            if any(
+                rule["path"] not in exact and not rule["path"].startswith(prefixes)
+                for rule in cfg["checks"]
+            ):
+                raise ValueError("Include every evaluator file in the editable paths.")
             evaluator = os.environ["ARC_CHECKS_IMAGE"]
     return dict(
         **extra,

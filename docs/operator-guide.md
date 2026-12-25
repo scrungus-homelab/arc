@@ -192,3 +192,13 @@ consume the slot; the controller and child have deadlines and TTL cleanup.
 The local helper and its files belong to the trusted operator account. Keep
 agent-authored code outside that account. Separate setup is required for
 another slot. This workflow exercises a fixed evaluator for synthetic data.
+
+## Onboard a personal GitHub campaign
+
+In New campaign, choose the repository, set an objective, select a model and set a token budget. The campaign starts paused. Automatic discovery records the pinned revision, a directory and document index, and up to 20 recent first-parent commit subjects. Oversized catalogues stay available through paginated repository tools. Discovery uses no inference. Choose the reviewed import to select document contents and a commit range yourself, or skip history. For a paused existing campaign without an import, select **Discover repository**. A failed read can be retried after checking GitHub App access.
+
+Open **Setup chat** to explore the project. Chat and research agents can list, search and read eligible files and inspect recent history over read-only MCP. Searches return a continuation offset, including when a content page has no matches. Read citations point to the pinned revision. Portable research turns can request broader project reads with `full=true`. Registered evaluators keep their approved workspace boundary. No tool expands write access.
+
+Use **Generate objective** or **Set up my first evaluator** to draft a proposal. Review the result in **Configure**. Choose small, relevant editable text files or folders, one per line, with a trailing slash for folders. Include every checked file. The workspace limit is 4,096 files and 8 MiB. Portable checks compare file contents. A correctness or performance claim that needs execution requires an isolated evaluator.
+
+Chat counts against the budget. Only start after reviewing the scope and checks. Imported leads retain their provenance and remain unverified pending review. Once research is approved, ARC queues an analist review after the first continuing planning turn, subject to the campaign's allowance.

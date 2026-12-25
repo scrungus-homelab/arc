@@ -27,7 +27,11 @@ function download(text) {
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
-export function chat(root, scope, { form, ready, close, inspect, selected, applyChecks } = {}) {
+export function chat(
+  root,
+  scope,
+  { form, ready, close, inspect, selected, applyObjective, applyChecks } = {},
+) {
   root.replaceChildren()
   root.classList.add('arc-chat')
   const header = item(root, 'header')
@@ -46,7 +50,7 @@ export function chat(root, scope, { form, ready, close, inspect, selected, apply
     : 'Ask about the research or suggest a next step…'
   input.setAttribute('aria-label', 'Message')
   const actions = item(box, 'div', undefined, 'chat-actions')
-  if (form)
+  if (form || applyObjective)
     button(actions, 'Generate objective', () =>
       send('objective', 'Generate the objective from our discussion.'),
     )
@@ -157,22 +161,22 @@ export function chat(root, scope, { form, ready, close, inspect, selected, apply
         )
     }
     button(row, 'Reject', () => call({ verb: 'rejected', request: m.request }))
-    if (stale || (objective && !form)) return
+    if (stale || (objective && !form && !applyObjective)) return
     button(
       row,
       'Accept',
       async () => {
         const target = form?.elements.objective
-        if (objective && (!text.trim() || text.length > target.maxLength)) {
+        if (objective && (!text.trim() || text.length > (target?.maxLength ?? 2000))) {
           status.textContent = 'Revise the objective to fit the field before accepting.'
           return
         }
         if (
           objective &&
-          target.value !== m.objective &&
+          (target?.value ?? dataObjective) !== m.objective &&
           !confirm(
             'Your objective has changed. Replace your current text?\n\n' +
-              target.value +
+              (target?.value ?? dataObjective) +
               '\n\nWith this proposal?\n\n' +
               text,
           )
@@ -191,6 +195,7 @@ export function chat(root, scope, { form, ready, close, inspect, selected, apply
           return
         }
         if (objective && !signal.signal.aborted) {
+          if (!target) return applyObjective(text)
           target.value = text
           target.dispatchEvent(new Event('input', { bubbles: true }))
           close()
@@ -264,6 +269,8 @@ export function chat(root, scope, { form, ready, close, inspect, selected, apply
             }[m.state] ||
             'No reply',
         )
+        if (m.review === 'accepted' && m.kind === 'objective' && applyObjective)
+          button(reply, 'Review objective in form', () => applyObjective(m.answer))
         if (m.review === 'accepted' && m.kind === 'evaluator') {
           item(
             reply,

@@ -6,7 +6,7 @@ from arc_lab.controller.repository import Repository
 
 
 class Context(unittest.TestCase):
-    def test_rank_before_fetching_blobs(self):
+    def test_agent_picks_file_in_large_tree(self):
         revision = "a" * 40
         big = "b" * 40
         secret = "c" * 40
@@ -19,6 +19,8 @@ class Context(unittest.TestCase):
         ]
 
         def git(cmd, *args, data=None):
+            if cmd == "log":
+                return b""
             if cmd == "ls-tree":
                 self.assertEqual(args, ("-rz", revision))
                 return "\0".join(rows).encode()
@@ -29,7 +31,7 @@ class Context(unittest.TestCase):
                     ids = data.decode().splitlines()
                     self.assertIn(match, ids)
                     self.assertNotIn(secret, ids)
-                    self.assertEqual(len(ids), 12)
+                    self.assertEqual(len(ids), 1)
                 return b""
             if cmd == "cat-file":
                 mode, oid = args
@@ -52,7 +54,48 @@ class Context(unittest.TestCase):
                 "lookup",
             )
         self.assertEqual(pin, revision)
-        self.assertEqual([row["path"] for row in files], ["lookup.py"])
+        self.assertEqual(
+            files.query("repository.search", {"query": "lookup.py", "offset": 1})[
+                "entries"
+            ],
+            ["lookup.py"],
+        )
+
+        self.assertEqual(
+            files.query("repository.read", {"path": "lookup.py"})["text"], "lookup"
+        )
+        self.assertIn(
+            "error", files.query("repository.read", {"path": "private/lookup.py"})
+        )
+        self.assertIsNotNone(files.query("repository.list", {})["next_offset"])
+
+    def test_scoped_search_and_draft(self):
+        from arc_lab.controller.mcp import registry
+
+        self.assertEqual(
+            {t["name"] for t in registry.catalog("chat_draft")}, registry.REPO_READS
+        )
+        view = context.tools.View(
+            "a" * 40, {f"notes/{n:03d}.md": "a\nmatch" for n in range(19)}, []
+        )
+        one = view.query(
+            "repository.search", dict(query="match", content=True, path="notes")
+        )
+        two = view.query(
+            "repository.search",
+            dict(query="match", content=True, path="notes", offset=one["next_offset"]),
+        )
+        self.assertEqual(len(one["entries"] + two["entries"]), 19)
+        self.assertEqual(two["entries"][-1]["line"], 2)
+        self.assertIsNone(two["next_offset"])
+        self.assertIn(
+            "error",
+            context.tools.research_read(
+                dict(spec=dict(snapshot=dict(base=view.pin, files={}))),
+                "repository.list",
+                dict(full=True),
+            ),
+        )
 
     def test_denied_read_requires_new_authorization(self):
         denied = subprocess.CalledProcessError(128, "git", stderr=b"HTTP 403")

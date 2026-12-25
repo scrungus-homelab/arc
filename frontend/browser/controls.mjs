@@ -363,6 +363,7 @@ test('routed contexts keep independent tokens and clear open edits', async (t) =
   const creation = await posted
   assert.equal(creation.headers()['x-arc-project'], 'demo/private')
   assert.equal(creation.headers()['x-arc-repository-id'], '77')
+  assert.equal(creation.postDataJSON().auto_discovery, true)
   assert.equal(creation.postDataJSON().github_id, '77')
   assert.equal(creation.postDataJSON().concurrency, 'auto')
   assert.equal(creation.postDataJSON().package, undefined)
@@ -554,7 +555,7 @@ test('portable campaigns configure checks, start once and cancel queued work', a
     desired: 'paused',
     activity: 'paused',
     eligible: true,
-    github_project: { id: '77', head: '' },
+    github_project: { id: '77', head: 'a'.repeat(40) },
     execution_policy: {
       portable: true,
       paths: ['**'],
@@ -569,12 +570,19 @@ test('portable campaigns configure checks, start once and cancel queued work', a
     p.waitForRequest((r) => r.method() === 'POST' && new URL(r.url()).pathname === '/api')
   const button = (name) => p.getByRole('button', { name, exact: true })
   await p.goto(fixture.url + '/?campaign=' + c.name)
+  await button('Discover repository').click()
+  const discovery = post()
+  await p.locator('#confirm').click()
+  assert.equal((await discovery).postDataJSON().action, 'discover')
+  await p.locator('#editor').waitFor({ state: 'hidden' })
   await button('Configure').click()
+  await p.locator('#editable-paths').fill('result.json')
   await button('Add check').click()
   await p.getByLabel('File path', { exact: true }).fill('result.json')
   await p.getByLabel('Expected text or JSON').fill('done')
   const config = post()
   await p.locator('#confirm').click()
+  assert.deepEqual((await config).postDataJSON().paths, ['result.json'])
   assert.deepEqual((await config).postDataJSON().checks, [
     { path: 'result.json', test: 'contains', value: 'done' },
   ])

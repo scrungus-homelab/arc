@@ -543,3 +543,6 @@ ALTER TABLE arc_campaign ADD COLUMN IF NOT EXISTS recovery_checked timestamptz;
 ALTER TABLE arc_work ADD COLUMN IF NOT EXISTS submitted_since timestamptz;
 ALTER TABLE arc_campaign ADD COLUMN IF NOT EXISTS run_subject text;
 ALTER TABLE arc_campaign ADD COLUMN IF NOT EXISTS identity_hold boolean NOT NULL DEFAULT false;
+
+ALTER TABLE arc_campaign ADD COLUMN IF NOT EXISTS discovery_status text;
+ALTER TABLE arc_knowledge_import ADD COLUMN IF NOT EXISTS review_revision bigint;

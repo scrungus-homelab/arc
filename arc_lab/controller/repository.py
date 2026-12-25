@@ -139,6 +139,25 @@ class Repository:
             refs[ref] = value
         return refs
 
+    partial = False
+    _prefetched = None
+
+    def _fetch(self, depth, *refs):
+        if self.personal_base and self.remote.startswith(("https://", "file://")):
+            if not self.partial:
+                self.git("remote", "add", "origin", self.remote)
+                self.partial = True
+            self.git(
+                "fetch",
+                "--no-tags",
+                f"--depth={depth}",
+                "--filter=blob:none",
+                "origin",
+                *refs,
+            )
+        else:
+            self.git("fetch", "--no-tags", f"--depth={depth}", self.remote, *refs)
+
     def initial_tip(self, base):
         """Follow a clean default-branch fast forward before the first ARC push."""
         if not self.personal_base or self.empty_start:
@@ -148,7 +167,7 @@ class Repository:
         if BRANCH in refs or not head or head == base:
             self.personal_base = base
             return base
-        self.git("fetch", "--no-tags", "--depth=512", self.remote, head)
+        self._fetch(512, head)
         if self.git("merge-base", base, head).decode().strip() != base:
             raise ValueError("upstream history changed")
         if self.git("diff", "--no-renames", "--name-only", base, head, "--", ".arc/"):
@@ -196,6 +215,33 @@ class Repository:
                 if row
             ):
                 raise ValueError("invalid editable parent")
+        if self.partial:
+            # Count before asking Git for sizes, which materializes missing blobs.
+            tree = self.git("ls-tree", "-rz", base, "--", *selected)
+            if tree.count(b"\0") > MAX_FILES:
+                raise ValueError("Select a smaller set of editable files in Configure.")
+            # Only request objects reachable from fetched commits, never from
+            # a locally generated candidate tree.
+            if tree and self.git("cat-file", "-t", base).strip() == b"commit":
+                oids = {
+                    entry.split(b"\t", 1)[0].split()[2]
+                    for entry in tree.split(b"\0")
+                    if entry.startswith(b"100644 blob ")
+                }
+                if self._prefetched is None:
+                    self._prefetched = set()
+                missing = oids - self._prefetched
+                if missing:
+                    self.git(
+                        "fetch",
+                        "--no-tags",
+                        "--no-write-fetch-head",
+                        "--filter=blob:none",
+                        "--stdin",
+                        "origin",
+                        data=b"".join(oid + b"\n" for oid in sorted(missing)),
+                    )
+                    self._prefetched.update(missing)
         entries = self.git("ls-tree", "-rlz", base, "--", *selected)
         blobs = {}
         total = 0
@@ -302,9 +348,13 @@ class Repository:
         if self.empty_start and main == EMPTY_BASE:
             self._empty_base()
             if base != EMPTY_BASE:
-                self.git("fetch", "--no-tags", "--depth=512", self.remote, base)
+                self._fetch(512, base)
         else:
-            self.git("fetch", "--no-tags", "--depth=512", self.remote, base, main)
+            self._fetch(
+                20 if self.personal_base and base == main and not previous else 512,
+                base,
+                main,
+            )
         roots = self.git("merge-base", "--all", main, base).decode().splitlines()
         if len(roots) != 1:
             raise ValueError("ambiguous integration base")
@@ -409,12 +459,12 @@ class Repository:
         if self.empty_start and base == EMPTY_BASE:
             self._empty_base()
         else:
-            self.git("fetch", "--depth=1", "--no-tags", self.remote, base)
+            self._fetch(1, base)
         parents = ["-p", base]
         if upstream:
             if not re.fullmatch("[0-9a-f]{40}", upstream) or upstream == base:
                 raise ValueError("invalid upstream parent")
-            self.git("fetch", "--depth=1", "--no-tags", self.remote, upstream)
+            self._fetch(1, upstream)
             parents.extend(["-p", upstream])
         original = self._files(base, paths)
         expected = validate_changes(original, changes, paths)

@@ -22,6 +22,7 @@ const form = byId('controls'),
 const titles = {
   create: 'New campaign',
   configure: 'Configure',
+  discover: 'Discover repository',
   budget: 'Change budget',
   approve: 'Approve and start',
   pause: 'Pause',
@@ -243,7 +244,8 @@ function repositoryOptions() {
     if (choice !== form.elements.repository.value.toLowerCase()) {
       delete request.draft
       byId('check-list').replaceChildren()
-      byId('checks').hidden = true
+      byId('editable-paths').value = ''
+      byId('checks').hidden = !project
     }
     selectRepository({
       repository: form.elements.repository.value,
@@ -337,6 +339,7 @@ byId('add-check').onclick = () => addCheck()
 export function edit(action, c = {}) {
   if (byId('confirm').disabled) return
   byId('check-list').replaceChildren()
+  byId('editable-paths').value = (c.config?.paths || []).filter((p) => p !== '**').join('\n')
   byId('checks').hidden = action !== 'configure' || !c.execution_policy?.portable
   if (!byId('checks').hidden) (c.config.checks || []).forEach(addCheck)
   byId('chat-launch').hidden = action !== 'create' || overview.fixtures
@@ -380,6 +383,9 @@ export function edit(action, c = {}) {
     : 'New campaigns start paused.'
   if (action === 'create' && !overview.fixtures)
     byId('context').textContent = 'New campaigns start paused. Select a repository to begin.'
+  if (action === 'discover')
+    byId('context').textContent =
+      'Index this pinned repository and recent commits as unverified leads. This uses no model tokens and leaves the campaign paused.'
   byId('error').textContent = ''
   const values = {
     concurrency: 'auto',
@@ -464,6 +470,11 @@ form.onsubmit = async (event) => {
       value: row.querySelector('textarea').value,
     }))
     body.checks = rules.length ? rules : null
+    const paths = byId('editable-paths')
+      .value.split('\n')
+      .map((p) => p.trim())
+      .filter(Boolean)
+    if (paths.length || old?.config.paths) body.paths = paths.length ? paths : ['**']
   }
   if ('resources' in body) {
     try {
@@ -568,6 +579,16 @@ export function openResearch(c) {
             { campaign: c.name },
             {
               inspect,
+              applyObjective:
+                c.desired === 'paused'
+                  ? (text) => {
+                      const current = overview.campaigns.find((row) => row.name === c.name)
+                      if (current?.desired !== 'paused') return
+                      edit('configure', current)
+                      form.elements.objective.value = text
+                      form.elements.objective.focus()
+                    }
+                  : null,
               applyChecks:
                 c.desired === 'paused' && c.execution_policy?.portable
                   ? (rules) => {

@@ -56,6 +56,22 @@ class RepositoryChanges(unittest.TestCase):
             root, str(self.remote), dict(PATH=os.environ["PATH"], HOME=root)
         )
 
+    def test_scoped_partial_clone_and_publish(self):
+        self.git("config", "uploadpack.allowFilter", "true")
+        self.git("config", "uploadpack.allowAnySHA1InWant", "true")
+        repo = self.repo
+        repo.remote = self.remote.as_uri()
+        repo.personal_base = self.base
+        self.assertEqual(
+            repo.snapshot(self.base, ["lookup.txt"])["files"],
+            {"lookup.txt": "linear\n"},
+        )
+        commit = repo.commit_changes(self.base, {"lookup.txt": "changed"}, "op", STAMP)
+        repo.publish(self.base, commit)
+        self.assertEqual(self.git("show", "arc/research:lookup.txt"), "changed")
+        self.assertEqual(self.git("show", "arc/research:protected"), "sealed")
+        self.assertEqual(self.git("show", "main:lookup.txt"), "linear")
+
     def test_project_text_scope(self):
         (self.remote / ".arc").mkdir()
         (self.remote / ".arc/check").write_text("protected")

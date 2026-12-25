@@ -1,0 +1,292 @@
+"""Read-only, revision-bound exploration. Never execute repository code."""
+
+from contextlib import contextmanager
+import re
+import subprocess
+import threading
+import time
+
+from . import repository
+from .storage import encode
+
+# Same exclusions for inventory, reads, search and discovery. Only regular Git
+# blobs are addressable. No caller-provided Git expressions or filesystem paths.
+EXCLUDE = re.compile(
+    r"(?:^|[/_. -])(private|secrets?|credentials?|holdout|protected|hidden|datasets?|fixtures?|tokens?|keys?|answers?|vendor|node_modules|dist|build)(?:[/_. -]|$)",
+    re.I,
+)
+TEXT = re.compile(
+    r".+\.(md|rst|txt|py|go|rs|ts|tsx|js|jsx|java|c|h|cpp|cc|cu|sh|svelte|sql|toml|yaml|yml|json|r|jl|scala|css|html|swift|kt|rb|tex)$|(?:.*/)?(?:README|LICENSE|Makefile|Dockerfile)",
+    re.I,
+)
+SENSITIVE = re.compile(
+    r"PRIVATE KEY|(?:api[_-]?key|password|access_token|authorization|client_secret)[\"']?\s*[:=]|gh[pousr]_[A-Za-z0-9]{20}|github_pat_|-----BEGIN .*KEY",
+    re.I,
+)
+MAX_TEXT = 192000
+_LOCK = threading.Lock()
+_ACTIVE = {}
+
+
+def eligible(path):
+    if path in (".arc/project.py", ".arc/project.json"):
+        return True
+    return (
+        len(path) <= 240
+        and TEXT.fullmatch(path)
+        and not EXCLUDE.search(path)
+        and all(part and not part.startswith(".") for part in path.split("/"))
+        and all(ch.isprintable() and ch not in "\\:" for ch in path)
+    )
+
+
+def safe(text):
+    return (
+        len(text.encode()) <= MAX_TEXT
+        and "\x00" not in text
+        and not SENSITIVE.search(text)
+    )
+
+
+def pin_tree(repo, pin, depth=1):
+    if not re.fullmatch("[0-9a-f]{40}", pin):
+        raise ValueError("Invalid revision")
+    if getattr(repo, "_tool_origin", None) is not True:
+        repo.git("remote", "add", "origin", repo.remote)
+        repo._tool_origin = True
+    repo.git(
+        "fetch", "--no-tags", f"--depth={depth}", "--filter=blob:none", "origin", pin
+    )
+
+
+def inventory(repo, pin):
+    files = {}
+    listing = repo.git("ls-tree", "-rz", pin)
+    repo.tree_entries = listing.count(b"\0")
+    for entry in listing.split(b"\0"):
+        if not entry:
+            continue
+        meta, raw = entry.split(b"\t", 1)
+        mode, kind, oid = meta.split()
+        try:
+            path = raw.decode()
+        except UnicodeError:
+            continue
+        if mode in (b"100644", b"100755") and kind == b"blob" and eligible(path):
+            files[path] = oid.decode()
+    return files
+
+
+def history(repo, pin, count):
+    if not count:
+        return []
+    rows = repo.git(
+        "log", "--first-parent", f"--max-count={count}", "--format=%H%x09%s", pin
+    )
+    result = []
+    for line in rows.decode(errors="replace").splitlines():
+        key, sep, subject = line.partition("\t")
+        if sep and re.fullmatch("[0-9a-f]{40}", key) and safe(subject):
+            result.append(dict(commit=key, subject=subject[:280]))
+    return result
+
+
+def transient(error):
+    return any(
+        marker in (error.stderr or b"")
+        for marker in (
+            b"403",
+            b"502",
+            b"503",
+            b"504",
+            b"early EOF",
+            b"connection reset",
+        )
+    )
+
+
+def fetch_blobs(repo, oids):
+    if not oids:
+        return
+    if not all(re.fullmatch("[0-9a-f]{40}", key) for key in oids):
+        raise ValueError("Invalid tree")
+    repo.git(
+        "fetch",
+        "--no-tags",
+        "--no-write-fetch-head",
+        "--filter=blob:none",
+        "--stdin",
+        "origin",
+        data="".join(key + "\n" for key in sorted(set(oids))).encode(),
+    )
+
+
+def page(rows, start, limit=48):
+    batch = []
+    for row in rows[start : start + limit]:
+        if len(encode(batch + [row])) > 6000:
+            break
+        batch.append(row)
+    end = start + len(batch)
+    return dict(
+        entries=batch, next_offset=end if end < len(rows) else None, total=len(rows)
+    )
+
+
+class View:
+    def __init__(self, pin, files, commits, repo=None):
+        self.pin, self.files, self.commits, self.repo = pin, files, commits, repo
+        self.cache = {}
+        self.lock = threading.Lock()
+
+    def texts(self, paths):
+        if self.repo:
+            missing = [p for p in paths if p not in self.cache]
+            if missing:
+                self.repo.deadline = min(
+                    getattr(self, "until", float("inf")), time.monotonic() + 7
+                )
+                ids = [self.files[p] for p in missing]
+                try:
+                    fetch_blobs(self.repo, ids)
+                except subprocess.CalledProcessError as exc:
+                    if not transient(exc) or time.monotonic() + 2 >= self.repo.deadline:
+                        raise
+                    fetch_blobs(self.repo, ids)
+                for p in missing:
+                    oid = self.files[p]
+                    text = None
+                    if int(self.repo.git("cat-file", "-s", oid)) <= MAX_TEXT:
+                        try:
+                            text = self.repo.git("cat-file", "blob", oid).decode()
+                        except UnicodeError:
+                            pass
+                    self.cache[p] = text if text is not None and safe(text) else None
+        for p in paths:
+            text = self.cache[p] if self.repo else self.files[p]
+            if text is not None and safe(text):
+                yield p, text
+
+    def query(self, name, a):
+        with self.lock:
+            return dict(revision=self.pin, **self._query(name, a))
+
+    def _query(self, name, a):
+        start = a.get("offset", 0)
+        if name == "repository.history":
+            return page(self.commits, start, 15)
+        path = a.get("path", "").rstrip("/")
+        if name == "repository.read":
+            if path not in self.files:
+                return {
+                    "error": "No readable file at this path. List its directory first."
+                }
+            text = next(self.texts([path]), (None, None))[1]
+            if text is None:
+                return {"error": "File is protected, binary or too large."}
+            part = text[start : start + a.get("limit", 5000)]
+            return dict(
+                path=path,
+                text=part,
+                line=text.count("\n", 0, start) + 1,
+                next_offset=(
+                    start + len(part) if start + len(part) < len(text) else None
+                ),
+            )
+        prefix = path + "/" if path else ""
+        paths = sorted(p for p in self.files if p.startswith(prefix) or p == path)
+        if name == "repository.list":
+            entries = set()
+            for p in paths:
+                child, slash, _ = p[len(prefix) :].partition("/")
+                if child:
+                    entries.add(prefix + child + slash)
+            return page(sorted(entries), start)
+        if name != "repository.search":
+            raise ValueError("unknown repository tool")
+        term = a["query"].casefold()
+        if not a.get("content"):
+            return page([p for p in paths if term in p.casefold()], start)
+        # A page is a deterministic range, never a relevance cutoff.
+        selected = paths[start : start + 12]
+        hits = []
+        for p, text in self.texts(selected):
+            for i, line in enumerate(text.splitlines(), 1):
+                at = line.casefold().find(term)
+                if at >= 0:
+                    hits.append(
+                        dict(path=p, line=i, text=line[max(0, at - 90) : at + 180])
+                    )
+                    break
+        end = start + len(selected)
+        return dict(
+            entries=hits,
+            total=len(paths),
+            scanned=len(selected),
+            next_offset=end if end < len(paths) else None,
+        )
+
+
+@contextmanager
+def grant(request, view):
+    with _LOCK:
+        _ACTIVE[request] = view
+    try:
+        yield
+    finally:
+        with _LOCK:
+            _ACTIVE.pop(request, None)
+        with view.lock:
+            pass
+
+
+def chat_read(request, pin, name, args):
+    with _LOCK:
+        view = _ACTIVE.get(request)
+    if not view or view.pin != pin:
+        return {"error": "Repository turn expired."}
+    try:
+        return view.query(name, args)
+    except (ValueError, OSError, subprocess.SubprocessError):
+        return {
+            "error": "Could not read that page. Retry this read or narrow the directory."
+        }
+
+
+def research_read(turn, name, args):
+    spec = turn["spec"]
+    snap = spec["snapshot"]
+    policy = spec.get("live", {})
+    project = turn.get("github_project")
+    if args.get("full"):
+        # Only portable campaigns have the same project-wide read boundary
+        # as setup chat. Registered evaluators retain their reviewed scope.
+        if (
+            not policy.get("portable")
+            or not project
+            or project["id"] != policy["repository_id"]
+            or snap["base"] == repository.EMPTY_BASE
+        ):
+            return {"error": "Only the approved workspace is available."}
+        try:
+            with repository.open_repository(
+                turn["campaign"], policy["repository"], project
+            ) as git:
+                git.deadline = time.monotonic() + 8
+                pin_tree(git, snap["base"])
+                view = View(
+                    snap["base"],
+                    inventory(git, snap["base"]),
+                    snap.get("commits", []),
+                    git,
+                )
+                view.until = git.deadline
+                return view.query(name, args)
+        except (ValueError, OSError, subprocess.SubprocessError):
+            return {"error": "Repository page unavailable. Retry or narrow the path."}
+    files = spec.get("workspace", snap["files"])
+    return View(
+        snap["base"],
+        {p: v for p, v in files.items() if eligible(p)},
+        snap.get("commits", []),
+    ).query(name, args)

@@ -33,9 +33,19 @@ def guidable(text):
     return not CONTROL.search(text) and not any(c in text for c in '?\n`"“”')
 
 
+def retry(text):
+    return bool(
+        re.fullmatch(
+            r"(?:(?:ok|please)[, ]+)*(?:try (?:it |that )?again|retry|try once more)(?: please)?[.! ]*",
+            text.strip(),
+            re.I,
+        )
+    )
+
+
 def direction(text, prior):
     """Only an explicit human imperative or an unambiguous reply can steer."""
-    if not guidable(text):
+    if retry(text) or not guidable(text):
         return
     if re.fullmatch(
         r"(?:(?:yes|yeah|yep|ok|okay)[, !]*)?(?:try that next|do that|go ahead|let.s try that)[.! ]*",
@@ -211,7 +221,7 @@ def enqueue(db, thread, row, data):
     selected = data.get("selected")
     if (
         kind not in ("question", "objective", "evaluator")
-        or (kind == "objective" and row)
+        or (kind == "objective" and row and row["desired"] != "paused")
         or not body
         or len(body) > 4000
         or len(objective) > 2000

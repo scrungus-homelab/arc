@@ -71,6 +71,9 @@ def research(db, t, name, a):
 
 def invoke(db, t, name, args):
     write = registry.check(registry.profile(t["role"], t.get("spec", {})), name, args)
+    if name in registry.REPO_READS:
+        from ..repository_tools import research_read
+        return research_read(t,name,args)
     c = t["campaign"]
     if name == "artifacts.list":
         return artifacts.page(db, c, args)

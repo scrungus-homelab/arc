@@ -515,6 +515,13 @@ def serve():
         with ThreadingHTTPServer(("0.0.0.0", 8080), Handler) as server:
             server.pairing = pairing.configured(image) if pairing_required else None
             from . import chat_runtime
+
+            if not fixtures:
+                from . import knowledge_import
+
+                threading.Thread(
+                    target=knowledge_import.worker, args=(done,), daemon=True
+                ).start()
             server.chat = chat_runtime.start(image) if not fixtures else None
             server.origin = os.environ["ARC_ORIGIN"]
             server.release = release

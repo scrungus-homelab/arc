@@ -45,6 +45,8 @@ class Conversation(Server):
             else option
             for option in session.BASE
         ] + [
+            "-c",
+            'model_reasoning_effort="low"',
             "--disable",
             "shell_tool",
             "--disable",
