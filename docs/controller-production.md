@@ -184,7 +184,7 @@ evaluator and its actual GPU deadline before activation.
 Use `review-allowance` only for an owner-authorized change to the general
 ceiling of a paused, unused import with exactly one documented waiver. Supply
 the campaign name and `--source`, `--revision`, `--spent`, `--operation`,
-`--ceiling`, `--evidence` and `--reason`. Check the archived waiver, repair
+`--ceiling` and `--evidence`. Check the archived waiver, repair
 restrictions, original totals and new cumulative ceiling with the owner first.
 The evidence argument is the SHA-256 of the private decision record.
 
@@ -215,7 +215,7 @@ inside the controller with the reviewed policy digest and investigation ID.
 ```sh
 python -m arc_lab.controller.saved_plan "$campaign" --revision "$revision" \
   --operation "$operation" --policy "$digest" --node "$investigation" \
-  --reserve "$tokens" --reason "$reason"
+  --reserve "$tokens"
 ```
 
 The preview rolls back. After confirming authorization, repeat with

@@ -95,7 +95,6 @@ export interface Overview {
   audit: {
     campaign: string
     action: string
-    reason: string
     created: string
     current?: Record<string, unknown>
     prior?: Record<string, unknown>

@@ -121,8 +121,7 @@
         <p id="target"></p>
         <label>Title<input required name="title" maxlength="300" /></label>
         <label
-          ><span id="body-caption">Details</span
-          ><textarea required name="body" maxlength="64000" rows="5"></textarea>
+          ><span>Details</span><textarea required name="body" maxlength="64000" rows="5"></textarea>
         </label>
         <label
           >Priority<input type="number" step="1" min="-1000" max="1000" required name="priority"
@@ -220,7 +219,6 @@
             trial.</small
           ></label
         >
-        <label>Reason<input name="reason" required maxlength="500" /></label>
         <p role="alert" id="error"></p>
         <div class="bar">
           <button type="button" id="cancel">Cancel</button><button id="confirm">Confirm</button>

@@ -148,7 +148,8 @@
           >
             <span class="identity"><i></i><b title={c.name}>{c.name}</b><em>{state}</em></span>
             <span class="repo" title={c.repository + ' · ' + c.package}>
-              {c.repository} · {c.package?.slice(0, 10) || 'Unbound'}
+              {c.repository} · {c.package?.slice(0, 10) ||
+                (c.github_project ? 'Empty start' : 'Unbound')}
             </span>
             <span class="objective">{c.config.objective || 'Objective pending review'}</span>
             <span class={{ amount: true, over: b.excess > 0, near: (b.ratio ?? 0) >= 0.9 }}>

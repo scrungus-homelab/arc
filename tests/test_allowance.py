@@ -50,7 +50,6 @@ class Allowance(unittest.TestCase):
                 spent=55,
                 ceiling=75,
                 evidence="e" * 64,
-                reason="owner approved",
                 source=report["digest"],
             )
 
@@ -67,7 +66,7 @@ class Allowance(unittest.TestCase):
                     dict(spent=54),
                     dict(revision=2),
                     dict(source="0" * 64),
-                    dict(reason=""),
+                    dict(evidence="invalid"),
                 ]:
                     with self.assertRaises(ValueError):
                         grant(**change)

@@ -124,7 +124,6 @@ export function overview() {
         cursor: '1',
         campaign: 'talon-sched',
         action: 'pause',
-        reason: 'Review results',
         created: observed,
         prior: { desired: 'running' },
         current: { desired: 'paused' },

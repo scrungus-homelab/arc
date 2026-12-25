@@ -69,7 +69,13 @@
           <span class="badge" data-state={status}>{status}</span>
         </div>
         <span class="runtime">{c.mode} · desired {c.desired}</span>
-        <div class="revision">{c.repository} · rev {c.package}</div>
+        <div class="revision">
+          {c.repository} · {c.package
+            ? 'rev ' + c.package
+            : c.github_project
+              ? 'Empty starting point'
+              : 'Unbound'}
+        </div>
       </header>
 
       <section>
@@ -242,7 +248,7 @@
         {/if}
       </div>
 
-      <section class="restrictions">
+      <section class="restrictions" id="campaign-restrictions">
         <h3>Execution restrictions &amp; warnings</h3>
         <div>{c.approved != null ? 'Approved' : 'Unapproved'} · activity {c.activity}</div>
         {#each c.blockers as msg}<p class="warning">{msg}</p>{/each}
@@ -290,14 +296,15 @@
       {#if c.desired === 'running'}
         <button type="button" onclick={() => onedit('pause', c)}>Pause</button>
       {:else if c.desired !== 'stopped'}
-        {#if canStart}
-          <button
-            type="button"
-            onclick={() => onedit(c.approved != null ? 'resume' : 'approve', c)}
-          >
-            {c.approved != null ? 'Resume' : 'Approve and start'}
-          </button>
-        {/if}
+        <button
+          disabled={!canStart}
+          aria-describedby={!canStart ? 'campaign-restrictions' : undefined}
+          title={!canStart ? 'See execution restrictions above' : undefined}
+          type="button"
+          onclick={() => onedit(c.approved != null ? 'resume' : 'approve', c)}
+        >
+          {c.approved != null ? 'Resume' : 'Approve and start'}
+        </button>
         <button type="button" onclick={() => onedit('configure', c)}>Configure</button>
         <button type="button" onclick={() => onedit('budget', c)}>Change budget</button>
       {/if}

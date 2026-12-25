@@ -103,7 +103,6 @@ def resume(db, args):
             and refs["research"] == spec["snapshot"]["base"]
             and refs["main"] == spec["snapshot"]["main"]
             and (grading or 0 < args.reserve <= min(p["reserve"], live.remaining(c)))
-            and 1 <= len(args.reason.strip()) <= 500
         )
         require(
             not db.execute(
@@ -189,7 +188,7 @@ def resume(db, args):
             name,
             "resume-plan",
             "operator",
-            args.reason,
+            "",
             dict(
                 role=role,
                 operation=op,
@@ -216,7 +215,7 @@ def main():
     parser.add_argument("--acknowledge-overrun", type=int, default=0)
     for key in ("revision", "node", "reserve"):
         parser.add_argument("--" + key, required=True, type=int)
-    for key in ("operation", "policy", "reason"):
+    for key in ("operation", "policy"):
         parser.add_argument("--" + key, required=True)
     args = parser.parse_args()
     with storage.connect() as db, db.transaction(force_rollback=not args.apply):

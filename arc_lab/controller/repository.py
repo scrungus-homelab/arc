@@ -12,6 +12,9 @@ from contextlib import contextmanager
 from pathlib import Path
 
 BRANCH = "refs/heads/arc/research"
+# A local ancestor for campaigns created before a repository has any refs.
+EMPTY_BASE = "adfc8b0acd6ccb50c93cf1c47cf99786eab72414"
+_EMPTY_COMMIT = b'tree 4b825dc642cb6eb9a060e54bf8d69288fbee4904\nauthor ARC <arc@localhost> 0 +0000\ncommitter ARC <arc@localhost> 0 +0000\n\nARC empty starting point\n'
 
 
 # Bound the full materialized tree before reading Git blobs into controller memory.
@@ -88,7 +91,8 @@ def validate_changes(files, changes, paths):
 
 
 class Repository:
-    def __init__(self, root, remote, env):
+    def __init__(self, root, remote, env, *, empty_start=False):
+        self.empty_start = empty_start
         self.root, self.remote, self.env = root, remote, env.copy()
         self.git("init", "--bare", "-q")
 
@@ -104,7 +108,23 @@ class Repository:
             check=True,
         ).stdout
 
+    def _empty_base(self):
+        self.git("mktree", data=b"")
+        oid = self.git("hash-object", "-w", "-t", "commit", "--stdin", data=_EMPTY_COMMIT)
+        if oid.decode().strip() != EMPTY_BASE:
+            raise ValueError("unexpected empty base")
+        return EMPTY_BASE
+
     def heads(self):
+        if self.empty_start:
+            refs = self.git("ls-remote", "--refs", self.remote).decode().splitlines()
+            heads = {ref: sha for sha, ref in (line.split() for line in refs)}
+            if not heads:
+                return {BRANCH: EMPTY_BASE, "refs/heads/main": EMPTY_BASE}
+            if BRANCH not in heads:
+                raise ValueError("repository initialized outside ARC")
+            return {BRANCH: heads[BRANCH], "refs/heads/main": heads.get("refs/heads/main", EMPTY_BASE)}
+
         output = self.git("ls-remote", self.remote, "refs/heads/main", BRANCH)
         return {
             ref: sha
@@ -216,7 +236,12 @@ class Repository:
             raise ValueError("research branch moved")
         main = heads["refs/heads/main"]
         # Bound the walk. An unresolved ancestry check requires manual review.
-        self.git("fetch", "--no-tags", "--depth=512", self.remote, base, main)
+        if self.empty_start and main == EMPTY_BASE:
+            self._empty_base()
+            if base != EMPTY_BASE:
+                self.git("fetch", "--no-tags", "--depth=512", self.remote, base)
+        else:
+            self.git("fetch", "--no-tags", "--depth=512", self.remote, base, main)
         roots = self.git("merge-base", "--all", main, base).decode().splitlines()
         if len(roots) != 1:
             raise ValueError("ambiguous integration base")
@@ -311,7 +336,10 @@ class Repository:
         if not isinstance(changes, dict) or not changes or len(changes) > 2 * MAX_FILES:
             raise ValueError("invalid or empty changes")
         paths = sorted(_path(path) for path in changes)
-        self.git("fetch", "--depth=1", "--no-tags", self.remote, base)
+        if self.empty_start and base == EMPTY_BASE:
+            self._empty_base()
+        else:
+            self.git("fetch", "--depth=1", "--no-tags", self.remote, base)
         parents = ["-p", base]
         if upstream:
             if not re.fullmatch("[0-9a-f]{40}", upstream) or upstream == base:
@@ -367,9 +395,14 @@ class Repository:
     def publish(self, base, commit):
         if self.git("rev-parse", commit + "^").decode().strip() != base:
             raise ValueError("unexpected parent")
+        expected = base
+        if self.empty_start and base == EMPTY_BASE:
+            if self.git("ls-remote", "--refs", self.remote):
+                raise ValueError("repository no longer empty")
+            expected = ""
         self.git(
             "push",
-            "--force-with-lease=" + BRANCH + ":" + base,
+            "--force-with-lease=" + BRANCH + ":" + expected,
             self.remote,
             commit + ":" + BRANCH,
         )
@@ -419,7 +452,10 @@ def app_checkout(temp, name, repo, project):
                GIT_SSL_CAINFO=str(ca), GIT_CONFIG_COUNT="3", GIT_CONFIG_KEY_2="http.postBuffer", GIT_CONFIG_VALUE_2="37748736",
                GIT_CONFIG_KEY_0="http.followRedirects", GIT_CONFIG_VALUE_0="false",
                GIT_CONFIG_KEY_1="http.extraHeader", GIT_CONFIG_VALUE_1="Authorization: " + auth)
-    return Repository(temp, remote, env)
+    policy = json.loads(os.getenv("ARC_CAMPAIGNS", "{}")).get(name, {})
+    empty = (os.getenv("ARC_PERSONAL_DISPATCH") == "1" and
+             policy.get("package") == policy.get("base") == EMPTY_BASE)
+    return Repository(temp, remote, env, empty_start=empty)
 
 
 @contextmanager

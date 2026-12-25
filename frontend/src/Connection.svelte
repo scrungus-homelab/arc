@@ -111,7 +111,7 @@
 
 {#if status}
   <section aria-label="Codex connection" aria-live="polite">
-    <strong>Codex · {status}</strong>
+    <strong data-state={status}>Codex · {status}</strong>
     {reason}
     {#if code}
       <span>Open the login page and enter this code.</span>
@@ -174,6 +174,56 @@
     border: 1px solid #41464a;
     padding: 14px;
     margin: 14px 0;
+  }
+  strong {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--dim);
+  }
+  strong::before {
+    content: '';
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+  strong[data-state='connected'] {
+    color: #73e29e;
+  }
+  strong[data-state='connecting'] {
+    color: var(--green);
+  }
+  strong[data-state='checking'] {
+    color: #8ccaff;
+  }
+  strong[data-state='pending'] {
+    color: #c9abff;
+  }
+  strong[data-state='disconnecting'] {
+    color: var(--yellow);
+  }
+  strong[data-state='cancelling'] {
+    color: #ffad80;
+  }
+  strong[data-state='error'] {
+    color: var(--red);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    strong:is(
+        [data-state='connecting'],
+        [data-state='checking'],
+        [data-state='pending'],
+        [data-state='disconnecting'],
+        [data-state='cancelling']
+      )::before {
+      animation: pulse 1.5s ease-in-out infinite;
+    }
+  }
+  @keyframes pulse {
+    50% {
+      opacity: 0.45;
+    }
   }
   .copy-code {
     display: inline-flex;

@@ -49,7 +49,7 @@ operator access. Each step has a separate purpose and authorization.
    the product owner. The mounted evaluator must support the
    [promotion contract](projects.md#promotion-benchmarks). Recheck after a
    policy change. With explicit compute approval run
-   `python -m arc_lab.controller promotion-benchmark NAME --revision REV --comparison SHA256 --reason TEXT`.
+   `python -m arc_lab.controller promotion-benchmark NAME --revision REV --comparison SHA256`.
    Repeating the same request returns the existing operation. It consumes
    evaluator resources only. A campaign cannot resume while the Job is active.
 3. Inspect Git review and Research in the dashboard. Repeat the read-only
@@ -71,7 +71,7 @@ operator access. Each step has a separate purpose and authorization.
    SSH deploy key and every evaluator and agent. Without this mount the command
    stops before snapshot publication. Confirm that disclosing the internal
    receipt link and commit IDs to the repository audience is appropriate.
-5. Run `python -m arc_lab.controller promotion-draft NAME --revision REV --receipt SHA256 --reason TEXT`
+5. Run `python -m arc_lab.controller promotion-draft NAME --revision REV --receipt SHA256`
    with the reviewed benchmark receipt digest. ARC journals intent, creates
    the fixed snapshot if needed and requests a draft against main. Reviewers
    must recheck the refs and evidence before merging. ARC never merges it.

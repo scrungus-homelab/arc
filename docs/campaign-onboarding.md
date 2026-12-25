@@ -120,14 +120,14 @@ If an imported campaign uses an earlier package, review the new package and eval
 
 ```bash
 arc_controller bind-package "$NAME" --revision "$REVISION" --package "$PACKAGE_SHA" \
-  --evidence "$EVIDENCE_SHA256" --reason "$REASON"
+  --evidence "$EVIDENCE_SHA256"
 ```
 
-Run preflight again. Each historical finding requires independent evidence. An operator may record one resolved import finding with the exact current revision, original source digest, finding text, evidence digest and reason. Save the evidence outside the pod.
+Run preflight again. Each historical finding requires independent evidence. An operator may record one resolved import finding with the exact current revision, original source digest, finding text, and evidence digest. Save the evidence outside the pod.
 
 ```bash
 arc_controller review-import "$NAME" --revision "$REVISION" --source "$SOURCE" \
-  --finding "$FINDING" --evidence "$EVIDENCE_SHA256" --reason "$REASON"
+  --finding "$FINDING" --evidence "$EVIDENCE_SHA256"
 arc_controller preflight "$NAME"
 ```
 
@@ -150,3 +150,7 @@ From New campaign, open Choose repositories on GitHub. Install the App on the pe
 Leave the wizard open. It checks every four seconds while waiting for repositories and checks on return from GitHub. The picker includes available personal repositories and configured products. Archived, disabled and already attached repositories are excluded. The wizard preserves unsaved edits.
 
 ARC verifies the repository identity and default branch on submission. An empty repository can be attached. Campaigns start paused. Execution requires a reviewed evaluator, policy, token budget and first-run approval. Personal publication requires an exclusive product reservation and goes through the management publisher.
+
+### Starting with an empty repository
+
+For a personal campaign attached before the first commit, use `adfc8b0acd6ccb50c93cf1c47cf99786eab72414` as both the reviewed package and base. ARC reconstructs this empty commit locally. The evaluator must accept an empty input tree and allow new files in the approved paths. The first accepted change creates `arc/research` with a lease that requires the branch to be absent. No placeholder is pushed to main. If someone initializes the repository first, review the new branch and update the binding before continuing.

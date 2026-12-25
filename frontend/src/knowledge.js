@@ -82,7 +82,6 @@ export function knowledgePanel(campaign, openEvidence) {
       challenge ? '' : d?.evidence_ids.join(', '),
       false,
     )
-    field('reason', 'Reason')
     const msg = el(form, 'p')
     msg.setAttribute('role', 'alert')
     const actions = el(form, 'div', null, 'bar')
@@ -106,7 +105,7 @@ export function knowledgePanel(campaign, openEvidence) {
         args.expected_revision = d.revision
       }
       const action = challenge ? 'knowledge.challenge' : 'knowledge.propose_update'
-      const payload = { campaign, action, args, body: args.reason }
+      const payload = { campaign, action, args }
       if (signature !== JSON.stringify(payload)) {
         signature = JSON.stringify(payload)
         token = crypto.randomUUID()

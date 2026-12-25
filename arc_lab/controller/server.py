@@ -127,7 +127,7 @@ def history(db, query):
         (work_id, work_id),
     ).fetchall()
     audit = db.execute(
-        """SELECT id::text AS cursor,campaign,action,reason,created,
+        """SELECT id::text AS cursor,campaign,action,created,
                   changes->'before' AS prior,changes->'after' AS current
            FROM arc_audit WHERE %s::bigint IS NULL OR id<%s::bigint
            ORDER BY id DESC LIMIT 21""",

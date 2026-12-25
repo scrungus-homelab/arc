@@ -88,7 +88,6 @@ test("research graph, isolation, pagination and authenticated operator actions",
   await wait("[data-research]");
   await page.getByRole("button",{name:"Change budget",exact:true}).click();
   await page.fill('#controls input[name=budget]',"20");
-  await page.fill('#controls input[name=reason]',"Testing");
   const confirmations=[];
   page.on("dialog",async dialog=>{
     confirmations.push(dialog.message());
@@ -104,7 +103,7 @@ test("research graph, isolation, pagination and authenticated operator actions",
   assert.deepEqual(confirmations,Array(3).fill("Change Alpha budget from 10 to 20?"));
   assert.ok(controls[0].request);
   assert.deepEqual(controls,Array(2).fill({header:"1",action:"budget",name:"Alpha",
-    budget:20,reason:"Testing",request:controls[0].request,revision:3}));
+    budget:20,request:controls[0].request,revision:3}));
   await page.getByRole("button",{name:"Stop permanently",exact:true}).click();
   await page.keyboard.press("Escape");
   assert.equal(controls.length,2);
@@ -112,7 +111,6 @@ test("research graph, isolation, pagination and authenticated operator actions",
   await page.fill("#controls input[name=name]","synthetic");
   await page.fill("#controls input[name=repository]","example/synthetic");
   await page.fill("#controls textarea[name=objective]","Try a measurement");
-  await page.fill("#controls input[name=reason]","Local smoke test");
   await click("#confirm");
   await page.locator("#editor").waitFor({state:"hidden"});
   assert.equal(controls.length,3);
@@ -136,9 +134,9 @@ test("research graph, isolation, pagination and authenticated operator actions",
   await click("#record > button");
   await page.locator("#record h2").filter({hasText:"First theory"}).waitFor();
   await page.getByRole("button",{name:"Challenge",exact:true}).click();
-  await page.fill("#claimDetail input[name=reason]","Check scope");
   await page.getByRole("button",{name:"Request review"}).click();
   await wait("#claimDetail .hub");
+  assert.ok(!("reason" in reviews[0].args));
   assert.equal(reviews[0].campaign,"Alpha");
   assert.equal(reviews[0].action,"knowledge.challenge");
   assert.equal(reviews[0].args.expected_revision,3);
@@ -219,7 +217,7 @@ test("research graph, isolation, pagination and authenticated operator actions",
       await page.click("#proposal input[name=priority]",{clickCount:3});
       await page.keyboard.type("17");
     }
-    await page.fill("#proposal textarea","Reason");
+    if(i<3) await page.fill("#proposal textarea","Details");
     await click("#submit");
     if(!i) {
       await page.waitForFunction(()=>document.querySelector("#denied").textContent==="Try again");
@@ -232,7 +230,7 @@ test("research graph, isolation, pagination and authenticated operator actions",
     assert.equal(post.header,"1");
     assert.equal(post.campaign,"Alpha");
     assert.equal(post.node,i<3?null:i===5?2:1);
-    assert.equal(post.body,"Reason");
+    assert.equal(post.body,i<3?"Details":undefined);
     if(i===3) assert.equal(post.priority,17);
     assert.ok(post.request);
   }

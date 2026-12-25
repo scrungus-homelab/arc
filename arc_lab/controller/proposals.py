@@ -166,9 +166,8 @@ def publish(db, args):
     origin = os.environ["ARC_ORIGIN"]
     if (
         not re.fullmatch(r"https://[A-Za-z0-9.-]+(:[0-9]+)?", origin)
-        or not 1 <= len(args.reason.strip()) <= 500
     ):
-        raise ValueError("review origin and reason")
+        raise ValueError("review origin")
     with db.transaction():
         check = checked(db, args)
         repo, main, tip = (check[k] for k in ("repository", "main", "research"))
@@ -193,7 +192,7 @@ def publish(db, args):
         if prior and prior["changes"] != binding:
             raise ValueError("conflicting draft intent")
         if not prior:
-            audit(db, key, args.name, "draft-intent", "cli", args.reason, binding)
+            audit(db, key, args.name, "draft-intent", "cli", "", binding)
     # Only the first caller may issue a POST. A crash anywhere beyond this
     # commit makes subsequent invocations lookup-only, even on an empty list.
     with db.transaction():
@@ -241,7 +240,7 @@ def publish(db, args):
                 args.name,
                 "draft-opened",
                 "cli",
-                args.reason,
+                "",
                 dict(binding, url=url),
             )
         return dict(url=url, receipt=args.receipt)

@@ -112,7 +112,6 @@ preview.onclick = async () => {
       body: JSON.stringify({
         ...data,
         action: 'preview-knowledge',
-        reason: 'Preview repository history',
         request: crypto.randomUUID(),
       }),
     })

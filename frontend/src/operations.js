@@ -280,7 +280,7 @@ export function edit(action, c = {}) {
     ...c.config,
   }
   for (const el of form.querySelectorAll('[name]')) {
-    el.disabled = ![...(fields[action] || []), 'reason'].includes(el.name)
+    el.disabled = !(fields[action] || []).includes(el.name)
     el.parentElement.hidden = el.disabled
     el.value =
       el.name === 'resources' ? JSON.stringify(values.resources || {}) : (values[el.name] ?? '')
@@ -783,7 +783,8 @@ function propose(action, item) {
   priority.disabled = !['prioritize', 'investigation'].includes(action)
   priority.parentElement.hidden = priority.disabled
   priority.value = item?.priority ?? 0
-  byId('body-caption').textContent = item ? 'Reason' : 'Details'
+  proposal.elements.body.disabled = !!item
+  proposal.elements.body.parentElement.hidden = !!item
   byId('input').showModal()
 }
 byId('dismiss').onclick = () => byId('input').close()
@@ -800,10 +801,10 @@ proposal.onsubmit = async (event) => {
     node: pending.node,
     revision: pending.revision,
     title: fields.title.value.trim(),
-    body: fields.body.value.trim(),
+    body: fields.body.disabled ? undefined : fields.body.value.trim(),
     priority: fields.priority.valueAsNumber,
   }
-  if (!payload.body || (!fields.title.disabled && !payload.title)) {
+  if (!fields.title.disabled && (!payload.title || !payload.body)) {
     show('denied', 'Complete all visible fields.')
     return
   }

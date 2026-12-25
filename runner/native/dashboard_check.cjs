@@ -67,7 +67,6 @@ assert(/^http:\/\/127\.0\.0\.1:\d+$/.test(origin));
     const edit=async(value)=>{
       await button("Configure").click();
       await p.locator("[name=resources]").fill(JSON.stringify({cpu_milli:value}));
-      await p.locator("[name=reason]").fill("Fixture verification");
       const response=p.waitForResponse(r=>r.url()===api && r.request().method()==="POST");
       await p.locator("#confirm").click();
       return response;
@@ -79,7 +78,7 @@ assert(/^http:\/\/127\.0\.0\.1:\d+$/.test(origin));
     const data=saved.request().postDataJSON();
     const post=(body,source=origin)=>p.request.post(api,{headers:{Origin:source,"X-ARC-Control":"1"},data:body});
     assert.equal((await post(data)).status(),200);
-    assert.equal((await post({...data,reason:"collision"})).status(),409);
+    assert.equal((await post({...data,objective:"collision"})).status(),409);
     assert.equal((await post({...data,request:require("node:crypto").randomUUID()})).status(),409);
     assert.equal((await post(data,"https://elsewhere.invalid")).status(),403);
     assert.equal((await post(data,origin+"1")).status(),403);
@@ -124,6 +123,6 @@ assert(/^http:\/\/127\.0\.0\.1:\d+$/.test(origin));
     assert.equal(await link.getAttribute("download"),hash+".json");
     assert.deepEqual(errors,[]);
     console.log("Browser edit, replay, stale revision, quota and origin controls passed");
-    await post({name:"demo",revision:c.revision,request:require("node:crypto").randomUUID(),action:"stop",reason:"Finish fixture"});
+    await post({name:"demo",revision:c.revision,request:require("node:crypto").randomUUID(),action:"stop"});
   } finally {await browser.close();}
 })().catch(e=>{console.error(e.message);process.exitCode=1});

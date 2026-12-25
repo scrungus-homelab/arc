@@ -56,6 +56,30 @@ class RepositoryChanges(unittest.TestCase):
             root, str(self.remote), dict(PATH=os.environ["PATH"], HOME=root)
         )
 
+    def test_empty_start_and_first_publication(self):
+        from arc_lab.controller.repository import EMPTY_BASE
+        from provisioner.publication import Approval, publish_accepted
+        from provisioner.github import Repository as Target
+
+        remote = self.enterContext(tempfile.TemporaryDirectory())
+        subprocess.run(["git", "init", "--bare", "-q", "-b", "main", remote], check=True)
+
+        def fresh():
+            root = self.enterContext(tempfile.TemporaryDirectory())
+            return Repository(root, remote, dict(PATH=os.environ["PATH"], HOME=root), empty_start=True)
+
+        repo = fresh()
+        self.assertEqual(repo.snapshot(EMPTY_BASE, SCOPE)["files"], {})
+        commit = fresh().commit_changes(EMPTY_BASE, BASE, "op", STAMP)
+        self.assertEqual(repo.git("ls-remote", remote), b"")
+        approval = Approval("uid", Target(1,2,3,"user/test"), "test", "op",
+                            STAMP, tuple(SCOPE), EMPTY_BASE, commit, EMPTY_BASE)
+        self.assertEqual(publish_accepted(fresh(), approval, BASE, lambda: approval), commit)
+        self.assertEqual(fresh().snapshot(commit, SCOPE)["files"], BASE)
+        self.assertEqual(repo.git("ls-remote", remote, "refs/heads/main"), b"")
+        with self.assertRaises(ValueError):
+            repo.snapshot(EMPTY_BASE, SCOPE)
+
     def test_reviewed_personal_publication(self):
         from provisioner.publication import Approval, publish_accepted
         from provisioner.github import Repository as Target

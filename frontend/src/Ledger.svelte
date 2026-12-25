@@ -91,9 +91,7 @@
   </div>
   <div class="scroll" hidden={!audit} id="audit">
     {#each data.audit as a}
-      {const title = $derived(
-        [a.campaign, a.action, a.reason, utc(a.created) + ' UTC'].join(' · '),
-      )}
+      {const title = $derived([a.campaign, a.action, utc(a.created) + ' UTC'].join(' · '))}
       {#if a.current}<details>
           <summary>{title}</summary>
           {#each Object.entries(a.current) as [field, value]}

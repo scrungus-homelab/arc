@@ -144,14 +144,13 @@ async function smoke(page, { url, state }) {
   assert.ok(await page.locator('#editor input[name=name]').isVisible())
   await page.locator('#cancel').click()
   await page.locator('.inspector .stop').click()
-  assert.ok(await page.locator('#editor input[name=reason]').evaluate((el) => el.required))
+  assert.equal(await page.locator('#editor input[name=reason]').count(), 0)
   await page.locator('#cancel').click()
 
   await select('talon-sched')
   await shot('dense')
   await button(/change budget/i).click()
   await page.locator('#controls input[name=budget]').fill('900000')
-  await page.locator('#controls input[name=reason]').fill('Synthetic review')
   let confirmation = ''
   page.once('dialog', (dialog) => {
     confirmation = dialog.message()

@@ -50,14 +50,12 @@ def main():
     draft.add_argument("name")
     draft.add_argument("--receipt", required=True)
     draft.add_argument("--revision", required=True, type=int)
-    draft.add_argument("--reason", required=True)
     benchmark = commands.add_parser(
         "promotion-benchmark", help="Request one independent mounted comparison"
     )
     benchmark.add_argument("name")
     benchmark.add_argument("--comparison", required=True)
     benchmark.add_argument("--revision", required=True, type=int)
-    benchmark.add_argument("--reason", required=True)
     grant = commands.add_parser(
         "review-allowance",
         help="Record a new owner-approved ceiling for a frozen import",
@@ -65,7 +63,7 @@ def main():
     grant.add_argument("name")
     for key in ("revision", "ceiling", "spent"):
         grant.add_argument("--" + key, required=True, type=int)
-    for key in ("source", "operation", "evidence", "reason"):
+    for key in ("source", "operation", "evidence"):
         grant.add_argument("--" + key, required=True)
     review = commands.add_parser(
         "review-import",
@@ -73,14 +71,14 @@ def main():
     )
     review.add_argument("name")
     review.add_argument("--revision", required=True, type=int)
-    for key in ("source", "finding", "evidence", "reason"):
+    for key in ("source", "finding", "evidence"):
         review.add_argument("--" + key, required=True)
     bind = commands.add_parser(
         "bind-package", help="Bind a reviewed package without starting work"
     )
     bind.add_argument("name")
     bind.add_argument("--revision", required=True, type=int)
-    for key in ("package", "evidence", "reason"):
+    for key in ("package", "evidence"):
         bind.add_argument("--" + key, required=True)
     capacity = commands.add_parser(
         "resources",

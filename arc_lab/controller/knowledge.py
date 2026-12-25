@@ -736,8 +736,8 @@ def dashboard_scope(db, c):
 
 def operator(db, c, data):
     live, base = dashboard_scope(db, c)
-    a = data["args"]
     tool = data["action"]
+    a = dict(data["args"], reason="Operator requested review" if tool == "knowledge.challenge" else "Operator proposal")
     require(
         tool in ("knowledge.challenge", "knowledge.propose_update")
         and "request_id" not in a

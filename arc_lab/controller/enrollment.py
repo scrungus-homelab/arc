@@ -26,8 +26,8 @@ def verify(name):
 def review(db, args):
     """Resolve one historical finding with evidence. Never alter usage, budget or approval."""
     refs = verify(args.name)
-    if not re.fullmatch("[0-9a-f]{64}", args.evidence) or not args.reason.strip():
-        raise ValueError("provide evidence SHA-256 and review reason")
+    if not re.fullmatch("[0-9a-f]{64}", args.evidence):
+        raise ValueError("provide evidence SHA-256")
     with db.transaction():
         c = db.execute(
             "SELECT * FROM arc_campaign WHERE name=%s FOR UPDATE", (args.name,)
@@ -61,7 +61,7 @@ def review(db, args):
             args.name,
             "import-review",
             "operator",
-            args.reason,
+            "",
             dict(
                 refs=refs,
                 finding=args.finding,
@@ -158,8 +158,7 @@ def bind_package(db, args):
     refs = verify(args.name)
     configured = json.loads(os.environ["ARC_CAMPAIGNS"])[args.name]
     if (
-        not args.reason.strip()
-        or not re.fullmatch("[0-9a-f]{64}", args.evidence)
+        not re.fullmatch("[0-9a-f]{64}", args.evidence)
         or not re.fullmatch(live.PIN, args.package)
         or configured["package"] != args.package
         or configured["repository"] != refs["repository"]
@@ -205,7 +204,7 @@ def bind_package(db, args):
             args.name,
             "bind-package",
             "operator",
-            args.reason,
+            "",
             dict(
                 before=c["package"],
                 after=args.package,
@@ -325,9 +324,8 @@ def allowance(db, args):
     """Apply one owner decision to a documented waiver in a frozen import."""
     if (
         not re.fullmatch("[0-9a-f]{64}", args.evidence)
-        or not 1 <= len(args.reason.strip()) <= 500
     ):
-        raise ValueError("provide review evidence and a reason")
+        raise ValueError("provide review evidence")
     refs = verify(args.name)
     with db.transaction():
         c = db.execute(
@@ -401,7 +399,7 @@ def allowance(db, args):
             args.name,
             "review-allowance",
             "operator",
-            args.reason,
+            "",
             dict(
                 before=dict(ceiling=c["ceiling"], waived_unknowns=0),
                 after=after,

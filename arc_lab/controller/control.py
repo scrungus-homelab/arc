@@ -77,14 +77,10 @@ def amount(data):
 
 
 def change(db, data, source, fixtures=False, *, project=None):
-    name, action, reason = data["name"], data["action"], data["reason"]
+    name, action = data["name"], data["action"]
     request = str(uuid.UUID(data["request"]))
-    if (
-        not re.fullmatch("[a-z][a-z0-9-]{0,62}", name)
-        or not reason.strip()
-        or len(reason) > 500
-    ):
-        raise ValueError("invalid campaign name or reason")
+    if not re.fullmatch("[a-z][a-z0-9-]{0,62}", name):
+        raise ValueError("invalid campaign name")
     discovery = action in ("preview-knowledge", "create-with-knowledge")
     if discovery:
         if fixtures or data.get("mode") != "subscription":
@@ -239,7 +235,7 @@ def change(db, data, source, fixtures=False, *, project=None):
                         name,
                         "control",
                         action,
-                        reason,
+                        f"Operator requested {action}",
                         author="operator",
                         confidence="guidance",
                     )
@@ -287,7 +283,7 @@ def change(db, data, source, fixtures=False, *, project=None):
             name,
             action,
             source,
-            reason,
+            "",
             {
                 "before": before,
                 "after": after,

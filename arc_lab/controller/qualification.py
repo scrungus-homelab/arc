@@ -32,8 +32,6 @@ def previous(db, name, comparison, revision):
 def request(db, args):
     """Serialize requests with control changes. No provider turn or Git write."""
     name = args.name
-    if not 1 <= len(args.reason.strip()) <= 500:
-        raise ValueError("review reason required")
     with db.transaction():
         owner = db.execute(
             "SELECT * FROM arc_campaign WHERE name=%s FOR UPDATE", (name,)
@@ -101,7 +99,7 @@ def request(db, args):
             "INSERT INTO arc_review(operation,request) VALUES (%s,%s)",
             (op, Jsonb(body)),
         )
-        audit(db, op, name, "promotion-benchmark", "cli", args.reason, binding)
+        audit(db, op, name, "promotion-benchmark", "cli", "", binding)
         return previous(db, name, args.comparison, args.revision)
 
 

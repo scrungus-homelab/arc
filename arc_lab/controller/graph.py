@@ -206,8 +206,8 @@ def command(db, data, source):
                 raise ValueError("request already used")
             return old["changes"]["result"]
         reason = data.get("body", "").strip()
-        if not reason:
-            raise ValueError("a reason is required")
+        if action in ("guidance", "hypothesis", "investigation") and not reason:
+            raise ValueError("details required")
         changes = {}
         if action in ("knowledge.propose_update", "knowledge.challenge"):
             from . import knowledge
@@ -236,9 +236,9 @@ def command(db, data, source):
                 raise ValueError("direction changed, refresh before retry")
             current = db.execute(
                 """UPDATE arc_frontier SET revision=revision+1,status=coalesce(%s,status),
-                priority=coalesce(%s,priority),reason=%s WHERE campaign=%s AND id=%s
+                priority=coalesce(%s,priority) WHERE campaign=%s AND id=%s
                 RETURNING status,priority,revision""",
-                (status, priority, reason, campaign, key),
+                (status, priority, campaign, key),
             ).fetchone()
             changes = dict(before=prior, after=current)
             event = node(
@@ -246,7 +246,7 @@ def command(db, data, source):
                 campaign,
                 "control",
                 action,
-                reason,
+                f"Operator requested {action} for direction {key}",
                 author="operator",
                 confidence="guidance",
             )

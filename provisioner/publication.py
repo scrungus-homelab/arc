@@ -109,7 +109,7 @@ def publish_accepted(repo, approval, changes, current):
 
 def publish_personal(app_id, jwt, approval, changes, current, request=github):
     """current verifies entitlement, link, exclusive campaign and approval."""
-    from arc_lab.controller.repository import Repository as Checkout
+    from arc_lab.controller.repository import EMPTY_BASE, Repository as Checkout
 
     if current() != approval:
         raise PermissionError("missing grant")
@@ -125,7 +125,8 @@ def publish_personal(app_id, jwt, approval, changes, current, request=github):
                        GIT_CONFIG_COUNT="2", GIT_CONFIG_KEY_0="http.followRedirects",
                        GIT_CONFIG_VALUE_0="false", GIT_CONFIG_KEY_1="http.extraHeader",
                        GIT_CONFIG_VALUE_1="Authorization: Basic " + basic)
-            checkout = Checkout(root, "https://github.com/" + target.full_name + ".git", env)
+            checkout = Checkout(root, "https://github.com/" + target.full_name + ".git", env,
+                                empty_start=approval.main == EMPTY_BASE)
             return publish_accepted(checkout, approval, changes, current)
 
     return operate(request, jwt, app_id, target, "branch", publish)

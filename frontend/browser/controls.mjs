@@ -65,7 +65,6 @@ test('live-mode eligibility, confirmations, telemetry recovery and immutable cur
   }
   async function action(label, action) {
     await button(label).click()
-    await p.fill('#controls input[name=reason]', 'Review')
     await p.click('#confirm')
     await p.locator('#editor').waitFor({ state: 'hidden' })
     assert.equal(calls.at(-1).body.action, action)
@@ -73,6 +72,7 @@ test('live-mode eligibility, confirmations, telemetry recovery and immutable cur
     assert.equal(calls.at(-1).body.name, campaign.name)
   }
   await action('Approve and start', 'approve')
+  assert.ok(!('reason' in calls.at(-1).body))
   campaign.approved = 5
   await refresh()
   await action('Resume', 'resume')
@@ -83,7 +83,6 @@ test('live-mode eligibility, confirmations, telemetry recovery and immutable cur
   await model.selectOption('extra')
   const input = p.locator('#controls [name=resources]')
   await input.fill('{"cpu":3}')
-  await p.fill('#controls input[name=reason]', 'Testing')
   campaign.revision = 6
   await refresh()
   assert.equal(await input.inputValue(), '{"cpu":3}')
@@ -100,8 +99,13 @@ test('live-mode eligibility, confirmations, telemetry recovery and immutable cur
   assert.ok(calls.every((c) => c.header === '1' && c.body.request))
   assert.equal(new Set(calls.map((c) => c.body.request)).size, 6)
   await p.click('[data-campaign=jev]')
-  assert.equal(await button('Resume').count(), 0)
-  assert.equal(await button('Approve and start').count(), 0)
+  assert.equal(
+    await p
+      .locator('nav[aria-label="Campaign actions"] button:enabled')
+      .filter({ hasText: /^Resume$|^Approve and start$/ })
+      .count(),
+    0,
+  )
   await p.goBack()
   await p.locator('[data-campaign=talon-sched][aria-pressed=true]').waitFor()
   assert.deepEqual(errors, [])
@@ -235,6 +239,28 @@ test('routed contexts keep independent tokens and clear open edits', async (t) =
       },
     })
   })
+  const badge = pages[0].locator('#codex-connection strong')
+  const colours = await badge.evaluate((el) => {
+    const original = el.dataset.state
+    const result = [
+      'disconnected',
+      'connecting',
+      'connected',
+      'checking',
+      'pending',
+      'disconnecting',
+      'cancelling',
+      'error',
+    ].map((state) => {
+      el.dataset.state = state
+      return [getComputedStyle(el).color, getComputedStyle(el, '::before').backgroundColor]
+    })
+    el.dataset.state = original
+    return result
+  })
+  assert.equal(new Set(colours.map(([text]) => text)).size, 8)
+  for (const [text, dot] of colours) assert.equal(text, dot)
+  assert.equal(colours[2][0], 'rgb(115, 226, 158)')
   const copyCode = pages[0].getByRole('button', { name: 'Copy device code' })
   await copyCode.click()
   await pages[0].getByText('Copied!').waitFor()
@@ -303,7 +329,6 @@ test('routed contexts keep independent tokens and clear open edits', async (t) =
       ? route.fulfill({ status: 409, json: { error: 'Retry selection' } })
       : route.fallback(),
   )
-  await pages[1].locator('#editor [name=reason]').fill('initial setup')
   const posted = pages[1].waitForRequest(
     (r) => r.method() === 'POST' && new URL(r.url()).pathname === '/api',
   )

@@ -74,7 +74,7 @@ Use Tailscale access in place of a separate ARC login for this release. Every ad
 
 Show desired and observed state, version, queued work, latest decision, branch, usage, unknown receipts, blockers and evidence. Support campaign creation, objective and model configuration, pause, resume, stop, resource limits, first-run approval and budget changes. Route CLI and browser actions through the same policy checks.
 
-Require confirmation showing the previous and proposed values for budget changes and live starts. Reject stale edits, duplicate requests and cross-origin writes. Record the source, time, reason, request ID and before/after values. Network-only access cannot establish a human identity for each action. Never expose credentials or raw provider sessions.
+Require confirmation showing the previous and proposed values for budget changes and live starts. Reject stale edits, duplicate requests and cross-origin writes. Record the source, time, request ID and before/after values. Network-only access cannot establish a human identity for each action. Never expose credentials or raw provider sessions.
 
 **Exit** — pass the network, browser and authorization tests, including controls on a paused campaign.
 

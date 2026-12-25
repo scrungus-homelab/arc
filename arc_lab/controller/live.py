@@ -12,7 +12,7 @@ from psycopg.types.json import Jsonb
 from ..role_profiles import selection
 from . import batches, dispatch, evolution, graph, knowledge, resources
 from .live_jobs import Runtime, template
-from .repository import BRANCH, app_id, open_repository, app_transport, validate_changes
+from .repository import BRANCH, EMPTY_BASE, app_id, open_repository, app_transport, validate_changes
 from .storage import digest, encode, store
 
 PIN = r"[0-9a-f]{40}"
@@ -35,6 +35,11 @@ def effort(p, role):
 def policy(row):
     name = row["name"]
     p = json.loads(os.getenv("ARC_CAMPAIGNS", "{}")).get(name)
+    project = row.get("github_project")
+    if project and project.get("head") == "" and not row["package"] and p:
+        if p.get("base") != EMPTY_BASE or os.getenv("ARC_PERSONAL_DISPATCH") != "1":
+            raise ValueError("unexpected starting point")
+        row = dict(row, package=EMPTY_BASE)
     image = os.getenv("ARC_SUBSCRIPTION_IMAGE", "")
     if not p or not registration(name, row["repository"]):
         raise ValueError("review repository access and campaign policy")
@@ -90,8 +95,7 @@ def policy(row):
 def admission(row):
     """Use the same policy and reservation threshold for scheduling and display."""
     if row.get("github_project") and not registration(row["name"],row["repository"]):
-        issue = ("Add a first commit before running a trial." if not row["package"] else
-                 "Set up the evaluator and trial policy before running this campaign.")
+        issue = "This workspace needs an evaluator and execution policy before trials can start."
         return None, dict(remaining=remaining(row), required=None, issues=[issue], eligible=False)
     issues = []
     required = None
@@ -677,7 +681,7 @@ class Live:
                 req = dict(
                     operation=str(op),
                     role=role,
-                    package=c["package"],
+                    package=p["package"],
                     base=spec["snapshot"]["base"],
                     files=spec["snapshot"]["files"],
                     paths=p["paths"],
