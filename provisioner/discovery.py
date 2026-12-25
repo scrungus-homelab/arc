@@ -5,6 +5,10 @@ import time
 from .github import personal_repository
 
 
+class StaleRoutes(PermissionError):
+    """An expired directory projection is not a revocation list."""
+
+
 def pages(read, key=None):
     for page in range(1, 101):
         response = read(page)

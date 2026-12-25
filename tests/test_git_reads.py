@@ -79,11 +79,42 @@ class GitReads(unittest.TestCase):
             select(credential=auth + "0")
         with self.assertRaises(PermissionError):
             select(now=190)
+        from provisioner.git_reads import StaleRoutes, InventoryGap
+        inventory["issued"] = 190
+        with self.assertRaises(StaleRoutes):
+            select(now=190)
+        routes["Issued"] = 190
+        inventory["users"].clear()
+        with self.assertRaises(InventoryGap):
+            select(now=190)
+        for state in ("restricted", "missing", "ready"):
+            inventory["users"]["uid"] = dict(state=state, targets={})
+            with self.assertRaises(PermissionError) as error:
+                select(now=190)
+            self.assertNotIsInstance(error.exception, InventoryGap)
+        routes["Issued"] = inventory["issued"] = 100
+        inventory["users"]["uid"] = entry
         target["owner"] = 8
         with self.assertRaises(PermissionError):
             select()
         with self.assertRaises(ValueError):
             app_connection("project", "demo/other", self.project)
+
+    def test_inventory_gap_rechecks_authorization(self):
+        from provisioner.git_reads import Handler, InventoryGap, StaleRoutes
+        from unittest.mock import Mock
+        handler = Handler.__new__(Handler)
+        handler.server = Mock()
+        gap = InventoryGap(Mock(uid="uid", stack=self.stack))
+        handler.select_once = Mock(side_effect=[StaleRoutes(), gap, ("repo", FETCH)])
+        with patch("provisioner.git_reads.time.sleep"):
+            self.assertEqual(handler.selection(), ("repo", FETCH))
+        handler.server.refresh.assert_called_once_with("uid", self.stack)
+        for failure in (PermissionError(), gap):
+            handler.select_once = Mock(side_effect=[gap, failure])
+            with self.assertRaises(type(failure)):
+                handler.selection()
+            self.assertEqual(handler.select_once.call_count, 2)
 
     def test_owner_scope(self):
         projects = {"project": dict(self.project, owner=9, installation=2)}

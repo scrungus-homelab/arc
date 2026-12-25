@@ -108,12 +108,24 @@ class Context(unittest.TestCase):
                 read.call_args_list[0].args[-1], read.call_args_list[1].args[-1]
             )
 
+    def test_repository_refresh_retries_on_one_deadline(self):
+        busy = subprocess.CalledProcessError(128, "git", stderr=b"HTTP 503")
+        with patch.object(context, "_inspect", side_effect=[busy]*3 + [("pin", [])]) as read, patch.object(context.time, "sleep"):
+            self.assertEqual(context.inspect({}, ""), ("pin", []))
+            self.assertEqual(len({c.args[-1] for c in read.call_args_list}), 1)
+        with patch.object(context, "_inspect", side_effect=busy), patch.object(
+            context.time, "monotonic", side_effect=[0, 42]
+        ):
+            with self.assertRaises(subprocess.CalledProcessError):
+                context.inspect({}, "")
+
     def test_error_explanations_are_distinct_and_redacted(self):
         db = Mock()
         db.execute.return_value.fetchall.return_value = []
         t = dict(id="id", repository="example", campaign=None)
         m = dict(ordinal=1, body="hi", guidance=None, parent=None, objective="")
         for failure, expected in [
+            (subprocess.CalledProcessError(128, "private", stderr=b"503 private"), "refresh repository"),
             (subprocess.TimeoutExpired("private", 10), "timed out"),
             (
                 subprocess.CalledProcessError(128, "private", stderr=b"403 private"),

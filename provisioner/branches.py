@@ -9,7 +9,13 @@ import threading
 from .github import Repository
 from .planner import Binding
 from .publication import create_personal_ref, sign
-from .discovery import refresh
+from .discovery import refresh, StaleRoutes
+
+
+def fresh_bindings(doc, now):
+    if not 0 <= now - doc["Issued"] < 90:
+        raise StaleRoutes()
+    return eligible(doc, now)
 
 
 def eligible(doc, now):
@@ -82,7 +88,7 @@ def main():
     create = Creator(json.loads(Path("/signer/source.json").read_text()))
 
     def load():
-        return eligible(json.loads(Path("/fleet/source.json").read_text()), int(time.time()))
+        return fresh_bindings(json.loads(Path("/fleet/source.json").read_text()), int(time.time()))
 
     from .checkout import start
     lock = threading.Lock()
@@ -104,11 +110,16 @@ def main():
             return True
     start(Path("/inventory"), load, create.app, update)
     from .git_reads import start as start_reads
-    start_reads(create.app)
+    start_reads(create.app, update)
     while True:
         try:
             reconcile(db, load, create)
             update()
+        except StaleRoutes:
+            # Never publish an empty inventory from expired routes. All access
+            # still requires both current projections at the point of use.
+            time.sleep(1)
+            continue
         except Exception as exc:
             print("Source inventory unavailable", type(exc).__name__, flush=True)
         time.sleep(30)

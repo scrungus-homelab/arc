@@ -14,6 +14,22 @@ class Inventory(unittest.TestCase):
         self.repo = dict(id=77, owner=self.owner, archived=False, disabled=False,
                          full_name="person/test")
 
+    def test_expired_projection_cannot_publish_an_empty_inventory(self):
+        import json
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from provisioner.branches import fresh_bindings, StaleRoutes
+        from provisioner.discovery import refresh
+        routes = dict(Issued=100, Routes=[])
+        with TemporaryDirectory() as root:
+            path = Path(root) / "repositories.json"
+            path.write_text("previous")
+            with self.assertRaises(StaleRoutes):
+                refresh(path.parent, {}, 31, None, lambda: fresh_bindings(routes, 190))
+            self.assertEqual(path.read_text(), "previous")
+            refresh(path.parent, {}, 31, None, lambda: fresh_bindings(routes, 189))
+            self.assertEqual(json.loads(path.read_text())["users"], {})
+
     def test_id_matching_and_minimal_scope(self):
         other = dict(self.item, account=dict(self.owner, id=42))
         api = Mock(side_effect=[

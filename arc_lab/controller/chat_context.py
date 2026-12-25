@@ -17,20 +17,24 @@ class ContextError(ValueError):
 
 
 def inspect(thread, query):
-    deadline = time.monotonic() + 25
-    for attempt in range(2):
+    # Fit inside the worker's 60s handshake. A delayed projection may
+    # span several Git requests. Retry only reads and never reuse a grant.
+    deadline = time.monotonic() + 45
+    attempt = 0
+    while True:
         try:
             return _inspect(thread, query, deadline)
         except subprocess.CalledProcessError as error:
-            # A stale installation snapshot can reject a read during refresh.
-            # Retry once from scratch, always requiring fresh authorization.
+            refreshing = b"503" in (error.stderr or b"")
+            delay = min(4, 1 << min(attempt, 2))
             if (
-                attempt
-                or not tools.transient(error)
-                or time.monotonic() + 3 >= deadline
+                not tools.transient(error)
+                or (attempt and not refreshing)
+                or time.monotonic() + delay + 3 >= deadline
             ):
                 raise
-            time.sleep(1)
+            time.sleep(delay)
+            attempt += 1
 
 
 def _inspect(thread, query, deadline):
@@ -153,6 +157,10 @@ def build(db, t, m):
             "Reading the repository timed out. Retry your message."
         ) from None
     except subprocess.CalledProcessError as error:
+        if b"503" in (error.stderr or b""):
+            raise ContextError(
+                "ARC could not refresh repository access in time. Retry in a moment."
+            ) from None
         if b"403" in (error.stderr or b""):
             raise ContextError(
                 "ARC could not verify repository access. Check the GitHub App selection and retry."

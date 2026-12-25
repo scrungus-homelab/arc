@@ -12,7 +12,7 @@ import ssl
 import threading
 import time
 
-from .branches import eligible
+from .branches import eligible, fresh_bindings, StaleRoutes
 from .github import Repository, operate
 from .publication import github, sign
 
@@ -21,6 +21,11 @@ FETCH = "git-upload-pack"
 WRITE_INFO = "info/refs?service=git-receive-pack"
 PUSH = "git-receive-pack"
 ROOT = Path("/git-tls")
+
+
+class InventoryGap(PermissionError):
+    def __init__(self, binding):
+        self.binding = binding
 
 
 def authorize(path, method, credential, routes, inventory, reserved, now):
@@ -34,28 +39,35 @@ def authorize(path, method, credential, routes, inventory, reserved, now):
     if (
         (method, operation) not in (("GET", DISCOVER), ("POST", FETCH))
         or name in reserved
-        or not 0 <= now - inventory["issued"] < 90
     ):
         raise PermissionError()
-    bindings = eligible(routes, now)
-    (route,) = [r for r in routes["Routes"] if r["ID"] == stack]
-    binding = bindings[route["Subject"]]
+    matches = [r for r in routes["Routes"] if r["ID"] == stack]
+    if len(matches) != 1:
+        raise PermissionError()
+    route = matches[0]
     key = bytes.fromhex(route["GitRead"])
     scope = f"{stack}/{number}/{name}".encode()
     expected = "Bearer " + hmac.digest(key, scope, "sha256").hex()
     if len(key) != 32 or not hmac.compare_digest(expected, credential):
         raise PermissionError()
-    entry = inventory["users"][binding.uid]
-    (target,) = [
+    binding = fresh_bindings(routes, now).get(route["Subject"])
+    if not binding or binding.stack != stack:
+        raise PermissionError()
+    entry = inventory["users"].get(binding.uid)
+    if (not 0 <= now - inventory["issued"] < 90 or entry is None
+            or entry["state"] == "unavailable"):
+        raise InventoryGap(binding)
+    if entry["state"] != "ready":
+        raise PermissionError()
+    targets = [
         Repository(**item)
         for item in entry["targets"].values()
         if str(item["repository"]) == number
     ]
-    if (
-        entry["state"] != "ready"
-        or target.full_name.lower() != name
-        or target.owner != binding.github
-    ):
+    if len(targets) != 1:
+        raise PermissionError()
+    target = targets[0]
+    if target.full_name.lower() != name or target.owner != binding.github:
         raise PermissionError()
     return target, operation
 
@@ -196,6 +208,24 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     def selection(self):
+        # Wait only on authenticated reads. Reopen both atomic snapshots and
+        # recheck the caller, repository and owner after every refresh.
+        deadline = time.monotonic() + 4
+        refreshed = False
+        while True:
+            try:
+                return self.select_once()
+            except StaleRoutes:
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.25)
+            except InventoryGap as gap:
+                if refreshed:
+                    raise
+                refreshed = True
+                self.server.refresh(gap.binding.uid, gap.binding.stack)
+
+    def select_once(self):
         (credential,) = self.headers.get_all("Authorization") or []
         if self.path.startswith("/owner/"):
             return owner_target(
@@ -327,7 +357,9 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as exc:
             print("Git read refused", type(exc).__name__, flush=True)
             if not self.started:
-                self.send_error(403)
+                temporary = isinstance(exc, (StaleRoutes, InventoryGap, TimeoutError,
+                                             ConnectionError, FileNotFoundError))
+                self.send_error(503 if temporary else 403)
 
     do_GET = do_POST = handle_git
 
@@ -357,8 +389,9 @@ class Service(ThreadingHTTPServer):
             self.slots.release()
 
 
-def start(app):
+def start(app, refresh):
     if ROOT.exists():
         server = Service(("0.0.0.0", 9443), Handler)
         server.app = app
+        server.refresh = refresh
         threading.Thread(target=server.serve_forever, daemon=True).start()
