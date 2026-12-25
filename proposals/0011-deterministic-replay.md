@@ -1,4 +1,4 @@
-# 0009 — Deterministic execution replay and counterfactual experiments
+# 0011 — Deterministic execution replay and counterfactual experiments
 
 **Status** Proposed · **Date** 2026-12-24 · **Baseline** [ARC cb0fab9](https://github.com/scrungus-homelab/arc/tree/cb0fab9)
 

@@ -2,7 +2,7 @@
 
 **Status** Proposed · **Date** 2026-12-22 · **Original baseline** `591157c3e93c` · **Reviewed against** `cb0fab9`
 
-**Decision requested** Agree on campaign-scoped observation sharing and curated knowledge, stored in PostgreSQL for every campaign. Include a read-only searchable timeline and challenge tools for workers and the analist. Track executable replay separately in [0009](0009-deterministic-replay.md).
+**Decision requested** Agree on campaign-scoped observation sharing and curated knowledge, stored in PostgreSQL for every campaign. Include a read-only searchable timeline and challenge tools for workers and the analist. Track executable replay separately in [0011](0011-deterministic-replay.md).
 
 ## Executive summary
 
@@ -190,7 +190,7 @@ Start with controller-owned events and one instrumented synthetic tool. For exam
 
 Assign public ordering within the permitted stream so hidden events cannot be counted through gaps. Report permitted data lost to truncation or expiry. Preserve the original citation when a window is unavailable. Historical runs without structured capture must say so. No live streaming, execution or automatic reissue of commands is required.
 
-[0009](0009-deterministic-replay.md) covers executable replay and counterfactual experiments separately. The timeline works without a replay provider.
+[0011](0011-deterministic-replay.md) covers executable replay and counterfactual experiments separately. The timeline works without a replay provider.
 
 ## Open decisions
 
