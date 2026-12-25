@@ -1,18 +1,22 @@
 # Kubernetes controller operations
 
-The shared deployment runs a single scheduler and dashboard. PostgreSQL owns dispatch, review, accounting and imported history. The private dashboard uses HTTPS on port 443. Private network membership grants control access. There is no separate login. Keep ingress restricted and verify that LAN access and forged forwarding headers fail.
+Each active workspace runs a scheduler and dashboard backed by its own PostgreSQL state. The HTTPS router authenticates the user and binds requests to the assigned workspace. Keep controller ingress restricted. Verify that direct access and forged forwarding headers fail.
 
 See [campaign onboarding](campaign-onboarding.md) for new projects, package changes and first-run approval. The [delivery plan](controller-plan.md) records the intended guarantees. The [validation checklist](controller-validation.md) includes tests that still require a maintenance window or live approval. The [staging guide](controller-staging.md) is historical.
 
 ## Release and recovery
 
-The GitOps repository pins the controller image digest and matching framework SHA. Build and test the controller on Linux from that commit. Publish the controller, subscription and transfer images from one trusted revision. The homelab runner checks their release labels and drains, updates changed digest pins, renders the chart and runs a server-side dry run. An event with identical pins leaves the Deployment unchanged. Argo CD automatically applies merged GitOps changes. A framework push alone does not build or promote a release. Keep the previous image available until pending work drains. Never roll back to a fixture-only scheduler with live work outstanding.
+The private fleet workflow checks trusted ARC main every fifteen minutes and can also run on demand. It tests a clean archive, builds pinned controller, subscription, transfer, shared checks, router, provisioner and publisher images, and checks component identity against the same source revision. Infrastructure changes on config main go through GitOps. Keep credentials and release privileges off public pull request runners.
+
+Before promotion, verify current main, deployed pins, idle jobs and campaign accounting. Waiting or active chat, unresolved research, uncollected deliveries and unmatched reservations prevent rollout. An old chat with unknown cost retains its full reservation. Keep the ledger, original evidence and credentials intact. Never infer a zero charge from missing telemetry.
+
+The workflow updates owner and personal stacks in one config commit. Check the release summary for deployed digests and the number of active and suspended workspaces. A suspended instance takes the desired pins with zero replicas. A failed convergence check requires investigation before reporting success. Preserve the last verified manifest and confirm schema compatibility before rollback.
 
 The controller acquires a PostgreSQL advisory lock and generation. After replacement it observes pending operations using their stored Job specifications. New reservations use the current framework. The old operation keeps its original package, model, policy, evaluator and approved revision. For agent image changes, drain outstanding turns before changing admission. Preserve credential journals across restarts. A missing Job, mismatched UID, ambiguous push or missing usage blocks automatic replay.
 
 The [research director](research-director.md) supports multi-file candidates. Each evaluator can restrict its accepted grammar further. Each investigation starts from approved files on the research head or a retained experimental delta. Workers can report findings without a patch. A changed candidate is evaluated as a whole. A passing result can advance the research branch by one verified child of the original tip. Publication uses a Git lease. Failed and measured results leave the branch unchanged. Use the [research integration workflow](research-integration.md) for wider integration and promotion.
 
-The subscription Job uses the dedicated login, a pinned CLI and a file lock. Native shell commands use Bubblewrap. The outer agent container needs user namespaces, unmasked procfs and scoped seccomp and AppArmor exceptions. Admission checks the workload. Egress is limited to cluster DNS and an HTTPS tunnel for the approved provider hosts. Only the controller has product SSH keys. Evaluation Jobs have neither network access nor a login. Database containers use the enforced runtime profile.
+The subscription Job uses the dedicated login, a pinned CLI and a file lock. Native shell commands use Bubblewrap. The outer agent container needs user namespaces, unmasked procfs and scoped seccomp and AppArmor exceptions. Admission checks the workload. Egress is limited to cluster DNS and an HTTPS tunnel for the approved provider hosts. Repository credentials stay outside agent and evaluator jobs. Evaluation Jobs have neither network access nor a login. Database containers use the enforced runtime profile.
 
 ## Dashboard model catalog
 

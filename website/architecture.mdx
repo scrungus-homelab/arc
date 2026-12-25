@@ -55,3 +55,13 @@ The controller tracks work by operation and job identity. After an interruption 
 The Kubernetes controller uses PostgreSQL and dispatches separate jobs. A live campaign needs an enrolled repository, approved policy, execution resources and a project evaluator. Registration with the local CLI alone does not start this service.
 
 The [local CPU example](/quickstart) uses SQLite and local files under `ARC_HOME`. Its dashboard and replay bundle describe that local campaign. The [offline rehearsal](/walkthrough) uses scripted decisions so you can study the research loop without a running cluster.
+
+## Campaign upgrades
+
+The managed fleet tracks validated ARC releases. All workspaces get the same
+runtime and shared checks. A suspended workspace receives the new deployment
+settings without starting. Each operation keeps the exact package, evaluator,
+image and usage evidence that produced its result.
+
+An upgrade preserves a paused campaign. It never grants a first run, changes a
+product's approved grading code or replays a model call with an unknown charge.

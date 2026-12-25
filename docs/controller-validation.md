@@ -454,3 +454,9 @@ These are zero-based reconciliation cycles on a disposable PostgreSQL and
 local Git fixture. Both runs settled one finding, one patch and one grade
 without duplicate workers. The comparison measures queue delay under a
 scripted hold. It cannot establish live throughput or research quality.
+
+## Fleet verification on 25 December 2026
+
+Revision `72fbd28` passed the Linux suite (440 tests), CPU example and browser suite (11 tests). The private runner built the campaign and platform components from a clean checkout. The release check verified common pins and actual running images, including a suspended-state check with zero replicas. The authenticated HTML entry point redirected to sign-in. A follow-up check confirmed that active databases had the expected schema and each provider matched its controller.
+
+The clean build previously stopped on a browser test timeout before promotion. The test now waits for the confirmation dialog and the matching response. Offline tests covered failed health, missing instances, stale pins and mismatched runtime digests. Repeated migrations on isolated restores preserved existing values. No live research, paid model request or product publication was part of these checks. Returning a suspended user and recovering from a broken live upgrade were not exercised in production.
