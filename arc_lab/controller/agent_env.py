@@ -21,7 +21,6 @@ def enabled():
     return (
         os.getenv("ARC_ROUTED") == "1"
         and os.getenv("ARC_MCP_HOST")
-        and os.getenv("ARC_WORKSPACE_TRANSPORT") == "mounted-v1"
         and bool(os.getenv("ARC_ENV_KEY_V1"))
     )
 

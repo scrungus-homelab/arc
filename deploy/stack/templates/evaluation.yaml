@@ -1,5 +1,5 @@
 {{- $prefix := ternary (printf "arc-%s" .Values.personalID) "arc" (ne .Values.personalID "") }}
-{{- if .Values.subscriptionDispatch }}
+{{- if .Values.subscriptionImage }}
 apiVersion: v1
 kind: Namespace
 metadata:

@@ -34,7 +34,6 @@ class Environment(unittest.TestCase):
                 ARC_ROUTED="1",
                 ARC_ENV_KEY_V1="11" * 32,
                 ARC_MCP_HOST="arc-tools.test.svc",
-                ARC_WORKSPACE_TRANSPORT="mounted-v1",
             )
         )
         schema = "test_" + uuid.uuid4().hex

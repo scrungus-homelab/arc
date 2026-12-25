@@ -118,7 +118,6 @@ class Research(unittest.TestCase):
             with tempfile.TemporaryDirectory() as root:
                 yield Repository(root, repo, dict(PATH=os.environ["PATH"], HOME=root))
 
-        self.enterContext(patch.dict(os.environ, ARC_WORKSPACE_TRANSPORT="mounted-v1"))
         self.jobs.live = Live(None)
         if not getattr(self, "mounted_jobs", False):
             from runner.exploration.campaign import simulate_jobs
@@ -514,7 +513,6 @@ class Research(unittest.TestCase):
             patch.object(enrollment, "open_repository", self.jobs.live.repository),
             patch.dict(
                 os.environ,
-                ARC_WORKSPACE_TRANSPORT="mounted-v1",
                 TEST_GRANTS=json.dumps({"demo": policy}),
             ),
         ):
@@ -538,7 +536,6 @@ class Research(unittest.TestCase):
         with patch.dict(
             os.environ,
             TEST_GRANTS=json.dumps({"demo": policy}),
-            ARC_WORKSPACE_TRANSPORT="mounted-v1",
         ):
             with self.assertRaises(ValueError):
                 self.change(
@@ -583,22 +580,21 @@ class Research(unittest.TestCase):
 
         self.runtime.lost = True
         self.run_cycle()
-        with patch.dict(os.environ, ARC_WORKSPACE_TRANSPORT="mounted-v1"):
-            p = capacity.profile(self.db)
-            self.assertEqual(p["state"], "unknown")
-            self.assertIsNone(recovery.view(self.db, dict(p, status="expired_session")))
-            with self.assertRaises(ValueError):
-                recovery.request(
-                    self.db,
-                    dict(observed=str(p["updated"]), request=str(uuid4())),
-                    "test",
-                )
-            self.assertEqual(
-                self.db.execute("SELECT count(*) as n FROM arc_refresh").fetchone()[
-                    "n"
-                ],
-                0,
+        p = capacity.profile(self.db)
+        self.assertEqual(p["state"], "unknown")
+        self.assertIsNone(recovery.view(self.db, dict(p, status="expired_session")))
+        with self.assertRaises(ValueError):
+            recovery.request(
+                self.db,
+                dict(observed=str(p["updated"]), request=str(uuid4())),
+                "test",
             )
+        self.assertEqual(
+            self.db.execute("SELECT count(*) as n FROM arc_refresh").fetchone()[
+                "n"
+            ],
+            0,
+        )
 
     def test_expired_session_renews_once_before_manual_recovery(self):
         from arc_lab.controller import capacity, recovery
@@ -607,76 +603,74 @@ class Research(unittest.TestCase):
         self.run_cycle()
         self.db.execute("""UPDATE arc_turn SET receipt=jsonb_set(receipt,
              '{provider_status}','"expired_session"') WHERE state='failed'""")
-        with patch.dict(os.environ, ARC_WORKSPACE_TRANSPORT="mounted-v1"):
-            profile = capacity.profile(self.db)
-            self.assertEqual(profile["status"], "expired_session")
-            self.assertFalse(recovery.view(self.db, profile)["allowed"])
+        profile = capacity.profile(self.db)
+        self.assertEqual(profile["status"], "expired_session")
+        self.assertFalse(recovery.view(self.db, profile)["allowed"])
+        self.leader.tick()
+        record = self.db.execute("SELECT * FROM arc_refresh").fetchone()
+        self.assertEqual(record["source"], "automatic")
+        with patch.object(self.runtime, "dispatch", return_value="first") as sent:
             self.leader.tick()
-            record = self.db.execute("SELECT * FROM arc_refresh").fetchone()
-            self.assertEqual(record["source"], "automatic")
-            with patch.object(self.runtime, "dispatch", return_value="first") as sent:
+            self.db.close()
+            self.db = self.connection()
+            self.leader = self.control.Coordinator(self.db, "next", self.jobs)
+            key = record["job"]["metadata"]["annotations"]["arc.io/spec"]
+            with patch.object(
+                self.runtime,
+                "observe",
+                return_value=(
+                    "completed",
+                    "first",
+                    dict(binding=key, status="unavailable"),
+                ),
+            ):
                 self.leader.tick()
-                self.db.close()
-                self.db = self.connection()
-                self.leader = self.control.Coordinator(self.db, "next", self.jobs)
-                key = record["job"]["metadata"]["annotations"]["arc.io/spec"]
-                with patch.object(
-                    self.runtime,
-                    "observe",
-                    return_value=(
-                        "completed",
-                        "first",
-                        dict(binding=key, status="unavailable"),
-                    ),
-                ):
-                    self.leader.tick()
-                self.assertFalse(recovery.view(self.db, profile)["allowed"])
-                self.db.execute(
-                    "UPDATE arc_refresh SET updated=now()-interval '6 minutes'"
-                )
-                self.leader.tick()
-                self.assertTrue(recovery.view(self.db, profile)["allowed"])
-                sent.assert_called_once()
-                self.assertEqual(
-                    self.db.execute("SELECT count(*) AS n FROM arc_refresh").fetchone()[
-                        "n"
-                    ],
-                    1,
-                )
-                self.assertEqual(
-                    self.control.campaigns(self.db)[0]["desired"], "paused"
-                )
+            self.assertFalse(recovery.view(self.db, profile)["allowed"])
+            self.db.execute(
+                "UPDATE arc_refresh SET updated=now()-interval '6 minutes'"
+            )
+            self.leader.tick()
+            self.assertTrue(recovery.view(self.db, profile)["allowed"])
+            sent.assert_called_once()
+            self.assertEqual(
+                self.db.execute("SELECT count(*) AS n FROM arc_refresh").fetchone()[
+                    "n"
+                ],
+                1,
+            )
+            self.assertEqual(
+                self.control.campaigns(self.db)[0]["desired"], "paused"
+            )
 
     def test_model_catalog(self):
         from arc_lab.controller import catalog
 
-        with patch.dict(os.environ, ARC_WORKSPACE_TRANSPORT="mounted-v1"):
-            self.assertIsNone(catalog.request(self.db)["models"])
-            self.assertTrue(catalog.tick(self.leader))
-            self.assertIsNone(catalog.request(self.db)["models"])
-            (job,) = self.runtime.sent
-            key = job["metadata"]["annotations"]["arc.io/spec"]
-            agent = job["spec"]["template"]["spec"]["containers"][0]
-            self.assertEqual(agent["args"], ["models-v1", key])
-            self.assertNotIn("procMount", agent["securityContext"])
-            result = dict(binding=key, models=["demo", "extra"], private="discard")
-            with patch.object(
-                self.runtime, "observe", return_value=("completed", "uid", result)
-            ):
-                self.assertFalse(catalog.tick(self.leader))
-            self.assertEqual(catalog.request(self.db), dict(models=["demo", "extra"]))
+        self.assertIsNone(catalog.request(self.db)["models"])
+        self.assertTrue(catalog.tick(self.leader))
+        self.assertIsNone(catalog.request(self.db)["models"])
+        (job,) = self.runtime.sent
+        key = job["metadata"]["annotations"]["arc.io/spec"]
+        agent = job["spec"]["template"]["spec"]["containers"][0]
+        self.assertEqual(agent["args"], ["models-v1", key])
+        self.assertNotIn("procMount", agent["securityContext"])
+        result = dict(binding=key, models=["demo", "extra"], private="discard")
+        with patch.object(
+            self.runtime, "observe", return_value=("completed", "uid", result)
+        ):
             self.assertFalse(catalog.tick(self.leader))
-            self.assertIsNone(self.work())
-            self.db.execute(
-                "UPDATE arc_catalog SET updated=now()-interval '16 minutes'"
-            )
-            self.assertIsNone(catalog.request(self.db)["models"])
-            self.assertTrue(catalog.tick(self.leader))
-            with patch.object(
-                self.runtime, "observe", return_value=("completed", "uid", result)
-            ):
-                self.assertFalse(catalog.tick(self.leader))
-            self.assertEqual(catalog.request(self.db), dict(models=[]))
+        self.assertEqual(catalog.request(self.db), dict(models=["demo", "extra"]))
+        self.assertFalse(catalog.tick(self.leader))
+        self.assertIsNone(self.work())
+        self.db.execute(
+            "UPDATE arc_catalog SET updated=now()-interval '16 minutes'"
+        )
+        self.assertIsNone(catalog.request(self.db)["models"])
+        self.assertTrue(catalog.tick(self.leader))
+        with patch.object(
+            self.runtime, "observe", return_value=("completed", "uid", result)
+        ):
+            self.assertFalse(catalog.tick(self.leader))
+        self.assertEqual(catalog.request(self.db), dict(models=[]))
 
     def test_refresh_request_is_fenced(self):
         from uuid import uuid4
@@ -685,49 +679,48 @@ class Research(unittest.TestCase):
 
         self.runtime.no_login = True
         self.run_cycle()
-        with patch.dict(os.environ, ARC_WORKSPACE_TRANSPORT="mounted-v1"):
-            p = capacity.profile(self.db)
-            data = dict(observed=str(p["updated"]), request=str(uuid4()))
-            with self.assertRaises(ValueError):
-                recovery.request(self.db, dict(data, observed="old"), "test")
-            for _ in range(2):
-                self.assertEqual(
-                    recovery.request(self.db, data, "test")["status"], "queued"
-                )
-            with self.assertRaises(ValueError):
-                recovery.request(self.db, dict(data, request=str(uuid4())), "test")
+        p = capacity.profile(self.db)
+        data = dict(observed=str(p["updated"]), request=str(uuid4()))
+        with self.assertRaises(ValueError):
+            recovery.request(self.db, dict(data, observed="old"), "test")
+        for _ in range(2):
+            self.assertEqual(
+                recovery.request(self.db, data, "test")["status"], "queued"
+            )
+        with self.assertRaises(ValueError):
+            recovery.request(self.db, dict(data, request=str(uuid4())), "test")
+        with patch.object(
+            self.runtime, "dispatch", side_effect=OSError("response lost")
+        ) as sent:
+            self.leader.tick()
+            job = sent.call_args.args[0]
+            key = job["metadata"]["annotations"]["arc.io/spec"]
+            self.assertEqual(
+                job["spec"]["template"]["spec"]["containers"][0]["args"],
+                ["refresh-v1", key],
+            )
+            self.db.close()
+            self.db = self.connection()
+            self.leader = self.control.Coordinator(self.db, "B", self.jobs)
             with patch.object(
-                self.runtime, "dispatch", side_effect=OSError("response lost")
-            ) as sent:
+                self.runtime,
+                "observe",
+                return_value=(
+                    "completed",
+                    "job",
+                    dict(binding=key, status="account_detected"),
+                ),
+            ):
                 self.leader.tick()
-                job = sent.call_args.args[0]
-                key = job["metadata"]["annotations"]["arc.io/spec"]
-                self.assertEqual(
-                    job["spec"]["template"]["spec"]["containers"][0]["args"],
-                    ["refresh-v1", key],
-                )
-                self.db.close()
-                self.db = self.connection()
-                self.leader = self.control.Coordinator(self.db, "B", self.jobs)
-                with patch.object(
-                    self.runtime,
-                    "observe",
-                    return_value=(
-                        "completed",
-                        "job",
-                        dict(binding=key, status="account_detected"),
-                    ),
-                ):
-                    self.leader.tick()
-                sent.assert_called_once()
-            self.assertEqual(
-                recovery.request(self.db, data, "test")["status"], "account_detected"
-            )
-            self.assertFalse(recovery.view(self.db, p)["allowed"])
-            row = self.control.campaigns(self.db)[0]
-            self.assertEqual(
-                (row["desired"], row["unknowns"], row["spent"]), ("paused", 0, 0)
-            )
+            sent.assert_called_once()
+        self.assertEqual(
+            recovery.request(self.db, data, "test")["status"], "account_detected"
+        )
+        self.assertFalse(recovery.view(self.db, p)["allowed"])
+        row = self.control.campaigns(self.db)[0]
+        self.assertEqual(
+            (row["desired"], row["unknowns"], row["spent"]), ("paused", 0, 0)
+        )
 
     def test_login_required_before_launch(self):
         from arc_lab.controller import capacity

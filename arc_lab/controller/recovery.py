@@ -10,9 +10,7 @@ from .live_jobs import refresh_job
 
 
 def enabled():
-    return os.getenv("ARC_WORKSPACE_TRANSPORT") == "mounted-v1" and bool(
-        os.getenv("ARC_SUBSCRIPTION_IMAGE")
-    )
+    return bool(os.getenv("ARC_SUBSCRIPTION_IMAGE"))
 
 
 def view(db, profile):

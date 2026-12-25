@@ -187,7 +187,7 @@ class Controller(unittest.TestCase):
         image="registry.lab/arc/{}@sha256:"+"b"*64
         with patch.dict(os.environ,ARC_DEVICE_LOGIN="1",ARC_GIT_STACK="u"+"a"*19,
                 ARC_GIT_CA="ca",ARC_UPSTREAM="x"*32,ARC_GIT_PROJECTS="{}",ARC_REPOSITORIES="{}",
-                ARC_CHECKS_IMAGE=image.format("evaluator"),ARC_WORKSPACE_TRANSPORT="mounted-v1",
+                ARC_CHECKS_IMAGE=image.format("evaluator"),ARC_TRANSFER_IMAGE=image.format("transfer"),
                 ARC_SUBSCRIPTION_IMAGE=image.format("subscription")),patch(
                 "arc_lab.controller.resources.check_quota"):
             server.validate_runtime()

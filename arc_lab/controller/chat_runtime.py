@@ -438,8 +438,8 @@ class Service:
 
 
 def start(image):
-    if not image or os.getenv("ARC_CHAT") != "1":
-        return None
+    if not image:
+        raise ValueError("subscription image required")
     chat.audience()
     tls = ssl.create_default_context(cafile=str(SERVICE / "ca.crt"))
     runtime = Runtime(tls, os.environ["ARC_INFERENCE_NAMESPACE"])

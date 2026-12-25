@@ -49,11 +49,10 @@ Further dispatch requires fresh approval.
 
 ### Enabling mounted transport
 
-The opt-in coordinator path requires `ARC_WORKSPACE_TRANSPORT=mounted-v1`,
-`ARC_WORKSPACE_STORAGE`, a digest-pinned `ARC_TRANSFER_IMAGE` and matching
-`transport: mounted-v1` in every reviewed policy. Drain prior operations before
-changing admission or images. Keep the original release available to resolve
-legacy work. An absent or replaced Job after dispatch intent needs investigation.
+Every coordinator requires mounted workspace storage and pinned subscription,
+transfer and checks images. Drain active operations before changing admission
+or images. Keep the original release available for reconciliation.
+An absent or replaced Job after dispatch intent needs investigation.
 Never issue another paid turn to recover its result.
 
 The controller verifies immutable inputs and transfers them over mutually
@@ -111,7 +110,7 @@ its original journal before any new inference. Never use an API key as fallback.
 
 ### Recovery across mounted controller versions
 
-Before changing transport, drain inline work and verify no reservations or
+Before upgrading, drain active work and verify no reservations or
 dispatches remain. Keep the previous images and admission rules available for
 operations already submitted. A replacement controller opens the original
 sealed request and verifies its operation, role, manifest and recorded Job UID.

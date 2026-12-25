@@ -13,7 +13,7 @@ PIN = "registry.lab/arc/{}@sha256:" + "b"*64
 class PersonalChart(unittest.TestCase):
     def render(self, **changes):
         values = dict(enabled=True, personalID=STACK, automated=True, routed=True, gitCA="ZGVtbw==",
-                      subscriptionDispatch=True, deviceLogin=True, apiPeers=["10.0.0.1/32"],
+                      deviceLogin=True, apiPeers=["10.0.0.1/32"],
                       registry="registry.lab", origin="https://"+STACK+".arc.lab",
                       controllerImage=PIN.format("controller"), release="a"*40,
                       subscriptionImage=PIN.format("subscription"),
@@ -43,10 +43,10 @@ class Dispatch(unittest.TestCase):
     def test_runtime_dependency_errors(self):
         from arc_lab.controller.server import validate_runtime
         with patch.dict(os.environ, dict(ARC_DEVICE_LOGIN="1", ARC_PAIRING_REQUIRED="1",
-                ARC_GIT_CA="ca", ARC_GIT_STACK=STACK, ARC_WORKSPACE_TRANSPORT="mounted-v1",
-                ARC_CHECKS_IMAGE=PIN.format("evaluator")), clear=True):
+                ARC_GIT_CA="ca", ARC_GIT_STACK=STACK, ARC_TRANSFER_IMAGE=PIN.format("transfer"),
+                ARC_SUBSCRIPTION_IMAGE=PIN.format("subscription"), ARC_CHECKS_IMAGE=PIN.format("evaluator")), clear=True):
             validate_runtime()
-            for key in ("ARC_GIT_CA","ARC_DEVICE_LOGIN","ARC_WORKSPACE_TRANSPORT","ARC_CHECKS_IMAGE"):
+            for key in ("ARC_GIT_CA","ARC_DEVICE_LOGIN","ARC_TRANSFER_IMAGE","ARC_SUBSCRIPTION_IMAGE","ARC_CHECKS_IMAGE"):
                 with patch.dict(os.environ,{key:""}), self.assertRaises(ValueError):
                     validate_runtime()
 
@@ -61,7 +61,7 @@ class Dispatch(unittest.TestCase):
                      paths=["**"], repository=project["repository"], id="77")
         with patch.dict(os.environ, dict(ARC_GIT_STACK=STACK, ARC_GIT_CA="ca",
                 ARC_UPSTREAM="a"*32, ARC_GIT_PROJECTS=json.dumps({"demo":project}),
-                ARC_REPOSITORIES='{"demo":"demo/product"}', ARC_WORKSPACE_TRANSPORT="mounted-v1",
+                ARC_REPOSITORIES='{"demo":"demo/product"}', ARC_TRANSFER_IMAGE=PIN.format("transfer"),
                 ARC_SUBSCRIPTION_IMAGE=PIN.format("subscription")), clear=True):
             self.assertFalse(live.ready(row))
             row["evaluator_grant"] = dict(grant, package=EMPTY_BASE, repository_id="77", resources={})

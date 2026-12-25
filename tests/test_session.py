@@ -5,7 +5,6 @@ import sys
 import tempfile
 import unittest
 import uuid
-import zlib
 from pathlib import Path
 from unittest.mock import patch
 
@@ -41,6 +40,7 @@ class Session(unittest.TestCase):
             role="mastermind",
             model="test",
             effort="low",
+            mcp={},
             packet={"objective": "fixture", "snapshot": {"files": {}}},
             timeout=20,
         )
@@ -60,6 +60,9 @@ class Session(unittest.TestCase):
         self.enterContext(
             patch.dict(session.ENV, TMPDIR=str(self.work.parent / "scratch"))
         )
+        self.enterContext(patch.object(session, "BASE", session.BASE.copy()))
+        self.enterContext(patch("arc_lab.controller.mcp.client.ready"))
+        self.enterContext(patch("arc_lab.controller.mounted.attachments", return_value={}))
         self.ready = self.enterContext(patch.object(session, "preflight"))
         self.launch = self.enterContext(
             patch.object(session, "invoke", return_value=(self.events, 0))
@@ -91,8 +94,8 @@ class Session(unittest.TestCase):
             "arc_lab.controller.renew.sample_weekly",
             side_effect=[dict(used=3, reset=10), dict(used=5, reset=10)],
         ) as read:
-            receipt = session.execute(self.spec)
-            self.assertEqual(receipt, session.execute(self.spec))
+            receipt = session.execute(self.spec, mounted_key="f"*64)
+            self.assertEqual(receipt, session.execute(self.spec, mounted_key="f"*64))
             self.assertEqual(read.call_count, 2)
         self.assertEqual(receipt["input_tokens"] + receipt["output_tokens"], 34)
         self.assertEqual(
@@ -132,8 +135,8 @@ class Session(unittest.TestCase):
             side_effect=[None, KeyboardInterrupt()],
         ):
             with self.assertRaises(KeyboardInterrupt):
-                session.execute(self.spec)
-            replay = session.execute(self.spec)
+                session.execute(self.spec, mounted_key="f"*64)
+            replay = session.execute(self.spec, mounted_key="f"*64)
         self.launch.assert_called_once()
         self.assertEqual(replay["input_tokens"], 30)
         self.assertIsNone(replay["telemetry"]["weekly_after"])
@@ -156,43 +159,43 @@ print(json.dumps(dict(id=2,result=dict(rateLimits=dict(
             self.assertEqual(renew.sample_weekly()["used"], 12)
 
     def test_repeat_after_restart(self):
-        receipt = session.execute(self.spec)
+        receipt = session.execute(self.spec, mounted_key="f"*64)
         self.assertEqual(receipt["state"], "finished")
         self.assertNotIn("private", json.dumps(receipt))
-        self.assertEqual(session.execute(self.spec), receipt)
+        self.assertEqual(session.execute(self.spec, mounted_key="f"*64), receipt)
         with self.assertRaises(ValueError):
-            session.execute(dict(self.spec, packet={}))
+            session.execute(dict(self.spec, packet={}), mounted_key="f"*64)
         self.launch.assert_called_once()
 
     def test_lost_delivery(self):
         self.launch.side_effect = TimeoutError()
         with self.assertRaises(TimeoutError):
-            session.execute(self.spec)
+            session.execute(self.spec, mounted_key="f"*64)
         for role in ["mastermind", "worker"]:
             with self.assertRaisesRegex(RuntimeError, "unresolved"):
-                session.execute(dict(self.spec, role=role))
+                session.execute(dict(self.spec, role=role), mounted_key="f"*64)
         self.launch.assert_called_once()
 
     def test_missing_receipt(self):
         self.launch.return_value = self.events[:-1], 0
-        self.assertEqual(session.execute(self.spec)["state"], "unknown")
+        self.assertEqual(session.execute(self.spec, mounted_key="f"*64)["state"], "unknown")
         with self.assertRaises(RuntimeError):
-            session.execute(self.spec)
+            session.execute(self.spec, mounted_key="f"*64)
         self.launch.assert_called_once()
 
     def test_no_login_or_unapproved_inputs(self):
         with self.assertRaises(ValueError):
-            session.execute(dict(self.spec, api_key="unsupported"))
+            session.execute(dict(self.spec, api_key="unsupported"), mounted_key="f"*64)
         self.ready.side_effect = RuntimeError("login_required")
-        denied = session.execute(self.spec)
+        denied = session.execute(self.spec, mounted_key="f"*64)
         self.assertEqual(denied["state"], "not_started")
         self.ready.side_effect = None
-        self.assertEqual(session.execute(self.spec), denied)
+        self.assertEqual(session.execute(self.spec, mounted_key="f"*64), denied)
         self.launch.assert_not_called()
 
     def test_output_failure_keeps_accounting(self):
         self.events[2]["item"]["text"] = ""
-        failed = session.execute(self.spec)
+        failed = session.execute(self.spec, mounted_key="f"*64)
         self.assertEqual(failed["state"], "failed")
         self.assertEqual(failed["input_tokens"], 30)
         self.assertNotIn("value", failed)
@@ -200,16 +203,16 @@ print(json.dumps(dict(id=2,result=dict(rateLimits=dict(
     def test_exclusive_writer(self):
         def nested(spec):
             with self.assertRaises(BlockingIOError):
-                session.execute(dict(spec, role="worker"))
+                session.execute(dict(spec, role="worker"), mounted_key="f"*64)
             return self.events, 0
 
         self.launch.side_effect = nested
-        self.assertEqual(session.execute(self.spec)["state"], "finished")
+        self.assertEqual(session.execute(self.spec, mounted_key="f"*64)["state"], "finished")
 
     def test_prose_without_patch(self):
         self.events[2]["item"]["text"] = "No evidence of an improvement."
         self.spec["packet"]["snapshot"]["files"] = {"notes.md": "original\r\n"}
-        result = session.execute(self.spec)
+        result = session.execute(self.spec, mounted_key="f"*64)
         self.assertEqual(
             result["value"],
             dict(report="No evidence of an improvement.", changes={}),
@@ -245,7 +248,7 @@ emit(type="turn.completed",usage=dict(input_tokens=31,output_tokens=7))
 """)
         with patch.object(session, "BASE", [sys.executable, str(cli)]):
             self.launch.side_effect = REAL_INVOKE
-            result = session.execute(self.spec)
+            result = session.execute(self.spec, mounted_key="f"*64)
         self.assertEqual(result["input_tokens"], 31)
         self.assertEqual(result["output_tokens"], 7)
         self.assertEqual(result["state"], "finished")
@@ -262,13 +265,6 @@ emit(type="turn.completed",usage=dict(input_tokens=31,output_tokens=7))
         )
         self.assertEqual(len(result["log"]), 64)
         self.assertEqual(len(result["log"][0]["output"]), 512)
-        message, frame = session.delivery(result)
-        self.assertLess(len(message), 3800)
-        self.assertEqual(
-            session.recover(json.loads(message), frame)["value"], result["value"]
-        )
-        with self.assertRaises(ValueError):
-            session.recover(json.loads(message), frame[4:])
 
     def test_unsafe_input(self):
         for name in (
@@ -324,15 +320,10 @@ emit(type="turn.completed",usage=dict(input_tokens=31,output_tokens=7))
         self.assertEqual(failed["input_tokens"], 30)
 
     def test_request_limits(self):
-        spec = dict(self.spec, packet={"snapshot": {"files": {"a": "abc" * 80000}}})
-        raw = session.encode(spec)
-        self.assertEqual(session.unpack(session.request_bytes(raw)), spec)
+        with patch.object(session, "MAX_REQUEST", 1), self.assertRaises(ValueError):
+            session.execute(self.spec, mounted_key="f"*64)
         with self.assertRaises(ValueError):
-            session.unpack(zlib.compress(b"x" * (session.MAX_REQUEST + 1)))
-        with self.assertRaises(ValueError):
-            session.unpack(zlib.compress(raw) + b"garbage")
-        with self.assertRaises(ValueError):
-            session.request_bytes(os.urandom(91000))
+            session.execute(self.spec, mounted_key="")
 
     def test_tool_only_turn_keeps_failed_usage(self):
         self.events[2]["item"] = dict(
@@ -354,7 +345,7 @@ emit(type="turn.completed",usage=dict(input_tokens=31,output_tokens=7))
             return self.events, 1
 
         self.launch.side_effect = fail
-        result = session.execute(self.spec)
+        result = session.execute(self.spec, mounted_key="f"*64)
         self.assertEqual(result["state"], "failed")
         self.assertEqual(result["value"]["changes"], {"trial.py": "incomplete"})
         self.assertNotIn("actions", result["value"])
@@ -389,7 +380,7 @@ emit(type="turn.completed",usage=dict(input_tokens=31,output_tokens=7))
         with session.auxiliary_lock(root), self.assertRaises(BlockingIOError):
             renew.run("e"*64)
         with self.assertRaises(ValueError):
-            session.execute(second)
+            session.execute(second, mounted_key=None)
         with self.assertRaises(ValueError):
             session.execute(dict(second, session_slot=3), mounted_key="f"*64)
 
@@ -399,9 +390,9 @@ emit(type="turn.completed",usage=dict(input_tokens=31,output_tokens=7))
             session, "BASE", [sys.executable, "-c", "import time; time.sleep(60)"]
         ):
             self.launch.side_effect = REAL_INVOKE
-            self.assertEqual(session.execute(self.spec)["state"], "unknown")
+            self.assertEqual(session.execute(self.spec, mounted_key="f"*64)["state"], "unknown")
         with self.assertRaisesRegex(RuntimeError, "unresolved"):
-            session.execute(self.spec)
+            session.execute(self.spec, mounted_key="f"*64)
 
     def test_redacted_provider_errors(self):
         for message, expected in (

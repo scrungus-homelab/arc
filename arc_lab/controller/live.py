@@ -61,7 +61,7 @@ def policy(row):
     if app_transport() and row.get("github_project") and not app_id(name,row["repository"],row["github_project"]):
         raise ValueError("GitHub repository identity changed")
     if (
-        p["transport"] != "mounted-v1" or not dispatch.enabled()
+        p["transport"] != "mounted-v1"
         or type(p.get("workspace_seconds", 172800)) is not int
         or not 3600 <= p.get("workspace_seconds", 172800) <= 604800
         or type(p.get("workspace_bytes", 32 << 20)) is not int

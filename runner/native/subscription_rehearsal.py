@@ -78,7 +78,6 @@ def run(stack, root, report, image, helper, lookup=None, worker_only=False):
     stack.enter_context(patch.object(transfer, "CERTS", root / "arc-scheduler"))
     local_api(stack, root, [NS])
     os.environ.update(
-        ARC_WORKSPACE_TRANSPORT="mounted-v1",
         ARC_WORKSPACE_STORAGE="local-path",
         ARC_TRANSFER_IMAGE=helper,
     )

@@ -1,17 +1,21 @@
 """Pinned Kubernetes Jobs for subscription turns and credential-free evaluation."""
 
-import base64
 import json
 import re
-import urllib.request
 
 from . import resources, session
-from .jobs import SERVICE, AgentJobs
+from .jobs import AgentJobs
 from .native import matches
 from .storage import digest, encode
 
 
-def template(image, request, workspace=None):
+def template(image, request, workspace):
+    if not workspace:
+        raise ValueError("mounted workspace required")
+    return _job(image, request, workspace, ["mounted-v1", workspace["manifest"]])
+
+
+def _job(image, request, workspace, args):
     role = request["role"]
     agent = role in ("mastermind", "worker")
     if role not in ("mastermind", "worker", "grade"):
@@ -21,15 +25,11 @@ def template(image, request, workspace=None):
         r"registry\.lab/arc/" + prefix + r"@sha256:[a-f0-9]{64}", image
     ):
         raise ValueError("unapproved image")
-    raw = encode(request)
-    argument = b"" if workspace else session.request_bytes(raw)
     if agent and (
         type(request["timeout"]) is not int
         or not 1 <= request["timeout"] <= session.MAX_TIMEOUT
     ):
         raise ValueError("invalid subscription timeout")
-    if len(argument) > 90000:
-        raise ValueError("oversized packet")
     volumes = ["tmp", "work"]
     security = dict(
         allowPrivilegeEscalation=False,
@@ -46,7 +46,7 @@ def template(image, request, workspace=None):
     c = dict(
         name="agent" if agent else "evaluator",
         image=image,
-        args=[base64.b64encode(argument).decode()],
+        args=args,
         securityContext=security,
         volumeMounts=[dict(name=n, mountPath="/" + n) for n in volumes],
         resources=dict(
@@ -80,10 +80,8 @@ def template(image, request, workspace=None):
                 persistentVolumeClaim=dict(claimName="subscription-profile"),
             )
         )
-    binding = digest(raw)
+    binding = args[1]
     if workspace:
-        binding = workspace["manifest"]
-        c["args"] = ["mounted-v1", binding]
         for name, claim_prefix, ro in (("input", "w-", True), ("output", "o-", False)):
             pod["volumes"].append(
                 dict(
@@ -142,23 +140,6 @@ class Runtime(AgentJobs):
     def dispatch(self, body):
         created = self.request(body=body)
         return created["metadata"]["uid"] if created else None
-
-    def payload(self, pod):
-        name = pod["metadata"]["name"]
-        if not re.fullmatch(r"[a-z0-9.-]+", name):
-            raise ValueError("invalid pod name")
-        request = urllib.request.Request(
-            f"https://kubernetes.default.svc/api/v1/namespaces/{self.namespace}/pods/{name}/log"
-            f"?container=agent&limitBytes={session.MAX_FRAME}",
-            headers={
-                "Authorization": "Bearer " + (SERVICE / "token").read_text().strip()
-            },
-        )
-        with urllib.request.urlopen(request, context=self.tls, timeout=10) as response:
-            frame = response.read(session.MAX_FRAME + 1)
-        if len(frame) > session.MAX_FRAME:
-            raise ValueError("oversized pod output")
-        return frame
 
     def observe(self, body, uid):
         job = self.request("/" + body["metadata"]["name"])
@@ -244,14 +225,8 @@ class Runtime(AgentJobs):
                     if set(result) != {"binding", "result", "size"}:
                         return "unknown", observed, None
                     return "completed", observed, result
-                if container["name"] == "agent" and "payload_sha256" in result:
-                    try:
-                        result = session.recover(result, self.payload(pod))
-                    except (OSError, ValueError, TypeError, RecursionError):
-                        if result.get("state") == "finished":
-                            result["state"] = "failed"
-                        result.pop("value", None)
-                        result["diagnostic"] = ["unavailable_agent_payload"]
+                if container["args"][0] not in ("refresh-v1", "models-v1"):
+                    return "unknown", observed, None
                 result.update(job_uid=observed, pod_uid=pod["metadata"]["uid"])
                 return "completed", observed, result
         except (ValueError, TypeError):
@@ -261,13 +236,12 @@ class Runtime(AgentJobs):
 
 def refresh_job(image, operation, *, catalog=False):
     mode = "models-v1" if catalog else "refresh-v1"
-    job = template(image, dict(role="worker", operation=operation, timeout=60))
     key = digest(encode([mode, operation, image]))
+    job = _job(image, dict(role="worker", operation=operation, timeout=60), None, [mode, key])
     job["metadata"]["name"] = ("arc-models-" if catalog else "arc-refresh-") + operation
     job["metadata"]["annotations"]["arc.io/spec"] = key
     job["spec"]["activeDeadlineSeconds"] = 120
     c = job["spec"]["template"]["spec"]["containers"][0]
-    c["args"] = [mode, key]
     for k in ("procMount", "seccompProfile", "appArmorProfile"):
         del c["securityContext"][k]
     return job

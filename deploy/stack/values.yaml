@@ -11,12 +11,11 @@ privateIngress: false
 # Staging-only native sandbox, no credentials or network access.
 sandboxImage: ""
 subscriptionImage: ""
-subscriptionDispatch: false
 repositories: {}
 # Explicit opt-in per registered product after separate draft PR approval.
 proposalRepositories: []
 proposalApp: false
-campaigns: {}
+evaluatorImages: []
 privatePolicyDigest: ""
 prepareDatabase: false
 # Requires dedicated mutual TLS credentials, reviewed evaluator images and a drain.

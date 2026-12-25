@@ -462,8 +462,10 @@ def validate_runtime():
     """Validate deployment dependencies before serving or scheduling work."""
     if not re.fullmatch(live.IMAGE.format("evaluator"), os.getenv("ARC_CHECKS_IMAGE", "")):
         raise ValueError("ARC_CHECKS_IMAGE must pin the checks evaluator")
-    if os.getenv("ARC_WORKSPACE_TRANSPORT") != "mounted-v1":
-        raise ValueError("mounted workspace transport required")
+    for role in ("subscription", "transfer"):
+        key = "ARC_" + role.upper() + "_IMAGE"
+        if not re.fullmatch(live.IMAGE.format(role), os.getenv(key, "")):
+            raise ValueError(f"{key} must pin the {role} image")
     if not os.getenv("ARC_GIT_CA") or not os.getenv("ARC_GIT_STACK"):
         raise ValueError("GitHub App trust and repository scope required")
     if os.getenv("ARC_PAIRING_REQUIRED") == "1" and os.getenv("ARC_DEVICE_LOGIN") != "1":
@@ -486,10 +488,9 @@ def serve():
 
         pairing_required = os.getenv("ARC_PAIRING_REQUIRED") == "1"
         image = os.getenv("ARC_SUBSCRIPTION_IMAGE")
-        if not fixtures and image:
+        if not fixtures:
             validate_runtime()
-        scheduling = fixtures or bool(os.getenv("ARC_SUBSCRIPTION_IMAGE"))
-        leader = Coordinator(db, release, Kubernetes() if scheduling else None)
+        leader = Coordinator(db, release, Kubernetes())
         with ThreadingHTTPServer(("0.0.0.0", 8080), Handler) as server:
             server.pairing = pairing.configured(image) if pairing_required else None
             from . import chat_runtime
@@ -526,18 +527,15 @@ def serve():
                 while not done.is_set():
                     if server.pairing:
                         server.pairing.tick()
-                    if scheduling and server.pairing:
                         expected = server.pairing.snapshot()
                         incidents.watch(leader, expected[0], subject=expected[1])
                         if not server.pairing.dispatch(leader.tick,expected):
                             incidents.drain_effects(leader)
                             db.execute("SELECT 1")
-                    elif scheduling:
+                    else:
                         if not fixtures:
                             incidents.watch(leader, "connected")
                         leader.tick()
-                    else:
-                        db.execute("SELECT 1")
                     server.tick = time.monotonic()
                     if private:
                         try:

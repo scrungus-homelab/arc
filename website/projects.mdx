@@ -70,3 +70,9 @@ Check the revision printed by `inspect` before evaluating. Registering the same 
 The evaluator must return a nonempty JSON object in `evidence`. A verdict of `passed` satisfies the evaluator's criteria. A verdict of `failed` records the evidence and exits with status 1. Use `measured` when the result describes a measurement without a pass decision.
 
 Copy the receipt identifier from the output and use [the CLI](/cli) to read it again. Registration and evaluation leave any decision to merge with the reviewer.
+
+## Research job inputs
+
+ARC mounts the sealed workspace for each research role. The job arguments contain
+a manifest digest. Source files and results stay out of the command line and pod
+logs. Use the original receipt and journal to reconcile an interrupted job.

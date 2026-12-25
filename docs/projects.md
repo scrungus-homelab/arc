@@ -34,9 +34,10 @@ The trusted callback `grade(store, candidate, main, benchmark)` reads commits fr
 
 ## Mounted workspace v1
 
-This is a new transport contract. Existing inline operations retain their original
-reader. Never change transports or issue a fresh attempt to recover a missing
-receipt. Producers and consumers must both support v1 before dispatch.
+All production research jobs use mounted workspaces. The launcher refuses
+inline arguments and the controller never retrieves results from pod logs.
+Reconcile missing receipts against the original manifest and journal before
+issuing further work.
 
 The controller stores a private manifest as UTF-8 JSON with sorted keys, ASCII
 escapes, compact separators and no trailing newline. Its SHA-256 covers those

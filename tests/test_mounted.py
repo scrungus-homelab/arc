@@ -246,7 +246,6 @@ class Mounted(unittest.TestCase):
         live.Research.setUp(self)
         # Advance simulated transport retries without sleeping after a lost Job response.
         self.enterContext(patch("arc_lab.controller.incidents.delay", return_value=0))
-        os.environ["ARC_WORKSPACE_TRANSPORT"] = "mounted-v1"
         self.p["transport"] = "mounted-v1"
         os.environ["TEST_GRANTS"] = json.dumps({"demo": self.p})
         self.change("pause", revision=2)

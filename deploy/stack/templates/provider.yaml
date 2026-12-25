@@ -105,7 +105,7 @@ apiVersion: v1
 kind: ResourceQuota
 metadata: {name: subscription, namespace: {{ $prefix }}-inference}
 spec:
-  {{- if and .Values.subscriptionDispatch .Values.workspaceTransferImage (not .Values.workspaceProbeImage) }}
+  {{- if and .Values.subscriptionImage .Values.workspaceTransferImage (not .Values.workspaceProbeImage) }}
   # Two research turns, one transfer and one independent conversation.
   {{- if and .Values.routed .Values.gitCA }}
   hard: {pods: "4", limits.cpu: "4", limits.memory: 3584Mi}

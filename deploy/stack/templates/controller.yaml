@@ -1,6 +1,6 @@
 {{- include "arc.enrollment" . -}}
 {{- $prefix := ternary (printf "arc-%s" .Values.personalID) "arc" (ne .Values.personalID "") }}
-{{- if and .Values.deviceLogin (or (not .Values.personalID) (not .Values.enabled) (not .Values.subscriptionDispatch) (not .Values.apiPeers)) }}{{ fail "device login requires a personal release with API peers" }}{{ end }}
+{{- if and .Values.deviceLogin (or (not .Values.personalID) (not .Values.enabled) (not .Values.subscriptionImage) (not .Values.apiPeers)) }}{{ fail "device login requires a personal release with API peers" }}{{ end }}
 {{- if and .Values.personalID (or (not .Values.routed) (not (regexMatch "^[a-z][a-z0-9]{0,23}$" .Values.personalID)) .Values.grmEnabled .Values.proposalApp .Values.proposalRepositories .Values.repositories) }}{{ fail "personal releases require a routed CPU-only reviewed policy" }}{{ end }}
 {{- if and .Values.routed (or .Values.privateIngress (ne .Release.Namespace (printf "%s-controller" $prefix)) (not .Values.workspaceTransferImage) .Values.workspaceProbeImage) }}{{ fail "invalid routed release" }}{{ end }}
 {{- if .Values.enabled }}
@@ -31,7 +31,7 @@ spec:
       labels: {app: arc-controller}
     spec:
       serviceAccountName: arc-scheduler
-      automountServiceAccountToken: {{ or .Values.fixtures .Values.subscriptionDispatch }}
+      automountServiceAccountToken: {{ or .Values.fixtures (not (empty .Values.subscriptionImage)) }}
       securityContext:
         runAsNonRoot: true
         runAsUser: 65532
@@ -114,20 +114,16 @@ spec:
             - {name: ARC_WORKER_IMAGE, value: {{ .Values.workerImage | quote }}}
             - {name: ARC_SANDBOX_IMAGE, value: {{ .Values.sandboxImage | quote }}}
             - {name: ARC_REPOSITORIES, value: {{ .Values.repositories | toJson | quote }}}
-            {{- if .Values.subscriptionDispatch }}
+            {{- if .Values.subscriptionImage }}
             {{- if and .Values.workspaceTransferImage (not .Values.workspaceProbeImage) }}
             - {name: ARC_SUBSCRIPTION_SLOTS, value: "2"}
-            {{- if and .Values.routed .Values.gitCA }}
-            - {name: ARC_CHAT, value: "1"}
-            {{- end }}
             {{- end }}
             - {name: ARC_SUBSCRIPTION_IMAGE, value: {{ required "subscription image" .Values.subscriptionImage | quote }}}
             {{- end }}
             {{- if and .Values.workspaceTransferImage (not .Values.workspaceProbeImage) }}
-        {{- if or .Values.campaigns .Values.checksImage }}
+        {{- if .Values.checksImage }}
             - {name: ARC_MCP_HOST, value: arc-tools.{{ .Release.Namespace }}.svc}
         {{- end }}
-            - {name: ARC_WORKSPACE_TRANSPORT, value: mounted-v1}
             {{- if .Values.grmEnabled }}
             - {name: ARC_GRM_ENABLED, value: "1"}
             {{- end }}
@@ -136,7 +132,7 @@ spec:
             {{- end }}
           volumeMounts:
             {{- if and .Values.workspaceTransferImage (not .Values.workspaceProbeImage) }}
-        {{- if or .Values.campaigns .Values.checksImage }}
+        {{- if .Values.checksImage }}
             - {name: tools-tls, mountPath: /mcp-tls, readOnly: true}
         {{- end }}
             - {name: transfer-tls, mountPath: /transfer-tls, readOnly: true}
@@ -154,7 +150,7 @@ spec:
             {{- end }}
       volumes:
         {{- if and .Values.workspaceTransferImage (not .Values.workspaceProbeImage) }}
-        {{- if or .Values.campaigns .Values.checksImage }}
+        {{- if .Values.checksImage }}
         - {name: tools-tls, secret: {secretName: arc-tools-tls{{ .Values.tlsSuffix }}, defaultMode: 0440}}
         {{- end }}
         - {name: transfer-tls, secret: {secretName: arc-scheduler-tls{{ .Values.tlsSuffix }}, defaultMode: 0440}}

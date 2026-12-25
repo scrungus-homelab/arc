@@ -49,7 +49,7 @@ def render(binding: Binding, pins, *, origin, registry, management, peers, git_c
     prefix = "arc-" + binding.stack
     namespaces = tuple(prefix + "-" + role for role in ("controller","inference","evaluation"))
     values = dict(pins, enabled=True, routed=True, personalID=binding.stack,
-                  automated=True, gitCA=git_ca, subscriptionDispatch=True, deviceLogin=True, apiPeers=list(map(str,endpoints)),
+                  automated=True, gitCA=git_ca, deviceLogin=True, apiPeers=list(map(str,endpoints)),
                   origin=origin, registry=registry, managementNamespace=management)
     out = subprocess.check_output(["helm","template","arc",str(CHART),"-n",namespaces[0],
                                    "-f","-"], input=json.dumps(values).encode(),timeout=30)

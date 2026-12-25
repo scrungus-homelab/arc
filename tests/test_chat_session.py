@@ -154,6 +154,10 @@ class Chat(unittest.TestCase):
         with (
             patch.object(session, "preflight"),
             patch.object(session, "stage"),
+            patch.object(session, "scratch_git"),
+            patch.object(session, "BASE", session.BASE.copy()),
+            patch("arc_lab.controller.mcp.client.ready"),
+            patch("arc_lab.controller.mounted.attachments", return_value={}),
             patch.object(session, "invoke", return_value=([], 1)),
             patch("arc_lab.controller.renew.sample_weekly", return_value=None),
             patch.object(session, "result", return_value=dict(state="finished")),
@@ -166,7 +170,7 @@ class Chat(unittest.TestCase):
                 timeout=10,
                 packet=dict(snapshot=dict(files={})),
             )
-            self.assertEqual(session.execute(spec)["state"], "finished")
+            self.assertEqual(session.execute(dict(spec, mcp={}), mounted_key="f"*64)["state"], "finished")
 
     @unittest.skipUnless(shutil.which("codex"), "Codex CLI unavailable")
     def test_app_server(self):

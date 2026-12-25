@@ -117,7 +117,6 @@ def explore(db, directory):
         live, "registration", lambda n, r: (n, r) == (NAME, REPO)
     ), patch("arc_lab.controller.resources.check_quota", return_value={}), patch.dict(
         os.environ,
-        ARC_WORKSPACE_TRANSPORT="mounted-v1",
         ARC_SUBSCRIPTION_IMAGE="registry.lab/arc/subscription@sha256:" + "a" * 64,
     ):
         created = change(db, "create", mode="subscription", **settings)

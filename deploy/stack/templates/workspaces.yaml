@@ -4,7 +4,7 @@
 {{- fail "GRM requires mounted workspaces outside probe mode" }}
 {{- end }}
 {{- if .Values.workspaceProbeImage }}
-{{- if or (not .Values.workspaceTransferImage) .Values.campaigns (not (regexMatch (printf "^%s/arc/subscription@sha256:[0-9a-f]{64}$" (regexQuoteMeta $.Values.registry)) .Values.workspaceProbeImage)) }}
+{{- if or (not .Values.workspaceTransferImage) .Values.evaluatorImages (not (regexMatch (printf "^%s/arc/subscription@sha256:[0-9a-f]{64}$" (regexQuoteMeta $.Values.registry)) .Values.workspaceProbeImage)) }}
 {{- fail "a subscription probe requires no campaign policies and pinned images" }}
 {{- end }}
 {{- end }}
@@ -12,7 +12,7 @@
 {{- $agentImage := default .Values.subscriptionImage .Values.workspaceProbeImage }}
 {{- $namespaces := list (printf "%s-inference" $prefix) (printf "%s-evaluation" $prefix) }}
 {{- if .Values.workspaceProbeImage }}{{ $namespaces = list (printf "%s-inference" $prefix) }}{{ end }}
-{{- if or (not .Values.subscriptionDispatch) (not .Values.subscriptionImage) (not .Values.enabled) (ne .Release.Namespace (printf "%s-controller" $prefix)) }}
+{{- if or (not .Values.subscriptionImage) (not .Values.enabled) (ne .Release.Namespace (printf "%s-controller" $prefix)) }}
 {{- fail "mounted workspaces require the production controller with subscription dispatch" }}
 {{- end }}
 {{- if not (regexMatch (printf "^%s/arc/transfer@sha256:[0-9a-f]{64}$" (regexQuoteMeta $.Values.registry)) .Values.workspaceTransferImage) }}
@@ -23,16 +23,16 @@
 {{- $evaluators = append $evaluators .Values.checksImage }}
 {{- end }}
 {{- if .Values.qualificationImage }}
-{{- if or .Values.campaigns (not (regexMatch (printf "^%s/arc/evaluator@sha256:[0-9a-f]{64}$" (regexQuoteMeta $.Values.registry)) .Values.qualificationImage)) }}
+{{- if or .Values.evaluatorImages (not (regexMatch (printf "^%s/arc/evaluator@sha256:[0-9a-f]{64}$" (regexQuoteMeta $.Values.registry)) .Values.qualificationImage)) }}
 {{- fail "qualification is restricted to a digest-pinned evaluator with no active campaign policies" }}
 {{- end }}
 {{- $evaluators = append $evaluators .Values.qualificationImage }}
 {{- end }}
-{{- range $name,$policy := .Values.campaigns }}
-{{- if or (ne (default "" $policy.transport) "mounted-v1") (not (regexMatch (printf "^%s/arc/evaluator@sha256:[0-9a-f]{64}$" (regexQuoteMeta $.Values.registry)) $policy.evaluator)) }}
+{{- range $image := .Values.evaluatorImages }}
+{{- if (not (regexMatch (printf "^%s/arc/evaluator@sha256:[0-9a-f]{64}$" (regexQuoteMeta $.Values.registry)) $image)) }}
 {{- fail "drain and review all mounted evaluator pins" }}
 {{- end }}
-{{- $evaluators = append $evaluators $policy.evaluator }}
+{{- $evaluators = append $evaluators $image }}
 {{- end }}
 {{- if .Values.grmEnabled }}
 {{- $namespaces = append $namespaces "gpu-batch" }}
@@ -457,7 +457,7 @@ spec:
 {{- end }}
 {{- end }}
 
-{{- if and .Values.workspaceTransferImage (or .Values.campaigns .Values.checksImage) }}
+{{- if and .Values.workspaceTransferImage (.Values.checksImage) }}
 ---
 apiVersion: v1
 kind: Service
@@ -491,7 +491,7 @@ spec:
       ports: [{protocol: TCP, port: 8446}]
 {{- end }}
 
-{{- if and .Values.routed .Values.gitCA .Values.workspaceTransferImage .Values.subscriptionDispatch (not .Values.workspaceProbeImage) }}
+{{- if and .Values.routed .Values.gitCA .Values.workspaceTransferImage .Values.subscriptionImage (not .Values.workspaceProbeImage) }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

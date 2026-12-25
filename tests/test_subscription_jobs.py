@@ -1,8 +1,6 @@
 """Offline transport checks, including re-observation after a controller restart."""
 
-import base64
 import copy
-import io
 import runpy
 import sys
 import tempfile
@@ -12,7 +10,7 @@ import uuid
 from importlib.util import find_spec
 from unittest.mock import patch
 
-from arc_lab.controller import session
+from arc_lab.controller import session, mounted, workspace
 
 
 @unittest.skipUnless(find_spec("psycopg"), "requires controller dependencies")
@@ -24,12 +22,13 @@ class SubscriptionJob(unittest.TestCase):
             operation=str(uuid.uuid4()),
             role="worker",
             timeout=600,
-            model="test",
+            model="test", mcp={},
             effort="medium",
             packet=dict(snapshot=dict(files={"source": "x" * 100000})),
         )
         self.body = live_jobs.template(
-            "registry.lab/arc/subscription@sha256:" + "a" * 64, self.request
+            "registry.lab/arc/subscription@sha256:" + "a" * 64, self.request,
+            dict(manifest="b"*64, workspace=str(uuid.uuid4()))
         )
         self.runtime = live_jobs.Runtime(None, "arc-inference")
         job = copy.deepcopy(self.body)
@@ -37,7 +36,7 @@ class SubscriptionJob(unittest.TestCase):
         job["metadata"]["uid"] = self.uid
         job["status"] = dict(conditions=[dict(type="Complete", status="True")])
         self.record = dict(
-            binding=job["metadata"]["annotations"]["arc.io/spec"],
+            binding=workspace.digest(workspace.encode(self.request)),
             role="worker",
             operation=self.request["operation"],
             state="finished",
@@ -46,7 +45,8 @@ class SubscriptionJob(unittest.TestCase):
             receipt="a" * 64,
             value=dict(report="r" * 10000, changes={}, actions=[]),
         )
-        message, self.frame = session.delivery(self.record)
+        self.raw = workspace.encode(self.record)
+        message = workspace.encode(dict(binding="b"*64, size=len(self.raw), result=workspace.digest(self.raw)))
         self.pod = dict(
             spec=copy.deepcopy(job["spec"]["template"]["spec"]),
             metadata=dict(
@@ -67,9 +67,6 @@ class SubscriptionJob(unittest.TestCase):
         )
         self.enterContext(patch.object(self.runtime, "request", return_value=job))
         self.enterContext(patch.object(self.runtime, "pods", return_value=[self.pod]))
-        self.logs = self.enterContext(
-            patch.object(self.runtime, "payload", return_value=self.frame)
-        )
 
     def test_bound_transport(self):
         job = self.body["spec"]
@@ -77,29 +74,25 @@ class SubscriptionJob(unittest.TestCase):
         spec = job["template"]["spec"]
         self.assertFalse(spec["automountServiceAccountToken"])
         self.assertFalse(spec["hostUsers"])
-        (arg,) = spec["containers"][0]["args"]
-        self.assertLessEqual(len(arg), 120000)
-        self.assertEqual(session.unpack(base64.b64decode(arg)), self.request)
-        state, uid, result = self.runtime.observe(self.body, self.uid)
+        self.assertEqual(spec["containers"][0]["args"], ["mounted-v1", "b"*64])
+        state, uid, header = self.runtime.observe(self.body, self.uid)
         self.assertEqual((state, uid), ("completed", self.uid))
-        self.assertEqual(result["value"], self.record["value"])
-        self.assertEqual(result["receipt"], self.record["receipt"])
+        self.assertEqual(mounted.check_result(self.request, "b"*64, header, self.raw), self.record)
+        with self.assertRaises(ValueError):
+            mounted.check_result(self.request, "b"*64, header, self.raw[:-1])
 
-    def test_missing_or_corrupt_payload_never_discards_usage(self):
-        self.logs.return_value = self.frame[:-10]
-        for error in (None, PermissionError()):
-            self.logs.side_effect = error
-            result = self.runtime.observe(self.body, self.uid)[2]
-            self.assertEqual(result["state"], "failed")
-            self.assertNotIn("value", result)
-            self.assertEqual(result["input_tokens"], 90)
-            self.assertEqual(result["receipt"], self.record["receipt"])
+    def test_inline_denied(self):
+        from arc_lab.controller import live_jobs
+        with self.assertRaises(ValueError):
+            live_jobs.template("registry.lab/arc/subscription@sha256:"+"a"*64, self.request, None)
+        script = Path(__file__).resolve().parents[1] / "runner/native/turn.py"
+        with patch.object(sys, "argv", [str(script), "e30="]), patch.object(sys,"path",sys.path.copy()), self.assertRaises(SystemExit):
+            runpy.run_path(str(script), run_name="__main__")
 
     def test_injected_command_or_changed_job(self):
         self.assertEqual(self.runtime.observe(self.body, "other")[0], "unknown")
         self.pod["spec"]["containers"][0]["command"] = ["sh"]
         self.assertEqual(self.runtime.observe(self.body, self.uid)[0], "unknown")
-        self.logs.assert_not_called()
 
     def test_entrypoint_to_controller(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -122,7 +115,6 @@ for event in [
 """)
             script = Path(__file__).resolve().parents[1] / "runner/native/turn.py"
             args = self.pod["spec"]["containers"][0]["args"]
-            buffer = io.BytesIO()
             with (
                 patch.object(session, "WORK", work),
                 patch.object(session, "PROFILE", root / "private"),
@@ -131,11 +123,14 @@ for event in [
                 patch.dict(session.ENV),
                 patch.object(sys, "argv", [str(script), *args]),
                 patch.object(sys, "path", sys.path.copy()),
-                patch.object(sys, "stdout", io.TextIOWrapper(buffer)),
+                patch.object(mounted, "OUTPUT", root),
+                patch.object(mounted, "read", return_value=self.request),
+                patch.object(session, "scratch_git"),
+                patch("arc_lab.controller.mcp.client.ready"),
+                patch.object(mounted, "attachments", return_value={}),
                 patch.object(Path, "write_bytes", autospec=True) as write,
             ):
                 runpy.run_path(str(script), run_name="__main__")
-                self.logs.return_value = buffer.getvalue()
             write.assert_called_once()
             target, message = write.call_args.args
             self.assertEqual(target, Path("/dev/termination-log"))
@@ -144,6 +139,7 @@ for event in [
             ] = message.decode()
             state, _, result = self.runtime.observe(self.body, self.uid)
             self.assertEqual(state, "completed")
+            result = mounted.check_result(self.request, "b"*64, result, (root/"result").read_bytes())
             self.assertEqual(result["value"]["changes"], {"source": "y" * 100000})
             for key in (
                 "binding",

@@ -1,6 +1,5 @@
 """One reserved subscription turn. The trusted launcher owns the persistent journal."""
 
-import base64
 import contextlib
 import fcntl
 import hashlib
@@ -14,7 +13,6 @@ import subprocess
 import tempfile
 import threading
 import time
-import zlib
 from collections import deque
 from pathlib import Path
 from uuid import UUID
@@ -132,36 +130,10 @@ grep -Eq '^Seccomp:[[:space:]]+2$' /proc/self/status"""
     )
 
 
-# Hard transport limits independent of campaign budgets. One admission-bound argv
-# may contain up to 120,000 base64 characters. The pod log holds larger replies.
 MAX_REQUEST = 12 << 20
 MAX_RESULT = 2 << 20
 MAX_TIMEOUT = 86400
 ACTIONS = ".arc-actions.json"
-
-
-def request_bytes(raw):
-    if len(raw) > MAX_REQUEST:
-        raise ValueError("oversized request")
-    if len(raw) > 90000:
-        raw = zlib.compress(raw)
-    if len(raw) > 90000:
-        raise ValueError("request exceeds Job argument limit")
-    return raw
-
-
-def unpack(raw):
-    if len(raw) > 90000:
-        raise ValueError("oversized argument")
-    if not raw.startswith(b"{"):
-        stream = zlib.decompressobj()
-        raw = stream.decompress(raw, MAX_REQUEST + 1)
-        if not stream.eof or stream.unused_data or len(raw) > MAX_REQUEST:
-            raise ValueError("invalid compressed request")
-    spec = json.loads(raw)
-    if encode(spec) != raw:
-        raise ValueError("non-canonical turn")
-    return spec
 
 
 def workspace_path(name):
@@ -653,14 +625,15 @@ def turn_lock(root, auxiliary):
             yield root / "pending"
 
 
-def execute(spec, *, mounted_key=None):
+def execute(spec, *, mounted_key):
     """Run only after controller admission. A lost result must never launch a second turn."""
     expected = {"operation", "role", "model", "effort", "packet", "timeout"}
     auxiliary = "session_slot" in spec
-    if mounted_key:
-        expected.add("mcp")
-        if auxiliary and type(spec["session_slot"]) is int and spec["session_slot"] == 2:
-            expected.add("session_slot")
+    if not isinstance(mounted_key, str) or not re.fullmatch("[a-f0-9]{64}", mounted_key):
+        raise ValueError("mounted manifest required")
+    expected.add("mcp")
+    if auxiliary and type(spec["session_slot"]) is int and spec["session_slot"] == 2:
+        expected.add("session_slot")
     if set(spec) != expected:
         raise ValueError("invalid turn fields")
     selection(spec["role"], spec["model"], spec["effort"])
@@ -675,8 +648,7 @@ def execute(spec, *, mounted_key=None):
     ):
         raise ValueError("invalid turn bounds")
     key = hashlib.sha256(encode(spec)).hexdigest()
-    if mounted_key:
-        configure_mounts(spec["role"])
+    configure_mounts(spec["role"])
     root = PROFILE.parent / "turns"
     root.mkdir(mode=0o700, exist_ok=True)
     sync_directory(root.parent)
@@ -712,18 +684,16 @@ def execute(spec, *, mounted_key=None):
             save(target, record)
             return record
         values, hosts = {}, []
-        if mounted_key:
-            from .mcp.client import ready
+        from .mcp.client import ready
 
-            granted = ready(spec["mcp"])
-            if spec["mcp"].get("environment"):
-                values, hosts = granted
-                if not values or (set(values).intersection(ENV) - ({"HTTPS_PROXY"} if hosts else set())):
-                    raise RuntimeError("invalid agent environment")
+        granted = ready(spec["mcp"])
+        if spec["mcp"].get("environment"):
+            values, hosts = granted
+            if not values or (set(values).intersection(ENV) - ({"HTTPS_PROXY"} if hosts else set())):
+                raise RuntimeError("invalid agent environment")
         files = spec["packet"]["snapshot"]["files"]
         stage(files)
-        if mounted_key:
-            scratch_git()
+        scratch_git()
         from .renew import sample_weekly
 
         weekly_start = None if auxiliary else sample_weekly()
@@ -751,16 +721,15 @@ def execute(spec, *, mounted_key=None):
                     )
             except (OSError, ValueError, TypeError, RecursionError, OverflowError):
                 pass
-        if mounted_key:
-            record["manifest"] = mounted_key
-            if spec["role"] == "mastermind" and record["state"] == "finished":
-                from .mounted import attachments
+        record["manifest"] = mounted_key
+        if spec["role"] == "mastermind" and record["state"] == "finished":
+            from .mounted import attachments
 
-                try:
-                    record["attachments"] = attachments()
-                except (OSError, ValueError):
-                    record.pop("value", None)
-                    record["state"] = "failed"
+            try:
+                record["attachments"] = attachments()
+            except (OSError, ValueError):
+                record.pop("value", None)
+                record["state"] = "failed"
         if values:
             from .secret_filter import contains
 
@@ -790,8 +759,7 @@ def execute(spec, *, mounted_key=None):
             # interruption returns this receipt with an absent second sample.
             save(target, record)
             if (
-                mounted_key
-                and spec["role"] == "worker"
+                spec["role"] == "worker"
                 and record["state"] == "finished"
             ):
                 from .mounted import attachments
@@ -818,35 +786,3 @@ def execute(spec, *, mounted_key=None):
             pending.unlink()
             sync_directory(root)
         return record
-
-
-MAX_FRAME = 4 << 20
-
-
-def delivery(record):
-    """Keep accounting in the termination message even if pod logs expire."""
-    raw = encode(record)
-    if len(raw) <= 3800:
-        return raw, b""
-    header = dict(record)
-    body = {k: header.pop(k) for k in ("log", "value") if k in header}
-    payload = encode(body)
-    header["payload_sha256"] = hashlib.sha256(payload).hexdigest()
-    # Short ASCII lines avoid CRI partial-line and newline transformations.
-    encoded = base64.b64encode(payload)
-    frame = b"".join(
-        encoded[i : i + 8192] + b"\n" for i in range(0, len(encoded), 8192)
-    )
-    if len(frame) > MAX_FRAME or len(encode(header)) > 3800:
-        raise ValueError("oversized delivery")
-    return encode(header), frame
-
-
-def recover(header, frame):
-    payload = base64.b64decode(b"".join(frame.splitlines()), validate=True)
-    if hashlib.sha256(payload).hexdigest() != header["payload_sha256"]:
-        raise ValueError("agent payload digest mismatch")
-    body = json.loads(payload)
-    if not isinstance(body, dict) or set(body) - {"log", "value"}:
-        raise ValueError("invalid agent payload")
-    return dict(header, **body)

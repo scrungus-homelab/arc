@@ -1,7 +1,6 @@
 """Drive one durable workspace transition per tick. Never replay a Job POST."""
 
 import json
-import os
 import time
 import uuid
 
@@ -9,10 +8,6 @@ from .storage import approval_digest
 from . import handoff, mounted
 from . import workspace as ws
 from .live_jobs import template
-
-
-def enabled():
-    return os.getenv("ARC_WORKSPACE_TRANSPORT") == "mounted-v1"
 
 
 def reserve(db, work, request, image):
@@ -121,7 +116,7 @@ def poll(leader, runtime, request, body, resources=None, *, recovered=None, obse
     collected = row["state"] == "collected"
     # Expiry blocks all new use. Already verified results still need settlement.
     meta = ws.open_manifest(raw, key, at=0 if collected else None)
-    ws.require(enabled() and mounted.unpack(files) == request)
+    ws.require(mounted.unpack(files) == request)
     ws.require(body["metadata"]["annotations"]["arc.io/spec"] == key)
     if collected:
         record = mounted.check_result(

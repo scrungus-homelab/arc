@@ -177,7 +177,6 @@ def exercise(stack, root, agent, grade):
         transport="mounted-v1", evaluator=grade, guidance=marker + "a" * 100000
     )
     os.environ.update(
-        ARC_WORKSPACE_TRANSPORT="mounted-v1",
         ARC_WORKSPACE_STORAGE="local-path",
         TEST_GRANTS=json.dumps(
             {

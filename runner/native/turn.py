@@ -1,6 +1,5 @@
-"""Subscription Job. Only the launcher may emit the result frame."""
+"""Subscription Job. Research results travel through mounted output."""
 
-import base64
 import sys
 from pathlib import Path
 
@@ -48,19 +47,7 @@ def main():
                 record = session.execute(spec, mounted_key=key)
             Path("/dev/termination-log").write_bytes(mounted.write(key, record))
         return
-    spec = session.unpack(base64.b64decode(sys.argv[1], validate=True))
-    session.ENV["HTTPS_PROXY"] = "http://arc-provider:3128"
-    if spec == {"probe": "diagnostics"}:
-        from diagnostics import check
-
-        record = check()
-    else:
-        record = session.execute(spec)
-    message, frame = session.delivery(record)
-    if frame:
-        sys.stdout.buffer.write(frame)
-        sys.stdout.buffer.flush()
-    Path("/dev/termination-log").write_bytes(message)
+    raise SystemExit("expected a mounted research job or a profile command")
 
 
 if __name__ == "__main__":
