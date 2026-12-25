@@ -139,6 +139,7 @@ def draft(token, target, request):
 
 
 class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
     timeout = 20
 
     def log_message(self, *args):
@@ -197,6 +198,8 @@ class Handler(BaseHTTPRequestHandler):
                     self.started = True
                     self.send_response(200)
                     self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(raw)))
+                    self.send_header("Connection", "close")
                     self.end_headers()
                     self.wfile.write(raw)
                     return
@@ -233,13 +236,16 @@ class Handler(BaseHTTPRequestHandler):
                     self.send_response(200)
                     self.send_header("Content-Type", mime)
                     self.send_header("Cache-Control", "no-store")
+                    self.send_header("Transfer-Encoding", "chunked")
+                    self.send_header("Connection", "close")
                     self.end_headers()
                     remaining = 256 << 20
                     while part := response.read(65536):
                         remaining -= len(part)
                         if remaining < 0:
                             raise ValueError("oversize pack")
-                        self.wfile.write(part)
+                        self.wfile.write(b"%x\r\n" % len(part) + part + b"\r\n")
+                    self.wfile.write(b"0\r\n\r\n")
                 finally:
                     conn.close()
 
@@ -275,6 +281,8 @@ class Service(ThreadingHTTPServer):
             ctx.load_cert_chain(ROOT / "tls.crt", ROOT / "tls.key")
             with ctx.wrap_socket(request, server_side=True) as sock:
                 self.finish_request(sock, address)
+                sock.settimeout(1)
+                sock.unwrap().close()
         except OSError:
             pass
         finally:
