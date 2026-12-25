@@ -207,6 +207,18 @@
           >Model<select name="model" required aria-describedby="model-status"></select>
           <small id="model-status" role="status"></small
         ></label>
+        <label
+          >Maximum concurrent research turns
+          <select name="concurrency">
+            <option value="auto">Auto · use available capacity</option>
+            <option value="1">1 · one agent at a time</option>
+            <option value="2">2 · up to two agents</option>
+          </select>
+          <small
+            >Mastermind, analist and workers share these slots. Evaluations run separately.
+            Available capacity and budget may limit parallel work.</small
+          >
+        </label>
         <fieldset id="checks" hidden>
           <legend>Evaluator checks</legend>
           <small

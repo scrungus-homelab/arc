@@ -28,8 +28,9 @@ def reserve(db, work, request, image):
         previous = (
             "mastermind" if role == "worker" or "nomination" in spec else "worker"
         )
-        row, _, _, result = handoff.recover(db, op, previous)
-        ws.require(row["state"] == "collected")
+        origin=spec.get("planner",op) if role=="worker" else op
+        row, _, _, result = handoff.recover(db, origin, previous, archive=origin!=op)
+        ws.require(row["state"] == "collected" or (origin!=op and row["state"] in ("cleaning","removed")))
         parent = str(row["attempt"])
         if role == "worker":
             attachments = mounted.decode_artifacts(json.loads(result))

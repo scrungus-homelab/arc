@@ -28,7 +28,11 @@ LINKS = dict(
 
 
 def output_schema(name, write):
-    if name.startswith(("knowledge.", "observations.")):
+    if name=="agents.list":
+        fields=dict(agents="array",inference="object")
+    elif name=="campaign.capacity":
+        fields=dict(budget="integer",ceiling=["integer","null"],spent="integer",reserved="integer",available="integer",inference="object",evaluations="object")
+    elif name.startswith(("knowledge.", "observations.")):
         if write:
             fields = dict(status="string", unmet="array")
         elif name.endswith(".read"):
@@ -38,13 +42,13 @@ def output_schema(name, write):
                 items="array", next_before=["integer", "null"], unavailable="string"
             )
     elif write:
-        fields = dict(status="string", id="integer", revision="integer")
+        fields = dict(status="string", id="integer", revision="integer",attention="string",overlaps="array")
     elif name == "evaluators.inspect":
         fields = dict(
             method="object", proposals="array", next_before=["integer", "null"]
         )
     elif name == "investigations.list":
-        fields = dict(items="array", next_before=["integer", "null"])
+        fields = dict(items="array", next_before=["integer", "null"],snapshot="integer")
     elif name == "artifacts.list":
         fields = dict(files="array", next_before=["integer", "null"])
     elif name == "artifacts.read":
@@ -136,10 +140,24 @@ define(
     dict(left=ID, right=ID),
     ["left", "right"],
 )
+TARGETS=dict(type="array",items=dict(NAME,maxLength=160),maxItems=6)
+CATEGORY=dict(NAME,enum=["invalidated_assumption","execution_blocked"])
+WAKE=dict(type="object",properties=dict(on_completion=dict(type="boolean"),
+    early_escalations=dict(type="array",items=CATEGORY,maxItems=2),batch=dict(NAME,maxLength=64)),
+    required=[],additionalProperties=False)
+ESCALATION=dict(type="object",properties=dict(category=CATEGORY,affects=IDS,reason=NAME),
+    required=["category","affects","reason"],additionalProperties=False)
+define("agents.list","List this campaign's active roles, assignments, cancellation and slot usage.",{})
+define("campaign.capacity","Read this campaign's available tokens, reservations and slot limits. No reservation is made.",{},
+       roles=("mastermind","research_mastermind","analist","k_mastermind","k_research_mastermind","k_analist","k_research_analist"))
+define("investigations.check_overlap","Find related work before queuing. Compare deterministic hints and reuse relevant evidence.",
+    dict(title=NAME,targets=TARGETS,hypothesis_ids=IDS,artifact_ids=IDS),["title"])
+define("investigations.cancel","Cancel queued work or request a cooperative drain. The original charge still settles.",
+    dict(id=ID,expected_revision=OFFSET,reason=NAME),["id","expected_revision","reason"],DIRECTOR,True)
 define(
     "investigations.list",
     "List work and revisions, newest first.",
-    dict(before=ID, status=NAME),
+    dict(before=ID, status=NAME,snapshot=OFFSET),
 )
 define(
     "artifacts.list",
@@ -174,19 +192,21 @@ for kind in (
         "Record a "
         + kind.replace("_", " ")
         + " with optional links to existing nodes.",
-        dict(title=NAME, body=TEXT, links=LINKS),
+        dict(title=NAME, body=TEXT, links=LINKS,**({"escalation":ESCALATION} if kind=="finding" else {})),
         ["title", "body"],
         DIRECTOR if kind == "summary" else BOTH,
         True,
     )
 define(
     "investigations.create",
-    "Queue an investigation as director, or propose a linked follow-up as worker. Only directors may attach output IDs.",
+    "Queue asynchronous work or propose a worker follow-up. Do not wait for completion. Set wake_policy.batch to group completion reviews. Early escalations require explicit permission.",
     dict(
         title=NAME,
         body=TEXT,
         reason=TEXT,
         priority=PRIORITY,
+        targets=TARGETS,depends_on=IDS,wake_policy=WAKE,
+        expected_output=dict(NAME,enum=["report","implementation","experiment","replication","integration"]),
         lineage=ID,
         replicates=ID,
         combine=IDS,
@@ -470,7 +490,7 @@ def catalog(role):
         for spec in tools:
             if spec["name"] == "investigations.create":
                 fields = spec["inputSchema"]["properties"]
-                for field in ("priority", "artifact_ids", "combine", "reason"):
+                for field in ("priority", "artifact_ids", "combine", "reason","wake_policy","depends_on","targets","expected_output"):
                     fields.pop(field)
     return tools
 
@@ -506,6 +526,8 @@ def validate(schema, value):
             raise ValueError("invalid array")
         for v in value:
             validate(schema["items"], v)
+    elif kind=="boolean":
+        if type(value) is not bool:raise ValueError("invalid boolean")
     elif kind == "integer":
         if (
             type(value) is not int
@@ -537,7 +559,7 @@ def check(role, name, args):
             "artifact_ids",
             "priority",
             "combine",
-            "reason",
+            "reason","wake_policy","depends_on","targets","expected_output",
         }
     ):
         raise ValueError("director only")

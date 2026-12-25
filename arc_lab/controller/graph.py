@@ -63,7 +63,7 @@ def lookup(db, campaign, key):
     return item
 
 
-def add(db, campaign, item, author, op=None, parent=None):
+def add(db, campaign, item, author, op=None, parent=None, *,signal=None):
     """Only proposals enter here. Reserved assertions have separate trusted paths."""
     kind = item["kind"]
     if not re.fullmatch("[a-z][a-z_]{0,47}", kind) or kind in (
@@ -100,6 +100,18 @@ def add(db, campaign, item, author, op=None, parent=None):
                 raise ValueError("not an investigation")
             meta[field] = target["id"]
     if kind == "investigation":
+        from .mcp import registry
+        for field in ("targets","expected_output","wake_policy","depends_on"):
+            if field in item:
+                if author!="mastermind":raise ValueError("director only")
+                registry.validate(registry.TOOLS["investigations.create"][2]["inputSchema"]["properties"][field],item[field])
+                meta[field]=item[field] if not isinstance(item[field],list) else sorted(set(item[field]))
+        if meta.get("expected_output")=="replication" and not (meta.get("replicates") and item.get("reason")):
+            raise ValueError("identify the original investigation and replication rationale")
+        if meta.get("expected_output")=="integration" and not item.get("combine"):
+            raise ValueError("identify retained implementations")
+        for ref in meta.get("depends_on",[]):
+            if lookup(db,campaign,ref)["kind"]!="investigation":raise ValueError("invalid dependency")
         if item.get("artifact_ids") and author == "mastermind":
             meta["artifact_ids"] = sorted(set(item["artifact_ids"]))
         parents = item.get("combine", [])
@@ -118,7 +130,7 @@ def add(db, campaign, item, author, op=None, parent=None):
             encode(
                 [
                     normalized,
-                    meta,
+                    {k:v for k,v in meta.items() if k!="wake_policy"},
                     str(op or uuid.uuid4()) if "replicates" in meta else None,
                 ]
             )
@@ -148,7 +160,7 @@ def add(db, campaign, item, author, op=None, parent=None):
         operation=op,
         confidence=confidence,
         status="open" if kind in ("hypothesis", "question") else "recorded",
-        metadata=meta,
+        metadata=signal or meta,
     )
     if kind == "investigation":
         db.execute(
@@ -165,7 +177,10 @@ def add(db, campaign, item, author, op=None, parent=None):
     if parent:
         edge(db, campaign, key, parent, "derived_from")
     for field, target in meta.items():
-        if field == "artifact_ids":
+        if field=="depends_on":
+            for dependency in target:edge(db,campaign,key,dependency,"depends_on")
+            continue
+        if field in ("artifact_ids","targets","expected_output","wake_policy"):
             continue
         if field == "combine":
             for implementation in target:
@@ -179,6 +194,8 @@ def add(db, campaign, item, author, op=None, parent=None):
             "continues" if field == "lineage" else "reproduces",
         )
     for link in item.get("links", []):
+        if link["relation"]=="depends_on" and (kind!="investigation" or link["target"]>=key or lookup(db,campaign,link["target"])["kind"]!="investigation"):
+            raise ValueError("dependencies must reference prior investigations")
         edge(
             db,
             campaign,
@@ -312,8 +329,12 @@ def view(
         (campaign, ids, ids),
     ).fetchall()
     frontier = db.execute(
-        """SELECT f.id,n.title,n.body,f.status,f.priority,f.reason,f.operation,f.revision
-        FROM arc_frontier f JOIN arc_node n USING(campaign,id) WHERE f.campaign=%s
+        """SELECT f.id,n.title,n.body,f.status,f.priority,f.reason,f.operation,f.revision,
+        f.cancellation,w.lane='grade' AND f.status='active' AS awaiting_grade,
+        ARRAY(SELECT d.id FROM arc_edge e JOIN arc_frontier d ON d.id=e.target
+          WHERE e.source=f.id AND e.relation='depends_on' AND d.status<>'completed' ORDER BY d.id) AS blocked_by
+        FROM arc_frontier f JOIN arc_node n USING(campaign,id)
+        LEFT JOIN arc_work w ON w.operation=f.operation WHERE f.campaign=%s
         ORDER BY (f.status='active') DESC,(f.status='queued') DESC,f.priority DESC,f.id DESC LIMIT 101 OFFSET %s""",
         (campaign, int(frontier_offset)),
     ).fetchall()
@@ -493,7 +514,7 @@ def context(db, campaign, focus=None):
         row["metadata"] = {
             k: v
             for k, v in row["metadata"].items()
-            if k in ("lineage", "verdict", "head", "file_count", "output_error")
+            if k in ("lineage", "verdict", "head", "file_count", "output_error","attention","category","affects","reason","source")
         }
     # The dashboard cursor indexes a different sort order. The agent can
     # retrieve the complete list through investigations.list, newest first.
@@ -679,15 +700,15 @@ def capture(db, w, role, result):
     return key
 
 
-def select(db, campaign, operation):
+def select(db, campaign, operation, target=None):
     row = db.execute(
         """SELECT f.id,n.title,n.body,n.metadata,f.reason,f.priority
         FROM arc_frontier f JOIN arc_node n USING(campaign,id)
-        WHERE f.campaign=%s AND f.status='queued' AND NOT EXISTS (
+        WHERE f.campaign=%s AND f.id=coalesce(%s,f.id) AND f.status='queued' AND NOT EXISTS (
             SELECT 1 FROM arc_edge e JOIN arc_frontier d ON d.id=e.target
             WHERE e.source=f.id AND e.relation='depends_on' AND d.status<>'completed')
         ORDER BY f.priority DESC,f.id LIMIT 1 FOR UPDATE OF f""",
-        (campaign,),
+        (campaign,target),
     ).fetchone()
     if row:
         db.execute(

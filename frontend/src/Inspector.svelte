@@ -105,6 +105,31 @@
         </div>
       </dl>
 
+      {#if c.capacity_status}
+        {@const capacity = c.capacity_status}
+        <section class="research-capacity" aria-label="Research capacity">
+          <h3>Research capacity</h3>
+          <div>
+            <strong>{capacity.inference.occupied} / {capacity.inference.effective}</strong> slots
+            occupied · limit {capacity.inference.configured === 'auto'
+              ? 'Auto'
+              : capacity.inference.configured}
+          </div>
+          <div>{fmt(capacity.available)} tokens available · {fmt(capacity.reserved)} reserved</div>
+          <div>
+            Evaluations · {capacity.evaluations.running} running · {capacity.evaluations.queued} queued
+          </div>
+          {#if capacity.waiting}<p>{capacity.waiting}</p>{/if}
+          {#each c.agents ?? [] as agent (agent.agent)}
+            <article>
+              <strong>{agent.role === 'grade' ? 'Evaluation' : agent.role}</strong> · {agent.cancelling
+                ? 'Draining'
+                : agent.state} · {agent.elapsed_seconds}s
+              {#if agent.investigation}<div>#{agent.investigation} {agent.task}</div>{/if}
+            </article>
+          {/each}
+        </section>
+      {/if}
       <div class="specs">
         {#if c.history_counts}
           <details>

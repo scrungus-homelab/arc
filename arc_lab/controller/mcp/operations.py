@@ -1,10 +1,10 @@
 """Controller-only handlers. All identity and scope come from locked database rows."""
 
 from psycopg.types.json import Jsonb
-from .. import graph, recall
+from .. import graph, recall, scheduling
 from ..storage import encode, digest
 from ..workspace import require
-from . import artifacts, registry
+from . import artifacts, registry, coordination
 
 
 def research(db, t, name, a):
@@ -76,16 +76,16 @@ def invoke(db, t, name, args):
         return artifacts.page(db, c, args)
     if name == "artifacts.read":
         return artifacts.read(db, c, args)
-    if name == "investigations.list":
-        rows = db.execute(
-            """SELECT f.id,n.title,f.status,f.priority,f.revision FROM arc_frontier f
-            JOIN arc_node n USING(campaign,id) WHERE campaign=%s AND id<%s AND f.status=coalesce(%s,f.status)
-            ORDER BY id DESC LIMIT 13""",
-            (c, args.get("before", 2**63 - 1), args.get("status")),
-        ).fetchall()
-        return dict(
-            items=rows[:12], next_before=rows[11]["id"] if len(rows) > 12 else None
-        )
+    if name=="investigations.list":
+        return coordination.frontier(db,c,args)
+    if name=="investigations.check_overlap":
+        return coordination.overlap(db,c,args)
+    if name in ("agents.list","campaign.capacity"):
+        row=db.execute("SELECT * FROM arc_campaign WHERE name=%s",(c,)).fetchone()
+        result=scheduling.capacity(db,row,t["spec"]["live"])
+        if name=="agents.list":
+            return dict(agents=scheduling.agents(db,c),inference=result["inference"])
+        return result
     if name == "evaluators.inspect":
         from .. import evolution
 
@@ -110,6 +110,7 @@ def invoke(db, t, name, args):
         if old["fingerprint"] != fingerprint:
             return {"error": "request_id conflict"}
         return old["outcome"]
+    if t.get("cancel_reason"):return {"error":"investigation cancelled"}
     outcome, pending = mutate(db, t, name, a)
     db.execute(
         "INSERT INTO arc_mcp_write VALUES (%s,%s,%s,%s,%s)",
@@ -130,6 +131,7 @@ def mutate(db, t, name, a):
         from .. import evolution
 
         return evolution.stage(db, t, name, a)
+    if name=="investigations.cancel":return coordination.cancel(db,t,a)
     if name in ("investigations.reprioritise", "investigations.exhaust"):
         row = db.execute(
             """UPDATE arc_frontier SET revision=revision+1,status=%s,
@@ -201,7 +203,13 @@ def mutate(db, t, name, a):
         in ("analist", *registry.KNOWLEDGE_ANALISTS)
         else role
     )
+    if kind=="finding" and "escalation" in a:
+        return coordination.escalate(db,t,a,author)
+    if kind=="investigation":
+        hints=coordination.overlap(db,c,dict(a,hypothesis_ids=[]))["matches"]
     node = graph.add(db, c, dict(a, kind=kind), author, op)
+    if kind=="investigation":
+        return dict(id=node,status="committed",overlaps=hints),None
     return (
         dict(id=node, status="proposed" if kind == "follow_up" else "committed"),
         None,

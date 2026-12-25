@@ -216,3 +216,19 @@
     grid-template-columns: 1fr;
   }
 }
+
+.research-capacity {
+  font-variant-numeric: tabular-nums;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.research-capacity article {
+  border-top: 1px solid #484d51;
+  padding: 8px 0;
+}
+.research-capacity article strong {
+  text-transform: capitalize;
+}
+.research-capacity p {
+  color: #ffb588;
+}

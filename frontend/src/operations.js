@@ -292,6 +292,10 @@ export function edit(action, c = {}) {
     configure: ['objective', 'model'],
     budget: ['budget'],
   }
+  if (!overview.fixtures) {
+    fields.create.push('concurrency')
+    fields.configure.push('concurrency')
+  }
   if (c.capacity && !c.execution_policy?.portable) fields.configure.push('resources')
   request = { action, name: c.name, revision: c.revision }
   const title =
@@ -320,6 +324,7 @@ export function edit(action, c = {}) {
     byId('context').textContent = 'New campaigns start paused. Select a repository to begin.'
   byId('error').textContent = ''
   const values = {
+    concurrency: 'auto',
     model: overview.fixtures ? 'fixture' : 'subscription-default',
     mode: overview.fixtures ? 'fixture' : 'subscription',
     budget: effectiveLimit(c) ?? 0,
@@ -397,6 +402,8 @@ form.onsubmit = async (event) => {
     revision: request.revision,
     ...Object.fromEntries(new FormData(form)),
   }
+  if ('concurrency' in body && body.concurrency !== 'auto')
+    body.concurrency = Number(body.concurrency)
   for (const k of ['budget']) if (k in body) body[k] = Number(body[k])
   const old = overview.campaigns.find((c) => c.name === body.name)
   if (!byId('checks').hidden) {
@@ -661,6 +668,15 @@ function renderFrontier(start = 0) {
     const card = add(byId('frontier'), 'article')
     add(card, 'small', item.status + ' · Priority ' + (item.priority ?? 'unset'))
     add(card, 'b', item.title)
+    if (item.cancellation)
+      add(
+        card,
+        'small',
+        (item.status === 'active' ? 'Draining · ' : 'Cancelled · ') + item.cancellation,
+      )
+    if (item.blocked_by?.length)
+      add(card, 'small', 'Waiting for ' + item.blocked_by.map((id) => '#' + id).join(', '))
+    if (item.awaiting_grade) add(card, 'small', 'Awaiting evaluation')
     if (item.reason) {
       const why = add(card, 'details')
       add(why, 'summary', 'Priority rationale')

@@ -1,0 +1,106 @@
+"""Deterministic, campaign-locked scheduling. No external calls in admission."""
+import os
+from . import graph
+
+OPEN="state NOT IN ('finished','failed')"
+
+def supported():
+    return 2 if os.getenv("ARC_SUBSCRIPTION_SLOTS")=="2" else 1
+
+def limit(row,policy):
+    maximum=supported() if policy.get("transport")=="mounted-v1" else 1
+    return min(row["config"].get("concurrency",maximum),maximum)
+
+def occupied(db,name):
+    return db.execute("""SELECT lane,state,evaluating,reserved_tokens,operation
+        FROM arc_work WHERE campaign=%s AND state NOT IN ('finished','failed')""",(name,)).fetchall()
+
+def balance(c):
+    return min(c["budget"],c["ceiling"] if c.get("ceiling") is not None else c["budget"])-c["spent"]
+
+def capacity(db,c,p):
+    active=occupied(db,c["name"])
+    reserved=sum(x["reserved_tokens"] for x in active)
+    busy=sum(x["lane"] in ("mastermind","worker","analist","legacy") and not x["evaluating"] for x in active)
+    grades=[x for x in active if x["lane"]=="grade" or x["evaluating"]]
+    return dict(budget=c["budget"],ceiling=c.get("ceiling"),spent=c["spent"],reserved=reserved,
+        available=max(0,balance(c)-reserved),inference=dict(configured=c["config"].get("concurrency","auto"),
+        effective=limit(c,p),occupied=busy),evaluations=dict(running=sum(x["state"]=="submitted" for x in grades),
+        queued=sum(x["state"]!="submitted" for x in grades)))
+
+def ready(db,name):
+    return db.execute("""SELECT f.id,coalesce(t.purpose,'worker') AS purpose
+        FROM arc_frontier f LEFT JOIN arc_method_task t ON t.campaign=f.campaign AND t.investigation=f.id
+        WHERE f.campaign=%s AND f.status='queued'
+        AND (t.purpose IS DISTINCT FROM 'analist' OR NOT EXISTS (
+          SELECT FROM arc_work w WHERE w.campaign=f.campaign AND w.lane='analist'
+          AND w.state NOT IN ('finished','failed')))
+        AND NOT EXISTS (SELECT FROM arc_edge e JOIN arc_frontier d ON d.id=e.target
+          WHERE e.source=f.id AND e.relation='depends_on' AND d.status<>'completed')
+        ORDER BY f.priority DESC,f.id LIMIT 2 FOR UPDATE OF f""",(name,)).fetchall()
+
+def parent(db,c):
+    # Only an approved, successfully collected director may seed a sibling.
+    return db.execute("""SELECT w.operation, w.spec->'snapshot' AS snapshot
+        FROM arc_work w JOIN arc_turn t USING(operation)
+        JOIN arc_upstream u ON u.campaign=w.campaign
+        WHERE w.campaign=%s AND t.role='mastermind' AND t.state='finished'
+          AND w.spec->>'revision'=%s AND w.spec#>>'{snapshot,base}'=u.research
+          AND w.spec#>>'{snapshot,main}'=u.observed
+          AND w.state NOT IN ('failed','unknown')
+        ORDER BY w.created DESC LIMIT 1""",(c["name"],str(c["approved"]))).fetchone()
+
+def signals(db,c,seen,idle):
+    # Ordinary tool writes never buy a turn. A group waits for its last
+    # member, including evaluation. Idle fallback consumes suppressed reports.
+    return db.execute("""SELECT n.id,n.author FROM arc_node n
+       LEFT JOIN arc_work w ON w.operation=n.operation
+       WHERE n.campaign=%s AND n.id>%s AND n.author NOT IN ('mastermind','import') AND (
+         n.author='operator' OR n.metadata->>'attention'='requested'
+         OR n.kind IN ('diagnostic','constraint','measurement','method_decision') AND n.author IN ('controller','evaluator')
+         OR n.kind IN ('report','evaluation') AND n.author IN ('worker','analist','evaluator') AND (
+           %s OR CASE WHEN w.spec#>>'{plan,metadata,wake_policy,batch}' IS NULL
+           THEN coalesce(w.spec#>>'{plan,metadata,wake_policy,on_completion}','true')='true'
+           ELSE NOT EXISTS (SELECT 1 FROM arc_frontier f JOIN arc_node b USING(campaign,id)
+             WHERE f.campaign=n.campaign AND f.status IN ('active','queued')
+             AND b.metadata#>>'{wake_policy,batch}'=w.spec#>>'{plan,metadata,wake_policy,batch}')
+           END))
+       ORDER BY n.author='operator' DESC,n.id DESC LIMIT 1""",(c["name"],seen,idle)).fetchone()
+
+def choose(db,c,p):
+    name=c["name"]
+    active=occupied(db,name)
+    if any(x["state"]=="unknown" or x["lane"]=="legacy" or (x["lane"]=="grade" and not x["evaluating"] and not p.get("overlap_evaluation")) for x in active):
+        return
+    if sum(x["lane"]!="grade" for x in active)>=limit(c,p):return
+    cursor=db.execute("SELECT * FROM arc_cursor WHERE campaign=%s AND approval=%s",(name,c["approved"])).fetchone()
+    if cursor and cursor["concluded"]:return
+    budget=balance(c)-sum(x["reserved_tokens"] for x in active)
+    queue=ready(db,name)
+    planning=any(x["lane"]=="mastermind" for x in active)
+    notice=signals(db,c,cursor["seen"],not active and not queue) if cursor else None
+    prefer=bool(queue and cursor and cursor["prefer_worker"] and (not notice or notice["author"]!="operator"))
+    if not planning and (not cursor or notice and not prefer):
+        return ("mastermind",None,None,budget)
+    if not queue or planning:return
+    origin=parent(db,c)
+    if not origin:
+        if not active:return ("mastermind",None,None,budget)
+        return
+    task=queue[0]
+    return ("analist" if task["purpose"]=="analist" else "worker",task["id"],origin,budget)
+
+def reserve_amount(p,budget,planning):
+    if p.get("portable"):
+        count=2 if planning else 1
+        return min(p["reserve"],budget//count) if budget>=16000*count else 0
+    return p["reserve"] if budget>=p["reserve"] else 0
+
+def agents(db,name):
+    return db.execute("""SELECT w.operation::text AS agent,w.lane AS role,w.state,
+        (w.spec#>>'{plan,id}')::bigint AS investigation,w.spec#>>'{plan,title}' AS task,
+        w.spec#>>'{snapshot,base}' AS base,w.spec#>'{plan,metadata,targets}' AS targets,
+        w.reserved_tokens,w.cancel_reason IS NOT NULL AS cancelling,
+        greatest(0,extract(epoch FROM now()-w.created)::int) AS elapsed_seconds
+        FROM arc_work w WHERE campaign=%s AND w.state NOT IN ('finished','failed')
+        ORDER BY w.created LIMIT 24""",(name,)).fetchall()

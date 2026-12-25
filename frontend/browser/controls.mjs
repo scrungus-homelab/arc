@@ -81,6 +81,7 @@ test('live-mode eligibility, confirmations, telemetry recovery and immutable cur
   await model.locator('option[value=extra]').waitFor({ state: 'attached' })
   assert.equal(await model.inputValue(), campaign.config.model)
   await model.selectOption('extra')
+  await p.selectOption('#controls select[name=concurrency]', '1')
   const input = p.locator('#controls [name=resources]')
   await input.fill('{"cpu":3}')
   campaign.revision = 6
@@ -90,6 +91,7 @@ test('live-mode eligibility, confirmations, telemetry recovery and immutable cur
   await p.click('#confirm')
   await p.locator('#editor').waitFor({ state: 'hidden' })
   assert.equal(calls.at(-1).body.model, 'extra')
+  assert.equal(calls.at(-1).body.concurrency, 1)
   assert.deepEqual(calls.at(-1).body.resources, { cpu: 3 })
   assert.equal(calls.at(-1).body.revision, 5)
   campaign.desired = 'running'
@@ -337,6 +339,7 @@ test('routed contexts keep independent tokens and clear open edits', async (t) =
   assert.equal(creation.headers()['x-arc-project'], 'demo/private')
   assert.equal(creation.headers()['x-arc-repository-id'], '77')
   assert.equal(creation.postDataJSON().github_id, '77')
+  assert.equal(creation.postDataJSON().concurrency, 'auto')
   assert.equal(creation.postDataJSON().package, undefined)
   await pages[1].getByText('Retry selection').waitFor()
   const wizard = pages[1]

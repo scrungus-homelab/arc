@@ -31,6 +31,23 @@ export interface Campaign {
   key_registered?: boolean
   history_counts?: Record<string, number>
   source_digest?: string
+  capacity_status?: {
+    reserved: number
+    available: number
+    inference: { configured: 'auto' | number; effective: number; occupied: number }
+    evaluations: { queued: number; running: number }
+    waiting?: string
+  }
+  agents?: Array<{
+    agent: string
+    role: string
+    state: string
+    task?: string
+    investigation?: number
+    elapsed_seconds: number
+    cancelling: boolean
+    reserved_tokens: number
+  }>
   capacity?: {
     effective: Record<string, number | string>
     ceiling: Record<string, number | string>

@@ -307,6 +307,63 @@ class Mounted(unittest.TestCase):
         self.assertEqual(self.git("show","arc/research:lookup.txt"),"indexed")
         self.assertEqual(self.control.campaigns(self.db)[0]["spent"],6)
 
+    def test_parallel_research(self):
+        """Hold A while B reports. A second decision launches C before A returns."""
+        self.enterContext(patch.dict(os.environ, ARC_SUBSCRIPTION_SLOTS="2"))
+        self.p["budget"]=90
+        os.environ["ARC_CAMPAIGNS"]=json.dumps({"demo":self.p})
+        self.change("pause",revision=4)
+        self.change("budget",revision=5,budget=90)
+        self.change("approve",revision=6)
+        self.runtime.lost=False
+        original=self.runtime.observe
+        calls=[]
+        release=False
+        def hold(body,uid):
+            key=body["metadata"]["annotations"]["arc.io/spec"]
+            req=self.runtime.requests[key]
+            if req["role"]=="worker" and req["packet"]["plan"]["title"]=="index" and not release:
+                return "submitted",self.runtime.sent[key],None
+            return original(body,uid)
+        def act(request,record,call):
+            role=request["role"]
+            if role=="mastermind":
+                calls.append("plan")
+                if calls.count("plan")==1:
+                    result=call("investigations.create",title="inspect",body="Sort order",expected_output="report",
+                        targets=["lookup.txt"],request_id="B")
+                    self.assertIn("id",result)
+                    self.assertTrue(call("investigations.check_overlap",title="inspect",targets=["lookup.txt"])["matches"])
+                elif calls.count("plan")==2:
+                    listing=call("investigations.list")
+                    self.assertTrue(any(i["title"]=="index" and i["status"]=="active" for i in listing["items"]))
+                    self.assertTrue(any(i["title"]=="inspect" and i["status"]=="completed" for i in listing["items"]))
+                    self.assertEqual(call("campaign.capacity")["reserved"],10)
+                    self.assertEqual(len(call("agents.list")["agents"]),2)
+                    self.assertIn("id",call("investigations.create",title="simplify",body="Apply B",expected_output="implementation",request_id="C"))
+                else:
+                    call("campaign.conclude",body="done",request_id="done")
+            elif role=="worker":
+                title=request["packet"]["plan"]["title"]
+                calls.append(title)
+                if title=="inspect":
+                    self.assertIn("error",call("campaign.capacity"))
+                    record["value"]=dict(report="inputs already sorted",changes={})
+        self.runtime.observe=hold
+        self.runtime.adaptive=act
+        def tick(n):
+            for _ in range(n):
+                self.leader.tick()
+        tick(45)
+        self.assertEqual(calls[:4],["plan","inspect","plan","simplify"],str(self.db.execute("SELECT state,lane,spec->>'planner' parent FROM arc_work").fetchall()))
+        self.assertNotIn("index",calls)
+        release=True
+        tick(25)
+        self.assertIn("index",calls)
+        self.assertEqual(self.db.execute("SELECT count(*) AS n FROM arc_review").fetchone()["n"],2)
+        self.assertEqual(self.db.execute("SELECT count(*) AS n FROM arc_node WHERE kind='acceptance'").fetchone()["n"],1)
+        self.assertEqual(self.db.execute("SELECT count(*) AS n FROM arc_node WHERE kind='evaluation' AND metadata->>'stale'='true'").fetchone()["n"],1)
+
     def test_concurrent_subscription_slots(self):
         from arc_lab.controller import capacity, control
 
@@ -710,7 +767,7 @@ class Mounted(unittest.TestCase):
         self.assertNotIn("knowledge", self.p)
         self.test_recover()
         self.assertTrue(self.db.execute("SELECT 1 FROM arc_observation LIMIT 1").fetchone())
-        self.assertEqual(self.work()["spec"]["director_version"], 5)
+        self.assertEqual(self.work()["spec"]["director_version"], 6)
 
     def test_knowledge_standalone(self):
         self.p["knowledge"] = dict(methodology_turns=1, retention=16)

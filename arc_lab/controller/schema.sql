@@ -84,10 +84,16 @@ CREATE TABLE IF NOT EXISTS arc_work (
     created timestamptz NOT NULL DEFAULT now(),
     updated timestamptz NOT NULL DEFAULT now()
 );
--- Release the planning lane only after an independently admitted Job has a UID.
 ALTER TABLE arc_work ADD COLUMN IF NOT EXISTS evaluating boolean NOT NULL DEFAULT false;
-CREATE UNIQUE INDEX IF NOT EXISTS arc_planning_lane ON arc_work(campaign)
-    WHERE NOT evaluating AND state IN ('reserved','dispatching','submitted','unknown');
+-- Legacy operations keep exclusive admission until they drain.
+ALTER TABLE arc_work ADD COLUMN IF NOT EXISTS lane text NOT NULL DEFAULT 'legacy';
+ALTER TABLE arc_work ADD COLUMN IF NOT EXISTS reserved_tokens bigint NOT NULL DEFAULT 0 CHECK(reserved_tokens>=0);
+ALTER TABLE arc_work ADD COLUMN IF NOT EXISTS cancel_reason text;
+CREATE UNIQUE INDEX IF NOT EXISTS arc_director_lane ON arc_work(campaign)
+    WHERE lane IN ('legacy','mastermind') AND NOT evaluating AND state IN ('reserved','dispatching','submitted','unknown');
+CREATE UNIQUE INDEX IF NOT EXISTS arc_analist_lane ON arc_work(campaign)
+    WHERE lane='analist' AND state IN ('reserved','dispatching','submitted','unknown');
+DROP INDEX IF EXISTS arc_planning_lane;
 DROP INDEX IF EXISTS arc_active;
 
 -- The reservation survives session loss. Uncertain delivery holds the slot.
@@ -449,3 +455,8 @@ ALTER TABLE arc_work ADD COLUMN IF NOT EXISTS retry_at timestamptz;
 ALTER TABLE arc_work ADD COLUMN IF NOT EXISTS retries integer NOT NULL DEFAULT 0;
 ALTER TABLE arc_campaign ADD COLUMN IF NOT EXISTS retry_at timestamptz;
 ALTER TABLE arc_campaign ADD COLUMN IF NOT EXISTS failures integer NOT NULL DEFAULT 0;
+
+ALTER TABLE arc_cursor ADD COLUMN IF NOT EXISTS concluded boolean NOT NULL DEFAULT false;
+ALTER TABLE arc_cursor ADD COLUMN IF NOT EXISTS prefer_worker boolean NOT NULL DEFAULT false;
+ALTER TABLE arc_frontier ADD COLUMN IF NOT EXISTS cancellation text;
+CREATE INDEX IF NOT EXISTS arc_work_open ON arc_work(campaign,lane) WHERE state NOT IN ('finished','failed');

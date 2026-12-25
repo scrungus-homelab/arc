@@ -39,7 +39,7 @@ def call(db, token, body):
     with db.transaction():
         db.execute("SET LOCAL statement_timeout='4s'")
         turn = db.execute(
-            """SELECT s.attempt,s.operation,s.role,w.campaign,w.spec,t.investigation,m.calls,m.bytes
+            """SELECT s.attempt,s.operation,s.role,w.campaign,w.spec,w.cancel_reason,t.investigation,m.calls,m.bytes
             FROM arc_mcp_turn m JOIN arc_workspace s USING(attempt)
             JOIN arc_work w ON w.operation=s.operation JOIN arc_campaign c ON c.name=w.campaign
             JOIN arc_turn t ON t.operation=s.operation AND t.role=s.role
