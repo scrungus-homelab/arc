@@ -170,7 +170,8 @@ class Controller(unittest.TestCase):
         self.assertEqual(self.control.campaigns(self.db)[0]["spent"], 1)
         new.reconcile(new.reserve())
         self.assertEqual([s["framework"] for s in self.jobs.sent], ["A", "B"])
-        self.assertIsNone(new.reserve())
+        self.assertEqual(self.control.campaigns(self.db)[0]["spent"], 2)
+        self.assertIsNotNone(new.reserve())
 
     def test_replacement_job_cannot_settle_a_reservation(self):
         self.enable()
@@ -194,6 +195,16 @@ class Controller(unittest.TestCase):
         self.assertTrue(self.control.campaigns(self.db)[0]["blockers"])
         self.assertIsNotNone(self.leader.reserve())
         self.assertEqual(len(self.jobs.sent), 1)
+
+    def test_continue_to_budget(self):
+        self.change("create",turns=1,budget=3)
+        self.change("approve",revision=1)
+        self.jobs.outcome="finished"
+        for spent in range(1,4):
+            self.leader.reconcile(self.leader.reserve())
+            row=self.control.campaigns(self.db)[0]
+            self.assertEqual(row["spent"],spent)
+            self.assertEqual(row["desired"],"running" if spent<3 else "paused")
 
     def test_budget_and_pause(self):
         self.enable()

@@ -1,6 +1,10 @@
 """Bare Git operations. No checkout, hooks, submodules or product code on the controller."""
 
+import base64
 import hashlib
+import hmac
+import json
+import os
 import re
 import subprocess
 import tempfile
@@ -372,12 +376,64 @@ class Repository:
         return self.heads().get(BRANCH)
 
 
+def app_transport():
+    return os.getenv("ARC_GIT_STACK") == "owner" or os.getenv("ARC_PAIRING_REQUIRED") == "1" or os.getenv("ARC_PERSONAL_DISPATCH") == "1"
+
+
+def app_id(name, repo, project=None):
+    """A reviewed policy can narrow access, never redirect a campaign after a name change."""
+    if not app_transport():
+        return None
+    binding = json.loads(os.getenv("ARC_GIT_PROJECTS", "{}")).get(name)
+    if os.getenv("ARC_GIT_STACK")=="owner" and (not binding or project):
+        return None
+    if binding and binding["repository"] != repo:
+        return None
+    if project and (project["repository"].lower() != repo or
+                    binding and project["id"] != binding["id"]):
+        return None
+    number = (binding or project or {}).get("id", "")
+    if (re.fullmatch("[1-9][0-9]{0,18}", number)
+            and re.fullmatch("owner|u[a-f0-9]{19}", os.getenv("ARC_GIT_STACK", ""))
+            and os.getenv("ARC_GIT_CA") and len(os.getenv("ARC_UPSTREAM", "")) >= 32):
+        return number
+    return None
+
+
+def app_connection(name, repo, project=None):
+    number = app_id(name, repo, project)
+    if not number:
+        raise ValueError("GitHub App repository unavailable")
+    scope = f"{os.environ['ARC_GIT_STACK']}/{number}/{repo}"
+    key = hmac.digest(os.environ["ARC_UPSTREAM"].encode(), b"arc-git-read-v1", "sha256")
+    auth = hmac.digest(key, scope.encode(), "sha256").hex()
+    return "https://arc-git.arc-router.svc:9443/" + scope + ".git", "Bearer " + auth
+
+
+def app_checkout(temp, name, repo, project):
+    remote, auth = app_connection(name, repo, project)
+    ca = Path(temp) / "git-ca.pem"
+    ca.write_bytes(base64.b64decode(os.environ["ARC_GIT_CA"], validate=True))
+    env = dict(PATH="/usr/bin:/bin", HOME=temp, GIT_CONFIG_NOSYSTEM="1",
+               GIT_TERMINAL_PROMPT="0", GIT_ALLOW_PROTOCOL="https",
+               GIT_SSL_CAINFO=str(ca), GIT_CONFIG_COUNT="3", GIT_CONFIG_KEY_2="http.postBuffer", GIT_CONFIG_VALUE_2="37748736",
+               GIT_CONFIG_KEY_0="http.followRedirects", GIT_CONFIG_VALUE_0="false",
+               GIT_CONFIG_KEY_1="http.extraHeader", GIT_CONFIG_VALUE_1="Authorization: " + auth)
+    return Repository(temp, remote, env)
+
+
 @contextmanager
-def open_repository(name, repo):
+def open_repository(name, repo, project=None):
     if not re.fullmatch("[a-z][a-z0-9-]{0,62}", name) or not re.fullmatch(
-        r"[a-zA-Z0-9_-]+/[a-zA-Z0-9_-][a-zA-Z0-9._-]*", repo
+        r"[a-zA-Z0-9_-]+/(?![.]{1,2}$)[a-zA-Z0-9._-]+", repo
     ):
         raise ValueError("invalid repository")
+    if app_transport():
+        with tempfile.TemporaryDirectory() as temp:
+            yield app_checkout(temp, name, repo, project)
+        return
+    if project:
+        raise ValueError("GitHub App transport required")
     mount = Path("/repos") / name
     with tempfile.TemporaryDirectory() as temp:
         key = Path(temp) / "key"

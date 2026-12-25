@@ -857,7 +857,8 @@ class Mounted(unittest.TestCase):
             self.assertEqual(len(self.runtime.headers), 2)
         self.assertEqual(restarted, {4, 5, 9, "collected"})
         self.assertEqual(
-            scalar("SELECT count(*) FROM arc_work WHERE state='finished'"), 5
+            # The final grade wakes the director once beyond the old five-trial limit.
+            scalar("SELECT count(*) FROM arc_work WHERE state='finished'"), 6
         )
         self.assertEqual(
             scalar("SELECT count(*) FROM arc_measurement WHERE result IS NOT NULL"), 1
@@ -884,7 +885,7 @@ class Mounted(unittest.TestCase):
             "linear" if kind == "sorted-only" else "indexed",
         )
         self.assertEqual(self.git("rev-parse", "main"), self.tip)
-        self.assertEqual(len(self.runtime.sent), 11)
+        self.assertEqual(len(self.runtime.sent), 12)
 
     def test_recover(self):
         for i in range(25):

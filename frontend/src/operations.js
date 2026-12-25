@@ -249,8 +249,8 @@ export function edit(action, c = {}) {
   byId('repo-picker').value = ''
   form.elements.name.readOnly = false
   const fields = {
-    create: ['name', 'repository', 'mode', 'package', 'objective', 'model', 'turns', 'budget'],
-    configure: ['objective', 'model', 'turns'],
+    create: ['name', 'repository', 'mode', 'package', 'objective', 'model', 'budget'],
+    configure: ['objective', 'model'],
     budget: ['budget'],
   }
   if (c.capacity) fields.configure.push('resources')
@@ -266,7 +266,6 @@ export function edit(action, c = {}) {
         c.package,
         c.config.objective,
         c.config.model,
-        (c.config.turns || 0) + (c.config.turns === 1 ? ' trial' : ' trials'),
         fmt(effectiveLimit(c)) + ' current limit',
       ]
         .filter(Boolean)
@@ -278,7 +277,6 @@ export function edit(action, c = {}) {
   const values = {
     model: overview.fixtures ? 'fixture' : 'subscription-default',
     mode: overview.fixtures ? 'fixture' : 'subscription',
-    turns: 1,
     budget: effectiveLimit(c) ?? 0,
     ...c.config,
   }
@@ -349,7 +347,7 @@ form.onsubmit = async (event) => {
     revision: request.revision,
     ...Object.fromEntries(new FormData(form)),
   }
-  for (const k of ['budget', 'turns']) if (k in body) body[k] = Number(body[k])
+  for (const k of ['budget']) if (k in body) body[k] = Number(body[k])
   const old = overview.campaigns.find((c) => c.name === body.name)
   if ('resources' in body) {
     try {

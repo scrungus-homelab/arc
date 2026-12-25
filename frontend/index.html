@@ -114,20 +114,17 @@
           <small id="model-status" role="status"></small
         ></label>
         <label
-          >Trials per approval<input
-            name="turns"
-            type="number"
-            min="1"
-            max="9007199254740991"
-            required
-        /></label>
-        <label
           >Evaluator overrides (JSON, use {} for reviewed defaults)<textarea
             name="resources"
             maxlength="500"
           ></textarea>
         </label>
-        <label>Token budget<input name="budget" type="number" min="0" required /></label>
+        <label
+          >Token budget<input name="budget" type="number" min="0" required /><small
+            >Once started, ARC continues until paused or the remaining budget cannot cover another
+            trial.</small
+          ></label
+        >
         <label>Reason<input name="reason" required maxlength="500" /></label>
         <p role="alert" id="error"></p>
         <div class="bar">

@@ -92,7 +92,6 @@ def resume(db, args):
             and c["blockers"] == [op + " " + role + " failed or exceeded reservation"]
             and dict(p, reserve=reserve) == spec["live"]
             and spec["config"] == c["config"]
-            and spec["config"]["turns"] == 1
             and spec["framework"] == os.environ["ARC_RELEASE"]
             and p["transport"] == "mounted-v1"
             and c["approval_binding"]

@@ -267,7 +267,7 @@
             <p class="warning">Start unavailable. Refresh for the latest eligibility checks.</p>
           {/if}
         {/if}
-        {#if live && !fixtures && c.key_registered && sha(c.package)}
+        {#if live && !fixtures && (c.github_project || (c.key_registered && sha(c.package)))}
           {#key c.name + c.package}
             <PackageReview
               name={c.name}

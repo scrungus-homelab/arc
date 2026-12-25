@@ -21,7 +21,7 @@ def validate(policy):
     )
     require(limits["family"] == FAMILY and type(limits["nomination"]) is bool)
     for k in ("measurements", "methodology_turns"):
-        require(type(limits[k]) is int and 0 <= limits[k] <= policy["turns"])
+        require(type(limits[k]) is int and 0 <= limits[k] <= 2**53 - 1)
     require(
         policy.get("transport") == "mounted-v1"
         and policy["paths"] == ["lookup.txt"]

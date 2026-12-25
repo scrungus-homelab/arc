@@ -10,6 +10,7 @@
   {{- if or (not (regexMatch "^u[0-9a-f]{19}$" $id)) (not $grant.products) -}}
     {{- fail "invalid stack enrollment" -}}
   {{- end -}}
+  {{- $projects := dict -}}
   {{- $repos := dict -}}
   {{- $policies := dict -}}
   {{- range $campaign, $product := $grant.products -}}
@@ -21,6 +22,7 @@
     {{- $_ := set $seen $name true -}}
     {{- $_ := set $ids $number true -}}
     {{- $_ := set $repos $campaign $name -}}
+    {{- $_ := set $projects $campaign (dict "id" $number "repository" $name) -}}
     {{- $_ := set $policies $campaign (dict "transport" "mounted-v1" "evaluator" $product.evaluator) -}}
   {{- end -}}
   {{- if eq $id $stack -}}
@@ -28,7 +30,7 @@
     {{- $_ := set $.Values "repositories" $repos -}}
     {{- $_ := set $.Values "campaigns" $policies -}}
     {{- $_ := set $.Values "privatePolicyDigest" $grant.policy -}}
-    {{- $_ := set $.Values "gitPeers" $grant.gitPeers -}}
+    {{- $_ := set $.Values "gitProjects" $projects -}}
   {{- end -}}
 {{- end -}}
 {{- end -}}

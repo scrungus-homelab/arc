@@ -49,12 +49,11 @@ spec:
           podSelector: {matchLabels: {app: arc-transfer}}
         {{- end }}
       ports: [{port: 8443}]
-    {{- if .Values.personalDispatch }}
-    {{- range .Values.gitPeers }}
-    {{- if not (regexMatch "^[0-9.]+/32$" .) }}{{ fail "pin individual Git hosts" }}{{ end }}
-    - to: [{ipBlock: {cidr: {{ . | quote }}}}]
-      ports: [{port: 22, protocol: TCP}]
-    {{- end }}
+    {{- if .Values.gitCA }}
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: arc-router}}
+          podSelector: {matchLabels: {app: arc-router}}
+      ports: [{port: 9443, protocol: TCP}]
     {{- end }}
     {{- range .Values.apiPeers }}
     - to: [{ipBlock: {cidr: {{ . | quote }}}}]

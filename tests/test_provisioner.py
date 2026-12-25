@@ -212,6 +212,7 @@ class WriterTests(unittest.TestCase):
         self.assertEqual(sources, [])
         linked = plan(ADMIN,[OWNER,replace(A,github=42)],[],[],complete=True)
         writer.sync(db,linked,{A.uid})
+        self.assertRegex(sources[0].pop("GitRead"), r"^[a-f0-9]{64}$")
         self.assertEqual(sources,[dict(Subject=A.uid, ID=routes[0]["ID"], Ready=True, Source=True, GitHub=42)])
         first = routes.copy()
         deactivated = plan(ADMIN,[OWNER],result.bindings,[],complete=True)

@@ -12,7 +12,7 @@ from psycopg.types.json import Jsonb
 from ..role_profiles import selection
 from . import batches, dispatch, evolution, graph, resources
 from .live_jobs import Runtime, template
-from .repository import BRANCH, open_repository, validate_changes
+from .repository import BRANCH, app_id, open_repository, app_transport, validate_changes
 from .storage import digest, encode, store
 
 PIN = r"[0-9a-f]{40}"
@@ -21,6 +21,8 @@ IMAGE = r"registry\.lab/arc/{}@sha256:[0-9a-f]{{64}}"
 
 def registration(name, repo):
     registered = json.loads(os.getenv("ARC_REPOSITORIES", "{}"))
+    if app_transport():
+        return registered.get(name) == repo and bool(app_id(name, repo))
     return registered.get(name) == repo and all(
         (Path("/repos") / name / f).is_file() for f in ("id", "known_hosts", "id.pub")
     )
@@ -35,7 +37,9 @@ def policy(row):
     p = json.loads(os.getenv("ARC_CAMPAIGNS", "{}")).get(name)
     image = os.getenv("ARC_SUBSCRIPTION_IMAGE", "")
     if not p or not registration(name, row["repository"]):
-        raise ValueError("review repository key and campaign policy")
+        raise ValueError("review repository access and campaign policy")
+    if app_transport() and row.get("github_project") and not app_id(name,row["repository"],row["github_project"]):
+        raise ValueError("GitHub repository identity changed")
     if (
         p.get("transport", "inline") not in ("inline", "mounted-v1")
         or (p.get("transport") == "mounted-v1" and not dispatch.enabled())
@@ -61,7 +65,6 @@ def policy(row):
         or p["model"] != row["config"].get("model")
         or p["objective"] != row["config"].get("objective")
         or row["budget"] > p["budget"]
-        or row["config"]["turns"] > p["turns"]
     ):
         raise ValueError("campaign differs from reviewed policy")
     override = row["config"].get("resources", {})
@@ -108,11 +111,11 @@ def admission(row):
                         issues.append(
                             f"Campaign {key} differs from the reviewed policy."
                         )
-                for key in ("objective", "model", "turns"):
+                for key in ("objective", "model"):
                     value = row["config"].get(key)
                     if value is None:
                         issues.append(f"Set {key} in Configure.")
-                    elif value > p[key] if key == "turns" else value != p[key]:
+                    elif value != p[key]:
                         issues.append(
                             f"Configured {key} differs from the reviewed policy."
                         )
@@ -121,7 +124,7 @@ def admission(row):
                         "Budget exceeds the reviewed policy. Review the allowance before starting."
                     )
                 if not registration(row["name"], row["repository"]):
-                    issues.append("Repository key or registration missing.")
+                    issues.append("Repository access unavailable.")
         except (KeyError, TypeError, ValueError, AttributeError):
             issues.append("Campaign policy is incomplete or invalid.")
         if not issues:
@@ -425,17 +428,7 @@ def finish(db, w, c, report):
         "UPDATE arc_work SET state='finished',evidence=%s,updated=now() WHERE operation=%s",
         (key, w["operation"]),
     )
-    if report.get("idle"):
-        db.execute(
-            """UPDATE arc_work SET spec=spec||'{"concluded":true}'::jsonb
-                   WHERE operation=%s""",
-            (w["operation"],),
-        )
-    count = db.execute(
-        """SELECT count(*) AS n,bool_or(spec->>'concluded'='true') AS concluded FROM arc_work WHERE campaign=%s AND state='finished'
-        AND spec->>'revision'=%s""",
-        (c["name"], str(spec["revision"])),
-    ).fetchone()
+    # An idle director sleeps on the graph cursor until new evidence arrives.
     current = db.execute(
         "SELECT spent FROM arc_campaign WHERE name=%s", (c["name"],)
     ).fetchone()
@@ -445,9 +438,7 @@ def finish(db, w, c, report):
         (c["name"],),
     ).fetchone()
     done = not pending and (
-        bool(count["concluded"])
-        or count["n"] >= spec["config"]["turns"]
-        or remaining(dict(c, spent=current["spent"])) < 2 * spec["live"]["reserve"]
+        remaining(dict(c, spent=current["spent"])) < 2 * spec["live"]["reserve"]
     )
     state = "paused" if done and c["desired"] == "running" else c["desired"]
     db.execute(

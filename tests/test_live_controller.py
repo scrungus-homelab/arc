@@ -180,7 +180,7 @@ class Research(unittest.TestCase):
         self.assertFalse(row["eligible"])
         checks = row["admission"]
         self.assertEqual((checks["required"], checks["remaining"]), (10, -2))
-        for field in ("model", "turns", "objective", "receipts"):
+        for field in ("model", "objective", "receipts"):
             self.assertIn(field, " ".join(checks["issues"]))
 
     def test_role_policy_and_analytics(self):
@@ -789,6 +789,14 @@ class Research(unittest.TestCase):
         self.change("approve", revision=5)
         self.jobs.live.evaluator = Jobs()
         self.jobs.live.evaluator.pending = True
+
+    def test_legacy_trial_count_does_not_pause_or_block_new_work(self):
+        self.overlapping(100, 1)
+        self.db.execute("""UPDATE arc_campaign SET config=config||'{"turns":1}'::jsonb""")
+        for _ in range(30):
+            self.leader.tick()
+        self.assertEqual(len(self.runtime.sent), 3)
+        self.assertEqual(self.control.campaigns(self.db)[0]["desired"], "running")
 
     def test_budget_does_not_cancel_approved_pending_grade(self):
         self.overlapping(10, 2)

@@ -44,6 +44,7 @@ automated: false
 mode: running
 tlsSuffix: ""
 personalDispatch: false
-gitPeers: []
+gitCA: ""
+gitProjects: {}
 enrollments: {}
 reservedRepositories: []

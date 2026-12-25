@@ -33,15 +33,20 @@ def package_review(db, data):
     ):
         raise ValueError("invalid campaign")
     row = db.execute(
-        "SELECT name,repository,package FROM arc_campaign WHERE name=%s AND mode='subscription'",
+        "SELECT name,repository,package,github_project FROM arc_campaign WHERE name=%s AND mode='subscription'",
         (data["name"],),
     ).fetchone()
-    if not row or not live.registration(row["name"], row["repository"]):
+    project = row.get("github_project") if row else None
+    if not row or not (live.app_id(row["name"], row["repository"], project)
+                       if project else live.registration(row["name"], row["repository"])):
         raise ValueError("repository not registered")
     if not _review_slot.acquire(blocking=False):
         raise ValueError("Another package check is running. Retry shortly.")
     try:
-        with open_repository(row["name"], row["repository"]) as repo:
+        with open_repository(row["name"], row["repository"], *([project] if project else [])) as repo:
+            if project and not row["package"]:
+                main = repo.heads().get("refs/heads/main", "")
+                return dict(package="", main=main, relation="unbound", paths=[], total=0, different=0)
             return repo.package_review(row["package"])
     except (OSError, KeyError, ValueError, subprocess.SubprocessError):
         raise ValueError(

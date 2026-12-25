@@ -201,7 +201,8 @@ class Writer:
         projection = json.dumps(dict(Issued=now,Routes=routes)).encode()
         identities = {r.uid: r.github for r in result.bindings if r.active and r.github}
         source = [dict(ID=r["ID"], Subject=r["Subject"], Ready=True, Source=True,
-                       GitHub=identities[r["Subject"]])
+                       GitHub=identities[r["Subject"]],
+                       GitRead=hmac.digest(r["Secret"].encode(), b"arc-git-read-v1", "sha256").hex())
                   for r in routes if r["Subject"] in profiles and r["Subject"] in identities]
         selection = json.dumps(dict(Issued=now, Routes=source)).encode()
         self.api("PATCH","/api/v1/namespaces/arc-router/secrets/arc-personal-routes",

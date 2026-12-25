@@ -28,7 +28,8 @@
         error = data.error || 'Package comparison unavailable.'
         return
       }
-      if (data.package !== pin || !/^[a-f0-9]{40}$/.test(data.main)) throw Error()
+      if (data.package !== pin || ((pin || data.main) && !/^[a-f0-9]{40}$/.test(data.main)))
+        throw Error()
       result = data
     } catch {
       error = 'Package comparison unavailable. Refresh and retry.'
@@ -40,11 +41,17 @@
 
 <div class="package-check">
   <button type="button" disabled={busy} onclick={check}>
-    {busy ? 'Checking package…' : 'Compare .arc with main'}
+    {busy ? 'Checking repository…' : pin ? 'Compare .arc with main' : 'Check main on GitHub'}
   </button>
   <div aria-live="polite">
     {#if error}
       <p class="warning">{error}</p>
+    {:else if result && !pin}
+      <p>
+        {result.main
+          ? 'GitHub connected · main ' + result.main.slice(0, 8)
+          : 'GitHub connected · no main branch yet'}
+      </p>
     {:else if result}
       <p>Registered {pin.slice(0, 8)} · main {result.main.slice(0, 8)}</p>
       {#if result.total}

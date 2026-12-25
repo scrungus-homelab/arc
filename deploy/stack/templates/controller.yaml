@@ -79,6 +79,11 @@ spec:
             - {name: ARC_ROUTED, value: "1"}
             {{- if .Values.personalID }}
             - {name: ARC_TLS_SUFFIX, value: {{ .Values.tlsSuffix | quote }}}
+            {{- if .Values.gitCA }}
+            - {name: ARC_GIT_CA, value: {{ .Values.gitCA | quote }}}
+            - {name: ARC_GIT_STACK, value: {{ .Values.personalID | quote }}}
+            - {name: ARC_GIT_PROJECTS, value: {{ .Values.gitProjects | toJson | quote }}}
+            {{- end }}
             {{- if .Values.personalDispatch }}
             - {name: ARC_PERSONAL_DISPATCH, value: "1"}
             - {name: ARC_POLICY_SHA, value: {{ .Values.privatePolicyDigest | quote }}}
@@ -136,7 +141,7 @@ spec:
         {{- end }}
             - {name: transfer-tls, mountPath: /transfer-tls, readOnly: true}
             {{- end }}
-            {{- range $name, $repo := .Values.repositories }}
+            {{- range $name, $repo := (ternary (dict) .Values.repositories (ne .Values.personalID "")) }}
             - {name: repo-{{ $name }}, mountPath: /repos/{{ $name }}, readOnly: true}
             {{- end }}
             {{- range $name := .Values.proposalRepositories }}
@@ -154,7 +159,7 @@ spec:
         {{- end }}
         - {name: transfer-tls, secret: {secretName: arc-scheduler-tls{{ .Values.tlsSuffix }}, defaultMode: 0440}}
         {{- end }}
-        {{- range $name, $repo := .Values.repositories }}
+        {{- range $name, $repo := (ternary (dict) .Values.repositories (ne .Values.personalID "")) }}
         - name: repo-{{ $name }}
           secret: {secretName: arc-repo-{{ $name }}, defaultMode: 0440}
         {{- end }}

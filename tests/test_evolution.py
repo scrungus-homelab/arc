@@ -154,7 +154,7 @@ class Authority(unittest.TestCase):
                     dict(family="other"),
                     dict(measurements=True),
                     dict(nomination=1),
-                    dict(methodology_turns=4),
+                    dict(methodology_turns=-1),
                     dict(image="foreign"),
                 ]
             ),

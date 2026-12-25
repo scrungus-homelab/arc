@@ -93,6 +93,8 @@ def main():
             last = time.monotonic()
             return True
     start(Path("/inventory"), load, create.app, update)
+    from .git_reads import start as start_reads
+    start_reads(create.app)
     while True:
         try:
             reconcile(db, load, create)

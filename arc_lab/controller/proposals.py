@@ -87,6 +87,13 @@ def app_token(root, repository):
 class Pulls:
     def __init__(self, name, repository):
         self.repo = repository
+        from .repository import app_connection, app_transport
+        self.bridge = None
+        if app_transport():
+            if os.getenv("ARC_GIT_STACK") != "owner":
+                raise ValueError("personal proposals require management publication")
+            self.bridge = app_connection(name,repository)
+            return
         root = Path("/proposal-keys") / name
         if (root / "app-id").is_file():
             self.token = app_token(root, repository)
@@ -101,6 +108,22 @@ class Pulls:
             raise ValueError("missing proposal credential")
 
     def call(self, query="", data=None):
+        if self.bridge:
+            import ssl
+            from urllib.parse import urlsplit
+            url,auth=self.bridge
+            target=urlsplit(url)
+            ctx=ssl.create_default_context(cadata=base64.b64decode(os.environ["ARC_GIT_CA"]).decode())
+            conn=http.client.HTTPSConnection(target.hostname,target.port,timeout=40,context=ctx)
+            try:
+                conn.request("POST",target.path+"/draft",body=encode(dict(query=query,data=data)),
+                             headers={"Authorization":auth,"Content-Type":"application/json"})
+                response=conn.getresponse()
+                if response.status!=200:
+                    raise ValueError("check GitHub before retrying draft")
+                return json.loads(response.read(2<<20))
+            finally:
+                conn.close()
         return api(self.token, "/repos/" + self.repo + "/pulls" + query, data)
 
 

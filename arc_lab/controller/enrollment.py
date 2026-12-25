@@ -15,7 +15,7 @@ from .storage import audit, digest, encode
 def verify(name):
     repo = json.loads(os.environ["ARC_REPOSITORIES"])[name]
     if not live.registration(name, repo):
-        raise ValueError("missing repository deploy key")
+        raise ValueError("missing repository connection")
     with open_repository(name, repo) as git:
         heads = git.heads()
     if BRANCH not in heads or "refs/heads/main" not in heads:

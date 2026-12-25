@@ -13,7 +13,7 @@ PIN = "registry.lab/arc/{}@sha256:" + "b"*64
 @unittest.skipUnless(shutil.which("helm"),"requires Helm")
 class PersonalChart(unittest.TestCase):
     def render(self, **changes):
-        values = dict(enabled=True, personalID=STACK, automated=True, routed=True,
+        values = dict(enabled=True, personalID=STACK, automated=True, routed=True, gitCA="ZGVtbw==",
                       subscriptionDispatch=True, deviceLogin=True, apiPeers=["10.0.0.1/32"],
                       registry="registry.lab", origin="https://"+STACK+".arc.lab",
                       controllerImage=PIN.format("controller"), release="a"*40,
@@ -24,7 +24,7 @@ class PersonalChart(unittest.TestCase):
                                "-f","-"],input=json.dumps(values),capture_output=True,text=True)
 
     def test_bind_only_the_selected_stack(self):
-        grant=dict(policy="c"*64,gitPeers=["192.0.2.1/32"],products={"demo":dict(
+        grant=dict(policy="c"*64,products={"demo":dict(
             full_name="Demo/Product",repository="1234567890",evaluator=PIN.format("evaluator"))})
         other="u"+"2"*19
         own=self.render(enrollments={STACK:grant})
@@ -44,12 +44,15 @@ class PersonalChart(unittest.TestCase):
         self.assertNotEqual(self.render(personalDispatch=True).returncode,0)
         self.assertNotEqual(self.render(tlsSuffix="-arbitrary").returncode,0)
         binding = dict(repositories={"demo":"demo/product"}, privatePolicyDigest="c"*64,
-                       gitPeers=["192.0.2.1/32"], campaigns={"demo":dict(transport="mounted-v1",
+                       gitProjects={"demo":dict(id="77",repository="demo/product")}, campaigns={"demo":dict(transport="mounted-v1",
                                                                         evaluator=PIN.format("evaluator"))})
         self.assertNotEqual(self.render(**binding).returncode,0)
         approved = self.render(**binding,personalDispatch=True,tlsSuffix="-"+"1"*16)
         self.assertEqual(approved.returncode,0,approved.stderr)
-        for expected in ("ARC_PERSONAL_DISPATCH","arc-repo-demo","arc-policies-"+"c"*64,
+        self.assertNotIn("arc-repo-",approved.stdout)
+        self.assertNotIn("port: 22,",approved.stdout)
+        self.assertIn("port: 9443",approved.stdout)
+        for expected in ("ARC_PERSONAL_DISPATCH","ARC_GIT_PROJECTS","arc-policies-"+"c"*64,
                          "arc-transfer-tls-"+"1"*16,"arc-tools-tls-"+"1"*16,
                          "arc-pairing-tls-"+"1"*16,"arc-scheduler-tls-"+"1"*16):
             self.assertIn(expected,approved.stdout)

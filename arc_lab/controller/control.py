@@ -65,10 +65,7 @@ def config(data):
         raise ValueError("provide a bounded objective")
     if not isinstance(model, str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,80}", model):
         raise ValueError("invalid model")
-    limit = data.get("turns", 1)
-    if type(limit) is not int or not 1 <= limit <= MAX:
-        raise ValueError("choose a positive trial allowance")
-    return dict(objective=objective, model=model, turns=limit)
+    return dict(objective=objective, model=model)
 
 
 def amount(data):
@@ -345,11 +342,7 @@ class Coordinator:
                             AND n.author<>'mastermind'))
                     AND NOT EXISTS (SELECT FROM arc_work w WHERE w.campaign=c.name
                         AND w.evaluating AND w.state='submitted'
-                        AND (least(c.budget,c.ceiling)-c.spent < 2*(w.spec->'live'->>'reserve')::numeric
-                         OR EXISTS (SELECT FROM arc_work closed WHERE closed.campaign=c.name
-                            AND closed.spec->>'revision'=c.approved::text AND closed.spec->>'concluded'='true')))
-                    AND (SELECT count(*) FROM arc_work w WHERE w.campaign=c.name
-                       AND w.spec->>'revision'=c.approved::text AND w.state<>'failed') < (config->>'turns')::bigint
+                        AND least(c.budget,c.ceiling)-c.spent < 2*(w.spec->'live'->>'reserve')::numeric)
                     AND NOT EXISTS (SELECT FROM arc_review r JOIN arc_work w USING(operation)
                        WHERE w.campaign=c.name AND r.publishing AND w.state<>'finished')
                 ))
@@ -496,15 +489,7 @@ class Coordinator:
                     (name, str(op), spec["cost"], Jsonb(result)),
                 )
                 used = row["spent"] + spec["cost"]
-                count = (
-                    self.db.execute(
-                        """SELECT count(*) AS n FROM arc_work WHERE campaign=%s
-                    AND state='finished' AND spec->>'revision'=%s""",
-                        (name, str(spec["revision"])),
-                    ).fetchone()["n"]
-                    + 1
-                )
-                done = count >= spec["config"]["turns"] or used >= row["budget"]
+                done = used >= row["budget"]
                 state = row["desired"]
                 if done and state != "stopped":
                     state = "paused"
