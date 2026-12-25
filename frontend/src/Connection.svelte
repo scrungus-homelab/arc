@@ -13,6 +13,49 @@
   let copyNotice = $state('')
   let copyTimer: ReturnType<typeof setTimeout>
   let copyAttempt = 0
+  let browser = $state('')
+  let prepared = $state(false)
+  let ready = $state(false)
+  let popup: Window | null = null
+  const local = 'http://127.0.0.1:1455'
+  const personal = /^https:\/\/u[a-f0-9]{19}\.arc\.lab$/.test(location.origin)
+  function openHelper() {
+    ready = false
+    popup?.close()
+    popup = window.open(
+      local + '/bridge#' + location.origin,
+      '_blank',
+      'popup,width=470,height=200',
+    )
+    reason = popup
+      ? 'Waiting for the helper. If it fails to open, run the command and try again.'
+      : 'Allow pop-ups for ARC and try again.'
+  }
+  async function relay(e: MessageEvent) {
+    if (closed || !popup || e.source !== popup || e.origin !== local || !browser || !handle) return
+    const state = new URL(browser).searchParams.get('state')
+    if (!state) return
+    if (e.data?.bridge) popup.postMessage({ state }, local)
+    else if (e.data?.ready === state) {
+      ready = true
+      reason = ''
+    } else if (ready && e.data?.state === state && typeof e.data.code === 'string') {
+      const current = handle
+      popup = null
+      ready = false
+      try {
+        const response = await request('/codex/callback', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-ARC-Control': '1' },
+          body: JSON.stringify({ handle: current, state, code: e.data.code }),
+          signal: AbortSignal.timeout(12000),
+        })
+        if (!response.ok) throw Error()
+      } catch {
+        if (handle === current) reason = 'Could not deliver sign-in. Cancel and retry.'
+      }
+    }
+  }
 
   async function copyCode(event: MouseEvent) {
     const button = event.currentTarget as HTMLButtonElement
@@ -66,8 +109,16 @@
       if (closed) return
       available = result.available ?? available
       status = result.state ?? 'connecting'
-      reason =
-        result.reason ?? (status === 'error' ? 'ARC could not verify your Codex profile.' : '')
+      if (browser !== (result.browser ?? '')) {
+        popup?.close()
+        popup = null
+        ready = false
+        browser = result.browser ?? ''
+        reason = ''
+      }
+      if (!browser)
+        reason =
+          result.reason ?? (status === 'error' ? 'ARC could not verify your Codex profile.' : '')
       if (code !== result.code) copyNotice = ''
       code = result.code ?? ''
       url = result.url ?? ''
@@ -100,8 +151,11 @@
     }
   }
   onMount(() => {
+    window.addEventListener('message', relay)
     void run('status')
     return () => {
+      window.removeEventListener('message', relay)
+      popup?.close()
       closed = true
       clearTimeout(copyTimer)
       clearTimeout(timer)
@@ -153,16 +207,53 @@
         Disconnect Codex
       </button>
     {:else if handle && (status === 'connecting' || status === 'pending')}
+      {#if browser}
+        {#if ready}
+          <a target="_blank" rel="noreferrer" href={browser}>Sign in with ChatGPT ↗</a>
+        {:else}
+          <button type="button" onclick={openHelper}>Open helper</button>
+        {/if}
+      {/if}
       <button type="button" disabled={busy} onclick={() => run('cancel')}>Cancel login</button>
     {:else if status === 'disconnected'}
+      {#if personal}
+        <button type="button" disabled={!available || busy} onclick={() => (prepared = !prepared)}>
+          Browser sign-in
+        </button>
+        {#if prepared}
+          <div class="helper">
+            <a href="/codex/arc-login.py" download="arc-login.py">Download the ARC helper</a> and
+            run it on this Mac in Terminal.
+            <code>python3 ~/Downloads/arc-login.py</code>
+            It listens locally for five minutes. Keep this tab open and use the same browser for sign-in.
+            <button type="button" disabled={!available || busy} onclick={() => run('browser')}>
+              Helper running · Continue
+            </button>
+          </div>
+        {/if}
+      {/if}
       <button type="button" disabled={!available || busy} onclick={() => run('connect')}>
-        Connect Codex
+        {personal ? 'Use device code' : 'Connect Codex'}
       </button>
     {/if}
   </section>
 {/if}
 
 <style>
+  .helper {
+    width: 100%;
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+  }
+  .helper code {
+    display: block;
+    margin: 8px 0;
+    user-select: all;
+  }
+  .helper button {
+    display: block;
+    margin-top: 10px;
+  }
   section {
     display: flex;
     align-items: center;

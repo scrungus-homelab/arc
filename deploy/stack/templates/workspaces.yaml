@@ -250,7 +250,7 @@ spec:
         (!variables.login && variables.c.args.size()==2 && variables.c.args[0] in ['mounted-v1','refresh-v1','models-v1']) ||
         {{- end }}
         (variables.login &&
-          variables.c.args[1] in ['connect','probe','disconnect'] &&
+          variables.c.args[1] in ['connect','browser','probe','disconnect'] &&
           variables.c.args[2].matches('^[0-9a-f]{64}$') &&
           !has(variables.c.command) &&
           {{- if eq $kind "jobs" }}

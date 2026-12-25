@@ -1,6 +1,8 @@
 """Single-use subscription Job protocol. Neither peer forwards arbitrary RPCs."""
 
 import fcntl
+import http.client
+from urllib.parse import parse_qs, urlencode, urlsplit
 import hashlib
 import json
 import os
@@ -15,7 +17,7 @@ from pathlib import Path
 from . import session, subscription, transfer
 
 URL = "https://auth.openai.com/codex/device"
-MODES = ("connect", "probe", "disconnect")
+MODES = ("browser", "connect", "probe", "disconnect")
 FIELDS = {
     "namespace": "metadata.namespace",
     "job": "metadata.labels['batch.kubernetes.io/controller-uid']",
@@ -58,7 +60,44 @@ class Abandoned(Exception):
     """Challenge expired or its authenticated controller disconnected."""
 
 
-def login(process, channel, expires):
+def browser_challenge(url):
+    check(isinstance(url,str) and url.isascii() and len(url)<900
+          and url.startswith("https://auth.openai.com/oauth/authorize?"))
+    parsed=urlsplit(url)
+    query=parse_qs(parsed.query,keep_blank_values=True)
+    check(not parsed.fragment and query["redirect_uri"]==["http://127.0.0.1:1455/auth/callback"]
+          and query["response_type"]==["code"] and query["code_challenge_method"]==["S256"]
+          and len(query["code_challenge"])==1 and query["code_challenge"][0]
+          and len(query["state"])==1 and re.fullmatch(r"[A-Za-z0-9_-]{16,128}",query["state"][0]))
+    return {"browser":url}
+
+
+def callback(url, data):
+    state=parse_qs(urlsplit(url).query)["state"][0]
+    check(type(data) is dict and set(data)=={"code","state"} and data["state"]==state
+          and isinstance(data["code"],str) and re.fullmatch(r"[A-Za-z0-9._~-]{1,768}",data["code"]))
+    return data
+
+
+def forward(url, data):
+    path="/auth/callback?"+urlencode(callback(url,data))
+    # Codex may wait for its own success page. Never follow an external redirect.
+    for _ in range(2):
+        client=http.client.HTTPConnection("127.0.0.1",1455,timeout=20)
+        try:
+            client.request("GET",path)
+            response=client.getresponse()
+            response.read(65536)
+            location=response.getheader("Location","")
+            if response.status!=302: return
+            dest=urlsplit(location)
+            if dest.path!="/success" or dest.netloc not in ("","127.0.0.1:1455","localhost:1455"): return
+            path="/success?"+dest.query
+        finally:
+            client.close()
+
+
+def login(process, channel, expires, browser=False):
     """Only the exact response to request 2 can supply a challenge."""
 
     def request(**data):
@@ -94,7 +133,7 @@ def login(process, channel, expires):
                 request(
                     id=2,
                     method="account/login/start",
-                    params={"type": "chatgptDeviceCode"},
+                    params={"type":"chatgpt","useHostedLoginSuccessPage":True} if browser else {"type": "chatgptDeviceCode"},
                 )
                 initialized = True
             else:
@@ -102,7 +141,19 @@ def login(process, channel, expires):
                 result = msg["result"]
                 login_id = result["loginId"]
                 check(isinstance(login_id, str) and 0 < len(login_id) <= 256)
-                send(channel, challenge(result))
+                if browser:
+                    check(result["type"]=="chatgpt")
+                    url=result["authUrl"]
+                    send(channel,browser_challenge(url))
+                    if not select.select([channel],[],[],max(0,expires-time.monotonic()))[0]:
+                        raise Abandoned
+                    try:
+                        data=receive(channel)
+                    except (ValueError,OSError):
+                        raise Abandoned
+                    forward(url,data)
+                else:
+                    send(channel, challenge(result))
         elif msg.get("method") == "account/login/completed":
             params = msg["params"]
             check(login_id and params["loginId"] == login_id)
@@ -157,7 +208,7 @@ def profile(mode, channel, key):
             marker.unlink(missing_ok=True)
             session.sync_directory(root)
             return False
-        check(mode == "connect" and status == "login_required")
+        check(mode in ("connect","browser") and status == "login_required")
         marker.touch(mode=0o600, exist_ok=False)
         session.sync_directory(root)
         abandoned = False
@@ -168,7 +219,10 @@ def profile(mode, channel, key):
             stdout=subprocess.PIPE
         ) as proc:
             try:
-                login(proc, channel, time.monotonic() + 235)
+                if mode=="browser":
+                    login(proc, channel, time.monotonic()+235,True)
+                else:
+                    login(proc, channel, time.monotonic() + 235)
             except Abandoned:
                 abandoned = True
             finally:

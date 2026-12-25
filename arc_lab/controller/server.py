@@ -221,6 +221,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(403, {})
         if path == "/codex/status" and getattr(self.server, "pairing", None):
             return self.send(*self.server.pairing.call(path, {}))
+        if path=="/codex/arc-login.py" and getattr(self.server,"pairing",None):
+            return self.send(200,Path(__file__).with_name("browser_helper.py").read_bytes(),"application/octet-stream")
         if path == "/favicon.ico":
             return self.send(204, b"")
         if path in ("/", "/index.html") or path.startswith("/assets/"):

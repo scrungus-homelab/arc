@@ -17,7 +17,7 @@ from .live_jobs import Runtime, refresh_job
 from .native import matches
 from .storage import digest, encode
 
-ACTIONS = ("/codex/probe", "/codex/connect", "/codex/progress", "/codex/cancel", "/codex/disconnect")
+ACTIONS = ("/codex/browser", "/codex/callback", "/codex/probe", "/codex/connect", "/codex/progress", "/codex/cancel", "/codex/disconnect")
 
 
 def login_job(image, mode="connect"):
@@ -61,16 +61,18 @@ def login_job(image, mode="connect"):
 def exchange(channel, binding, cancel, publish):
     check(receive(channel) == binding and not cancel.is_set())
     send(channel, {"start": binding})
-    if binding[1] == "connect":
-        data = receive(channel)
-        safe = device.challenge(
-            dict(
-                type="chatgptDeviceCode",
-                verificationUrl=data["url"],
-                userCode=data["code"],
-            )
-        )
-        publish(safe)
+    if binding[1] in ("connect","browser"):
+        data=receive(channel)
+        if binding[1]=="browser":
+            publish(device.browser_challenge(data["browser"]))
+            until=time.monotonic()+235
+            while not cancel.reply_ready.wait(0.25):
+                check(not cancel.is_set() and time.monotonic()<until)
+            check(not cancel.is_set())
+            send(channel,device.callback(data["browser"],cancel.reply))
+            cancel.reply=None
+        else:
+            publish(device.challenge(dict(type="chatgptDeviceCode",verificationUrl=data["url"],userCode=data["code"])))
         check(receive(channel) == {"verified": True} and not cancel.is_set())
         publish(None)
         send(channel, {"commit": binding[2]})
@@ -187,6 +189,8 @@ class Cancellation(threading.Event):
         super().__init__()
         self.interrupt = None
         self.guard = threading.Lock()
+        self.reply_ready = threading.Event()
+        self.reply = None
 
     def attach(self, interrupt):
         with self.guard:
@@ -217,13 +221,14 @@ class Pairing:
     def start(self, mode):
         self.state = {
             "probe": "checking",
+            "browser": "connecting",
             "connect": "connecting",
             "disconnect": "disconnecting",
         }[mode]
         self.cancel = Cancellation()
         self.closing = False
         self.deadline = self.clock() + (360 if mode == "probe" else 300)
-        self.handle = secrets.token_urlsafe(32) if mode == "connect" else None
+        self.handle = secrets.token_urlsafe(32) if mode in ("connect","browser") else None
         self.worker = threading.Thread(target=self.run, args=(mode,), daemon=True)
         self.worker.start()
 
@@ -236,7 +241,7 @@ class Pairing:
         state = "error"
         try:
             connected = self.driver.run(self.image, mode, self.cancel, self.publish)
-            if mode == "connect":
+            if mode in ("connect","browser"):
                 check(connected and not self.cancel.is_set())
                 connected = self.driver.run(
                     self.image, "probe", self.cancel, self.publish
@@ -250,7 +255,7 @@ class Pairing:
             # automatically or accept a credential racing with cancellation.
             with self.lock:
                 recover = (
-                    mode == "connect"
+                    mode in ("connect","browser")
                     and not self.closing
                     and (self.cancel.is_set() or self.challenge is not None)
                 )
@@ -322,17 +327,28 @@ class Pairing:
                     return 409, {}
                 self.start("probe")
                 return 202, dict(state=self.state, available=False)
-            if path in ("/codex/connect", "/codex/disconnect"):
+            if path in ("/codex/connect","/codex/browser", "/codex/disconnect"):
                 if (
                     body != {}
                     or self.worker
-                    or (path == "/codex/connect" and self.state != "disconnected")
+                    or (path != "/codex/disconnect" and self.state != "disconnected")
                 ):
                     return 409, {}
                 self.start(path.split("/")[-1])
                 return 202, (
                     dict(handle=self.handle) if self.handle else dict(state=self.state)
                 )
+            if path=="/codex/callback":
+                if (not self.handle or not self.worker or not self.challenge
+                    or "browser" not in self.challenge or self.cancel.reply_ready.is_set()
+                    or type(body) is not dict or set(body)!={"handle","code","state"}
+                    or body["handle"]!=self.handle): return 409,{}
+                try:
+                    self.cancel.reply=device.callback(self.challenge["browser"],dict(code=body["code"],state=body["state"]))
+                except ValueError: return 409,{}
+                self.challenge=None
+                self.cancel.reply_ready.set()
+                return 202,{}
             if not self.handle or body != {"handle": self.handle}:
                 return 409, {}
             if path == "/codex/cancel" and self.worker:
