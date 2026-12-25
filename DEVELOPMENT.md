@@ -1,5 +1,16 @@
 # Development record
 
+## Shipping a feature
+
+Never ship new features behind feature flags or compatibility modes. Keep unfinished work on a development branch until it is ready for every deployment. Apply this checklist to the controller, dashboard, agents, deployment charts and shared configuration.
+
+- **One implementation.** Check that owner and personal instances use the same code path. For example, choosing a custom evaluator must never disable repository exploration or recovery.
+- **Automatic upgrades.** Migrate stored state and inherited defaults in the release. Test an upgrade twice to prove it is safe to repeat. Preserve explicit campaign settings and keep paused campaigns paused. A suspended instance must catch up before dispatching work.
+- **Remove the old path.** Delete obsolete switches, fallback branches and setup instructions. Preserve historical data without keeping an old runtime selectable.
+- **Respect actual constraints.** Check permissions, resource availability and approved scope at the point of use. Show a specific remedy for a missing prerequisite. Never silently select older behaviour.
+- **Prove parity.** Run the same synthetic scenario against fresh and migrated campaigns on owner and personal deployments. Check outcomes and effective defaults. Include a case with a missing prerequisite and verify the diagnostic.
+- **Recover by release.** Rehearse recovery with compatible code and state. Do not add a switch that leaves some campaigns on an older implementation.
+
 ## Decisions
 
 1. Ship a vertical CPU path before connecting any model or GPU. The first two commits introduced the CLI, real measurements, an approval digest, SQLite reservations and end-to-end tests. The deterministic planner has two bounded candidates. Each candidate is data interpreted by trusted fixture code.
