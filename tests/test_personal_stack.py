@@ -59,7 +59,7 @@ class PersonalChart(unittest.TestCase):
         self.assertNotIn("ARC_GIT_PUSH_IDS", personal.stdout)
         self.assertIn("ARC_PAIRING_REQUIRED", personal.stdout)
         self.assertNotIn("ARC_PAIRING_REQUIRED", main.stdout)
-        for key in ("gitCA", "gitProjects", "checksImage"):
+        for key in ("gitCA", "gitProjects", "checksImage", "apiPeers"):
             self.assertNotEqual(self.render(**{**owner, key: ""}).returncode, 0)
 
         for invalid in (

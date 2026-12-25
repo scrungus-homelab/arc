@@ -13,13 +13,13 @@
   {{- $reserved = append $reserved $project.repository }}
   {{- if $project.draft }}{{ $drafts = append $drafts $name }}{{ end }}
 {{- end }}
-{{- $common := pick .Values "registry" "release" "checksImage" "controllerImage" "subscriptionImage" "workspaceTransferImage" "gitCA" }}
+{{- $common := pick .Values "registry" "release" "checksImage" "controllerImage" "subscriptionImage" "workspaceTransferImage" "gitCA" "apiPeers" }}
 {{- $stack := merge $common (dict "enabled" true "routed" true "agentSecrets" true) }}
 {{- $owner := merge (deepCopy $stack) (dict "origin" (printf "https://%s" $host)
     "prepareDatabase" true "repositories" $repositories "proposalRepositories" $drafts)
     (pick .Values.owner "gitProjects" "grmEnabled" "evaluatorImages") }}
 {{- $personal := merge (deepCopy $stack) (dict "origin" (printf "https://{{ .stack }}.%s" $host)
-    "automated" true "adminAlerts" true "deviceLogin" true "apiPeers" .Values.apiPeers) }}
+    "automated" true "adminAlerts" true "deviceLogin" true) }}
 {{- $router := merge (pick .Values "registry" "host" "accountsNamespace" "publisherImage")
     (dict "image" .Values.routerImage "ownerProjects" .Values.owner.gitProjects
           "reservedRepositories" (sortAlpha $reserved)) .Values.router }}

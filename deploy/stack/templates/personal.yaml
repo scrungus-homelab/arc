@@ -27,41 +27,6 @@ spec:
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
-metadata: {name: personal-controller, namespace: {{ .Release.Namespace }}}
-spec:
-  podSelector: {matchLabels: {app: arc-controller}}
-  policyTypes: [Egress]
-  egress:
-    - to:
-        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
-          podSelector: {matchLabels: {k8s-app: kube-dns}}
-      ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
-    - to:
-        - podSelector: {matchLabels: {cnpg.io/cluster: arc-state}}
-      ports: [{port: 5432}]
-    - to:
-        {{- if .Values.deviceLogin }}
-        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: arc-{{ .Values.personalID }}-inference}}
-          podSelector: {matchLabels: {app: arc-subscription, arc.io/login: v1}}
-        {{- end }}
-        {{- range $role := list "inference" "evaluation" }}
-        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: arc-{{ $.Values.personalID }}-{{ $role }}}}
-          podSelector: {matchLabels: {app: arc-transfer}}
-        {{- end }}
-      ports: [{port: 8443}]
-    {{- if .Values.gitCA }}
-    - to:
-        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: arc-router}}
-          podSelector: {matchLabels: {app: arc-router}}
-      ports: [{port: 9443, protocol: TCP}]
-    {{- end }}
-    {{- range .Values.apiPeers }}
-    - to: [{ipBlock: {cidr: {{ . | quote }}}}]
-      ports: [{port: 443}, {port: 6443}]
-    {{- end }}
----
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
 metadata: {name: personal-state, namespace: {{ .Release.Namespace }}}
 spec:
   podSelector: {matchLabels: {cnpg.io/cluster: arc-state}}

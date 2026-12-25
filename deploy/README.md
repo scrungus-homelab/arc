@@ -12,4 +12,6 @@ The fleet chart generates the owner, router and management Applications, the per
 
 The generator supplies only the workspace ID, operating mode and TLS generation. Personal controllers never receive owner publication grants. The owner reservation list and router projects are derived from the same reviewed bindings. A suspended workspace takes the current images with zero replicas.
 
+All controllers require `apiPeers` for the Kubernetes API. The stack chart allows DNS, the local PostgreSQL cluster, the Git bridge, the API and scoped workspace transfers. The chat rule adds a separate route to the inference job. Rendering only the chat rule would isolate the controller from its other dependencies. Login stays personal and the GPU transfer route requires GRM.
+
 Run `PYTHONPATH=.:tests python3 -m unittest test_deploy_fleet test_personal_stack` with Helm and PyYAML installed. The synthetic tests render the child charts, check revision and credential boundaries and reject ambiguous grants. Before deployment, also render the pinned revision against the private site values and check server admission. Keep application names and namespaces stable across upgrades.

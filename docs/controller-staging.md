@@ -35,14 +35,9 @@ Test a logical database backup by restoring into a separate empty database with 
 
 Open [arc.lab](https://arc.lab/) on the private tailnet. The dashboard and API share one HTTPS origin on port 443. Traefik terminates TLS, checks the client source against the tailnet range and forwards requests to the controller Service. The controller only accepts browser writes from the exact HTTPS origin. Every admitted tailnet client can operate staging. Forwarded headers confer no access. Do not expose this installation publicly.
 
-### How new revisions reach Kubernetes
+### Deployment history
 
-Both ARC and the homelab repository use `main`. The Argo CD application `arc-staging` tracks the homelab repository. Its name indicates the current validation stage. The dashboard hostname remains `arc.lab`.
-
-1. Test the chosen ARC commit on Linux. Build `Containerfile.controller` from a clean checkout and publish the image to the private registry. Record the immutable digest.
-2. Update `release` and `controllerImage` together in `helm/arc-controller/staging-native.yaml` in the homelab repository. The sandbox image has a separate pin. Validate the rendered chart and review the diff.
-3. Merge the infrastructure change into homelab `main`. Argo CD automatically reconciles that revision. An ARC source merge alone does not build, publish or select the image.
-4. Check the application's sync and health, the running controller image digest and the dashboard release. Verify that active Jobs keep their original identities, completed receipts settle once and paused campaigns stay paused. Use the previous compatible release and image digest together for rollback.
+The staging chart was retired. Use the [fleet release procedure](controller-production.md) and [shared charts](../deploy/README.md) for all current deployments.
 
 The scheduler runs one replica. The current release only dispatches synthetic trials. Changing the controller image cannot approve a campaign, change a project pin or migrate a legacy launcher.
 
