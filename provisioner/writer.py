@@ -64,6 +64,12 @@ def renew(data, now):
     return True
 
 
+def environment_key(namespace):
+    return dict(apiVersion="v1", kind="Secret", type="Opaque", immutable=True,
+                metadata=dict(name="arc-env-v1", namespace=namespace),
+                data={field:base64.b64encode(secrets.token_hex(32).encode()).decode() for field in ("secret","egress")})
+
+
 def material(db, cipher, row):
     if not row.active or not STACK.fullmatch(row.stack):
         raise ValueError("inactive or invalid identity")
@@ -75,12 +81,17 @@ def material(db, cipher, row):
             data = json.loads(cipher.decrypt(previous[0]))
             if (data["uid"],data["stack"]) != (row.uid,row.stack):
                 raise ValueError("reservation mismatch")
-            if renew(data, dt.datetime.now(dt.timezone.utc)):
+            updated = renew(data, dt.datetime.now(dt.timezone.utc))
+            if not any(o["metadata"]["name"] == "arc-env-v1" for o in data["objects"]):
+                data["objects"].append(environment_key("arc-"+row.stack+"-controller"))
+                updated = True
+            if updated:
                 db.execute("UPDATE envelopes SET sealed=? WHERE stack=?",
                            (cipher.encrypt(json.dumps(data).encode()), row.stack))
             return data
         namespaces = ["arc-"+row.stack+"-"+s for s in ("controller","inference","evaluation")]
         objects = list(bundle(namespaces,pairing=True,tools=True))
+        objects.append(environment_key(namespaces[0]))
         secret = secrets.token_urlsafe(48)
         objects.append(dict(apiVersion="v1",kind="Secret",type="Opaque",
                             metadata=dict(name="arc-upstream",namespace=namespaces[0]),

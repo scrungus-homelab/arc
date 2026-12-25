@@ -614,3 +614,57 @@ test('portable campaigns configure checks, start once and cancel queued work', a
   await button('Cancel start').click()
   assert.equal((await cancel).postDataJSON().action, 'pause')
 })
+
+test('secret values stay out of campaign requests and drafts', async (t) => {
+  const fixture = await serve()
+  t.after(fixture.close)
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const p = await browser.newPage()
+  p.setDefaultTimeout(6000)
+  const { api } = fixture.state
+  api.repositories = [{ name: 'demo', repository: 'example/project' }]
+  api.githubApp = 'example-code'
+  const secrets = []
+  const canary = 'synthetic-canary-1337'
+  const id = '00000000-1111-2222-3333-444444444444'
+  await p.route('**/agent-secrets', async (route) => {
+    const body = route.request().postDataJSON()
+    if (body.action === 'create') {
+      assert.equal(body.value, canary)
+      secrets.push({ id, name: body.name, version: 1, campaigns: [] })
+    }
+    return route.fulfill({ json: { secrets, hosts: {} } })
+  })
+  await p.goto(fixture.url)
+  await p.locator('#add').click()
+  await p.locator('#repo-picker').selectOption('demo')
+  await p.locator('#controls textarea[name=objective]').fill('test goal')
+  await p.locator('#agent-environment summary').click()
+  await p.locator('#manage-secrets').click()
+  await p.locator('#secret-name').fill('WEATHER_API_KEY')
+  await p.locator('#secret-value').fill(canary)
+  assert.equal(
+    await p.evaluate(() =>
+      JSON.stringify([...new FormData(document.querySelector('#secret-form'))]),
+    ),
+    '[]',
+  )
+  await p.locator('#secret-save').click()
+  await p.locator('#secret-list strong').waitFor()
+  assert.equal(await p.locator('#secret-value').inputValue(), '')
+  await p.locator('#secret-close').click()
+  await p.locator('#env-options input').check()
+  await p.locator('#env-hosts').fill('api.example.com')
+  await p.route('**/api', (route) =>
+    route.request().method() === 'POST' ? route.fulfill({ json: {} }) : route.continue(),
+  )
+  const sent = p.waitForRequest(
+    (r) => r.method() === 'POST' && new URL(r.url()).pathname === '/api',
+  )
+  await p.locator('#confirm').click()
+  const payload = (await sent).postDataJSON()
+  assert.deepEqual(payload.environment, [{ id, version: 1 }])
+  assert.deepEqual(payload.hosts, ['api.example.com'])
+  assert.ok(!JSON.stringify(payload).includes(canary))
+})

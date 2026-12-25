@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { manageSecrets } from './environment.js'
   import { request as fetch, owner, logout } from './session'
   import type { Overview } from './types'
   import { utc, fmt } from './metrics'
@@ -58,6 +59,7 @@
             ? 'Controller ready'
             : 'Tick overdue'}
   </div>
+  {#if data && !data.fixtures}<button disabled={stale} onclick={manageSecrets}>Secrets</button>{/if}
   <button id="add" disabled={!data || stale} onclick={create}>+ New campaign</button>
 </header>
 {#if stale}<div role="alert" class="warning">

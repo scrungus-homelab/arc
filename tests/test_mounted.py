@@ -107,6 +107,8 @@ class Cluster:
             from arc_lab.controller.mcp import api
 
             token = request["mcp"]["token"]
+            if hasattr(self, "verify_environment"):
+                self.verify_environment(request, token)
 
             def call(name, /, **args):
                 return api.call(self.db(), token, dict(name=name, arguments=args))
@@ -281,6 +283,37 @@ class Mounted(unittest.TestCase):
                     checks=[dict(path="lookup.txt",test="contains",value="indexed")])
         self.change("approve",revision=6)
         return opened
+
+    def test_scoped_environment_delivery(self):
+        from arc_lab.controller import agent_env
+        from arc_lab.controller.mcp import api
+        self.enterContext(patch.dict(os.environ, ARC_ROUTED="1", ARC_ENV_KEY_V1="10"*32,
+                                     ARC_EGRESS_KEY="20"*32))
+        self.change("pause", revision=4)
+        value = "synthetic-value-1337"
+        row, = agent_env.command(self.db,dict(action="create",name="WEATHER_API_KEY",
+                                             value=value))["secrets"]
+        self.control.change(self.db, dict(action="configure", name="demo", revision=5,
+            model="demo", objective="test", request=uid(), hosts=["api.example.com"],
+            environment=[dict(id=row["id"],version=1)]), "fixture")
+        self.change("approve", revision=6)
+        roles = set()
+        def verify(request, token):
+            self.assertNotIn(value, json.dumps(request))
+            self.assertTrue(request["mcp"]["environment"])
+            reply = api.call(self.db,token,dict(ready=True,environment=True))
+            self.assertEqual(reply["environment"]["WEATHER_API_KEY"],value)
+            self.assertEqual(reply["hosts"],["api.example.com"])
+            self.assertIn("error",api.call(self.db,token,dict(name="test",arguments={"text":value})))
+            roles.add(request["role"])
+        self.runtime.verify_environment = verify
+        for _ in range(80):
+            self.leader.tick()
+            self.db.execute("UPDATE arc_work SET retry_at=NULL")
+            if len(roles)==2:
+                break
+        self.assertEqual(roles,{"mastermind","worker"})
+        self.assertNotIn(value,str(self.db.execute("SELECT changes FROM arc_audit").fetchall()))
 
     def test_disconnect_drains_only_original_turn(self):
         from arc_lab.controller import incidents

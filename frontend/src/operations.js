@@ -1,3 +1,4 @@
+import { environment, attachEnvironment } from './environment.js'
 import { chat } from './chat'
 import { resetDiscovery, selectRepository, attachDiscovery } from './discovery'
 import { knowledgePanel } from './knowledge'
@@ -344,6 +345,7 @@ export function edit(action, c = {}) {
   if (!byId('checks').hidden) (c.config.checks || []).forEach(addCheck)
   byId('chat-launch').hidden = action !== 'create' || overview.fixtures
   resetDiscovery()
+  environment(!overview.fixtures && ['configure', 'create'].includes(action), c.name)
   byId('repo-setup').hidden = true
   byId('repo-picker').disabled = true
   byId('repo-picker').value = ''
@@ -459,6 +461,7 @@ form.onsubmit = async (event) => {
     revision: request.revision,
     ...Object.fromEntries(new FormData(form)),
   }
+  attachEnvironment(body)
   if ('concurrency' in body && body.concurrency !== 'auto')
     body.concurrency = Number(body.concurrency)
   for (const k of ['budget']) if (k in body) body[k] = Number(body[k])

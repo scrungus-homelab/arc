@@ -166,3 +166,40 @@ When the fleet enables portable checks, the controller binds the verified GitHub
 A budgeted run retries at most two consecutively failed turns with verified charges. Unknown charges hold the subscription slot. Terminal infrastructure failures during grading have two retries in fresh isolated workspaces. Failed grades remain research evidence. ARC retires disposable scratch volumes after verifying archived receipts and checking no live pods use them. An uncertain publication is reconciled against the exact commit and original repository lease. Unexpected changes to arc/research stop the operation. Production promotion remains a separate decision.
 
  The campaign API accepts no client-selected image, branch, policy or path override. Existing manually reviewed policies continue to use their pinned configuration.
+
+## Agent environment
+
+Use **Secrets** to save a workspace variable. The dashboard never displays a
+saved value again. In **New campaign** or **Configure**, open **Agent environment**
+to select keys and optionally allow up to eight public HTTPS hosts. Enter exact
+DNS names without paths or ports. Set both independently. No keys or hosts are
+granted by default. Existing campaigns keep their grants when paused.
+
+Both research roles and programs they launch can read every selected value.
+Treat granting a key as sharing it with the repository, its dependencies and the
+model. An agent can send it to any allowed service or encode it in output.
+Literal disclosure checks are best effort. Use narrowly scoped, expendable keys.
+Keep values out of prompts, chat, Git and evaluator configuration. Chat,
+evaluators and login jobs receive no grants.
+
+Use a proxy-aware HTTPS client. Only CONNECT to port 443 is supported.
+The managed proxy checks the host and the workspace proxy verifies a short-lived
+signed host list and rejects private addresses. Clients that ignore the proxy
+cannot connect directly. No headers are added by ARC.
+
+To revoke access, pause and let active work drain, then deselect the key or
+remove the host in Configure. Remove a key from all campaigns before replacing
+or deleting it. Select it again after replacement. For immediate containment
+revoke the credential at its provider. ARC cannot retrieve copies already read.
+
+### Operator rollout
+
+Deploy the bootstrap role and admission policy before the provisioner. Wait
+for each active controller namespace to receive the immutable arc-env-v1 Secret.
+It contains independent random 32-byte hex strings in secret and egress.
+Provision the same shape separately for the owner. The provider receives only
+egress. Keep this Secret with the workspace for the life of its encrypted data.
+Enable agentSecrets only with matching controller and subscription images and
+the mounted turn API. Run schema migration before use. To roll back, pause and
+drain affected campaigns and remove grants before reverting the runtime.
+Preserve the keys and database together.

@@ -204,7 +204,10 @@ class WriterTests(unittest.TestCase):
         self.assertEqual(routes,[])
         writer = Writer(Fernet(key),api)
         writer.sync(db,result)
-        self.assertEqual(len(stored),6)
+        self.assertEqual(len(stored),7)
+        keys, = [s for s in stored.values() if s["metadata"]["name"] == "arc-env-v1"]
+        self.assertEqual(set(keys["data"]),{"secret","egress"})
+        self.assertNotEqual(keys["data"]["secret"],keys["data"]["egress"])
         self.assertEqual(routes[0]["Subject"],A.uid)
         self.assertNotIn(routes[0]["Secret"].encode(),db.execute("SELECT sealed FROM envelopes").fetchone()[0])
         self.assertEqual(sources, [])

@@ -56,8 +56,9 @@ spec:
          object.data.all(k,k in ['routes.json','source.json'])) :
         (request.namespace.matches('^arc-u[a-f0-9]{19}-(controller|inference|evaluation)$') &&
          has(object.immutable) && object.immutable &&
-         ((object.type=='Opaque' && object.metadata.name=='arc-upstream' &&
-           request.namespace.endsWith('-controller') && size(object.data)==1 && 'secret' in object.data) ||
+         ((object.type=='Opaque' && request.namespace.endsWith('-controller') && 'secret' in object.data &&
+           ((object.metadata.name=='arc-upstream' && size(object.data)==1) ||
+            (object.metadata.name=='arc-env-v1' && size(object.data)==2 && 'egress' in object.data))) ||
           (object.type=='kubernetes.io/tls' && size(object.data)==3 &&
            ['tls.crt','tls.key','ca.crt'].all(k,k in object.data) &&
            ((request.namespace.endsWith('-controller') && object.metadata.name.matches('^arc-(scheduler|tools)-tls(-[0-9a-f]{16})?$')) ||
