@@ -595,7 +595,7 @@ def candidate(db, w, role_report, result):
 def retry_turn(db, work, campaign, reason):
     # Only terminal, metered failures may lead to another paid turn.
     spec = work["spec"]
-    if (not spec["live"].get("portable") or campaign["desired"] != "running"
+    if (campaign["desired"] != "running"
             or campaign["failures"] >= 2 or remaining(campaign) < 1):
         return False
     op = work["operation"]
@@ -611,10 +611,9 @@ def retry_turn(db, work, campaign, reason):
 
 
 def block(db, work, reason, unknown=False, *, cause="runtime"):
-    if incidents.enabled() and work["spec"].get("live", {}).get("portable"):
-        c=db.execute("SELECT * FROM arc_campaign WHERE name=%s FOR UPDATE",(work["campaign"],)).fetchone()
-        incidents.observe(db,c,cause,operation=work["operation"])
-        incidents.resolve(db,c["name"],incidents.TRANSIENT,operation=work["operation"],why="held")
+    c=db.execute("SELECT * FROM arc_campaign WHERE name=%s FOR UPDATE",(work["campaign"],)).fetchone()
+    incidents.observe(db,c,cause,operation=work["operation"])
+    incidents.resolve(db,c["name"],incidents.TRANSIENT,operation=work["operation"],why="held")
     db.execute(
         "UPDATE arc_frontier SET revision=revision+1,status='failed' WHERE operation=%s",
         (work["operation"],),
@@ -657,8 +656,7 @@ def finish(db, w, c, report):
         "UPDATE arc_work SET state='finished',reserved_tokens=0,evidence=%s,updated=now() WHERE operation=%s",
         (key, w["operation"]),
     )
-    if spec["live"].get("portable"):
-        db.execute("UPDATE arc_campaign SET failures=0,retry_at=NULL WHERE name=%s", (c["name"],))
+    db.execute("UPDATE arc_campaign SET failures=0,retry_at=NULL WHERE name=%s", (c["name"],))
     # An idle director sleeps on the graph cursor until new evidence arrives.
     current = db.execute(
         "SELECT spent FROM arc_campaign WHERE name=%s", (c["name"],)
@@ -678,9 +676,9 @@ def finish(db, w, c, report):
         < 1
     )
     state = "paused" if done and c["desired"] == "running" else c["desired"]
-    if done and c["desired"] == "running" and spec["live"].get("portable"):
+    if done and c["desired"] == "running":
         db.execute("UPDATE arc_campaign SET run_intent='paused' WHERE name=%s",(c["name"],))
-        if incidents.enabled() and not concluded:
+        if not concluded:
             incidents.observe(db,c,"budget")
     db.execute(
         """UPDATE arc_campaign SET desired=%s,activity=%s,revision=revision+1,
@@ -754,8 +752,7 @@ class Live:
         db = leader.db
         try:
             pending = self.advance(leader, op, observe_only=observe_only)
-            if incidents.enabled():
-                incidents.progress(leader,op)
+            incidents.progress(leader,op)
             if isinstance(pending,dict):
                 # The attempt marker is already durable. Never replay an uncertain POST.
                 with db.transaction():
@@ -805,18 +802,9 @@ class Live:
                 w = db.execute(
                     "SELECT * FROM arc_work WHERE operation=%s FOR UPDATE", (op,)
                 ).fetchone()
-                if isinstance(exc, OSError) and not isinstance(exc, FileNotFoundError) and not w["spec"].get("live", {}).get("portable"):
-                    raise
                 if w["state"] in ("reserved", "dispatching", "submitted"):
-                    if (incidents.enabled() and w["spec"].get("live", {}).get("portable")
-                            and isinstance(exc,(OSError,subprocess.SubprocessError))):
-                        incidents.defer(db,w,exc)
-                        return
-                    if (w["spec"].get("live", {}).get("portable")
-                            and isinstance(exc, (OSError, subprocess.SubprocessError))
-                            and w["retries"] < 4):
-                        db.execute("""UPDATE arc_work SET retry_at=now()+make_interval(secs=>5*(1<<retries)),
-                            retries=retries+1 WHERE operation=%s""", (op,))
+                    if isinstance(exc, (OSError, subprocess.SubprocessError)) and not isinstance(exc, FileNotFoundError):
+                        incidents.defer(db, w, exc)
                         return
                     block(
                         db,
@@ -960,10 +948,10 @@ class Live:
                     changes=changes,
                     criteria=p.get("criteria", {}),
                 )
-                if p.get("portable") and not existing:
+                if not existing:
                     if spec.get("grade_retry"):
                         req["grade_retry"] = spec["grade_retry"]
-                    if resources.check_quota(p["resources"]).get("busy"):
+                    if "resources" in p and resources.check_quota(p["resources"]).get("busy"):
                         db.execute("UPDATE arc_campaign SET activity='waiting' WHERE name=%s", (c["name"],))
                         return
                 if diagnostic:
@@ -1013,8 +1001,7 @@ class Live:
                         req["packet"]["turn_reserve"] = amount
                     slot = capacity.subscription_slot(db, p)
                     if not slot:
-                        if p.get("portable"):
-                            db.execute("UPDATE arc_campaign SET activity='waiting' WHERE name=%s", (c["name"],))
+                        db.execute("UPDATE arc_campaign SET activity='waiting' WHERE name=%s", (c["name"],))
                         return
                     if slot == "subscription:2":
                         # Sealed in request.json and recovered unchanged after restart.
@@ -1076,7 +1063,7 @@ class Live:
             if outcome is None:
                 return
             state, uid, result = outcome
-            if state=="unknown" and incidents.enabled() and p.get("portable") and w["retries"]<3:
+            if state=="unknown" and w["retries"]<3:
                 raise incidents.ReceiptPending()
         else:
             if not existing:
@@ -1095,7 +1082,7 @@ class Live:
                 return
             if state == "grade_failed" and w["cancel_reason"]:
                 return cancelled(db, w, c)
-            if state == "grade_failed" and role == "grade" and p.get("portable"):
+            if state == "grade_failed" and role == "grade" and not diagnostic and "seed_batches" not in p:
                 if c["desired"] != "running":
                     return finish(db,w,c,dict(head=spec["snapshot"]["base"],stale=True))
                 if spec.get("grade_retry",0) >= 2:
@@ -1252,7 +1239,7 @@ class Live:
             db.execute(
                 """UPDATE arc_campaign SET desired=CASE WHEN desired='stopped' OR %s THEN desired ELSE 'paused' END,
                 activity='login_required',revision=revision+1,updated=now() WHERE name=%s""",
-                (incidents.enabled() and bool(w["spec"]["live"].get("portable")),c["name"]),
+                (os.getenv("ARC_PAIRING_REQUIRED") == "1", c["name"]),
             )
             graph.node(
                 db,
@@ -1302,13 +1289,9 @@ class Live:
         if state == "failed":
             charged = dict(c, spent=c["spent"] + sum(counts))
             if (
-                incidents.enabled()
-                and w["spec"]["live"].get("portable")
-                and (
-                    c["desired"] != "running"
-                    or remaining(dict(charged, chat_reserved=0))
-                    < 1
-                )
+                c["desired"] != "running"
+                or remaining(dict(charged, chat_reserved=0))
+                < 1
             ):
                 # A terminal metered failure can use up the last allowance.
                 # Preserve the receipt without requiring an administrator to unblock a top-up.
@@ -1417,12 +1400,10 @@ class Live:
                             raise ValueError("publication binding changed")
                         if repo.heads().get("refs/heads/main") != report["main"]:
                             return finish(db, w, c, dict(report, stale=True))
-                        if incidents.enabled():
-                            if spec.get("intent_epoch",c["intent_epoch"])!=c["intent_epoch"]:
-                                return finish(db,w,c,dict(report,stale=True))
-                            db.execute("UPDATE arc_review SET publish_attempted=true WHERE operation=%s",(w["operation"],))
-                            return dict(campaign=c["name"],epoch=c["intent_epoch"],intent=intent)
-                        publish_accepted(c, intent)
+                        if spec.get("intent_epoch",c["intent_epoch"])!=c["intent_epoch"]:
+                            return finish(db,w,c,dict(report,stale=True))
+                        db.execute("UPDATE arc_review SET publish_attempted=true WHERE operation=%s",(w["operation"],))
+                        return dict(campaign=c["name"],epoch=c["intent_epoch"],intent=intent)
                     return
                 if head != review["candidate"]:
                     return block(db, w, "uncertain Git publication", True, cause="conflict")

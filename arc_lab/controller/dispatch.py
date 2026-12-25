@@ -92,7 +92,7 @@ def restore(db, op, role, body, uid):
 
 
 def verify_grant(leader, op, workspace):
-    """Check access outside the transaction, only before an unsent personal job."""
+    """Recheck access outside the transaction before authorising a new Job."""
     db = leader.db
     target = db.execute(
         """SELECT c.name,c.repository,c.github_project FROM arc_work w
@@ -104,7 +104,7 @@ def verify_grant(leader, op, workspace):
     ).fetchone()
     if target:
         with leader.backend.live.repository(
-            target["name"], target["repository"], target["github_project"]
+            target["name"], target["repository"], *([target["github_project"]] if target["github_project"] else [])
         ) as repo:
             repo.heads()
     return target

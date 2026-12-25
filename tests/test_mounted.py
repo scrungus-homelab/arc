@@ -252,6 +252,8 @@ class Mounted(unittest.TestCase):
 
     def setUp(self):
         live.Research.setUp(self)
+        # Advance simulated transport retries without sleeping after a lost Job response.
+        self.enterContext(patch("arc_lab.controller.incidents.delay", return_value=0))
         os.environ["ARC_WORKSPACE_TRANSPORT"] = "mounted-v1"
         self.p["transport"] = "mounted-v1"
         os.environ["ARC_CAMPAIGNS"] = json.dumps({"demo": self.p})
@@ -267,7 +269,6 @@ class Mounted(unittest.TestCase):
         self.enterContext(patch.dict(os.environ, ARC_MCP_HOST="offline.invalid"))
 
     def personal_recovery(self):
-        self.enterContext(patch.dict(os.environ, ARC_RECOVERY="1"))
         self.change("pause",revision=4)
         opened = self.jobs.live.repository
         self.jobs.live.repository = lambda name,repo,project: opened(name,repo)
@@ -359,7 +360,7 @@ class Mounted(unittest.TestCase):
             self.leader.tick()
             if self.db.execute("SELECT 1 FROM arc_workspace WHERE state='sealed'").fetchone():
                 break
-        with patch.object(repository.Repository,"heads",side_effect=CalledProcessError(128,["git","ls-remote"])):
+        with patch("arc_lab.controller.incidents.delay", return_value=60), patch.object(repository.Repository,"heads",side_effect=CalledProcessError(128,["git","ls-remote"])):
             self.leader.tick()
         self.assertFalse(self.runtime.sent)
         row=self.control.campaigns(self.db)[0]
@@ -439,10 +440,9 @@ class Mounted(unittest.TestCase):
         self.assertEqual(row["unknowns"],1)
         self.assertEqual(row["recovery"]["state"],"needs attention")
         self.assertEqual(row["recovery"]["incidents"][0]["cause"],"usage")
-        with patch.dict(os.environ, ARC_RECOVERY="0"):
-            self.leader.tick()
-            self.assertNotIn("recovery",self.control.campaigns(self.db)[0])
-            self.assertEqual(len(self.runtime.sent),1)
+        self.leader.tick()
+        self.assertEqual(self.control.campaigns(self.db)[0]["recovery"]["state"], "needs attention")
+        self.assertEqual(len(self.runtime.sent), 1)
 
     def test_personal_automatic_publication(self):
         self.recover_publication(False)
@@ -1150,7 +1150,7 @@ class Mounted(unittest.TestCase):
                 ARC_CAMPAIGNS=json.dumps({"demo": self.p}),
                 ARC_GRM_ENABLED="1",
             ),
-            patch("arc_lab.controller.resources.check_quota"),
+            patch("arc_lab.controller.resources.check_quota", return_value={}),
         ):
             self.change("approve", revision=5)
             for _ in range(32):
@@ -1199,7 +1199,7 @@ class Mounted(unittest.TestCase):
             if body["metadata"].get("namespace") != "gpu-batch":
                 return original(body, uid)
             self.assertTrue(body["spec"]["suspend"])
-            phase = next(phases)
+            phase = next(phases, terminal)
             key = body["metadata"]["annotations"]["arc.io/spec"]
             self.assertEqual(uid, self.runtime.sent[key])
             self.runtime.observation = (
@@ -1217,7 +1217,7 @@ class Mounted(unittest.TestCase):
                 ARC_CAMPAIGNS=json.dumps({"demo": self.p}),
                 ARC_GRM_ENABLED="1",
             ),
-            patch("arc_lab.controller.resources.check_quota"),
+            patch("arc_lab.controller.resources.check_quota", return_value={}),
         ):
             self.change("approve", revision=5)
             restarted = False
@@ -1360,7 +1360,8 @@ class Mounted(unittest.TestCase):
             self.leader.tick()
         row = self.control.campaigns(self.db)[0]
         self.assertEqual((row["spent"], row["unknowns"]), (7, 0))
-        self.assertIn("failed with verified usage", row["blockers"][0])
+        self.assertEqual((row["desired"], row["blockers"]), ("paused", []))
+        self.assertIn("budget", [i["cause"] for i in row["recovery"]["incidents"]])
         self.assertEqual(self.work()["reserved_tokens"], 0)
         self.assertEqual(len(self.runtime.sent), 1)
 

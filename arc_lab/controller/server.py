@@ -544,15 +544,14 @@ def serve():
                     if server.pairing:
                         server.pairing.tick()
                     if scheduling and server.pairing:
-                        expected = None
-                        if incidents.enabled():
-                            expected=server.pairing.snapshot()
-                            incidents.watch(leader,expected[0],subject=expected[1])
+                        expected = server.pairing.snapshot()
+                        incidents.watch(leader, expected[0], subject=expected[1])
                         if not server.pairing.dispatch(leader.tick,expected):
-                            if incidents.enabled():
-                                incidents.drain_effects(leader)
+                            incidents.drain_effects(leader)
                             db.execute("SELECT 1")
                     elif scheduling:
+                        if not fixtures:
+                            incidents.watch(leader, "connected")
                         leader.tick()
                     else:
                         db.execute("SELECT 1")

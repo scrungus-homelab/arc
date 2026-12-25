@@ -282,7 +282,7 @@ class Pairing:
         with self.lock:
             self.state = "error" if self.cancel.is_set() else state
             self.subject = connected if self.state=="connected" and isinstance(connected,str) else None
-            if self.state=="connected" and os.getenv("ARC_RECOVERY")=="1" and not self.subject:
+            if self.state=="connected" and not self.subject:
                 self.state="error"
             self.challenge = self.worker = None
 
