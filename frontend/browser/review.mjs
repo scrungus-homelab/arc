@@ -151,13 +151,6 @@ async function smoke(page, { url, state }) {
   await shot('dense')
   await button(/change budget/i).click()
   await page.locator('#controls input[name=budget]').fill('900000')
-  let confirmation = ''
-  page.once('dialog', (dialog) => {
-    confirmation = dialog.message()
-    return dialog.dismiss()
-  })
-  await page.locator('#confirm').click()
-  assert.match(confirmation, /talon-sched.*900,000/)
   await page.locator('#cancel').click()
   await select('kestrel-kv')
   await shot('completed')

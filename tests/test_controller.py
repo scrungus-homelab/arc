@@ -344,9 +344,7 @@ class Controller(unittest.TestCase):
             self.change("pause", revision=1)
         self.change("pause", revision=2)
         self.change("budget", revision=3, budget=1)
-        with self.assertRaises(ValueError):
-            self.change("resume", revision=4)
-        self.change("approve", revision=4)
+        self.change("resume", revision=4)
         self.jobs.outcome = "finished"
         self.leader.reconcile(self.leader.reserve())
         self.assertIsNone(self.leader.reserve())

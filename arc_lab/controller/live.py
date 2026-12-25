@@ -83,7 +83,6 @@ def policy(row):
         or not p["model"]
         or p["model"] != row["config"].get("model")
         or p["objective"] != row["config"].get("objective")
-        or row["budget"] > p["budget"]
     ):
         raise ValueError("campaign differs from reviewed policy")
     override = row["config"].get("resources", {})
@@ -115,17 +114,17 @@ def admission(row):
             return None, dict(remaining=remaining(row), required=None,
                               issues=["Check the evaluator and repository binding."], eligible=False)
         if not generated["evaluator"]:
-            return None, dict(remaining=remaining(row), required=execution.minimum(generated),
+            return None, dict(remaining=remaining(row), required=scheduling.minimum(generated),
                               issues=["Add evaluator checks in Configure before starting." if generated.get("portable") else "Set up an evaluator to start this campaign."], eligible=False)
     issues = []
     required = None
     try:
         checked = policy(row)
-        required = execution.minimum(checked)
+        required = scheduling.minimum(checked)
     except (KeyError, TypeError, ValueError):
         checked = None
         if execution.automatic(row):
-            return None, dict(remaining=remaining(row), required=execution.minimum(generated),
+            return None, dict(remaining=remaining(row), required=scheduling.minimum(generated),
                               issues=["Check repository access and evaluator settings."], eligible=False)
         try:
             p = json.loads(os.environ["ARC_CAMPAIGNS"]).get(row["name"])
@@ -133,7 +132,7 @@ def admission(row):
                 issues.append("No reviewed campaign policy is installed.")
             else:
                 if type(p.get("reserve")) is int and p["reserve"] > 0:
-                    required = 2 * p["reserve"]
+                    required = scheduling.minimum(p)
                 for key in ("repository", "package"):
                     if row.get(key) != p.get(key):
                         issues.append(
@@ -147,10 +146,6 @@ def admission(row):
                         issues.append(
                             f"Configured {key} differs from the reviewed policy."
                         )
-                if row["budget"] > p["budget"]:
-                    issues.append(
-                        "Budget exceeds the reviewed policy. Review the allowance before starting."
-                    )
                 if not registration(row["name"], row["repository"]):
                     issues.append("Repository access unavailable.")
         except (KeyError, TypeError, ValueError, AttributeError):

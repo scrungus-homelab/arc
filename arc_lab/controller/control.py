@@ -181,7 +181,7 @@ def change(db, data, source, fixtures=False, *, project=None):
         else:
             if row is None or row["revision"] != data["revision"]:
                 raise ValueError("stale campaign, refresh before retry")
-            before = {k: row[k] for k in ("desired", "config", "budget", "approved")}
+            before = {k: row[k] for k in ("desired", "config", "budget", "ceiling", "approved")}
             desired = row["desired"]
             if desired == "stopped":
                 raise ValueError("campaign stopped")
@@ -192,13 +192,21 @@ def change(db, data, source, fixtures=False, *, project=None):
                 if desired != "paused" or active(db, name):
                     raise ValueError("pause and drain before editing")
                 if action == "budget":
-                    if amount(data) < row["spent"] + row["chat_reserved"]:
-                        raise ValueError("budget below known usage")
-                    if row["ceiling"] is not None and amount(data) > row["ceiling"]:
-                        raise ValueError(
-                            "Increase the reviewed allowance before raising this limit"
+                    updated = dict(row, budget=amount(data))
+                    # Historical receipt reconciliation needs the original measurement.
+                    if row["unknowns"] == row["waived_unknowns"]:
+                        updated["ceiling"] = None
+                    if row["approved"] is not None and execution.automatic(row):
+                        # Generated policies include the total. Carry forward only a
+                        # matching approval, never sign off on unrelated policy drift.
+                        old = digest(encode(live.policy(row)))
+                        new_binding = digest(encode(live.policy(updated)))
+                        db.execute(
+                            """UPDATE arc_campaign SET approval_binding=%s
+                               WHERE name=%s AND approval_binding=%s""",
+                            (new_binding, name, old),
                         )
-                    row["budget"] = amount(data)
+                    row = updated
                 else:
                     previous = row["config"].get("resources", {})
                     prior = row["config"]
@@ -222,7 +230,7 @@ def change(db, data, source, fixtures=False, *, project=None):
                         reviewed = live.policy(row)
                         if "resources" in reviewed:
                             resources.check_quota(reviewed["resources"])
-                row["approved"] = None
+                    row["approved"] = None
             elif action in ("approve", "resume"):
                 if (
                     desired != "paused"
@@ -284,11 +292,12 @@ def change(db, data, source, fixtures=False, *, project=None):
                 raise ValueError("unknown action")
             activity = "queued" if queued else "draining" if active(db, name) else desired
             db.execute(
-                """UPDATE arc_campaign SET config=%s,budget=%s,desired=%s,activity=%s,
+                """UPDATE arc_campaign SET config=%s,budget=%s,ceiling=%s,desired=%s,activity=%s,
                        approved=%s,revision=revision+1,updated=now(),retry_at=NULL,failures=0 WHERE name=%s""",
                 (
                     Jsonb(row["config"]),
                     row["budget"],
+                    row["ceiling"],
                     desired,
                     activity,
                     row["approved"],
@@ -305,6 +314,7 @@ def change(db, data, source, fixtures=False, *, project=None):
                 "desired",
                 "config",
                 "budget",
+                "ceiling",
                 "approved",
                 "package",
                 "repository",

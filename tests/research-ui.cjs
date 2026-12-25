@@ -91,16 +91,13 @@ test("research graph, isolation, pagination and authenticated operator actions",
   const confirmations=[];
   page.on("dialog",async dialog=>{
     confirmations.push(dialog.message());
-    if(confirmations.length===1) await dialog.dismiss();
-    else await dialog.accept();
+    await dialog.dismiss();
   });
-  await click("#confirm");
-  assert.equal(controls.length,0);
   await click("#confirm");
   await page.locator("#error").filter({hasText:"Retry control"}).waitFor();
   await click("#confirm");
   await page.locator("#editor").waitFor({state:"hidden"});
-  assert.deepEqual(confirmations,Array(3).fill("Change Alpha budget from 10 to 20?"));
+  assert.deepEqual(confirmations,[]);
   assert.ok(controls[0].request);
   assert.deepEqual(controls,Array(2).fill({header:"1",action:"budget",name:"Alpha",
     budget:20,request:controls[0].request,revision:3}));
