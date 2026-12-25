@@ -24,6 +24,7 @@ class Permissions(unittest.TestCase):
             ]:
                 profile = registry.profile(role, dict(live=live, methodology=task))
                 names = {t["name"] for t in registry.catalog(profile)}
+                self.assertTrue(registry.REPO_READS <= names)
                 self.assertIn("knowledge.challenge", names)
                 self.assertIn("observations.inspect", names)
                 self.assertEqual("knowledge.review" in names, task == "analist")
@@ -488,6 +489,17 @@ class Claims(unittest.TestCase):
                 self.assertIn("Compare batches", str(preview))
                 args.apply = preview["digest"]
                 self.assertEqual(len(migration.run(self.db, args)["claims"]), 2)
+                turn = dict(
+                    spec=dict(live=self.live, revision=2),
+                    campaign="demo",
+                    operation=None,
+                )
+                migration.commission(self.db, turn)
+                migration.commission(self.db, turn)
+                self.assertEqual(
+                    self.db.execute("SELECT purpose FROM arc_method_task").fetchall(),
+                    [dict(purpose="analist")],
+                )
 
     def test_create_with_history(self):
         project = dict(

@@ -338,6 +338,53 @@
             )}
           </div>
         {/if}
+        {#if live && c.github_project && c.desired === 'paused' && c.activity !== 'queued'}
+          <div class="setup-guide">
+            <strong>Campaign setup</strong>
+            {#if !c.github_project.head}
+              <p>
+                Empty repository. Start with an objective and a check for a file ARC should create.
+              </p>
+            {:else if c.discovery_status === 'pending'}
+              <p>Discovering repository structure, documents and recent commits…</p>
+            {:else if c.discovery_status === 'complete'}
+              <p>
+                {fmt(c.discovery?.leads ?? 0)} historical leads imported. The analist can review them
+                after start.
+              </p>
+              {#if c.discovery?.scope?.files != null}
+                <p>
+                  {fmt(c.discovery.scope.files)} text paths · {fmt(
+                    c.discovery.scope.documents ?? 0,
+                  )} documents · {fmt(c.discovery.scope.commits ?? 0)} recent commits
+                </p>
+              {/if}
+            {:else}
+              {#if c.discovery_status === 'failed'}<p class="warning">
+                  Discovery failed. Check GitHub App access and retry.
+                </p>{/if}
+              <button type="button" onclick={() => onedit('discover', c)}>
+                Discover repository
+              </button>
+            {/if}
+            {#if policy?.portable}
+              <p>
+                Use chat to refine your objective, choose editable files and draft evaluator checks.
+                Review them in Configure before starting.
+              </p>
+              <button
+                type="button"
+                onclick={() => {
+                  onresearch(c)
+                  const panel = document.getElementById('research-chat') as HTMLDetailsElement
+                  if (panel) panel.open = true
+                }}
+              >
+                Open setup chat
+              </button>
+            {/if}
+          </div>
+        {/if}
         {#if live && c.desired === 'paused' && !c.eligible}
           {#each c.admission?.issues ?? [] as issue}
             <p class="warning">{issue}</p>

@@ -528,7 +528,13 @@ def context(db, campaign, focus=None):
         known = {n["id"] for n in page["nodes"]}
         page["nodes"].extend(n for n in near["nodes"] if n["id"] not in known)
         page["edges"].extend(near["edges"])
-    page["nodes"] = [n for n in page["nodes"] if n["kind"] != "summary"]
+    from .chat import retry
+
+    page["nodes"] = [
+        n
+        for n in page["nodes"]
+        if n["kind"] != "summary" and not (n["kind"] == "guidance" and retry(n["body"]))
+    ]
     visible = {n["id"] for n in page["nodes"]}
     page["edges"] = [
         e for e in page["edges"] if e["source"] in visible and e["target"] in visible

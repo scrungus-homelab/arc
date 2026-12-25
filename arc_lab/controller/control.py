@@ -10,9 +10,31 @@ from . import checks, execution, graph, incidents, live, resources, scheduling
 from .storage import audit, digest, encode, store
 
 LEADER = 12401655
-VISIBLE = """run_intent,intent_epoch,name,repository,package,github_project,mode,desired,activity,config,blockers,revision,
+VISIBLE = """discovery_status,run_intent,intent_epoch,name,repository,package,github_project,mode,desired,activity,config,blockers,revision,
              approved,budget,ceiling,spent,chat_reserved,unknowns,waived_unknowns,source_digest,updated,last_turn,report->'counts' AS history_counts"""
 MAX = 2**53 - 1
+
+
+def setup_issue(db, row):
+    if row.get("discovery_status") == "pending":
+        return "Repository discovery is in progress."
+    if row.get("discovery_status") != "complete":
+        return
+    from .repository import MAX_FILES
+
+    row["discovery"] = db.execute(
+        """SELECT receipt->'scope' AS scope,
+        jsonb_array_length(receipt->'claims') AS leads FROM arc_knowledge_import
+        WHERE campaign=%s AND source='repository'""",
+        (row["name"],),
+    ).fetchone()
+    scope = (row["discovery"] or {}).get("scope") or {}
+    if (
+        execution.portable(row)
+        and row["config"].get("paths", ["**"]) == ["**"]
+        and scope.get("entries", 0) > MAX_FILES
+    ):
+        return "This repository is too large for a full workspace. Choose editable files or folders in Configure."
 
 
 def campaigns(db):
@@ -37,6 +59,9 @@ def campaigns(db):
                 checks["issues"].append(
                     "An outstanding operation must finish or be reconciled."
                 )
+                checks["eligible"] = False
+            if issue := setup_issue(db, row):
+                checks["issues"].append(issue)
                 checks["eligible"] = False
             row["eligible"] = checks.pop("eligible")
             row["admission"] = checks
@@ -166,14 +191,32 @@ def change(db, data, source, fixtures=False, *, project=None):
                     Jsonb(project) if project is not None else None,
                 ),
             )
-            if data.get("checks") is not None:
+            if data.get("checks") is not None or data.get("paths"):
                 created=db.execute("SELECT * FROM arc_campaign WHERE name=%s",(name,)).fetchone()
                 if not execution.portable(created):
                     raise ValueError("Portable checks unavailable.")
-                cfg=dict(created["config"],checks=checks.validate(data["checks"]))
+                cfg = dict(created["config"])
+                if data.get("checks") is not None:
+                    cfg["checks"] = checks.validate(data["checks"])
+                if data.get("paths"):
+                    cfg["paths"] = data["paths"]
                 db.execute("UPDATE arc_campaign SET config=%s WHERE name=%s",(Jsonb(cfg),name))
             if discovery:
                 onboarding(db, data, pin, project)
+                db.execute(
+                    "UPDATE arc_campaign SET discovery_status='complete' WHERE name=%s",
+                    (name,),
+                )
+            elif (
+                project
+                and pin
+                and data.get("auto_discovery", True)
+                and os.getenv("ARC_ROUTED") == "1"
+            ):
+                db.execute(
+                    "UPDATE arc_campaign SET discovery_status='pending' WHERE name=%s",
+                    (name,),
+                )
             if mode == "subscription":
                 from .chat import attach
                 attach(db,name,repo.lower(),project,amount(data),data.get("draft"))
@@ -188,7 +231,26 @@ def change(db, data, source, fixtures=False, *, project=None):
             queued = False
             if row["activity"] == "queued" and action not in ("pause", "stop"):
                 raise ValueError("Cancel the queued start before editing.")
-            if action in ("configure", "budget"):
+            if action == "discover":
+                if (
+                    not row["github_project"]
+                    or not row["package"]
+                    or desired != "paused"
+                    or active(db, name)
+                    or row["discovery_status"] in ("pending", "complete")
+                    or db.execute(
+                        "SELECT 1 FROM arc_knowledge_import WHERE campaign=%s AND source='repository'",
+                        (name,),
+                    ).fetchone()
+                ):
+                    raise ValueError(
+                        "Discovery requires a paused, idle repository without a previous import."
+                    )
+                db.execute(
+                    "UPDATE arc_campaign SET discovery_status='pending' WHERE name=%s",
+                    (name,),
+                )
+            elif action in ("configure", "budget"):
                 if desired != "paused" or active(db, name):
                     raise ValueError("pause and drain before editing")
                 if action == "budget":
@@ -208,6 +270,9 @@ def change(db, data, source, fixtures=False, *, project=None):
                     if "checks" in data and not execution.portable(row):
                         raise ValueError("Portable checks unavailable.")
                     if execution.portable(row):
+                        paths = data.get("paths", prior.get("paths"))
+                        if paths is not None:
+                            row["config"]["paths"] = paths
                         rules = data.get("checks", prior.get("checks"))
                         if rules is not None:
                             row["config"]["checks"] = checks.validate(rules)
@@ -224,6 +289,8 @@ def change(db, data, source, fixtures=False, *, project=None):
                             resources.check_quota(reviewed["resources"])
                 row["approved"] = None
             elif action in ("approve", "resume"):
+                if issue := setup_issue(db, row):
+                    raise ValueError(issue)
                 if (
                     desired != "paused"
                     or row["blockers"]
@@ -282,20 +349,23 @@ def change(db, data, source, fixtures=False, *, project=None):
                 desired = "paused" if action == "pause" else "stopped"
             else:
                 raise ValueError("unknown action")
-            activity = "queued" if queued else "draining" if active(db, name) else desired
-            db.execute(
-                """UPDATE arc_campaign SET config=%s,budget=%s,desired=%s,activity=%s,
-                       approved=%s,revision=revision+1,updated=now(),retry_at=NULL,failures=0 WHERE name=%s""",
-                (
-                    Jsonb(row["config"]),
-                    row["budget"],
-                    desired,
-                    activity,
-                    row["approved"],
-                    name,
-                ),
-            )
-            incidents.command(db, name, "running" if queued else desired)
+            if action != "discover":
+                activity = (
+                    "queued" if queued else "draining" if active(db, name) else desired
+                )
+                db.execute(
+                    """UPDATE arc_campaign SET config=%s,budget=%s,desired=%s,activity=%s,
+                           approved=%s,revision=revision+1,updated=now(),retry_at=NULL,failures=0 WHERE name=%s""",
+                    (
+                        Jsonb(row["config"]),
+                        row["budget"],
+                        desired,
+                        activity,
+                        row["approved"],
+                        name,
+                    ),
+                )
+                incidents.command(db, name, "running" if queued else desired)
         new = db.execute(
             f"SELECT {VISIBLE} FROM arc_campaign WHERE name=%s", (name,)
         ).fetchone()

@@ -35,6 +35,10 @@ def issue(db, identity, request):
 
 
 def chat_profile(row):
+    from .. import execution, knowledge
+
+    if execution.automatic(row):
+        return "chat_knowledge", knowledge.standard(execution.generate(row))
     from .. import live
 
     try:
@@ -51,8 +55,8 @@ def chat_call(db, token, body):
         """UPDATE arc_message m SET tool_calls=tool_calls+1 FROM arc_chat t
         WHERE m.thread=t.id AND m.state='running' AND m.tool_hash=%s
         AND m.updated>clock_timestamp()-interval '120 seconds'
-        AND t.campaign IS NOT NULL AND m.tool_calls<24
-        RETURNING t.campaign,t.revision""",
+        AND m.tool_calls<24
+        RETURNING t.campaign,t.revision,m.request""",
         (digest(token.encode()),),
     ).fetchone()
     if not active:
@@ -63,8 +67,30 @@ def chat_call(db, token, body):
             row = db.execute(
                 "SELECT * FROM arc_campaign WHERE name=%s", (active["campaign"],)
             ).fetchone()
-            profile, policy = chat_profile(row)
+            profile, policy = chat_profile(row) if row else ("chat_draft", {})
             require(not registry.check(profile, body["name"], body["arguments"]))
+            if body["name"] in registry.REPO_READS:
+                from ..repository_tools import chat_read
+                from psycopg.types.json import Jsonb
+
+                result = chat_read(
+                    active["request"],
+                    active["revision"],
+                    body["name"],
+                    body["arguments"],
+                )
+                require(len(encode(result)) <= 32768)
+                if "text" in result:
+                    source = dict(
+                        path=result["path"],
+                        line=result["line"],
+                        commit=result["revision"],
+                    )
+                    db.execute(
+                        "UPDATE arc_message SET sources=sources || %s WHERE request=%s",
+                        (Jsonb([source]), active["request"]),
+                    )
+                return result
             turn = dict(
                 role="mastermind",
                 campaign=active["campaign"],
@@ -82,7 +108,7 @@ def call(db, token, body):
     with db.transaction():
         db.execute("SET LOCAL statement_timeout='4s'")
         turn = db.execute(
-            """SELECT s.attempt,s.operation,s.role,w.campaign,w.spec,w.cancel_reason,t.investigation,m.calls,m.bytes
+            """SELECT s.attempt,s.operation,s.role,w.campaign,c.github_project,w.spec,w.cancel_reason,t.investigation,m.calls,m.bytes
             FROM arc_mcp_turn m JOIN arc_workspace s USING(attempt)
             JOIN arc_work w ON w.operation=s.operation JOIN arc_campaign c ON c.name=w.campaign
             JOIN arc_turn t ON t.operation=s.operation AND t.role=s.role

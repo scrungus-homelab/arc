@@ -158,38 +158,44 @@ class Service:
                 if m["state"] in ("running", "unknown"):
                     call(db, channel, m, dict(recover=True))
                     break
-                try:
-                    prompt, sources = chat_context.build(db, t, m)
-                except chat_context.ContextError as exc:
-                    finish(db, m["request"], error=str(exc))
-                    break
-                except ValueError:
-                    finish(
-                        db,
-                        m["request"],
-                        error="ARC could not prepare the chat context. Retry your message.",
-                    )
-                    break
-                allowance = chat.spent(db, t["id"]) + m["reserved"]
-                packet = dict(message=prompt, allowance=allowance)
-                tool_hash = None
-                if t["campaign"] and os.getenv("ARC_MCP_HOST"):
-                    from .mcp import api
+                from contextlib import ExitStack
 
-                    api.configure(packet)
-                    row = db.execute(
-                        "SELECT * FROM arc_campaign WHERE name=%s", (t["campaign"],)
-                    ).fetchone()
-                    packet["mcp"]["profile"] = api.chat_profile(row)[0]
-                    tool_hash = digest(packet["mcp"]["token"].encode())
-                if not db.execute(
-                    """UPDATE arc_message SET state='running',sources=%s,tool_hash=%s,updated=now()
-                        WHERE request=%s AND state='starting' RETURNING request""",
-                    (Jsonb(sources), tool_hash, m["request"]),
-                ).fetchone():
-                    break
-                if not call(db, channel, m, packet):
-                    return
+                with ExitStack() as stack:
+                    t.update(_stack=stack, _warm=index > 0)
+                    try:
+                        prompt, sources = chat_context.build(db, t, m)
+                    except chat_context.ContextError as exc:
+                        finish(db, m["request"], error=str(exc))
+                        break
+                    except ValueError:
+                        finish(
+                            db,
+                            m["request"],
+                            error="ARC could not prepare the chat context. Retry your message.",
+                        )
+                        break
+                    allowance = chat.spent(db, t["id"]) + m["reserved"]
+                    packet = dict(message=prompt, allowance=allowance)
+                    tool_hash = None
+                    if os.getenv("ARC_MCP_HOST"):
+                        from .mcp import api
+
+                        api.configure(packet)
+                        row = db.execute(
+                            "SELECT * FROM arc_campaign WHERE name=%s", (t["campaign"],)
+                        ).fetchone()
+                        packet["mcp"]["profile"] = (
+                            api.chat_profile(row)[0] if row else "chat_draft"
+                        )
+                        tool_hash = digest(packet["mcp"]["token"].encode())
+                    if not db.execute(
+                        """UPDATE arc_message SET state='running',sources=%s,tool_hash=%s,updated=now()
+                            WHERE request=%s AND state='starting' RETURNING request""",
+                        (Jsonb(sources), tool_hash, m["request"]),
+                    ).fetchone():
+                        break
+                    if not call(db, channel, m, packet):
+                        return
                 if index == 14:
                     break
                 until = min(deadline, time.monotonic() + 30)

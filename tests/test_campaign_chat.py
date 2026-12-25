@@ -76,13 +76,13 @@ class Transport(unittest.TestCase):
         class Repo:
             def git(self, cmd, *args):
                 if cmd == "ls-tree":
-                    return b"100644 blob aa 25\tREADME.md\x00100644 blob bb 40\tbench/run.py\x00120644 blob cc 3\tlink.py\x00100644 blob dd 8\tprotected/test.py\x00100644 blob ee 5\t.env\x00"
+                    return b"100644 blob aa\tREADME.md\x00100644 blob bb\tbench/run.py\x00120644 blob cc\tlink.py\x00100644 blob dd\tprotected/test.py\x00100644 blob ee\t.env\x00"
                 return {"aa": b"lookup includes setup", "bb": b"def lookup(): pass"}[
                     args[1]
                 ]
 
-        items = chat_context.excerpts(Repo(), "a" * 40, "lookup")
-        self.assertEqual({i["path"] for i in items}, {"README.md", "bench/run.py"})
+        items = chat_context.tools.inventory(Repo(), "a" * 40)
+        self.assertEqual(set(items), {"README.md", "bench/run.py"})
 
 
 @unittest.skipUnless(
@@ -106,6 +106,42 @@ class Ledger(unittest.TestCase):
             body="How is the latest run going?",
             request=str(uuid.uuid4()),
         )
+
+    def test_retry_and_existing_discovery(self):
+        from arc_lab.controller import control, knowledge_import, repository
+
+        self.assertIsNone(self.chat.direction("Please try again!", None))
+        self.change("pause", revision=2)
+        self.db.execute(
+            """UPDATE arc_campaign SET package=%s,github_project=jsonb_build_object('id','123','head',%s::text)""",
+            (self.tip, self.tip),
+        )
+        request = dict(
+            action="discover", name="demo", revision=3, request=str(uuid.uuid4())
+        )
+        result = control.change(self.db, request, "test")
+        self.assertEqual(result["discovery_status"], "pending")
+        row = self.db.execute("SELECT * FROM arc_campaign").fetchone()
+        with patch.object(
+            repository,
+            "open_repository",
+            lambda name, repo, project: self.jobs.live.repository(name, repo),
+        ):
+            receipt = knowledge_import.discover(self.db, row)
+        self.assertEqual(receipt["scope"]["files"], 1)
+        self.assertEqual(receipt["scope"]["commits"], 1)
+        self.assertEqual(len(receipt["claims"]), 3)
+        self.assertEqual(
+            self.db.execute(
+                "SELECT desired,spent,discovery_status FROM arc_campaign"
+            ).fetchone(),
+            dict(desired="paused", spent=0, discovery_status="complete"),
+        )
+        self.assertEqual(control.change(self.db, request, "test"), result)
+        with self.assertRaises(ValueError):
+            control.change(
+                self.db, dict(request, revision=3, request=str(uuid.uuid4())), "test"
+            )
 
     def test_running_chat_and_guidance(self):
         self.change("pause", revision=2)
@@ -256,6 +292,19 @@ class Ledger(unittest.TestCase):
         def invoke(name, args):
             return api.call(self.db, token, dict(name=name, arguments=args))
 
+        from arc_lab.controller import repository_tools as rt
+
+        row = self.db.execute(
+            "SELECT request,revision FROM arc_message JOIN arc_chat ON thread=arc_chat.id"
+        ).fetchone()
+        with rt.grant(
+            row["request"], rt.View(row["revision"], {"README.md": "Docs"}, [])
+        ):
+            self.assertEqual(
+                invoke("repository.read", dict(path="README.md"))["text"], "Docs"
+            )
+            self.assertIn("error", invoke("repository.read", dict(path="../README.md")))
+        self.assertIn("error", invoke("repository.read", dict(path="README.md")))
         self.assertIn("items", invoke("investigations.list", {}))
         for record in registry.catalog("chat_knowledge"):
             self.assertFalse(registry.TOOLS[record["name"]][1])
@@ -341,7 +390,7 @@ class Ledger(unittest.TestCase):
             service.work(self.db, self.runtime_module.claim(self.db))
         driver.transport.assert_called_once()
         self.assertEqual(len(prompts), 2)
-        self.assertIn("linear", prompts[0])
+        self.assertIn("lookup.txt", prompts[0])
         self.assertIn("100 repeated lookups", prompts[1])
         self.assertEqual(
             self.db.execute("SELECT spent,chat_reserved FROM arc_campaign").fetchone(),

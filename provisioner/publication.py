@@ -100,7 +100,10 @@ def publish_accepted(repo, approval, changes, current):
         return head
     if head != approval.base:
         raise ValueError("unexpected research branch tip")
-    view = repo.snapshot(head, approval.paths)
+    # Wildcard authorization still validates every changed path. The commit
+    # builder independently checks the exact tree delta before publication.
+    paths = sorted(changes) if tuple(approval.paths) == ("**",) else approval.paths
+    view = repo.snapshot(head, paths)
     validate_changes(view["files"], changes, approval.paths)
     commit = repo.commit_changes(head, changes, approval.operation, approval.stamp,
                                  upstream=approval.main if approval.integrate else None)

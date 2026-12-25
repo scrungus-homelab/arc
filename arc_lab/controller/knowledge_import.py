@@ -6,7 +6,7 @@ from argparse import Namespace
 
 from psycopg.types.json import Jsonb
 
-from . import graph, knowledge, live, repository
+from . import graph, knowledge, live, repository, repository_tools as tools
 from .storage import audit, digest, encode
 
 
@@ -72,31 +72,23 @@ def git_sources(row, args, project=None):
             raise ValueError(
                 "No commits yet. Start without history or add a commit first."
             )
-        checkout.git(
-            "fetch", "--no-tags", f"--depth={max(count,1)}", checkout.remote, pin
-        )
+        tools.pin_tree(checkout, pin, max(count, 1))
+        if not all(tools.eligible(p) for p in paths):
+            raise ValueError("Document unavailable")
         files = checkout._files(pin, paths) if paths else {}
-        if set(files) != set(paths):
+        if set(files) != set(paths) or not all(
+            tools.safe(text) for text in files.values()
+        ):
             raise ValueError("missing document")
         for path, body in files.items():
             for start in range(0, len(body), 1600):
                 yield path, body[start : start + 1600], dict(
                     commit=pin, path=path, offset=start
                 )
-        if count:
-            log = checkout.git(
-                "log",
-                "--first-parent",
-                f"--max-count={count}",
-                "--format=%H%x09%s",
-                pin,
+        for item in tools.history(checkout, pin, count):
+            yield "Git commit " + item["commit"][:12], item["subject"], dict(
+                commit=item["commit"], head=pin
             )
-            for line in log.decode().split("\n"):
-                if line:
-                    commit, subject = line.split("\t", 1)
-                    yield "Git commit " + commit[:12], subject, dict(
-                        commit=commit, head=pin
-                    )
 
 
 def onboarding(db, data, pin, project):
@@ -279,7 +271,134 @@ def snapshot_import(db, args, row, inputs, scope=None):
         name,
         "knowledge-import",
         "operator",
-        "Reviewed historical leads",
+        (
+            "Automatic repository discovery"
+            if scope and "inventory_digest" in scope
+            else "Reviewed historical leads"
+        ),
         receipt,
     )
     return receipt
+
+
+def discover(db, row):
+    """Record pinned facts only. File selection and interpretation belong to agents."""
+    from . import chat_context
+    from contextlib import ExitStack
+
+    name = row["name"]
+    with ExitStack() as stack:
+        pin, view = chat_context.inspect(
+            dict(
+                binding=name,
+                repository=row["repository"],
+                revision=row["package"],
+                project=row["github_project"],
+                _stack=stack,
+            ),
+            "",
+        )
+        paths = sorted(view.files)
+        docs = [p for p in paths if p.lower().endswith((".md", ".txt", ".rst"))]
+        roots = sorted({p.split("/")[0] + "/" for p in paths if "/" in p})
+        commits = view.commits
+    scope = dict(
+        entries=view.repo.tree_entries,
+        files=len(paths),
+        documents=len(docs),
+        commits=len(commits),
+        head=pin,
+        inventory_digest=digest(encode(paths)),
+        github_id=row["github_project"]["id"],
+    )
+    inputs = [
+        (
+            "Repository inventory",
+            f"{len(paths)} eligible text paths, {len(docs)} documents and {len(commits)} recent commit subjects at {pin}. Use repository.list and repository.search to explore the approved scope.",
+            dict(commit=pin),
+        )
+    ]
+    for label, items in (("Directories", roots), ("Documentation", docs)):
+        batch = []
+        for path in items:
+            if sum(len(p) + 1 for p in batch) + len(path) > 1500:
+                inputs.append((label, "\n".join(batch), dict(commit=pin)))
+                batch = []
+            batch.append(path)
+        if batch:
+            inputs.append((label, "\n".join(batch), dict(commit=pin)))
+    inputs.extend(
+        (
+            "Git commit " + c["commit"][:12],
+            c["subject"],
+            dict(commit=c["commit"], head=pin),
+        )
+        for c in commits
+    )
+    # Keep oversized catalogues addressable through paginated tools.
+    if len(inputs) > 500 or sum(len(i[1].encode()) for i in inputs) > 131072:
+        inputs = [inputs[0]] + [i for i in inputs if "head" in i[2]]
+        scope["catalogue"] = "on demand"
+    args = Namespace(name=name, source="repository", apply=None)
+    expected = {
+        k: row[k] for k in ("name", "repository", "package", "desired", "source_digest")
+    }
+    args.apply = snapshot_import(db, args, expected, inputs, scope)["digest"]
+    with db.transaction():
+        result = snapshot_import(db, args, expected, inputs, scope)
+        db.execute(
+            "UPDATE arc_campaign SET discovery_status='complete' WHERE name=%s", (name,)
+        )
+        return result
+
+
+def worker(done):
+    import logging
+    from .storage import connect
+
+    while not done.wait(2):
+        try:
+            with connect() as db:
+                row = db.execute(
+                    """SELECT * FROM arc_campaign WHERE discovery_status='pending'
+                     AND desired='paused' ORDER BY updated LIMIT 1"""
+                ).fetchone()
+                if row:
+                    try:
+                        discover(db, row)
+                    except Exception as exc:
+                        logging.warning(
+                            "Repository discovery failed (%s)", type(exc).__name__
+                        )
+                        db.execute(
+                            "UPDATE arc_campaign SET discovery_status='failed' WHERE name=%s AND discovery_status='pending'",
+                            (row["name"],),
+                        )
+        except Exception as exc:
+            logging.warning("Discovery service unavailable (%s)", type(exc).__name__)
+
+
+def commission(db, w):
+    from . import evolution
+
+    row = db.execute(
+        """SELECT receipt FROM arc_knowledge_import WHERE campaign=%s
+        AND source='repository' AND review_revision IS NULL FOR UPDATE""",
+        (w["campaign"],),
+    ).fetchone()
+    if (
+        row
+        and row["receipt"]["claims"]
+        and evolution.commission(
+            db,
+            w,
+            "analist",
+            row["receipt"]["claims"][0],
+            "Review repository discovery",
+            "Review imported leads via knowledge.search. Inspect relevant documents and history using repository tools. Consolidate supported findings with source IDs, revision and file paths. Identify gaps, withdraw unsupported leads and report limitations.",
+        )
+    ):
+        db.execute(
+            "UPDATE arc_knowledge_import SET review_revision=%s WHERE campaign=%s AND source='repository'",
+            (w["spec"]["revision"], w["campaign"]),
+        )

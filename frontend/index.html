@@ -165,11 +165,16 @@
         <section id="discovery" hidden aria-label="Repository history">
           <label
             >Repository history<select id="historyMode">
+              <option value="auto" hidden>Discover repository automatically</option>
               <option value="empty">Start without historical leads</option>
               <option value="import">Review and import existing work</option>
             </select></label
           >
-          <small>Every campaign records new knowledge automatically.</small>
+          <small
+            >Automatic discovery records the directory and document index and up to 20 recent commit
+            subjects as unverified leads. No model tokens are used until you chat or start
+            research.</small
+          >
           <div id="historyScope" hidden>
             <label
               >Recent commit subjects<select id="historyCount">
@@ -225,7 +230,19 @@
           >
         </label>
         <fieldset id="checks" hidden>
-          <legend>Evaluator checks</legend>
+          <legend>Workspace and evaluator</legend>
+          <label
+            >Editable files and folders<textarea
+              id="editable-paths"
+              rows="3"
+              placeholder="src/&#10;results.json"
+            ></textarea>
+          </label>
+          <small
+            >One path per line. End folders with /. Include the files your checks read. Blank
+            includes the whole project, suitable only for small text repositories (4,096 files and 8
+            MiB maximum). Use chat to help choose paths.</small
+          >
           <small
             >All checks must pass before ARC pushes to arc/research. Paths are relative to the
             repository.</small

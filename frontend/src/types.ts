@@ -1,4 +1,6 @@
 export interface Campaign {
+  discovery_status?: string | null
+  discovery?: { scope?: { files?: number; documents?: number; commits?: number }; leads: number }
   name: string
   mode: string
   desired: string

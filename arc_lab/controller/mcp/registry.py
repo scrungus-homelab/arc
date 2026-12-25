@@ -28,7 +28,18 @@ LINKS = dict(
 
 
 def output_schema(name, write):
-    if name == "agents.list":
+    if name.startswith("repository."):
+        fields = dict(
+            revision="string",
+            entries="array",
+            next_offset=["integer", "null"],
+            total="integer",
+            scanned="integer",
+            path="string",
+            text="string",
+            line="integer",
+        )
+    elif name == "agents.list":
         fields = dict(agents="array", inference="object")
     elif name == "campaign.capacity":
         fields = dict(
@@ -551,7 +562,41 @@ def is_worker(role):
     )
 
 
-CHAT_READS = frozenset(
+define(
+    "repository.list",
+    "List readable files and directories at root or path. Follow next_offset for more.",
+    dict(path=NAME, offset=OFFSET, full=dict(type="boolean")),
+)
+define(
+    "repository.read",
+    "Read a text file by exact path. Offset and limit count characters.",
+    dict(
+        path=NAME,
+        offset=OFFSET,
+        limit=dict(ID, maximum=5000),
+        full=dict(type="boolean"),
+    ),
+    ("path",),
+)
+define(
+    "repository.search",
+    "Literal path search. For content=true search a page of files under path, first matching line per file. Follow next_offset even on empty pages.",
+    dict(
+        query=NAME,
+        content=dict(type="boolean"),
+        path=NAME,
+        offset=OFFSET,
+        full=dict(type="boolean"),
+    ),
+    ("query",),
+)
+define(
+    "repository.history",
+    "Browse recent first-parent commits of the pinned revision.",
+    dict(offset=OFFSET),
+)
+REPO_READS = frozenset(n for n in TOOLS if n.startswith("repository."))
+CHAT_READS = REPO_READS | frozenset(
     {
         "research.search",
         "research.get_node",
@@ -574,11 +619,13 @@ CHAT_KNOWLEDGE = frozenset(
 
 
 def chat_allowed(role, name):
+    if role == "chat_draft":
+        return name in REPO_READS
     return name in CHAT_READS or role == "chat_knowledge" and name in CHAT_KNOWLEDGE
 
 
 def catalog(role):
-    if role in ("chat", "chat_knowledge"):
+    if role in ("chat", "chat_knowledge", "chat_draft"):
         return [
             copy.deepcopy(spec)
             for name, (_, write, spec) in TOOLS.items()
@@ -659,7 +706,7 @@ def validate(schema, value):
 
 
 def check(role, name, args):
-    if role in ("chat", "chat_knowledge"):
+    if role in ("chat", "chat_knowledge", "chat_draft"):
         if not chat_allowed(role, name) or TOOLS[name][1]:
             raise ValueError("tool unavailable")
         role = "k_mastermind" if role == "chat_knowledge" else "mastermind"
@@ -690,9 +737,11 @@ def launcher(role):
     names = [item["name"] for item in catalog(role)]
     settings = [
         "command=" + json.dumps(sys.executable),
-        'args=["-I","-B","/opt/arc/mcp_stdio.py","chat"]'
-        if role in ("chat", "chat_knowledge")
-        else 'args=["-I","-B","/opt/arc/mcp_stdio.py"]',
+        (
+            'args=["-I","-B","/opt/arc/mcp_stdio.py","chat"]'
+            if role in ("chat", "chat_knowledge", "chat_draft")
+            else 'args=["-I","-B","/opt/arc/mcp_stdio.py"]'
+        ),
         "required=true",
         "enabled_tools=" + json.dumps(names),
     ]

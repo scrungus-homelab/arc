@@ -36,6 +36,8 @@ export function selectRepository(repo) {
   if (JSON.stringify(repo) === JSON.stringify(identity)) return
   resetDiscovery()
   if (!repo.repository) return
+  mode.querySelector('[value=auto]').hidden = !repo.github_id
+  mode.value = repo.github_id ? 'auto' : 'empty'
   identity = repo
   panel.hidden = false
 }
@@ -55,7 +57,11 @@ function selection() {
 }
 
 export function attachDiscovery(body) {
-  if (panel.hidden || mode.value === 'empty') return
+  if (panel.hidden) return
+  if (mode.value !== 'import') {
+    if (identity?.github_id) body.auto_discovery = mode.value === 'auto'
+    return
+  }
   const data = selection()
   if (
     !review ||
@@ -75,7 +81,7 @@ export function attachDiscovery(body) {
 
 mode.onchange = () => {
   clear()
-  get('historyScope').hidden = mode.value === 'empty'
+  get('historyScope').hidden = mode.value !== 'import'
 }
 commits.onchange = paths.oninput = clear
 for (const field of ['name', 'package', 'repository'])
