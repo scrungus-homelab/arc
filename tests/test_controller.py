@@ -106,7 +106,10 @@ class Controller(unittest.TestCase):
             incidents.watch(self.leader,"checking",now+timedelta(minutes=minutes))
         with self.assertRaises(PermissionError):
             alerts.claim(self.db,stack,"admin")
-        os.environ["ARC_ALERT_PULL"]="1"
+        os.environ["ARC_ALERT_PULL"]="admin"
+        with self.assertRaises(PermissionError):
+            alerts.claim(self.db,stack,"owner")
+        os.environ["ARC_ALERT_PULL"]="both"
         with self.assertRaises(PermissionError):
             alerts.claim(self.db,"u"+"b"*19,"admin")
         self.assertIsNone(alerts.claim(self.db,stack,"owner"))
@@ -118,11 +121,15 @@ class Controller(unittest.TestCase):
         self.assertIsNone(alerts.claim(self.db,stack,"admin"))
         self.db.execute("UPDATE arc_alert SET due=now()")
         batch=alerts.claim(self.db,stack,"admin")
+        self.db.execute("UPDATE arc_alert SET due=now()")
+        replay=alerts.claim(self.db,stack,"admin")
+        self.assertEqual(replay["batch"],batch["batch"])
+        self.assertCountEqual(replay["incidents"],batch["incidents"])
         incidents.watch(self.leader,"connected",now+timedelta(minutes=33))
         alerts.acknowledge(self.db,stack,"admin",batch["batch"],True)
         cleared=alerts.claim(self.db,stack,"admin")
         self.assertEqual(cleared["transition"],"cleared")
-        self.assertEqual(cleared["incidents"],batch["incidents"])
+        self.assertCountEqual(cleared["incidents"],batch["incidents"])
         self.assertIsNone(alerts.claim(self.db,stack,"admin"))
 
     def test_personal_queue(self):

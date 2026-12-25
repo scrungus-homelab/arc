@@ -12,7 +12,7 @@ from . import incidents, storage
 def check(stack, recipient):
     if not (
         incidents.enabled()
-        and os.getenv("ARC_ALERT_PULL") == "1"
+        and os.getenv("ARC_ALERT_PULL") in (recipient, "both")
         and re.fullmatch(r"u[a-f0-9]{19}", stack)
         and stack == os.getenv("ARC_GIT_STACK")
         and recipient in ("admin", "owner")
@@ -24,14 +24,29 @@ def claim(db, stack, recipient):
     check(stack, recipient)
     with db.transaction():
         db.execute("SELECT pg_advisory_xact_lock(12401657)")
-        rows = db.execute(
-            """SELECT i.id,i.cause,i.operation,a.transition FROM arc_alert a
+        # After transport loss the trusted relay reuses this exact batch as
+        # its inbox key. Never create a new delivery for an ambiguous attempt.
+        retry = db.execute(
+            """SELECT batch FROM arc_alert WHERE recipient=%s AND
+            status='claimed' AND due<=now() ORDER BY due LIMIT 1""",
+            (recipient,),
+        ).fetchone()
+        if retry:
+            rows = db.execute(
+                """SELECT i.id,i.cause,i.operation,a.transition FROM arc_alert a
+                JOIN arc_incident i ON i.id=a.incident WHERE a.batch=%s AND a.recipient=%s
+                AND a.status='claimed' ORDER BY i.id FOR UPDATE OF a""",
+                (retry["batch"], recipient),
+            ).fetchall()
+        else:
+            rows = db.execute(
+                """SELECT i.id,i.cause,i.operation,a.transition FROM arc_alert a
           JOIN arc_incident i ON i.id=a.incident
           WHERE a.status='pending' AND a.recipient=%s AND a.due<=now()
           AND (a.transition='cleared' OR i.resolved IS NULL)
           ORDER BY a.due,i.id LIMIT 32 FOR UPDATE OF a SKIP LOCKED""",
-            (recipient,),
-        ).fetchall()
+                (recipient,),
+            ).fetchall()
         if not rows:
             return None
         first = rows[0]
@@ -43,10 +58,10 @@ def claim(db, stack, recipient):
             and r["cause"] == cause
             and (r == first or cause in incidents.SHARED)
         ]
-        batch = uuid.uuid4()
+        batch = retry["batch"] if retry else uuid.uuid4()
         ids = [r["id"] for r in group]
         db.execute(
-            """UPDATE arc_alert SET batch=%s,status='claimed',attempts=attempts+1
+            """UPDATE arc_alert SET batch=%s,status='claimed',attempts=attempts+1,due=now()+interval '5 minutes'
             WHERE incident=ANY(%s) AND transition=%s AND recipient=%s""",
             (batch, ids, transition, recipient),
         )
@@ -69,7 +84,7 @@ def claim(db, stack, recipient):
 
 
 def acknowledge(db, stack, recipient, batch, accepted):
-    """Retry only a known rejection. Lost acknowledgments stay claimed for inspection."""
+    """Only a known rejection may receive a new delivery key."""
     check(stack, recipient)
     with db.transaction():
         rows = db.execute(

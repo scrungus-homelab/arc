@@ -47,6 +47,29 @@ class Device(unittest.TestCase):
         self.flow.worker = None
         tick.assert_called_once()
 
+    def test_probe_is_bound_to_profile_and_namespace(self):
+        from unittest.mock import patch
+        from arc_lab.controller import codex_server
+        def probe(namespace,account):
+            channel=Mock()
+            channel.getpeercert.return_value={"subjectAltName":[("DNS","arc-scheduler")]}
+            binding=["login-v1","probe","a"*64,namespace,"job","pod"]
+            with patch.object(device,"receive",return_value={"start":binding}), patch.object(
+                device,"send") as send, patch.object(codex_server,"_grant",return_value={"chatgptAccountId":account,"accessToken":"never-export"}):
+                device.serve(channel,binding,lambda *args: True)
+                result=send.call_args.args[1]
+            self.assertEqual(set(result),{"connected","subject"})
+            self.assertRegex(result["subject"],"^[0-9a-f]{64}$")
+            with patch.object(pairing,"receive",side_effect=[binding,result]),patch.object(pairing,"send"):
+                return pairing.exchange(channel,binding,pairing.Cancellation(),Mock())
+        self.assertEqual(probe("one","same"),probe("one","same"))
+        self.assertNotEqual(probe("one","same"),probe("two","same"))
+        self.assertNotEqual(probe("one","same"),probe("one","changed"))
+        self.flow.state="connected"
+        self.flow.subject="current"
+        self.assertFalse(self.flow.dispatch(self.fail,("connected","stale")))
+        self.assertNotIn("subject",self.call("status")[1])
+
     def test_flow(self):
         self.assertEqual(self.call("connect", {"profile": "other"})[0], 409)
         sent, finish = threading.Event(), threading.Event()

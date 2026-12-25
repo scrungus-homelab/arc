@@ -12,6 +12,10 @@ CAUSES = {
         "owner",
         "The Codex account changed. Review the account and resume explicitly.",
     ),
+    "grading": (
+        "arc",
+        "The evaluator job failed. Retrying the same candidate in a fresh workspace.",
+    ),
     "queue": (
         "arc",
         "Another campaign holds this repository. Waiting for its writer to finish.",
@@ -68,6 +72,7 @@ CAUSES = {
     ),
 }
 PASSIVE = {
+    "grading",
     "identity",
     "queue",
     "capacity",
@@ -179,6 +184,15 @@ def watch(leader, session, now=None, *, subject=None):
     with db.transaction():
         leader.fence()
         now = now or db.execute("SELECT now() t").fetchone()["t"]
+        # A long Retry-After must not postpone escalation.
+        for item in db.execute(
+            """UPDATE arc_incident SET escalated=%s,responsible='admin'
+            WHERE id IN (SELECT id FROM arc_incident WHERE resolved IS NULL AND escalated IS NULL
+                AND cause=ANY(%s) AND opened<=%s ORDER BY opened LIMIT 32 FOR UPDATE SKIP LOCKED)
+            RETURNING id""",
+            (now, list(DELAYED), now - timedelta(minutes=30)),
+        ):
+            enqueue(db, item["id"], "attention")
         leader.paired_subject = subject
         if session == "connected" and subject:
             # Do this before limiting the projection pass. Never let an older
@@ -215,6 +229,7 @@ def watch(leader, session, now=None, *, subject=None):
             running = row["run_intent"] == "running"
             work = db.execute(
                 """SELECT operation,coalesce(submitted_since,updated) updated,retry_at,state,
+                spec ? 'grade_retry' AS grading,
                 CASE WHEN evaluating THEN 7200 ELSE greatest(420,coalesce((spec->'live'->>'timeout')::int,7200)+70) END deadline
                 FROM arc_work WHERE campaign=%s AND state IN ('reserved','dispatching','submitted','unknown')""",
                 (name,),
@@ -256,7 +271,20 @@ def watch(leader, session, now=None, *, subject=None):
                         else "login"
                     )
                     causes[key] = now + timedelta(seconds=2)
-                if row["activity"] == "waiting" or (
+                grade_wait = next(
+                    (
+                        w["retry_at"]
+                        for w in work
+                        if w["grading"]
+                        and w["retry_at"]
+                        and w["retry_at"] > now
+                        and w["state"] == "reserved"
+                    ),
+                    None,
+                )
+                if grade_wait:
+                    causes["grading"] = grade_wait
+                elif row["activity"] == "waiting" or (
                     row["desired"] == "running"
                     and not row["asleep"]
                     and not work
@@ -309,7 +337,13 @@ def attach(db, rows):
                     message=CAUSES[i["cause"]][1],
                     responsible=i["responsible"],
                     attempts=i["attempts"],
-                    delivery=i["delivery"],
+                    delivery=(
+                        "unavailable"
+                        if i["delivery"] == "pending"
+                        and os.getenv("ARC_ALERT_PULL")
+                        not in ("both", i["responsible"])
+                        else i["delivery"]
+                    ),
                     since=i["opened"].isoformat(),
                     checked=i["checked"].isoformat(),
                     next_check=i["next_check"].isoformat() if i["next_check"] else None,
@@ -318,7 +352,11 @@ def attach(db, rows):
         intent = row["run_intent"]
         if intent != "running":
             state = intent
-        elif row["blockers"] or any(i["responsible"] != "arc" for i in items):
+        elif (
+            row["blockers"]
+            or row["activity"] in ("blocked", "login_required", "waiting_login")
+            or any(i["responsible"] != "arc" for i in items)
+        ):
             state = "needs attention"
         elif items or row["activity"] in ("waiting", "queued", "retrying"):
             state = "waiting"

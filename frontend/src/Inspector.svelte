@@ -286,7 +286,7 @@
               <div>Since {utc(issue.since)} UTC · Checked {utc(issue.checked)} UTC</div>
               {#if issue.next_check}<div>Next check {utc(issue.next_check)} UTC</div>{/if}
               {#if issue.delivery}<div>
-                  Alert #{issue.id} · {issue.delivery === 'pending'
+                  Alert #{issue.id} · {issue.delivery === 'unavailable'
                     ? 'Delivery unavailable'
                     : issue.delivery}
                 </div>{/if}
@@ -351,6 +351,9 @@
       {:else if c.desired === 'running'}
         <button type="button" onclick={() => onedit('pause', c)}>Pause</button>
       {:else if c.desired !== 'stopped'}
+        {#if c.recovery?.state === 'needs attention'}
+          <button type="button" onclick={() => onedit('pause', c)}>Pause</button>
+        {/if}
         <button
           disabled={!canStart}
           aria-describedby={!canStart ? 'campaign-restrictions' : undefined}

@@ -89,6 +89,10 @@ spec:
             {{- if .Values.portable }}
             {{- if .Values.campaignRecovery }}
             - {name: ARC_RECOVERY, value: "1"}
+            {{- if .Values.adminAlerts }}
+            - {name: ARC_ALERT_PULL, value: "admin"}
+            {{- end }}
+            {{- end }}
             {{- end }}
             - {name: ARC_CHECKS_IMAGE, value: {{ .Values.checksImage | quote }}}
             {{- end }}
