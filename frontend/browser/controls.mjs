@@ -28,6 +28,7 @@ test('live-mode eligibility, confirmations, telemetry recovery and immutable cur
       errors.push('External request')
       return route.abort()
     }
+    if (url.pathname === '/package-review') return route.continue()
     if (r.method() === 'POST') {
       if (url.pathname === '/models') {
         assert.equal(r.headers()['x-arc-control'], '1')
@@ -145,7 +146,9 @@ test('reviewed limit, start checks and package comparison', async (t) => {
   c.admission = { issues: ['Set model in Configure.'], remaining: 10000, required: 160000 }
   c.upstream.package_changed = true
   let ahead = true
+  let checks = 0
   await p.route('**/package-review', (route) => {
+    checks++
     assert.deepEqual(route.request().postDataJSON(), { name: c.name })
     assert.equal(route.request().headers()['x-arc-control'], '1')
     return route.fulfill({
@@ -172,12 +175,24 @@ test('reviewed limit, start checks and package comparison', async (t) => {
   assert.match(text, /#42 Review inputs/)
   assert.match(text, /150,000 tokens/)
   assert.doesNotMatch(text, /1,000,000/)
-  const compare = details.getByRole('button', { name: 'Compare .arc with main' })
-  await compare.click()
-  await details.getByText(/ahead of main/).waitFor()
+  assert.match(text, /Use Change budget to add at least 150,000/)
+  assert.equal(await details.getByText('Compare .arc with main').count(), 0)
+  await details.getByText('Diagnostics', { exact: true }).click()
+  await details.getByText(/Registered .*main aaaaaaaa/).waitFor()
+  assert.equal(await details.getByText(/Review changes/).count(), 0)
+  c.config.objective = 'New objective from dashboard refresh'
+  await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  await details.getByText(c.config.objective).waitFor()
+  await p.waitForTimeout(500)
+  assert.equal(checks, 1)
   ahead = false
-  await compare.click()
+  await p.reload()
   await details.getByText('.arc/example.py').waitFor()
+  assert.equal(
+    await details.getByRole('link', { name: /Review changes/ }).getAttribute('href'),
+    'https://github.com/' + c.repository + '/compare/' + c.package + '...' + 'a'.repeat(40),
+  )
+  assert.equal(checks, 2)
   await details.getByRole('button', { name: 'Change budget' }).click()
   const budget = p.locator('input[name=budget]')
   assert.equal(await budget.inputValue(), '630000')
@@ -608,6 +623,8 @@ test('portable campaigns configure checks, start once and cancel queued work', a
     ],
   }
   await p.reload()
+  assert.equal(await p.locator('#campaign-restrictions').count(), 0)
+  await p.getByText('Diagnostics', { exact: true }).click()
   await p.getByText('Next check 2026-01-01 00:00:02 UTC').waitFor()
   await p.getByText('ARC will continue when all checks pass.').waitFor()
   const cancel = post()
@@ -667,4 +684,36 @@ test('secret values stay out of campaign requests and drafts', async (t) => {
   assert.deepEqual(payload.environment, [{ id, version: 1 }])
   assert.deepEqual(payload.hosts, ['api.example.com'])
   assert.ok(!JSON.stringify(payload).includes(canary))
+})
+
+test('resolved receipts and pending approval do not produce warnings', async (t) => {
+  const fixture = await serve()
+  t.after(fixture.close)
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const page = await browser.newPage()
+  page.setDefaultTimeout(5000)
+  const c = fixture.state.api.campaigns[3]
+  Object.assign(c, { approved: null, unknowns: 1, waived_unknowns: 1 })
+  await page.goto(fixture.url + '/?campaign=' + c.name)
+  await page.getByRole('button', { name: 'Approve and start' }).waitFor()
+  assert.equal(await page.locator('#campaign-restrictions').count(), 0)
+  assert.doesNotMatch(
+    await page.locator('body').innerText(),
+    /unknown receipt|historical waiver|unapproved/i,
+  )
+  await page.getByText('Diagnostics', { exact: true }).click()
+  await page.getByText(/1 historical waiver/).waitFor()
+  c.eligible = false
+  c.waived_unknowns = 0
+  c.admission = {
+    issues: ['Unresolved usage receipts require review.'],
+    required: 160000,
+    remaining: 380000,
+  }
+  await page.reload()
+  await page
+    .locator('#campaign-restrictions')
+    .getByText(/reconcile the usage/)
+    .waitFor()
 })

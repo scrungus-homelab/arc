@@ -72,7 +72,7 @@ async function smoke(page, { url, state }) {
   assert.equal(await page.locator('[data-campaign]').count(), 5)
   assert.equal(await page.locator('#trials tr').count(), 9)
   assert.match(await page.locator(choice('jev')).textContent(), /114\.8%/)
-  assert.match(await page.locator(choice('jev')).textContent(), /unknown receipt/i)
+  assert.doesNotMatch(await page.locator(choice('jev')).textContent(), /unknown receipt|waived/i)
   assert.equal(await page.locator('#trials a[href^="/receipts/"]').count(), 5)
   stats.viewports = []
   for (const [width, height] of [

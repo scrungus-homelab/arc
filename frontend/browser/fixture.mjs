@@ -214,6 +214,12 @@ export async function serve() {
     res.setHeader('Cache-Control', 'no-store')
     if (req.method === 'POST' && pathname === '/models' && req.headers['x-arc-control'] === '1')
       return res.end(JSON.stringify({ models: ['demo'] }))
+    if (req.method === 'POST' && pathname === '/package-review') {
+      let body = ''
+      for await (const part of req) body += part
+      const c = state.api.campaigns.find((item) => item.name === JSON.parse(body).name)
+      return res.end(JSON.stringify({ main: c.package, package: c.package, paths: [], total: 0 }))
+    }
     if (req.method !== 'GET') {
       state.writes.push(pathname)
       return res.writeHead(405).end('{}')

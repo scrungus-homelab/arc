@@ -164,16 +164,6 @@
                   class={{ filled: i < b.segments, tip: i === b.segments - 1 }}
                 ></i>{/each}
             </span>
-            {#if c.unknowns || c.waived_unknowns || (c.ceiling != null && c.ceiling < c.budget)}<span
-                class="exceptions"
-              >
-                {c.unknowns
-                  ? fmt(c.unknowns) + ' unknown receipt' + (c.unknowns === 1 ? ' ' : 's ')
-                  : ''}{c.waived_unknowns ? fmt(c.waived_unknowns) + ' waived ' : ''}{c.ceiling !=
-                  null && c.ceiling < c.budget
-                  ? 'Reviewed limit applies'
-                  : ''}
-              </span>{/if}
           </button>
         {:else}<p class="empty">
             {data ? 'No visible campaigns' : stale ? 'Unavailable' : 'Loading campaigns…'}

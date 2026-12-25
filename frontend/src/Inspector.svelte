@@ -37,6 +37,25 @@
   let spend = $derived(usage(c))
   let remaining = $derived(spend.limit == null || c.spent == null ? null : spend.limit - c.spent)
   let required = $derived(c.admission?.required)
+  let paused = $derived(c.desired === 'paused' && c.activity !== 'queued')
+  let incidents = $derived(c.recovery?.incidents ?? [])
+  let actions = $derived(incidents.filter((i) => i.responsible !== 'arc'))
+  let available = $derived(c.admission?.remaining ?? remaining)
+  let missing = $derived(
+    paused && !canStart && required != null && available != null
+      ? Math.max(0, required - available)
+      : 0,
+  )
+  let issues = $derived(
+    paused && !canStart ? [...new Set([...c.blockers, ...(c.admission?.issues ?? [])])] : [],
+  )
+  let needsAction = $derived(
+    c.desired !== 'stopped' &&
+      (actions.length > 0 ||
+        issues.length > 0 ||
+        missing > 0 ||
+        (paused && !canStart && !incidents.length)),
+  )
   let jobs = $derived(gpu.filter((job) => job.campaign === c.name))
   let history = $derived(Object.entries(c.history_counts ?? {}))
   let capacity = $derived(c.capacity_status)
@@ -51,6 +70,14 @@
       !['.', '..'].includes(c.repository.split('/')[1] ?? '')
       ? 'https://github.com/' + c.repository + '/'
       : '',
+  )
+  let checkPackage = $derived(
+    live &&
+      !fixtures &&
+      c.desired !== 'stopped' &&
+      !!repo &&
+      !!(c.github_project || c.key_registered) &&
+      sha(c.package),
   )
 </script>
 
@@ -74,11 +101,7 @@
           {c.mode} · {c.recovery ? c.activity.replaceAll('_', ' ') : 'desired ' + c.desired}
         </span>
         <div class="revision">
-          {c.repository} · {c.package
-            ? 'rev ' + c.package
-            : c.github_project
-              ? 'Empty starting point'
-              : 'Unbound'}
+          {#if repo}{@render github(c.repository, '')}{:else}{c.repository}{/if}
         </div>
       </header>
 
@@ -94,7 +117,7 @@
             {c.spent == null ? '—' : fmt(c.spent)} / {spend.limit == null ? '—' : fmt(spend.limit)}
             {#if spend.label}({spend.label}){/if}
           </dd>
-          {#if c.ceiling != null && c.ceiling < c.budget}<small>
+          {#if paused && !missing && c.ceiling != null && c.ceiling < c.budget}<small>
               Use Change budget to replace the imported limit.
             </small>{/if}
         </div>
@@ -107,6 +130,42 @@
           {#if live && required != null}<small>{fmt(required)} required for two turns</small>{/if}
         </div>
       </dl>
+
+      {#if needsAction}
+        <section class="restrictions" id="campaign-restrictions">
+          <h3>Action required</h3>
+          {#each actions as issue (issue.id)}
+            <p>
+              {issue.responsible === 'admin' ? 'Contact an administrator. ' : ''}{issue.message}
+            </p>
+          {/each}
+          {#each issues as issue}
+            <p class="warning">
+              {issue}
+              {#if /receipt/i.test(issue)}Ask an administrator to reconcile the usage.
+              {:else if /model|objective|evaluator|resources/i.test(issue) && !issue.includes('Configure')}Check
+                the settings in Configure.
+              {:else if /repository access/i.test(issue)}Restore access to the repository.
+              {:else if /operation|in progress/i.test(issue)}Wait for completion before starting.
+              {:else if /allowance|budget/i.test(issue)}
+                {#if !missing}Use Change budget to update the limit.{/if}
+              {:else if !issue.includes('Configure')}Ask an administrator to review the campaign.
+              {/if}
+            </p>
+          {/each}
+          {#if missing > 0}
+            <p class="warning">
+              Use Change budget to add at least {fmt(missing)} tokens for two turns.
+            </p>
+          {:else if !actions.length && !issues.length}
+            <p>
+              {live
+                ? 'Refresh the dashboard to recheck eligibility.'
+                : 'Ask an administrator to enable fixtures.'}
+            </p>
+          {/if}
+        </section>
+      {/if}
 
       {#if capacity}
         <section class="research-capacity" aria-label="Research capacity">
@@ -161,13 +220,13 @@
         {#if live}
           <details>
             <summary>
-              Git review &amp; pending
+              Git review
               <span>
                 {!upstream
-                  ? 'No upstream check recorded'
+                  ? 'View branch details'
                   : upstream.observed === upstream.integrated
                     ? 'Main integrated at last check'
-                    : 'Pending changes on main'}
+                    : 'View branch details'}
               </span>
             </summary>
             {#if upstream}
@@ -293,122 +352,98 @@
         {/if}
       </div>
 
-      <section class="restrictions" id="campaign-restrictions">
-        <h3>
-          {c.recovery?.incidents.length ? 'Campaign recovery' : 'Execution restrictions & warnings'}
-        </h3>
-        {#if c.recovery?.incidents.length}
-          {#each c.recovery.incidents as issue (issue.id)}
-            <div class="incident">
-              <strong class={{ warning: issue.responsible !== 'arc' }}>
-                {issue.responsible === 'arc'
-                  ? 'ARC'
-                  : issue.responsible === 'owner'
-                    ? 'Your action'
-                    : 'Administrator'}
-              </strong>
-              · {issue.message}
-              <div>Since {utc(issue.since)} UTC · Checked {utc(issue.checked)} UTC</div>
-              {#if issue.next_check}<div>Next check {utc(issue.next_check)} UTC</div>{/if}
-              {#if issue.delivery}<div>
-                  Alert #{issue.id} · {issue.delivery === 'unavailable'
-                    ? 'Delivery unavailable'
-                    : issue.delivery}
-                </div>{/if}
-            </div>
-          {/each}
-          {#if c.recovery.auto_resume}<div>ARC will continue when all checks pass.</div>{/if}
-        {:else if c.activity === 'queued'}
-          <div>Waiting for the active campaign on this repository to finish or pause.</div>
-        {:else if c.activity === 'retrying'}
-          <div>Waiting to retry after a failed turn. Recorded usage counts toward the budget.</div>
-        {:else if policy?.portable}
-          <div>
-            Accepted changes go to arc/research. Start or resume to continue within your budget.
-          </div>
-        {:else}
-          <div>{c.approved != null ? 'Approved' : 'Unapproved'} · activity {c.activity}</div>
-        {/if}
-        {#each c.recovery ? [] : c.blockers as msg}<p class="warning">{msg}</p>{/each}
-        {#if c.unknowns || c.waived_unknowns}
-          <div>
-            {countLabel(c.unknowns ?? 0, 'unknown receipt')} · {countLabel(
-              c.waived_unknowns ?? 0,
-              'historical waiver',
-            )}
-          </div>
-        {/if}
-        {#if live && c.github_project && c.desired === 'paused' && c.activity !== 'queued'}
-          <div class="setup-guide">
-            <strong>Campaign setup</strong>
-            {#if !c.github_project.head}
-              <p>
-                Empty repository. Start with an objective and a check for a file ARC should create.
-              </p>
-            {:else if c.discovery_status === 'pending'}
-              <p>Discovering repository structure, documents and recent commits…</p>
-            {:else if c.discovery_status === 'complete'}
-              <p>
-                {fmt(c.discovery?.leads ?? 0)} historical leads imported. The analist can review them
-                after start.
-              </p>
-              {#if c.discovery?.scope?.files != null}
-                <p>
-                  {fmt(c.discovery.scope.files)} text paths · {fmt(
-                    c.discovery.scope.documents ?? 0,
-                  )} documents · {fmt(c.discovery.scope.commits ?? 0)} recent commits
-                </p>
-              {/if}
-            {:else}
-              {#if c.discovery_status === 'failed'}<p class="warning">
-                  Discovery failed. Check GitHub App access and retry.
-                </p>{/if}
-              <button type="button" onclick={() => onedit('discover', c)}>
-                Discover repository
-              </button>
-            {/if}
-            {#if policy?.portable}
-              <p>
-                Use chat to refine your objective, choose editable files and draft evaluator checks.
-                Review them in Configure before starting.
-              </p>
-              <button
-                type="button"
-                onclick={() => {
-                  onresearch(c)
-                  const panel = document.getElementById('research-chat') as HTMLDetailsElement
-                  if (panel) panel.open = true
-                }}
-              >
-                Open setup chat
-              </button>
-            {/if}
-          </div>
-        {/if}
-        {#if live && c.desired === 'paused' && !c.eligible}
-          {#each c.admission?.issues ?? [] as issue}
-            <p class="warning">{issue}</p>
-          {/each}
-          {#if required != null && remaining != null && remaining < required}
-            <p class="warning">
-              Insufficient allowance. The limit must increase by {fmt(required - remaining)} tokens to
-              cover two turns{remaining < 0 ? ' and the overage' : ''}.
+      {#if live && c.github_project && paused && (c.discovery_status !== 'complete' || policy?.portable)}
+        <div class="setup-guide">
+          <strong>Campaign setup</strong>
+          {#if !c.github_project.head}
+            <p>
+              Empty repository. Start with an objective and a check for a file ARC should create.
             </p>
-          {:else if !c.blockers.length && !c.admission?.issues.length}
-            <p class="warning">Start unavailable. Refresh for the latest eligibility checks.</p>
+          {:else if c.discovery_status === 'pending'}
+            <p>Discovering repository structure, documents and recent commits…</p>
+          {:else if c.discovery_status !== 'complete'}
+            {#if c.discovery_status === 'failed'}<p class="warning">
+                Discovery failed. Check GitHub App access and retry.
+              </p>{/if}
+            <button type="button" onclick={() => onedit('discover', c)}>
+              Discover repository
+            </button>
           {/if}
-        {/if}
-        {#if live && !fixtures && (c.github_project || (c.key_registered && sha(c.package)))}
-          {#key c.name + c.package}
-            <PackageReview
-              name={c.name}
-              pin={c.package}
-              {repo}
-              changed={!!upstream?.package_changed}
-            />
-          {/key}
-        {/if}
-      </section>
+          {#if policy?.portable}
+            <p>
+              Use chat to refine your objective, choose editable files and draft evaluator checks.
+              Review them in Configure before starting.
+            </p>
+            <button
+              type="button"
+              onclick={() => {
+                onresearch(c)
+                const panel = document.getElementById('research-chat') as HTMLDetailsElement
+                if (panel) panel.open = true
+              }}
+            >
+              Open setup chat
+            </button>
+          {/if}
+        </div>
+      {/if}
+
+      {#key JSON.stringify([c.name, c.repository, c.package, checkPackage])}
+        <PackageReview name={c.name} pin={c.package} {repo} enabled={checkPackage}>
+          {#if repo && sha(c.package)}<div>
+              Registered commit · {@render github(c.package.slice(0, 8), 'commit/' + c.package)}
+            </div>{/if}
+          {#if c.recovery?.incidents.length}
+            {#each c.recovery.incidents as issue (issue.id)}
+              <div class="incident">
+                <strong class={{ warning: issue.responsible !== 'arc' }}>
+                  {issue.responsible === 'arc'
+                    ? 'ARC'
+                    : issue.responsible === 'owner'
+                      ? 'Your action'
+                      : 'Administrator'}
+                </strong>
+                · {issue.message}
+                <div>Since {utc(issue.since)} UTC · Checked {utc(issue.checked)} UTC</div>
+                {#if issue.next_check}<div>Next check {utc(issue.next_check)} UTC</div>{/if}
+                {#if issue.delivery}<div>
+                    Alert #{issue.id} · {issue.delivery === 'unavailable'
+                      ? 'Delivery unavailable'
+                      : issue.delivery}
+                  </div>{/if}
+              </div>
+            {/each}
+            {#if c.recovery.auto_resume}<div>ARC will continue when all checks pass.</div>{/if}
+          {:else if c.activity === 'queued'}
+            <div>Waiting for the active campaign on this repository to finish or pause.</div>
+          {:else if c.activity === 'retrying'}
+            <div>
+              Waiting to retry after a failed turn. Recorded usage counts toward the budget.
+            </div>
+          {:else}
+            <div>{c.approved != null ? 'Approved' : 'Unapproved'} · activity {c.activity}</div>
+          {/if}
+          {#if c.discovery_status === 'complete'}
+            <p>
+              {fmt(c.discovery?.leads ?? 0)} historical leads imported.
+            </p>
+            {#if c.discovery?.scope?.files != null}
+              <p>
+                {fmt(c.discovery.scope.files)} text paths · {fmt(c.discovery.scope.documents ?? 0)} documents
+                · {fmt(c.discovery.scope.commits ?? 0)} recent commits
+              </p>
+            {/if}
+          {/if}
+          {#if c.unknowns || c.waived_unknowns}
+            <div>
+              {countLabel(c.unknowns ?? 0, 'unknown receipt')} · {countLabel(
+                c.waived_unknowns ?? 0,
+                'historical waiver',
+              )}
+            </div>
+          {/if}
+        </PackageReview>
+      {/key}
     </div>
 
     <nav aria-label="Campaign actions">
@@ -428,8 +463,8 @@
         {/if}
         <button
           disabled={!canStart}
-          aria-describedby={!canStart ? 'campaign-restrictions' : undefined}
-          title={!canStart ? 'See execution restrictions above' : undefined}
+          aria-describedby={needsAction ? 'campaign-restrictions' : undefined}
+          title={!canStart && needsAction ? 'See required actions above' : undefined}
           type="button"
           onclick={() => onedit(c.approved != null ? 'resume' : 'approve', c)}
         >
