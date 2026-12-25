@@ -228,7 +228,19 @@ test('routed contexts keep independent tokens and clear open edits', async (t) =
   )
   await pages[0].keyboard.press('Escape')
   await pages[0].locator('#codex-home').getByText('DEMO-0000').waitFor()
+  await pages[0].route('**/codex/cancel', (route) => route.fulfill({ status: 409 }))
+  await pages[0].route(
+    '**/codex/status',
+    (route) => route.fulfill({ json: { state: 'error', available: true } }),
+    { times: 1 },
+  )
+  await pages[0].route('**/codex/probe', (route) => {
+    assert.deepEqual(route.request().postDataJSON(), {})
+    return route.fulfill({ status: 202, json: { state: 'checking', available: false } })
+  })
   await pages[0].getByText('Cancel login').click()
+  await pages[0].getByText('Check status').click()
+  await pages[0].getByText('Codex · checking').waitFor()
   await pages[0].getByText('Connect Codex').waitFor()
   assert.equal(await pages[0].getByText('DEMO-0000').count(), 0)
   await pages[0].getByText('Log out · first').click()

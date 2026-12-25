@@ -13,25 +13,35 @@
   async function run(action: string) {
     if (busy || closed) return
     busy = true
+    const signal = AbortSignal.timeout(12000)
     clearTimeout(timer)
     try {
       const response = await request(
         '/codex/' + action,
         action === 'status'
-          ? {}
+          ? { signal, cache: 'no-store' }
           : {
+              signal,
               method: 'POST',
               headers: { 'Content-Type': 'application/json', 'X-ARC-Control': '1' },
               body: JSON.stringify(handle ? { handle } : {}),
             },
       )
-      if (response.status === 404) return
+      if (response.status === 404 && !status) return
+      if (response.status === 409 && action !== 'status') {
+        handle = code = url = ''
+        status = 'checking'
+        reason = 'The previous login ended. Checking your Codex profile…'
+        timer = setTimeout(() => run('status'), 250)
+        return
+      }
       if (!response.ok) throw Error()
       const result = await response.json()
       if (closed) return
       available = result.available ?? available
       status = result.state ?? 'connecting'
-      reason = result.reason ?? ''
+      reason =
+        result.reason ?? (status === 'error' ? 'ARC could not verify your Codex profile.' : '')
       code = result.code ?? ''
       url = result.url ?? ''
       handle = result.handle ?? handle
@@ -48,9 +58,16 @@
         if (action === 'progress') available = true
       }
     } catch {
+      if (closed) return
+      if (action === 'progress' && handle) {
+        reason = 'Connection interrupted. Retrying automatically…'
+        timer = setTimeout(() => run('progress'), 2000)
+        return
+      }
       handle = code = url = ''
+      available = false
       status = 'error'
-      reason = 'Check the profile before starting a new attempt.'
+      reason = 'Could not reach ARC. Check your connection and retry.'
     } finally {
       busy = false
     }
@@ -74,10 +91,14 @@
       <code>{code}</code>
     {/if}
     {#if status === 'error'}
-      <button type="button" disabled={busy} onclick={() => run('status')}>Check status</button>
-      <button type="button" disabled={!available || busy} onclick={() => run('disconnect')}>
-        Clear incomplete login
+      <button type="button" disabled={busy} onclick={() => run(available ? 'probe' : 'status')}>
+        Check status
       </button>
+      {#if available}
+        <button type="button" disabled={busy} onclick={() => run('disconnect')}>
+          Sign out and reset Codex
+        </button>
+      {/if}
     {:else if status === 'connected'}
       <button type="button" disabled={busy} onclick={() => run('disconnect')}>
         Disconnect Codex

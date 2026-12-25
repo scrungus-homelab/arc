@@ -114,6 +114,15 @@ class Device(unittest.TestCase):
         self.assertEqual(self.call("progress", attempt)[1]["state"], "error")
         self.assertEqual(self.call("connect")[0], 409)
 
+    def test_retry_checks_profile_without_logout(self):
+        self.assertEqual(self.call("probe")[0], 409)
+        self.flow.state = "error"
+        self.assertEqual(self.call("probe", {"handle": "stale"})[0], 409)
+        self.assertEqual(self.call("probe")[0], 202)
+        self.wait()
+        self.assertEqual(self.flow.state, "disconnected")
+        self.assertEqual([call.args[1] for call in self.driver.run.call_args_list], ["probe", "probe"])
+
     def test_reject_wrong_job_or_profile(self):
         runtime = Mock(namespace="test-inference")
         runtime.dispatch.return_value = str(pairing.uuid.uuid4())

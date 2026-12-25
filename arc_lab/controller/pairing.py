@@ -16,7 +16,7 @@ from .live_jobs import Runtime, refresh_job
 from .native import matches
 from .storage import digest, encode
 
-ACTIONS = ("/codex/connect", "/codex/progress", "/codex/cancel", "/codex/disconnect")
+ACTIONS = ("/codex/probe", "/codex/connect", "/codex/progress", "/codex/cancel", "/codex/disconnect")
 
 
 def login_job(image, mode="connect"):
@@ -294,7 +294,15 @@ class Pairing:
                     reason="Device pairing is unavailable on this release.",
                 )
             if path == "/codex/status":
-                return 200, dict(state=self.state, available=self.worker is None)
+                result = dict(state=self.state, available=self.worker is None)
+                if self.state == "checking":
+                    result["reason"] = "Checking your Codex profile. ARC waits for previous jobs to finish."
+                return 200, result
+            if path == "/codex/probe":
+                if body != {} or self.worker or self.state != "error":
+                    return 409, {}
+                self.start("probe")
+                return 202, dict(state=self.state, available=False)
             if path in ("/codex/connect", "/codex/disconnect"):
                 if (
                     body != {}
