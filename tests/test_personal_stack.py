@@ -120,6 +120,8 @@ class Dispatch(unittest.TestCase):
             row["config"]["objective"] = "Changed"
             self.assertNotEqual(policy,live.policy(row))
             row["budget"] = 1
+            self.assertTrue(live.ready(row))
+            row["budget"] = 0
             self.assertFalse(live.ready(row))
             row["budget"] = 200000
             project["id"] = "88"

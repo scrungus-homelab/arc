@@ -164,6 +164,7 @@ def resume(db, args):
                 original_reserve=p["reserve"], receipt=receipt["receipt"]
             )
             spec["live"] = dict(p, reserve=args.reserve)
+            spec["turn_reserve"] = args.reserve
         db.execute(
             "UPDATE arc_work SET state='reserved',reserved_tokens=0,lane='grade',updated=now() WHERE operation=%s",
             (op,),

@@ -193,6 +193,19 @@ The local helper and its files belong to the trusted operator account. Keep
 agent-authored code outside that account. Separate setup is required for
 another slot. This workflow exercises a fixed evaluator for synthetic data.
 
+## Inspect live research
+
+The topology highlights the latest research during planning, then the
+claimed investigation while a worker or evaluator is active. The status
+line identifies the role even when there are no graph nodes yet. Operator
+actions stay in history. Research with no edges remains visible.
+
+Use `repository.list`, `repository.search` and `repository.read` with
+`full=true` to browse eligible text at the operation’s pinned base. This
+works for registered evaluators as well as campaigns with dashboard checks.
+The edit scope still limits which files may change. Protected material and
+credentials remain excluded. Remote reads do not install build tools.
+
 ## Onboard a personal GitHub campaign
 
 In New campaign, choose the repository, set an objective, select a model and set a token budget. The campaign starts paused. Automatic discovery records the pinned revision, a directory and document index, and up to 20 recent first-parent commit subjects. Oversized catalogues stay available through paginated repository tools. Discovery uses no inference. Choose the reviewed import to select document contents and a commit range yourself, or skip history. For a paused existing campaign without an import, select **Discover repository**. A failed read can be retried after checking GitHub App access.

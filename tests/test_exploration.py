@@ -79,7 +79,7 @@ class Exploration(unittest.TestCase):
         self.p.update(
             paths=list(TRIAL),
             turns=3,
-            budget=24,
+            budget=21,
             objective="Reduce comparisons on sorted key lookups.",
         )
         os.environ["ARC_CAMPAIGNS"] = json.dumps({"demo": self.p})

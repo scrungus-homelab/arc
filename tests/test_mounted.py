@@ -333,6 +333,7 @@ class Mounted(unittest.TestCase):
 
     def test_metered_failure_exhausts_budget(self):
         self.personal_recovery()
+        self.db.execute("UPDATE arc_campaign SET spent=budget-3")
         def fail(req,record,call):
             record.update(state="failed")
             record.pop("value",None)
@@ -341,7 +342,7 @@ class Mounted(unittest.TestCase):
             self.db.execute("UPDATE arc_work SET retry_at=NULL")
             self.leader.tick()
         row=self.control.campaigns(self.db)[0]
-        self.assertEqual(row["spent"],3)
+        self.assertEqual(row["spent"],32000)
         self.assertEqual(row["recovery"]["state"],"paused")
         self.assertEqual(row["recovery"]["incidents"][0]["cause"],"budget")
         self.assertFalse(row["blockers"])
@@ -376,6 +377,35 @@ class Mounted(unittest.TestCase):
             self.leader.tick()
         self.assertEqual(len(self.runtime.sent),1)
         self.assertFalse(self.control.campaigns(self.db)[0]["recovery"]["incidents"])
+
+    def test_planning_lights_latest_research(self):
+        from arc_lab.controller import graph, topology
+        key = graph.node(self.db, "demo", "question", "question", "body", author="operator")
+        self.db.execute("UPDATE arc_campaign SET spent=budget-1")
+        self.assertIsNotNone(self.leader.reserve())
+        self.assertEqual(self.work()["reserved_tokens"], 1)
+        data = topology.snapshot(self.db, "demo")
+        self.assertEqual(data["roles"], ["planning"])
+        self.assertEqual([n["id"] for n in data["nodes"] if n["active"]], [key])
+
+    def test_recheck_sealed_hold(self):
+        self.personal_recovery()
+        for _ in range(12):
+            self.leader.tick()
+            if self.db.execute("SELECT 1 FROM arc_workspace WHERE state='sealed'").fetchone():
+                break
+        self.assertFalse(self.runtime.sent)
+        self.assertEqual(self.work()["reserved_tokens"], 16000)
+        with self.db.transaction(force_rollback=True):
+            self.db.execute("UPDATE arc_campaign SET spent=budget")
+            self.leader.tick()
+            self.assertFalse(self.runtime.sent)
+            self.assertEqual(self.work()["reserved_tokens"], 0)
+            self.assertFalse(self.control.campaigns(self.db)[0]["blockers"])
+        self.db.execute("UPDATE arc_campaign SET spent=budget-1")
+        self.leader.tick()
+        self.assertEqual(self.work()["reserved_tokens"], 1)
+        self.assertEqual(len(self.runtime.sent), 1)
 
     def test_pause_prepared_operation(self):
         self.personal_recovery()
@@ -953,7 +983,7 @@ class Mounted(unittest.TestCase):
         turns = self.db.execute("SELECT slot,state FROM arc_turn ORDER BY slot").fetchall()
         self.assertEqual(turns, [dict(slot=s, state="submitted") for s in ("subscription", "subscription:2")])
         self.assertEqual(sorted(r.get("session_slot",1) for r in self.runtime.requests.values()), [1,2])
-        self.assertEqual(capacity.fleet(self.db)["token_reservation"], 10)
+        self.assertEqual(capacity.fleet(self.db)["token_reservation"], 8)
         policy = self.work()["spec"]["live"]
         self.assertIsNone(capacity.subscription_slot(self.db, policy))
         self.assertEqual(self.db.execute("SELECT count(*) n FROM arc_invocation").fetchone()["n"], 2)
@@ -972,7 +1002,7 @@ class Mounted(unittest.TestCase):
         self.assertEqual(self.db.execute("SELECT count(*) n FROM arc_usage").fetchone()["n"], 1)
         self.assertEqual(self.db.execute("SELECT state FROM arc_turn WHERE slot='subscription:2'").fetchone()["state"],"finished")
         self.assertEqual(
-            capacity.fleet(self.db)["token_reservation"], 10
+            capacity.fleet(self.db)["token_reservation"], 8
         )  # worker reserved before dispatch
         self.assertEqual(capacity.subscription_slot(self.db, policy), "subscription:2")
         self.assertIsNone(capacity.subscription_slot(self.db, dict(policy, image="old")))
@@ -1295,7 +1325,7 @@ class Mounted(unittest.TestCase):
     def test_planner_overrun_can_still_assign(self):
         self.runtime.lost = False
         self.change("pause", revision=4)
-        self.change("budget", revision=5, budget=12)
+        self.change("budget", revision=5, budget=9)
         self.change("approve", revision=6)
         self.runtime.overspent = "mastermind"
         for _ in range(20):
@@ -1376,6 +1406,7 @@ class Mounted(unittest.TestCase):
         from arc_lab.controller import saved_plan
 
         self.runtime.lost = False
+        self.db.execute("UPDATE arc_campaign SET budget=10")
         self.historical_block(role)
         w = self.work()
         self.assertEqual(w["state"], "failed")
@@ -1440,13 +1471,15 @@ class Mounted(unittest.TestCase):
                 saved_plan.resume(self.db, args)
         for _ in range(20):
             self.leader.tick()
+            if self.work()["state"] == "finished":
+                break
         self.assertEqual(self.work()["state"], "finished")
         self.assertEqual(len(self.runtime.sent), 3)
         c = self.db.execute("select * from arc_campaign").fetchone()
         self.assertEqual(c["budget"], 10)
         self.assertEqual(
             (c["desired"], c["spent"], c["approved"]),
-            ("paused", 12 if both else 9, None),
+            ("paused", 12, None) if both else ("running", 9, w["spec"]["revision"]),
         )
 
     def test_saved_double_overrun(self):

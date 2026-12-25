@@ -143,7 +143,7 @@ test('reviewed limit, start checks and package comparison', async (t) => {
   ]
   c.ceiling = 630000
   c.eligible = false
-  c.admission = { issues: ['Set model in Configure.'], remaining: 10000, required: 160000 }
+  c.admission = { issues: ['Set model in Configure.'], remaining: 10000, required: 1 }
   c.upstream.package_changed = true
   let ahead = true
   let checks = 0
@@ -173,9 +173,9 @@ test('reviewed limit, start checks and package comparison', async (t) => {
   assert.match(text, /Waiting for dependencies/)
   assert.match(text, /Draining/)
   assert.match(text, /#42 Review inputs/)
-  assert.match(text, /150,000 tokens/)
+  assert.doesNotMatch(text, /150,000 tokens/)
   assert.doesNotMatch(text, /1,000,000/)
-  assert.match(text, /Use Change budget to add at least 150,000/)
+  assert.doesNotMatch(text, /Use Change budget to add at least/)
   assert.equal(await details.getByText('Compare .arc with main').count(), 0)
   await details.getByText('Diagnostics', { exact: true }).click()
   await details.getByText(/Registered .*main aaaaaaaa/).waitFor()
@@ -710,7 +710,7 @@ test('resolved receipts and pending approval do not produce warnings', async (t)
   c.waived_unknowns = 0
   c.admission = {
     issues: ['Unresolved usage receipts require review.'],
-    required: 160000,
+    required: 1,
     remaining: 380000,
   }
   await page.reload()

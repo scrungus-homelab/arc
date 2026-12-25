@@ -528,11 +528,11 @@ class Coordinator:
                 if not choice:
                     continue
                 lane, target, origin, budget = choice
-                amount = scheduling.reserve_amount(policy, budget, lane == "mastermind")
+                amount = scheduling.estimate(self.db, row["name"], policy, budget, lane == "mastermind")
                 if not amount:
                     if row["chat_reserved"] and budget + row[
                         "chat_reserved"
-                    ] >= scheduling.minimum(policy):
+                    ] > 0:
                         continue
                     if not active(self.db, row["name"]):
                         self.db.execute(

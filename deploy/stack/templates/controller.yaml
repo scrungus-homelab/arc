@@ -86,9 +86,6 @@ spec:
             {{- end }}
             {{- if .Values.personalDispatch }}
             - {name: ARC_PERSONAL_DISPATCH, value: "1"}
-            {{- if .Values.personalDashboard }}
-            - {name: ARC_PERSONAL_DASHBOARD, value: "1"}
-            {{- end }}
             {{- if .Values.portable }}
             {{- if .Values.campaignRecovery }}
             - {name: ARC_RECOVERY, value: "1"}
@@ -170,18 +167,11 @@ spec:
             - {name: proposal-{{ $name }}, mountPath: /proposal-keys/{{ $name }}, readOnly: true}
             {{- end }}
             - {name: tmp, mountPath: /tmp}
-            {{- if and .Values.personalID .Values.personalDispatch .Values.personalDashboard }}
-            - {name: personal-dashboard, mountPath: /var/run/arc-dashboard, readOnly: true}
-            {{- end }}
             {{- if $offline }}
             - {name: archive, mountPath: /archive, readOnly: true}
             - {name: app, mountPath: /app}
             {{- end }}
       volumes:
-        {{- if and .Values.personalID .Values.personalDispatch .Values.personalDashboard }}
-        - name: personal-dashboard
-          configMap: {name: arc-personal-dashboard, optional: true}
-        {{- end }}
         {{- if and .Values.workspaceTransferImage (not .Values.workspaceProbeImage) }}
         {{- if or .Values.campaigns .Values.portable }}
         - {name: tools-tls, secret: {secretName: arc-tools-tls{{ .Values.tlsSuffix }}, defaultMode: 0440}}

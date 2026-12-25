@@ -210,7 +210,19 @@ hand off an affordable task or submit a patch for grading. If the total
 budget is exhausted, no new paid turn starts. A verified provider failure
 still follows failure handling. Uncertain usage keeps its hold.
 
+Admission requires a positive unreserved balance. Research and chat share
+one campaign ledger. ARC raises low initial estimates using recent verified
+usage for each role. It checks the hold at worker assignment, preparation
+and final dispatch. A completed turn can spend more than the hold. ARC
+records the full charge even when this leaves a negative balance.
+
 ### Historical blocks from earlier releases
+
+At startup ARC checks for paused campaigns blocked solely by an old
+planner overrun. It verifies the original mounted result, Job identity,
+usage entry, approval and conclusion before recording completion. This
+transition leaves the campaign paused. Look for `reconcile-conclusion`
+in operator history. It never posts a Job or publishes a commit.
 
 A finished turn can exceed its reservation. Keep the receipt and actual
 charge. Inspect the original approval and back up the database before
@@ -238,5 +250,5 @@ audited recovery and have fit the balance before dispatch. The extra usage
 stays charged. This action grants no new tokens or inference attempts.
 The command checks mounted results against their Job identities and
 charges, locks the campaign and work, and records the transition in the
-audit log. Confirm the same operation completes and pauses. Verify the
+audit log. Confirm the same operation completes. A positive balance can fund subsequent turns. Verify the
 evidence and both remote refs. Do not replay a paid turn to recreate its receipt.

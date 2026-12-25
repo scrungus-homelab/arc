@@ -136,6 +136,7 @@ class Transport(unittest.TestCase):
     os.getenv("ARC_TEST_POSTGRES") == "1", "disposable Postgres required"
 )
 class Ledger(unittest.TestCase):
+    initial_budget = 10
     connection = test_live_controller.Research.connection
     change = test_live_controller.Research.change
     work = test_live_controller.Research.work
@@ -315,7 +316,7 @@ class Ledger(unittest.TestCase):
         self.assertEqual(self.chat.command(self.db, self.send), m)
         with self.assertRaises(ValueError):
             self.chat.command(self.db, dict(self.send, body="changed"))
-        self.assertEqual(self.runtime_module.claim(self.db)["reserved"], 90)
+        self.assertEqual(self.runtime_module.claim(self.db)["reserved"], 95)
         self.runtime_module.finish(self.db, self.send["request"], answer())
         self.runtime_module.finish(self.db, self.send["request"], answer())
         msg = dict(self.send, request=str(uuid.uuid4()), body="Yeah, try that next")
@@ -353,8 +354,11 @@ class Ledger(unittest.TestCase):
 
     def test_budget_and_thread_scope(self):
         self.db.execute("UPDATE arc_campaign SET ceiling=10")
-        with self.assertRaisesRegex(ValueError, "unreserved"):
-            self.chat.command(self.db, self.send)
+        with self.db.transaction(force_rollback=True):
+            self.db.execute("UPDATE arc_campaign SET spent=9")
+            self.assertIsNotNone(self.leader.reserve())
+            with self.assertRaisesRegex(ValueError, "unreserved"):
+                self.chat.command(self.db, self.send)
         self.change("pause", revision=2)
         msg = self.chat.command(self.db, self.send)
         with self.assertRaises(ValueError):

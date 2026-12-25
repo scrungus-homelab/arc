@@ -157,7 +157,9 @@ class Research(unittest.TestCase):
         ]:
             m.start()
             self.addCleanup(m.stop)
-        self.change("create", mode="subscription", package="a" * 40, model="demo")
+        # Exactly one three-token planner and one three-token worker.
+        self.change("create", mode="subscription", package="a" * 40, model="demo",
+                    budget=getattr(self, "initial_budget", 6))
         self.change("approve", revision=1)
 
     def work(self):
@@ -179,7 +181,7 @@ class Research(unittest.TestCase):
 
     def test_dashboard_admission(self):
         self.change("pause", revision=2)
-        self.db.execute("UPDATE arc_campaign SET spent=4,ceiling=9")
+        self.db.execute("UPDATE arc_campaign SET spent=4,ceiling=9,budget=10")
         (row,) = self.control.campaigns(self.db)
         self.assertTrue(row["eligible"])
         self.assertEqual(row["admission"], dict(required=1, remaining=5, issues=[]))
@@ -807,7 +809,7 @@ class Research(unittest.TestCase):
         self.assertEqual(self.control.campaigns(self.db)[0]["desired"], "running")
 
     def test_budget_does_not_cancel_approved_pending_grade(self):
-        self.overlapping(10, 2)
+        self.overlapping(6, 2)
         self.run_cycle()
         self.assertEqual(self.control.campaigns(self.db)[0]["desired"], "running")
         self.assertEqual(len(self.runtime.sent), 2)

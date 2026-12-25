@@ -83,7 +83,9 @@ class Scheduling(unittest.TestCase):
             cap = self.s.capacity(self.db, self.c, self.p)
             self.assertEqual(cap["available"], 400)
             self.assertEqual(cap["inference"]["effective"], 2)
-            self.assertEqual(self.s.reserve_amount(self.p, cap["available"], False), 0)
+            self.assertEqual(self.s.reserve_amount(self.p, cap["available"], False), 400)
+            self.assertEqual(self.s.reserve_amount(self.p, 1, True), 1)
+            self.assertEqual(self.s.reserve_amount(self.p, 0, False), 0)
             self.assertEqual(
                 self.s.capacity(self.db, dict(self.c, chat_reserved=120), self.p)[
                     "available"

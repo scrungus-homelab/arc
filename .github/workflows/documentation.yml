@@ -16,3 +16,5 @@ jobs:
         run: |
           python3 tools/update_reference.py
           git diff --exit-code -- website/
+      - name: Enforce the common runtime contract
+        run: python3 -m unittest discover -s tests -p test_personal_dashboard.py

@@ -127,6 +127,10 @@ class RepositoryChanges(unittest.TestCase):
         with patch.object(repository_tools.repository, "open_repository", return_value=nullcontext(reader)):
             found = repository_tools.research_read(turn, "repository.read", dict(path="n44.txt"))
             self.assertEqual(found["text"], "linear\n")
+            registered = dict(turn, github_project=None, spec=dict(
+                spec, live=dict(repository="org/demo")))
+            found = repository_tools.research_read(registered, "repository.read", dict(path="n44.txt"))
+            self.assertEqual(found["text"], "linear\n")
         self.assertNotIn("n44.txt", spec["snapshot"]["files"])
         changes = {"result.json": "ok", "n52560.txt": "new"}
         result = checks.grade(

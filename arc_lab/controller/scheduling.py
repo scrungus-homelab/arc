@@ -3,10 +3,6 @@
 import os
 
 
-def minimum(p):
-    return 1
-
-
 def supported():
     return 2 if os.getenv("ARC_SUBSCRIPTION_SLOTS") == "2" else 1
 
@@ -47,7 +43,7 @@ def capacity(db, c, p):
         waiting = "Waiting for usage reconciliation"
     elif c.get("desired") != "running":
         waiting = "Campaign " + c.get("desired", "paused")
-    elif available < minimum(p):
+    elif available <= 0:
         waiting = "Insufficient unreserved tokens"
     elif busy >= limit(c, p):
         waiting = "All campaign inference slots occupied"
@@ -176,7 +172,7 @@ def choose(db, c, p):
     prefer = bool(
         queue
         and cursor
-        and (cursor["prefer_worker"] or budget < 2 * minimum(p))
+        and (cursor["prefer_worker"] or budget == 1)
         and (not notice or notice["author"] != "operator")
     )
     if not planning and (not cursor or notice and not prefer):
@@ -195,6 +191,20 @@ def choose(db, c, p):
         origin,
         budget,
     )
+
+
+def estimate(db, name, policy, budget, planning):
+    """Use recent verified usage to raise a low initial estimate."""
+    recent = db.execute(
+        """SELECT u.tokens FROM arc_turn t JOIN arc_work w USING(operation)
+           JOIN arc_usage u ON u.campaign=w.campaign AND u.operation=t.operation::text||':'||t.role
+           WHERE w.campaign=%s AND t.role=%s AND t.state='finished' AND u.tokens>0
+           ORDER BY t.updated DESC LIMIT 8""", (name, "mastermind" if planning else "worker")
+    ).fetchall()
+    if recent:
+        mean = sum(r["tokens"] for r in recent) // len(recent)
+        policy = dict(policy, reserve=max(policy["reserve"], mean))
+    return reserve_amount(policy, budget, planning)
 
 
 def reserve_amount(p, budget, planning):

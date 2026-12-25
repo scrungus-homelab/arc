@@ -27,10 +27,6 @@ def portable(row):
     )
 
 
-def minimum(policy):
-    return 1
-
-
 def generate(row):
     """Always recompute from the locked row. Never accept policy fields from a client."""
     if not automatic(row):
