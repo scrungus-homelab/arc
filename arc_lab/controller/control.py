@@ -6,11 +6,11 @@ import uuid
 
 from psycopg.types.json import Jsonb
 
-from . import checks, execution, graph, live, resources, scheduling
+from . import checks, execution, graph, incidents, live, resources, scheduling
 from .storage import audit, digest, encode, store
 
 LEADER = 12401655
-VISIBLE = """name,repository,package,github_project,mode,desired,activity,config,blockers,revision,
+VISIBLE = """run_intent,intent_epoch,name,repository,package,github_project,mode,desired,activity,config,blockers,revision,
              approved,budget,ceiling,spent,chat_reserved,unknowns,waived_unknowns,source_digest,updated,last_turn,report->'counts' AS history_counts"""
 MAX = 2**53 - 1
 
@@ -65,6 +65,8 @@ def campaigns(db):
                 )
             row["github_app"] = live.app_transport()
             row["key_registered"] = live.registration(row["name"], row["repository"])
+    if incidents.enabled():
+        incidents.attach(db, rows)
     return rows
 
 
@@ -247,7 +249,7 @@ def change(db, data, source, fixtures=False, *, project=None):
                     db.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,1))", (row["github_project"]["id"] if row.get("github_project") else row["repository"],))
                     if db.execute(
                         """SELECT 1 FROM arc_campaign c WHERE (lower(repository)=lower(%s) OR github_project->>'id'=%s)
-                            AND name<>%s AND (desired='running' OR EXISTS (SELECT 1 FROM arc_work
+                            AND name<>%s AND (desired='running' OR activity='queued' OR EXISTS (SELECT 1 FROM arc_work
                             WHERE campaign=c.name AND state NOT IN ('finished','failed')))""",
                         (row["repository"], (row.get("github_project") or {}).get("id"), name),
                     ).fetchone():
@@ -291,6 +293,7 @@ def change(db, data, source, fixtures=False, *, project=None):
                     name,
                 ),
             )
+            incidents.command(db, name, "running" if queued else desired)
         new = db.execute(
             f"SELECT {VISIBLE} FROM arc_campaign WHERE name=%s", (name,)
         ).fetchone()
@@ -380,9 +383,10 @@ class Coordinator:
             return
         valid = (execution.portable(row) and live.ready(row)
                  and digest(encode(live.policy(row))) == row["approval_binding"])
+        valid = valid and row["run_intent"] == "running"
         state = "running" if valid else "paused"
         self.db.execute("""UPDATE arc_campaign SET desired=%s,activity=%s,revision=revision+1,
-            updated=now() WHERE name=%s""",(state,state,row["name"]))
+            updated=now() WHERE name=%s""",(state,state if valid else "blocked",row["name"]))
 
     def reserve(self):
         with self.db.transaction():
@@ -399,9 +403,8 @@ class Coordinator:
                 self.promote()
             candidates=self.db.execute(
                 """SELECT * FROM arc_campaign c WHERE desired='running'
-                AND (c.retry_at IS NULL OR c.retry_at<=now())
-                AND ((mode='fixture' AND %s) OR (mode='subscription' AND %s))
-                AND blockers='[]' AND unknowns=waived_unknowns AND approved IS NOT NULL
+                AND c.activity NOT IN ('login_required','waiting_login') AND (c.retry_at IS NULL OR c.retry_at<=now())
+                AND ((mode='fixture' AND %s) OR (mode='subscription' AND %s)) AND blockers='[]' AND unknowns=waived_unknowns AND approved IS NOT NULL
                 AND spent+chat_reserved<least(budget,ceiling)
                 AND NOT EXISTS (SELECT FROM arc_review r JOIN arc_work w USING(operation)
                        WHERE w.campaign=c.name AND r.publishing AND w.state<>'finished')
@@ -419,6 +422,10 @@ class Coordinator:
                         self.db.execute("""UPDATE arc_campaign SET desired='paused',approved=NULL,
                            activity='blocked',revision=revision+1 WHERE name=%s""",(row["name"],))
                     continue
+                if incidents.enabled() and policy.get("portable") and (
+                    row["identity_hold"] or row["run_intent"]!="running" or
+                    getattr(self,"paired_subject",None) and row["run_subject"]!=self.paired_subject):
+                    continue
                 choice=scheduling.choose(self.db,row,policy)
                 if not choice:continue
                 lane,target,origin,budget=choice
@@ -428,7 +435,7 @@ class Coordinator:
                         continue
                     if not active(self.db,row["name"]):
                         self.db.execute("""UPDATE arc_campaign SET desired='paused',approved=NULL,
-                            activity='completed',revision=revision+1 WHERE name=%s""",(row["name"],))
+                            activity='completed',run_intent='paused',revision=revision+1 WHERE name=%s""",(row["name"],))
                     continue
                 if lane=="mastermind":
                     graph.wake(self.db,row)
@@ -457,6 +464,8 @@ class Coordinator:
                 if policy.get("portable"):
                     spec["turn_reserve"]=amount
                 spec["package"] = spec["live"]["package"]
+                if incidents.enabled() and spec["live"].get("portable"):
+                    spec["intent_epoch"] = row["intent_epoch"]
                 spec["coordination"] = "mcp-v1"
                 spec["director_version"] = 6
             elif row["config"]["model"] == "native-sandbox":
@@ -616,6 +625,10 @@ class Coordinator:
             except OSError:
                 # Transport unavailable. A later observation must resolve delivery.
                 continue
+        if incidents.enabled() and self.db.execute("""UPDATE arc_campaign SET activity='waiting_login'
+                WHERE activity='login_required' AND desired='running' AND github_project IS NOT NULL
+                RETURNING name""").fetchone():
+            return "login_required"
         if not recovering:
             self.reserve()
         if getattr(self.backend, "live", None) and os.getenv("ARC_CHECKS_IMAGE"):

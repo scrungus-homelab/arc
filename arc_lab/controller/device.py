@@ -1,6 +1,7 @@
 """Single-use subscription Job protocol. Neither peer forwards arbitrary RPCs."""
 
 import fcntl
+import hashlib
 import json
 import os
 import re
@@ -201,7 +202,13 @@ def serve(channel, binding, run=profile):
         connected = run(binding[1], channel, binding[2])
     except Abandoned:
         return
-    send(channel, {"connected": connected})
+    result = {"connected": connected}
+    if connected and binding[1]=="probe":
+        from .codex_server import _grant
+        # The TLS-bound namespace scopes the identifier to this deployment.
+        account = _grant()["chatgptAccountId"]
+        result["subject"] = hashlib.sha256(json.dumps([binding[3],account]).encode()).hexdigest()
+    send(channel, result)
 
 
 def main(mode, key):

@@ -87,6 +87,12 @@ spec:
             {{- if .Values.personalDispatch }}
             - {name: ARC_PERSONAL_DISPATCH, value: "1"}
             {{- if .Values.portable }}
+            {{- if .Values.campaignRecovery }}
+            - {name: ARC_RECOVERY, value: "1"}
+            {{- if .Values.adminAlerts }}
+            - {name: ARC_ALERT_PULL, value: "admin"}
+            {{- end }}
+            {{- end }}
             - {name: ARC_CHECKS_IMAGE, value: {{ .Values.checksImage | quote }}}
             {{- end }}
             - {name: ARC_POLICY_SHA, value: {{ .Values.privatePolicyDigest | quote }}}

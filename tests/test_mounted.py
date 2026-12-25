@@ -259,11 +259,8 @@ class Mounted(unittest.TestCase):
         self.enterContext(patch.object(api, "CERTS", Path(certs)))
         self.enterContext(patch.dict(os.environ, ARC_MCP_HOST="offline.invalid"))
 
-    def test_personal_automatic_publication(self):
-        """Run both roles, lose a Job response, fail one grade, then lose the push reply."""
-        from arc_lab.controller import checks
-        from provisioner.publication import Approval, publish_accepted
-        from provisioner.github import Repository as Target
+    def personal_recovery(self):
+        self.enterContext(patch.dict(os.environ, ARC_RECOVERY="1"))
         self.change("pause",revision=4)
         opened = self.jobs.live.repository
         self.jobs.live.repository = lambda name,repo,project: opened(name,repo)
@@ -278,6 +275,50 @@ class Mounted(unittest.TestCase):
         self.change("configure",revision=5,model="demo",
                     checks=[dict(path="lookup.txt",test="contains",value="indexed")])
         self.change("approve",revision=6)
+        return opened
+
+    def test_pause_prepared_operation(self):
+        self.personal_recovery()
+        for _ in range(12):
+            self.leader.tick()
+            if self.db.execute("SELECT 1 FROM arc_workspace WHERE state='sealed'").fetchone():
+                break
+        self.assertTrue(self.db.execute("SELECT 1 FROM arc_workspace WHERE state='sealed'").fetchone())
+        self.change("pause",revision=7)
+        from arc_lab.controller import control
+        self.leader=control.Coordinator(self.db,"new",self.jobs)
+        self.leader.tick()
+        self.assertEqual(self.work()["state"],"failed")
+        self.assertFalse(self.runtime.sent)
+        self.assertEqual(self.control.campaigns(self.db)[0]["recovery"]["state"],"paused")
+        self.assertFalse(self.control.campaigns(self.db)[0]["blockers"])
+
+    def test_missing_receipt_held_after_restart(self):
+        self.personal_recovery()
+        from arc_lab.controller import control
+        self.runtime.observe=lambda body,uid: ("unknown",uid,None)
+        for index in range(22):
+            self.db.execute("UPDATE arc_work SET retry_at=NULL")
+            if index==7:
+                self.leader=control.Coordinator(self.db,"new",self.jobs)
+            self.leader.tick()
+        self.assertEqual(len(self.runtime.sent),1)
+        self.assertEqual(self.work()["state"],"unknown")
+        row=self.control.campaigns(self.db)[0]
+        self.assertEqual(row["unknowns"],1)
+        self.assertEqual(row["recovery"]["state"],"needs attention")
+        self.assertEqual(row["recovery"]["incidents"][0]["cause"],"usage")
+        with patch.dict(os.environ, ARC_RECOVERY="0"):
+            self.leader.tick()
+            self.assertNotIn("recovery",self.control.campaigns(self.db)[0])
+            self.assertEqual(len(self.runtime.sent),1)
+
+    def test_personal_automatic_publication(self):
+        """Run both roles, lose a Job response, fail one grade, then lose the push reply."""
+        from arc_lab.controller import checks
+        from provisioner.publication import Approval, publish_accepted
+        from provisioner.github import Repository as Target
+        opened=self.personal_recovery()
         def publish(c,intent):
             a=Approval("uid",Target(9,4,77,c["repository"]),"demo",intent["operation"],
                        intent["stamp"],("**",),intent["base"],intent["commit"],intent["main"])
@@ -297,11 +338,16 @@ class Mounted(unittest.TestCase):
             return observe(body,original)
         self.runtime.observe=fail_once
         with patch("arc_lab.controller.live.publish_accepted",side_effect=publish) as sent:
-            for _ in range(42):
+            for index in range(48):
+                if index==8:
+                    from arc_lab.controller import control
+                    self.leader=control.Coordinator(self.db,"replacement",self.jobs)
                 self.db.execute("UPDATE arc_work SET retry_at=NULL")
                 self.leader.tick()
             self.assertEqual(self.work()["state"],"finished",str(self.control.campaigns(self.db)))
             sent.assert_called_once()
+            self.assertFalse(self.db.execute("SELECT 1 FROM arc_incident WHERE resolved IS NULL AND operation IS NOT NULL").fetchone())
+            self.assertTrue(self.db.execute("SELECT 1 FROM arc_incident WHERE resolved IS NOT NULL AND cause='transport'").fetchone())
         self.assertEqual(len(self.runtime.sent),4)
         self.assertEqual(self.git("rev-parse","main"),self.tip)
         self.assertEqual(self.git("show","arc/research:lookup.txt"),"indexed")

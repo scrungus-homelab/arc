@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Campaign, Gpu } from './types'
   import PackageReview from './PackageReview.svelte'
-  import { status as campaignStatus, usage } from './metrics'
+  import { status as campaignStatus, usage, utc } from './metrics'
   import './inspector.css'
 
   let {
@@ -69,7 +69,9 @@
           <h2>{c.name}</h2>
           <span class="badge" data-state={status}>{status}</span>
         </div>
-        <span class="runtime">{c.mode} · desired {c.desired}</span>
+        <span class="runtime">
+          {c.mode} · {c.recovery ? c.activity.replaceAll('_', ' ') : 'desired ' + c.desired}
+        </span>
         <div class="revision">
           {c.repository} · {c.package
             ? 'rev ' + c.package
@@ -292,8 +294,31 @@
       </div>
 
       <section class="restrictions" id="campaign-restrictions">
-        <h3>Execution restrictions &amp; warnings</h3>
-        {#if c.activity === 'queued'}
+        <h3>
+          {c.recovery?.incidents.length ? 'Campaign recovery' : 'Execution restrictions & warnings'}
+        </h3>
+        {#if c.recovery?.incidents.length}
+          {#each c.recovery.incidents as issue (issue.id)}
+            <div class="incident">
+              <strong class={{ warning: issue.responsible !== 'arc' }}>
+                {issue.responsible === 'arc'
+                  ? 'ARC'
+                  : issue.responsible === 'owner'
+                    ? 'Your action'
+                    : 'Administrator'}
+              </strong>
+              · {issue.message}
+              <div>Since {utc(issue.since)} UTC · Checked {utc(issue.checked)} UTC</div>
+              {#if issue.next_check}<div>Next check {utc(issue.next_check)} UTC</div>{/if}
+              {#if issue.delivery}<div>
+                  Alert #{issue.id} · {issue.delivery === 'unavailable'
+                    ? 'Delivery unavailable'
+                    : issue.delivery}
+                </div>{/if}
+            </div>
+          {/each}
+          {#if c.recovery.auto_resume}<div>ARC will continue when all checks pass.</div>{/if}
+        {:else if c.activity === 'queued'}
           <div>Waiting for the active campaign on this repository to finish or pause.</div>
         {:else if c.activity === 'retrying'}
           <div>Waiting to retry after a failed turn. Recorded usage counts toward the budget.</div>
@@ -304,7 +329,7 @@
         {:else}
           <div>{c.approved != null ? 'Approved' : 'Unapproved'} · activity {c.activity}</div>
         {/if}
-        {#each c.blockers as msg}<p class="warning">{msg}</p>{/each}
+        {#each c.recovery ? [] : c.blockers as msg}<p class="warning">{msg}</p>{/each}
         {#if c.unknowns || c.waived_unknowns}
           <div>
             {countLabel(c.unknowns ?? 0, 'unknown receipt')} · {countLabel(
@@ -351,6 +376,9 @@
       {:else if c.desired === 'running'}
         <button type="button" onclick={() => onedit('pause', c)}>Pause</button>
       {:else if c.desired !== 'stopped'}
+        {#if c.recovery?.state === 'needs attention'}
+          <button type="button" onclick={() => onedit('pause', c)}>Pause</button>
+        {/if}
         <button
           disabled={!canStart}
           aria-describedby={!canStart ? 'campaign-restrictions' : undefined}

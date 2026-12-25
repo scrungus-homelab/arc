@@ -10,7 +10,7 @@ from pathlib import Path
 from psycopg.types.json import Jsonb
 
 from ..role_profiles import selection
-from . import batches, capacity, dispatch, execution, evolution, graph, knowledge, resources, scheduling
+from . import batches, capacity, dispatch, execution, evolution, graph, incidents, knowledge, resources, scheduling
 from .live_jobs import Runtime, template
 from .repository import publish_accepted, BRANCH, EMPTY_BASE, app_id, open_repository, app_transport, validate_changes
 from .storage import digest, encode, store
@@ -496,7 +496,11 @@ def retry_turn(db, work, campaign, reason):
     return True
 
 
-def block(db, work, reason, unknown=False):
+def block(db, work, reason, unknown=False, *, cause="runtime"):
+    if incidents.enabled() and work["spec"].get("live", {}).get("portable"):
+        c=db.execute("SELECT * FROM arc_campaign WHERE name=%s FOR UPDATE",(work["campaign"],)).fetchone()
+        incidents.observe(db,c,cause,operation=work["operation"])
+        incidents.resolve(db,c["name"],incidents.TRANSIENT,operation=work["operation"],why="held")
     db.execute(
         "UPDATE arc_frontier SET revision=revision+1,status='failed' WHERE operation=%s",
         (work["operation"],),
@@ -545,6 +549,10 @@ def finish(db, w, c, report):
         bool(concluded) or remaining(dict(c, spent=current["spent"],chat_reserved=0)) < scheduling.minimum(spec["live"])
     )
     state = "paused" if done and c["desired"] == "running" else c["desired"]
+    if done and c["desired"] == "running" and spec["live"].get("portable"):
+        db.execute("UPDATE arc_campaign SET run_intent='paused' WHERE name=%s",(c["name"],))
+        if incidents.enabled() and not concluded:
+            incidents.observe(db,c,"budget")
     db.execute(
         """UPDATE arc_campaign SET desired=%s,activity=%s,revision=revision+1,
         approved=CASE WHEN %s THEN NULL ELSE approved END,updated=now() WHERE name=%s""",
@@ -608,6 +616,20 @@ class Live:
         db = leader.db
         try:
             pending = self.advance(leader, op)
+            if incidents.enabled():
+                incidents.progress(leader,op)
+            if isinstance(pending,dict):
+                # The attempt marker is already durable. Never replay an uncertain POST.
+                with db.transaction():
+                    leader.fence()
+                    owner=db.execute("SELECT * FROM arc_campaign WHERE name=%s FOR UPDATE",(pending["campaign"],)).fetchone()
+                    if (owner["desired"]=="running" and owner["intent_epoch"]==pending["epoch"]
+                        and owner["approval_binding"]==digest(encode(policy(owner)))):
+                        publish_accepted(owner,pending["intent"])
+                    else:
+                        # No POST was sent. The ordinary pause path can drain the review.
+                        db.execute("UPDATE arc_review SET publish_attempted=false WHERE operation=%s",(op,))
+                return
             if pending:
                 c, base, candidate, changes, stamp, main, parent = pending
                 with self.repository(c["name"], c["repository"], *([c["github_project"]] if execution.automatic(c) else [])) as repo:
@@ -648,6 +670,10 @@ class Live:
                 if isinstance(exc, OSError) and not isinstance(exc, FileNotFoundError) and not w["spec"].get("live", {}).get("portable"):
                     raise
                 if w["state"] in ("reserved", "dispatching", "submitted"):
+                    if (incidents.enabled() and w["spec"].get("live", {}).get("portable")
+                            and isinstance(exc,(OSError,subprocess.SubprocessError))):
+                        incidents.defer(db,w,exc)
+                        return
                     if (w["spec"].get("live", {}).get("portable")
                             and isinstance(exc, (OSError, subprocess.SubprocessError))
                             and w["retries"] < 4):
@@ -704,6 +730,13 @@ class Live:
             existing = review if role == "grade" else turns.get(role)
             if w["cancel_reason"] and not existing:
                 return cancelled(db,w,c)
+            if (not existing and c["desired"]=="running" and "intent_epoch" in spec and
+                    (c["intent_epoch"]!=spec["intent_epoch"] or c["run_intent"]!="running"
+                     or c["approved"]!=spec["revision"] or c["approval_binding"]!=digest(encode(policy(c))))):
+                return block(db,w,"run request changed",cause="policy")
+            if (existing and c["desired"]!="running" and "intent_epoch" in spec
+                    and incidents.cancel_unsubmitted(db,w,role)):
+                return
             if not existing and c["desired"] != "running":
                 db.execute(
                     "UPDATE arc_frontier SET revision=revision+1,status='paused',operation=NULL WHERE operation=%s",
@@ -895,6 +928,8 @@ class Live:
             if outcome is None:
                 return
             state, uid, result = outcome
+            if state=="unknown" and incidents.enabled() and p.get("portable") and w["retries"]<3:
+                raise incidents.ReceiptPending()
         else:
             if not existing:
                 uid = runtime.dispatch(body)
@@ -919,7 +954,7 @@ class Live:
                            "The isolated job failed. Retrying the same candidate in a fresh workspace.",
                            author="controller",operation=op,metadata={"job_uid": str(uid)})
                 db.execute("DELETE FROM arc_review WHERE operation=%s AND result IS NULL AND NOT publishing",(op,))
-                db.execute("""UPDATE arc_work SET state='reserved',spec=%s,
+                db.execute("""UPDATE arc_work SET submitted_since=NULL,state='reserved',spec=%s,
                     retry_at=now()+make_interval(secs=>%s) WHERE operation=%s""",
                     (Jsonb(spec),10*spec["grade_retry"],op))
                 db.execute("UPDATE arc_campaign SET activity='waiting' WHERE name=%s", (c["name"],))
@@ -945,7 +980,7 @@ class Live:
                         (uid, op, role),
                     )
                 db.execute(
-                    "UPDATE arc_work SET state='submitted',updated=now() WHERE operation=%s",
+                    "UPDATE arc_work SET submitted_since=coalesce(submitted_since,now()),state='submitted',updated=now() WHERE operation=%s",
                     (op,),
                 )
                 return
@@ -994,11 +1029,11 @@ class Live:
                     or result.get("verdict") not in ("passed", "failed", "measured")
                     or not result.get("evidence")
                 ):
-                    return block(db, w, "unverified evaluation", True)
+                    return block(db, w, "unverified evaluation", True, cause="integrity")
                 if p.get("portable"):
                     from .checks import grade
                     if result != grade(req):
-                        return block(db, w, "evaluator result does not match the accepted checks", True)
+                        return block(db, w, "evaluator result does not match the accepted checks", True, cause="integrity")
                 if "seed_batches" in p:
                     next_request, result = batches.accept(
                         db, req, p["seed_batches"], result
@@ -1060,9 +1095,9 @@ class Live:
                 (op,),
             )
             db.execute(
-                """UPDATE arc_campaign SET desired=CASE WHEN desired='stopped' THEN desired ELSE 'paused' END,
+                """UPDATE arc_campaign SET desired=CASE WHEN desired='stopped' OR %s THEN desired ELSE 'paused' END,
                 activity='login_required',revision=revision+1,updated=now() WHERE name=%s""",
-                (c["name"],),
+                (incidents.enabled() and bool(w["spec"]["live"].get("portable")),c["name"]),
             )
             graph.node(
                 db,
@@ -1099,7 +1134,7 @@ class Live:
                 "UPDATE arc_campaign SET unknowns=unknowns+1 WHERE name=%s",
                 (c["name"],),
             )
-            return block(db, w, role + " usage unknown", True)
+            return block(db, w, role + " usage unknown", True, cause="usage")
         db.execute(
             "UPDATE arc_campaign SET spent=spent+%s WHERE name=%s",
             (sum(counts), c["name"]),
@@ -1114,7 +1149,7 @@ class Live:
         ):
             return block(db, w, role + " failed or exceeded reservation")
         db.execute(
-            "UPDATE arc_work SET state='reserved',lane='grade',reserved_tokens=0,updated=now() WHERE operation=%s",
+            "UPDATE arc_work SET submitted_since=NULL,state='reserved',lane='grade',reserved_tokens=0,updated=now() WHERE operation=%s",
             (op,),
         )
         db.execute("UPDATE arc_frontier SET revision=revision+1 WHERE operation=%s",(op,))
@@ -1165,11 +1200,13 @@ class Live:
             (c["name"],w["operation"])).fetchone():
             return
         with self.repository(c["name"], c["repository"], *([c["github_project"]] if execution.automatic(c) else [])) as repo:
-            if spec["live"].get("portable") and repo.personal_base:
+            if spec["live"].get("portable") and repo.personal_base and not review.get("publish_attempted"):
                 if repo.initial_tip(base) != base:
                     return finish(db, w, c, dict(report, stale=True))
             if review["publishing"]:
                 head = repo.heads().get(BRANCH)
+                if review.get("publish_attempted") and head == base:
+                    return incidents.defer(db,w,None,"publication")
                 if review.get("publication_request") and head == base:
                     if c["desired"] != "running":
                         return finish(db, w, c, dict(report, stale=True))
@@ -1181,10 +1218,15 @@ class Live:
                             raise ValueError("publication binding changed")
                         if repo.heads().get("refs/heads/main") != report["main"]:
                             return finish(db, w, c, dict(report, stale=True))
+                        if incidents.enabled():
+                            if spec.get("intent_epoch",c["intent_epoch"])!=c["intent_epoch"]:
+                                return finish(db,w,c,dict(report,stale=True))
+                            db.execute("UPDATE arc_review SET publish_attempted=true WHERE operation=%s",(w["operation"],))
+                            return dict(campaign=c["name"],epoch=c["intent_epoch"],intent=intent)
                         publish_accepted(c, intent)
                     return
                 if head != review["candidate"]:
-                    return block(db, w, "uncertain Git publication", True)
+                    return block(db, w, "uncertain Git publication", True, cause="conflict")
                 db.execute(
                     """UPDATE arc_upstream SET research=%s,
                     integrated=CASE WHEN %s THEN %s ELSE integrated END,updated=now()
@@ -1209,7 +1251,7 @@ class Live:
                     return finish(
                         db, w, c, dict(report, stale=True, head=accepted["body"])
                     )
-                return block(db, w, "unreviewed research ref change")
+                return block(db, w, "unreviewed research ref change", cause="conflict")
             parent = report["main"] if spec.get("integration") else None
             candidate = repo.commit_changes(
                 base,
@@ -1225,7 +1267,7 @@ class Live:
                 )
                 return
             if review["candidate"] != candidate or repo.heads().get(BRANCH) != base:
-                return block(db, w, "research ref changed")
+                return block(db, w, "research ref changed", cause="conflict")
             if os.getenv("ARC_PERSONAL_DISPATCH") == "1":
                 # The management signer independently checks the live grant, paths,
                 # expected tips and policy binding before any write.

@@ -2,6 +2,21 @@ export interface Campaign {
   name: string
   mode: string
   desired: string
+  recovery?: {
+    state: 'running' | 'paused' | 'stopped' | 'waiting' | 'needs attention'
+    auto_resume: boolean
+    incidents: Array<{
+      id: number
+      cause: string
+      message: string
+      responsible: 'arc' | 'admin' | 'owner'
+      attempts: number
+      delivery: string | null
+      since: string
+      checked: string
+      next_check: string | null
+    }>
+  }
   activity: string
   repository: string
   package: string
