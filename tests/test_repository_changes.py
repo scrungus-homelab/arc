@@ -56,6 +56,107 @@ class RepositoryChanges(unittest.TestCase):
             root, str(self.remote), dict(PATH=os.environ["PATH"], HOME=root)
         )
 
+    def test_automatic_large_project(self):
+        from contextlib import nullcontext
+        from unittest.mock import Mock, patch
+        from arc_lab.controller import live, checks, control, repository_tools
+
+        db = Mock()
+        db.execute.return_value.fetchone.return_value = dict(scope=dict(entries=52561))
+        self.assertIsNone(
+            control.setup_issue(db, dict(discovery_status="complete", name="demo"))
+        )
+        self.git("config", "uploadpack.allowFilter", "true")
+        self.git("config", "uploadpack.allowAnySHA1InWant", "true")
+
+        def stdin(*args, data):
+            return (
+                subprocess.check_output(["git", "-C", self.remote, *args], input=data)
+                .decode()
+                .strip()
+            )
+
+        blob = stdin("hash-object", "-w", "--stdin", data=b"x" * (9 << 20))
+        small = self.git("rev-parse", "HEAD:lookup.txt")
+        tree = stdin(
+            "mktree",
+            data=(
+                f"100644 blob {blob}\tlarge.txt\n"
+                + "".join(f"100644 blob {small}\tn{i}.txt\n" for i in range(52561))
+            ).encode(),
+        )
+        base = stdin(
+            "-c",
+            "user.name=T",
+            "-c",
+            "user.email=t@localhost",
+            "commit-tree",
+            tree,
+            "-m",
+            "large",
+            data=b"",
+        )
+        for branch in ("refs/heads/main", BRANCH):
+            self.git("update-ref", branch, base)
+        repo = self.repo
+        repo.remote = self.remote.as_uri()
+        repo.personal_base = base
+        checked = ["n0.txt", "result.json"]
+        snap = repo.snapshot(base, ["**"], checked=checked)
+        self.assertEqual(snap["files"], {"n0.txt": "linear\n"})
+        snap["checked"] = checked
+        spec = dict(
+            snapshot=snap,
+            plan=dict(
+                metadata=dict(targets=["n52560.txt", "../escape", "private/secret.txt"])
+            ),
+        )
+        other = self.open_repo()
+        other.remote = repo.remote
+        other.personal_base = base
+        with patch.object(live, "open_repository", return_value=nullcontext(other)):
+            live.task_workspace(
+                spec, dict(name="demo", repository="org/repo", github_project={}), []
+            )
+        self.assertEqual(set(spec["task_paths"]), set(checked + ["n52560.txt"]))
+        self.assertEqual(set(spec["snapshot"]["files"]), {"n0.txt", "n52560.txt"})
+        reader = self.open_repo()
+        reader.remote = repo.remote
+        spec["live"] = dict(portable=True, repository_id="77", repository="org/demo")
+        turn = dict(campaign="demo", github_project=dict(id="77"), spec=spec)
+        with patch.object(repository_tools.repository, "open_repository", return_value=nullcontext(reader)):
+            found = repository_tools.research_read(turn, "repository.read", dict(path="n44.txt"))
+            self.assertEqual(found["text"], "linear\n")
+        self.assertNotIn("n44.txt", spec["snapshot"]["files"])
+        changes = {"result.json": "ok", "n52560.txt": "new"}
+        result = checks.grade(
+            dict(
+                operation="test",
+                files=spec["snapshot"]["files"],
+                paths=spec["task_paths"],
+                changes=changes,
+                criteria=dict(
+                    checks=[dict(test="equals", path="result.json", value="ok")]
+                ),
+            )
+        )
+        self.assertEqual(result["verdict"], "passed")
+        with self.assertRaises(ValueError):
+            validate_changes(
+                spec["snapshot"]["files"], {"n1.txt": "unexpected"}, spec["task_paths"]
+            )
+        commit = repo.commit_changes(base, changes, "op", STAMP)
+        repo.publish(base, commit)
+        self.assertEqual(self.git("show", "arc/research:result.json"), "ok")
+        self.assertEqual(self.git("rev-parse", "main"), base)
+        self.assertEqual(
+            repo.git("rev-parse", commit + ":large.txt").decode().strip(), blob
+        )
+        self.assertIn(
+            b"?" + blob.encode(),
+            repo.git("rev-list", "--objects", "--missing=print", base),
+        )
+
     def test_scoped_partial_clone_and_publish(self):
         self.git("config", "uploadpack.allowFilter", "true")
         self.git("config", "uploadpack.allowAnySHA1InWant", "true")

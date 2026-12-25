@@ -576,13 +576,14 @@ test('portable campaigns configure checks, start once and cancel queued work', a
   assert.equal((await discovery).postDataJSON().action, 'discover')
   await p.locator('#editor').waitFor({ state: 'hidden' })
   await button('Configure').click()
-  await p.locator('#editable-paths').fill('result.json')
+  assert.ok(await p.locator('#editable-paths').isHidden())
+  await p.getByText(/ARC loads the files each task needs/).waitFor()
   await button('Add check').click()
   await p.getByLabel('File path', { exact: true }).fill('result.json')
   await p.getByLabel('Expected text or JSON').fill('done')
   const config = post()
   await p.locator('#confirm').click()
-  assert.deepEqual((await config).postDataJSON().paths, ['result.json'])
+  assert.equal((await config).postDataJSON().paths, undefined)
   assert.deepEqual((await config).postDataJSON().checks, [
     { path: 'result.json', test: 'contains', value: 'done' },
   ])

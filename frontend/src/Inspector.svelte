@@ -272,7 +272,7 @@
                   <div>Publish to {policy.branch}</div>
                   <div>
                     Editable files · {policy.paths[0] === '**'
-                      ? 'Project text files except hidden paths'
+                      ? 'Selected automatically per task'
                       : policy.paths.join(', ')}
                   </div>
                   <div>Reasoning · {policy.effort} director / {policy.worker_effort} worker</div>
@@ -369,8 +369,8 @@
             {/if}
             {#if policy?.portable}
               <p>
-                Use chat to refine your objective, choose editable files and draft evaluator checks.
-                Review them in Configure before starting.
+                Use chat to refine your objective and draft evaluator checks. Review them in
+                Configure before starting.
               </p>
               <button
                 type="button"

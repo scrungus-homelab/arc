@@ -258,7 +258,17 @@ def research_read(turn, name, args):
     snap = spec["snapshot"]
     policy = spec.get("live", {})
     project = turn.get("github_project")
-    if args.get("full"):
+    files = spec.get("workspace", snap["files"])
+    browse = (
+        "checked" in snap
+        and snap["base"] != repository.EMPTY_BASE
+        and (
+            name in ("repository.list", "repository.search")
+            or name == "repository.read"
+            and args.get("path") not in files
+        )
+    )
+    if args.get("full", browse):
         # Only portable campaigns have the same project-wide read boundary
         # as setup chat. Registered evaluators retain their reviewed scope.
         if (
@@ -284,7 +294,6 @@ def research_read(turn, name, args):
                 return view.query(name, args)
         except (ValueError, OSError, subprocess.SubprocessError):
             return {"error": "Repository page unavailable. Retry or narrow the path."}
-    files = spec.get("workspace", snap["files"])
     return View(
         snap["base"],
         {p: v for p, v in files.items() if eligible(p)},
