@@ -8,6 +8,12 @@ The local CLI also helps you test an idea against a baseline and keep enough evi
 
 A job takes three inputs. The **prompt** records the question you want to answer. The **environment** selects where to run it. The **evaluator** names a versioned workload and defines how to judge the result. You can try all three on a laptop with the bundled CPU experiments.
 
+## New features ship to every campaign
+
+**Never put a new ARC feature behind a feature flag or compatibility mode.** Every release must bring the same features and global defaults to existing and new campaigns across all ARC instances. Nobody should have to opt in, re-enrol a campaign or edit a deployment manifest to receive an upgrade.
+
+If a feature needs a permission, tool or resource, explain what is missing and how to provide it. Keep the same execution path for everyone. See the [contributor checklist](DEVELOPMENT.md#shipping-a-feature).
+
 ## Try a lookup experiment
 
 How much work does it take to find the same keys repeatedly? This example compares a scan with three candidate methods. ARC counts the items each method inspects, including the work of building an index, and checks that the answers agree.

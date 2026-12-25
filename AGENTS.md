@@ -6,6 +6,12 @@ For Kubernetes research campaigns, follow the [campaign onboarding runbook](docs
 
 ARC is a shared research framework. Keep a clean checkout usable with the bundled synthetic CPU experiments and no external project installed.
 
+## Ship every feature globally
+
+Never introduce a feature flag, compatibility mode or opt-in execution path for a new ARC feature. This includes switches hidden in environment variables, Helm values, stored defaults or checks for tenant, campaign age, import history or evaluator type. A flag that defaults to on is still a flag.
+
+Update existing campaigns automatically. Include migration, removal of superseded behaviour and tests for existing and new campaigns in the same change. Preserve user intent, access controls, spending limits and historical evidence. Follow the [feature checklist](DEVELOPMENT.md#shipping-a-feature) before merging.
+
 ## Decide where a change belongs
 
 - Put reusable scheduling, accounting, execution, evidence and Git workflow changes in ARC. Use synthetic inputs for framework tests.
