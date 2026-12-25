@@ -55,9 +55,52 @@ A mastermind remains a logical role reconstructed from its own campaign state on
 
 ### When to wake the mastermind
 
-Wake on settled reports, evaluation outcomes, new knowledge challenges, significant findings or operator guidance. Use the existing graph cursor. Reserve a snapshot of what the mastermind actually receives. Events arriving during that turn cause one subsequent wake, including across restart. Recheck the campaign approval and frontier revisions before committing changes. A pause always wins.
+The mastermind sets a notification policy when delegating. Workers can request attention. Only the deterministic controller can admit a planning turn. Recording an event and requesting a wake are separate decisions.
 
-By default share settled observations. A worker can explicitly flag a material early finding through MCP with a short explanation, investigation ID and permitted evidence references. Persist the signal immediately, deduplicate retries and coalesce repeated notifications. An early signal is provisional. Preserve its provenance if the worker fails or later corrects it. Never expose live transcripts or treat an early signal as a settled result, validated claim or grade. Ordinary tool calls and imported leads alone do not request paid planning.
+| Event | Controller behaviour |
+| --- | --- |
+| Ordinary finding, progress update, tool call or imported lead | Record only. |
+| Investigation settles, including a report without a candidate | Request review by default. Respect the assignment's completion or batch policy. |
+| Evaluation settles | Request review by default. Include a batch member's required grade in its completion condition when using batch review. |
+| Knowledge challenge | Request review only when the challenged claim is linked to active work or its dependencies. |
+| Early report of an invalidated assumption or execution blocker | Apply the escalation checks below. |
+| Operator guidance | Give review high priority. Preserve pause, stop and approval controls. |
+
+**Delegation policy.** On `investigations.create`, the mastermind may set `wake_policy.on_completion` and an allowlist in `wake_policy.early_escalations`. With no policy, review completion and allow no early escalations. A worker cannot change the policy. For example, a profiling assignment might allow both early categories.
+
+```json
+{
+  "expected_output": "report",
+  "wake_policy": {
+    "on_completion": true,
+    "early_escalations": ["invalidated_assumption", "execution_blocked"]
+  }
+}
+```
+
+For a batch of ten experiments, the mastermind can request one review when the group settles. Persist the group and its membership. Suppress individual completion and grade wakes for its members. Include failures, cancellations and blocked dependencies in the review so an unsuccessful member cannot leave the group waiting forever. Operator guidance and eligible early escalations remain independent.
+
+**Early escalation.** Extend `research.record_finding` with an optional structured request. For example, a worker that measured the cost of sorting could submit the following finding.
+
+```json
+{
+  "title": "Sorting dominates construction time",
+  "body": "Allocation took less than 2% of the measured runtime.",
+  "escalation": {
+    "category": "invalidated_assumption",
+    "affects": [87, 91],
+    "reason": "Both investigations assume allocation dominates runtime."
+  }
+}
+```
+
+Derive the sender and source investigation from the authenticated turn. Require an allowed category, a reason and valid affected investigations in the same campaign. At least one must still be active or queued. Check permitted evidence references, deduplicate equivalent signals across request IDs and enforce a controller-owned rate limit per source investigation. A different request ID cannot bypass the limit. Return the disposition and reason. Keep valid findings available even when the controller suppresses notification. Reject unauthorised references. Never accept an unconditional `notify_mastermind` switch.
+
+Persist eligible early signals immediately as provisional. Preserve provenance if the worker fails or corrects its report. No raw live transcripts, automatic validation or grading. The controller checks structured eligibility. The mastermind judges scientific importance.
+
+**Admission and recovery.** Coalesce eligible events into one pending review per campaign. Record what the mastermind actually saw using the graph cursor. Eligible events received during planning cause at most one subsequent wake, including across restart. Exclude the mastermind's own planning writes from wake triggers. Never interrupt a healthy worker to free a slot. Recheck relevance, approval, pause state, frontier revisions, available capacity and the normal token reservation before dispatch. A pause always wins.
+
+If the campaign has no runnable or outstanding work and new settled evidence or unresolved blockers need direction, schedule one fallback review even if individual notifications were disabled. Remember the reviewed state across restarts. An unchanged idle queue, explicit conclusion or exhausted allowance cannot create a planning loop.
 
 Agents communicate through the exploration graph, knowledge graph and MCP. Keep one active planning turn and one active analist turn per campaign. Preserve independent analist judgement and existing methodology limits. Use the same approved primary evaluator for acceptance.
 
@@ -75,11 +118,36 @@ For example, A changes the index representation and B removes redundant input so
 
 Keep the existing [MCP contracts](https://github.com/scrungus-homelab/arc/blob/afea6e8/arc_lab/controller/mcp/registry.py) and role permissions.
 
+#### Four new tools
+
+| Tool | Roles | Behaviour |
+| --- | --- | --- |
+| `agents.list` | Mastermind, analist, workers | Show campaign-local agent IDs, roles, assignments, starting revisions, targets, elapsed time, execution state and occupied versus effective slots. Exclude private sessions and credentials. |
+| `investigations.check_overlap` | Mastermind, analist, workers | Compare proposed title, targets, hypothesis IDs and artifact IDs with active and historical work. Return related IDs and deterministic match reasons, including text matches, shared inputs, findings and exhausted approaches. This read neither claims work nor reserves capacity. |
+| `investigations.cancel` | Mastermind | Require ID, expected revision and reason. Cancel queued work immediately, request cooperative cancellation of active work and reject completed work. Preserve evidence and charges. Release reservations only after reconciliation. |
+| `campaign.capacity` | Mastermind, analist | Show campaign budget, ceiling, spent, reserved and available tokens, configured and effective inference limits, occupied slots, and queued and running evaluations. This snapshot grants no reservation. |
+
+#### Five existing tools to extend
+
 | Tool | Concurrent behaviour |
 | --- | --- |
-| `investigations.list` | Include owner, dependencies, priority, revision, base and intended scope. Distinguish pending evaluation from an active worker. Use consistent pagination or ask for a refresh. |
-| `investigations.create` | Preserve title, body, reason, priority, lineage, combination, replication, links and artifact IDs. Add optional structured change targets for overlap checks. Report the existing ID for duplicates. Workers propose linked follow-ups. Only the mastermind schedules agent-proposed work and only the controller claims it. Preserve operator controls. |
-| `investigations.reprioritise` and `investigations.exhaust` | Check queued state and expected revision atomically. Reject a stale edit or a worker priority write. Return the recorded result on an identical retry. |
+| `investigations.list` | Include owner, dependencies, priority, revision, base, intended scope, expected output, pending evaluation and cancellation state. Use consistent pagination or ask for a refresh. |
+| `investigations.create` | Preserve current fields and add structured `targets`, `expected_output`, `depends_on` and `wake_policy`. Return the ID, disposition and overlap warnings. Reuse the existing ID for duplicates. Workers propose linked follow-ups. Only the mastermind schedules agent-proposed work and sets notification policy. Preserve operator controls. |
+| `investigations.reprioritise` | Mastermind only. Check queued state and expected revision atomically. A competing claim or edit requires a fresh read. |
+| `investigations.exhaust` | Mastermind only. Close a queued direction at the expected revision without altering related active investigations. |
+| `research.record_finding` | Preserve ordinary recording. Permit a worker to request early attention through the structured escalation checks above. |
+
+**Assignments are asynchronous.** A create call returns as soon as the queue decision is durable. The mastermind can keep planning or end its turn. It never waits for the worker, dependencies or grade. A blocked item consumes no inference slot or token reservation. The controller checks dependencies before dispatch, rejects cycles and surfaces failed prerequisites for replanning. Results arrive through the exploration graph.
+
+| Expected output | Deliverable |
+| --- | --- |
+| `report` | Evidence and findings without a candidate or automatic grade. |
+| `implementation` | A candidate change for independent evaluation. |
+| `experiment` | A hypothesis test with conditions, observations and outcome. |
+| `replication` | An independent check linked to the original investigation through `replicates`. |
+| `integration` | A candidate combining retained implementations against the current base for fresh evaluation. |
+
+These fields describe intended work. They confer no authority to launch agents, bypass grading or change budgets. Only the controller claims work. Use durable graph records for coordination. Direct agent spawning, killing, private messaging, slot allocation and budget increases are outside the MCP surface.
 
 Bind writes to the originating turn and request ID. Reject a different payload under the same key. Preserve artifact bindings across priority changes and recheck them at dispatch.
 
@@ -128,7 +196,11 @@ Use disposable PostgreSQL, a temporary Git repository and a deterministic fake r
 - [ ] Create and edit campaigns with Auto, one and two slots. Enforce the shared cap, reject invalid settings, test a capacity reduction and confirm that one slot uses the same scheduler.
 - [ ] Submit identical work concurrently, two differently worded tasks with overlapping targets, separate changes to one file and a deliberate replication. Verify a single owner per investigation, deterministic overlap hints and distinct evidence for authorised replications.
 - [ ] Occupy one slot with the analist. Verify a second analist cannot start, worker progress remains possible and the mastermind cannot cast the analist's vote.
-- [ ] Flag an early finding twice, then fail its worker. Verify one wake, visible provisional status and no validation or grade.
+- [ ] Verify role permissions on all nine tools. Check that overlap and capacity reads cause no dispatch, reservation or cross-campaign disclosure. Race cancellation against completion and verify one settlement.
+- [ ] Queue all five output types without waiting for results. Hold two prerequisites open and verify their dependent consumes no slot or reservation. Reject cycles and surface failed prerequisites.
+- [ ] Repeat an eligible escalation with fresh request IDs, then fail its worker. Verify one early wake, visible provisional status and no validation or grade. Exercise disallowed categories, inactive targets, foreign IDs, rate limits, unrelated challenges and ordinary progress updates.
+- [ ] Run ten experiments with a single batch review, including a failed member and a pending grade. Verify one completion review. Disable individual notifications and verify one fallback when direction is needed, with no recursive or idle wakes after restart.
+- [ ] Fill both slots, submit operator guidance and a burst of findings, then release one slot. Verify coalescing, no preemption and normal reservation checks. Repeat with insufficient budget and a paused campaign.
 - [ ] Race an MCP priority update against a worker claim. Verify a single serial order, no active reassignment and rejection of worker priority writes. Retry a lost create acknowledgement after dispatch and verify one investigation and one reservation.
 - [ ] One director queues A and B. Both reach running state with distinct workspaces before either is released. Two competing claims for B produce one owner.
 - [ ] Hold A open. Complete B with a report only. The director sees B's evidence and A's active claim, and C starts before A finishes. Verify no grade for B.
@@ -151,6 +223,8 @@ To roll back, stop admissions, drain and reconcile every outstanding attempt, ve
 ## Decision record
 
 On 2026-12-25 the operator agreed to the scheduling model, shared budget, independent roles, evidence-driven wake-ups, cooperative cancellation, fair scheduling and integration rules. Campaign concurrency must be configurable during creation and later in settings. Prevent avoidable duplication during planning and preserve independent results when concurrent candidates share a base.
+
+The operator also agreed to asynchronous deliverables and mastermind-selected notification policies within deterministic controller limits. Workers may request attention without spending authority.
 
 Implementation should measure duplicate work, starvation and stale results during the synthetic rehearsal. Record any proposed change to the agreed scheduling rules before rollout.
 
