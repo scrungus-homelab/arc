@@ -56,6 +56,14 @@ The **director** chooses among open investigations using the objective, existing
 
 ARC links these records in a **research graph**. You can trace a claim back to the investigation that made it, the implementation it used and the measurement that tested it. A chain of related implementations is a **lineage**. A child can build on a rejected parent while the accepted version stays unchanged.
 
+## When a campaign waits or pauses
+
+If another campaign is writing to the same repository, ARC queues your start. Cancel the queued start if you no longer want the work to run.
+
+When a connection drops, ARC checks the original job before taking further action. A verified failed turn still counts toward usage. ARC can retry it up to twice while the campaign is running and has budget. If usage is unknown, review the receipt before starting more work.
+
+If you reach the budget, choose **Change budget** to set a new total that includes past usage. Resume when you are ready. Changing the total alone leaves a paused campaign paused.
+
 ## Decide what to do next
 
 - **The answers changed.** Find a failing case and preserve it before trying to improve the score.

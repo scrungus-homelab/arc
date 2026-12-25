@@ -7,7 +7,7 @@ import unittest
 class ReleaseContract(unittest.TestCase):
     def test_no_retired_overrides(self):
         root = Path(__file__).resolve().parents[1]
-        retired = ("ARC_PERSONAL_DASHBOARD", "personalDashboard", "arc-personal-dashboard",
+        retired = ("campaignRecovery", "ARC_RECOVERY", "ARC_PERSONAL_DASHBOARD", "personalDashboard", "arc-personal-dashboard",
                    "failed or exceeded reservation")
         for directory in ("arc_lab/controller", "deploy/stack", "frontend/src"):
             for path in (root / directory).rglob("*"):

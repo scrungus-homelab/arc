@@ -79,7 +79,7 @@ class Device(unittest.TestCase):
                 publish(dict(code=CODE, url=device.URL))
                 sent.set()
                 finish.wait(2)
-            return mode != "disconnect"
+            return "a" * 64 if mode != "disconnect" else False
 
         self.driver.run.side_effect = run
         status, attempt = self.call("connect")

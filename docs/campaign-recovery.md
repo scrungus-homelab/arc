@@ -1,6 +1,8 @@
-# Personal campaign recovery
+# Campaign recovery
 
-Enable `campaignRecovery` only on a portable personal release. Roll out the controller, subscription and transfer images together. Leave `adminAlerts` off until the host relay is configured. Operator-managed campaigns retain their existing admission rules.
+Every subscription campaign uses the same incident ledger and dispatch
+checks. Roll out controller, subscription and transfer images together.
+Configure alert delivery only for an authorised relay and recipient.
 
 ## Behaviour
 

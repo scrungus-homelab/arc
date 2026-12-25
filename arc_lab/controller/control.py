@@ -82,8 +82,7 @@ def campaigns(db):
                 )
             row["github_app"] = live.app_transport()
             row["key_registered"] = live.registration(row["name"], row["repository"])
-    if incidents.enabled():
-        incidents.attach(db, rows)
+    incidents.attach(db, rows)
     return rows
 
 
@@ -324,8 +323,6 @@ def change(db, data, source, fixtures=False, *, project=None):
                             WHERE campaign=c.name AND state NOT IN ('finished','failed')))""",
                         (row["repository"], (row.get("github_project") or {}).get("id"), name),
                     ).fetchone():
-                        if not execution.portable(row):
-                            raise ValueError("repository already active")
                         queued = True
                     db.execute(
                         "UPDATE arc_campaign SET approval_binding=%s WHERE name=%s",
@@ -463,9 +460,9 @@ class Coordinator:
             return
         self.db.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,1))", (row["github_project"]["id"] if row.get("github_project") else row["repository"],))
         if self.db.execute("SELECT 1 FROM arc_campaign WHERE (repository=%s OR github_project->>'id'=%s) AND desired='running'",
-                           (row["repository"], row["github_project"]["id"])).fetchone():
+                           (row["repository"], (row.get("github_project") or {}).get("id"))).fetchone():
             return
-        valid = (execution.portable(row) and live.ready(row)
+        valid = (live.ready(row)
                  and digest(encode(live.policy(row))) == row["approval_binding"])
         valid = valid and row["run_intent"] == "running"
         state = "running" if valid else "paused"
@@ -514,14 +511,10 @@ class Coordinator:
                         )
                     continue
                 if (
-                    incidents.enabled()
-                    and policy.get("portable")
-                    and (
-                        row["identity_hold"]
-                        or row["run_intent"] != "running"
-                        or getattr(self, "paired_subject", None)
-                        and row["run_subject"] != self.paired_subject
-                    )
+                    row["identity_hold"]
+                    or row["run_intent"] != "running"
+                    or getattr(self, "paired_subject", None)
+                    and row["run_subject"] != self.paired_subject
                 ):
                     continue
                 choice = scheduling.choose(self.db, row, policy)
@@ -575,8 +568,7 @@ class Coordinator:
                     )
                 spec["turn_reserve"] = amount
                 spec["package"] = spec["live"]["package"]
-                if incidents.enabled() and spec["live"].get("portable"):
-                    spec["intent_epoch"] = row["intent_epoch"]
+                spec["intent_epoch"] = row["intent_epoch"]
                 spec["coordination"] = "mcp-v1"
                 spec["director_version"] = 6
             elif row["config"]["model"] == "native-sandbox":
@@ -734,8 +726,8 @@ class Coordinator:
             except OSError:
                 # Transport unavailable. A later observation must resolve delivery.
                 continue
-        if incidents.enabled() and self.db.execute("""UPDATE arc_campaign SET activity='waiting_login'
-                WHERE activity='login_required' AND desired='running' AND github_project IS NOT NULL
+        if self.db.execute("""UPDATE arc_campaign SET activity='waiting_login'
+                WHERE activity='login_required' AND desired='running'
                 RETURNING name""").fetchone():
             return "login_required"
         if not recovering:

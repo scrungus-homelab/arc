@@ -73,7 +73,7 @@ class Controller(unittest.TestCase):
     def test_account_switch_requires_new_start(self):
         from arc_lab.controller import incidents
         self.enable()
-        self.db.execute("UPDATE arc_campaign SET github_project='{}'")
+        self.db.execute("UPDATE arc_campaign SET mode='subscription'")
         incidents.watch(self.leader,"connected",subject="profile-a")
         incidents.watch(self.leader,"disconnected")
         incidents.watch(self.leader,"connected",subject="profile-a")
@@ -91,10 +91,10 @@ class Controller(unittest.TestCase):
         from unittest.mock import patch
         from datetime import timedelta
         stack="u"+"a"*19
-        self.enterContext(patch.dict(os.environ,ARC_RECOVERY="1",ARC_GIT_STACK=stack,ARC_ALERT_PULL="0"))
+        self.enterContext(patch.dict(os.environ,ARC_GIT_STACK=stack,ARC_ALERT_PULL="0"))
         for name in ("privateone","privatetwo"):
             self.enable(name)
-            self.db.execute("UPDATE arc_campaign SET github_project='{}' WHERE name=%s",(name,))
+            self.db.execute("UPDATE arc_campaign SET mode='subscription', github_project='{}' WHERE name=%s",(name,))
         now=self.db.execute("SELECT now() t").fetchone()["t"]
         incidents.watch(self.leader,"checking",now)
         self.assertFalse(self.db.execute("SELECT 1 FROM arc_alert").fetchone())
@@ -157,15 +157,14 @@ class Controller(unittest.TestCase):
                 started = change("approve",name,2)
             self.assertEqual(started["activity"],"queued")
             from arc_lab.controller import incidents
-            with patch.dict(os.environ,ARC_RECOVERY="1"):
-                incidents.watch(self.leader,"disconnected")
-                incidents.watch(self.leader,"disconnected")
-                beta=self.control.campaigns(self.db)[1]["recovery"]
-                self.assertEqual(beta["state"],"needs attention")
-                self.assertEqual({i["cause"] for i in beta["incidents"]},{"login","queue"})
-                self.assertEqual(self.db.execute("SELECT count(*) n FROM arc_alert").fetchone()["n"],2)
-                incidents.watch(self.leader,"connected")
-                self.assertEqual(self.control.campaigns(self.db)[1]["recovery"]["state"],"waiting")
+            incidents.watch(self.leader,"disconnected")
+            incidents.watch(self.leader,"disconnected")
+            beta=self.control.campaigns(self.db)[1]["recovery"]
+            self.assertEqual(beta["state"],"needs attention")
+            self.assertEqual({i["cause"] for i in beta["incidents"]},{"login","queue"})
+            self.assertEqual(self.db.execute("SELECT count(*) n FROM arc_alert").fetchone()["n"],2)
+            incidents.watch(self.leader,"connected")
+            self.assertEqual(self.control.campaigns(self.db)[1]["recovery"]["state"],"waiting")
             self.jobs.live=True
             self.leader.promote()
             self.assertEqual(self.control.campaigns(self.db)[1]["activity"],"queued")

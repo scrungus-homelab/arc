@@ -11,8 +11,7 @@ from . import incidents, storage
 
 def check(stack, recipient):
     if not (
-        incidents.enabled()
-        and os.getenv("ARC_ALERT_PULL") in (recipient, "both")
+        os.getenv("ARC_ALERT_PULL") in (recipient, "both")
         and re.fullmatch(r"u[a-f0-9]{19}", stack)
         and stack == os.getenv("ARC_GIT_STACK")
         and recipient in ("admin", "owner")

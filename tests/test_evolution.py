@@ -224,8 +224,10 @@ class Authority(unittest.TestCase):
             campaign="demo",
             spec=dict(live=dict(reserve=5, evolution={})),
         )
-        c = dict(name="demo", desired="running", budget=100, spent=0, ceiling=None)
+        c = dict(name="demo", desired="running", failures=0, budget=100, spent=0, ceiling=None)
         with (
+            patch.object(live, "block") as hold,
+            patch.object(live.graph, "node"),
             patch.object(live.graph, "capture", return_value=1),
             patch.object(live.evolution, "settle") as apply,
         ):
@@ -244,6 +246,7 @@ class Authority(unittest.TestCase):
                     ),
                 )
             apply.assert_not_called()
+            hold.assert_called_once()
 
     def test_wrong_base_and_untrusted_implementation(self):
         from arc_lab.controller import evolution

@@ -89,10 +89,6 @@ DELAYED = {"transport", "github", "capacity", "checking"}
 SHARED = {"checking", "login", "capacity", "github", "transport", "usage"}
 
 
-def enabled():
-    return os.getenv("ARC_RECOVERY") == "1"
-
-
 def delay(attempt, hint=0):
     seconds = min(900, 5 * 2 ** min(attempt, 8))
     return max(hint, min(900, random.randint(seconds, seconds + max(1, seconds // 5))))
@@ -169,7 +165,7 @@ def command(db, name, intent):
         (intent, name),
     )
     resolve(db, name, PASSIVE - {"legacy"}, why="control")
-    if intent != "running" and enabled():
+    if intent != "running":
         db.execute(
             """UPDATE arc_work SET retry_at=NULL WHERE campaign=%s AND state='reserved'
                AND NOT EXISTS (SELECT FROM arc_review r WHERE r.operation=arc_work.operation)
@@ -200,13 +196,13 @@ def watch(leader, session, now=None, *, subject=None):
             db.execute(
                 """UPDATE arc_campaign SET desired='paused',activity='blocked',
                     approved=NULL,identity_hold=true,revision=revision+1,intent_epoch=intent_epoch+1
-                WHERE github_project IS NOT NULL AND run_intent='running'
+                WHERE mode='subscription' AND run_intent='running'
                 AND run_subject<>%s AND NOT identity_hold""",
                 (subject,),
             )
             db.execute(
                 """UPDATE arc_campaign SET run_subject=%s
-                WHERE github_project IS NOT NULL AND run_intent='running'
+                WHERE mode='subscription' AND run_intent='running'
                 AND run_subject IS NULL AND NOT identity_hold""",
                 (subject,),
             )
@@ -215,7 +211,7 @@ def watch(leader, session, now=None, *, subject=None):
                 WHERE x.campaign=c.name AND x.approval=c.approved AND NOT EXISTS
                 (SELECT FROM arc_node n WHERE n.campaign=c.name AND n.id>x.seen
                  AND n.author<>'mastermind')) AS asleep
-            FROM arc_campaign c WHERE github_project IS NOT NULL AND
+            FROM arc_campaign c WHERE mode='subscription' AND
             (run_intent='running' OR activity IN ('completed','blocked','login_required')
              OR blockers!='[]' OR EXISTS (SELECT FROM arc_incident WHERE campaign=c.name AND resolved IS NULL))
             ORDER BY recovery_checked NULLS FIRST,name LIMIT 32 FOR UPDATE OF c SKIP LOCKED"""
@@ -330,7 +326,7 @@ def attach(db, rows):
         (SELECT status FROM arc_alert a WHERE a.incident=i.id AND transition='attention') delivery
         FROM arc_incident i WHERE resolved IS NULL ORDER BY opened,id""").fetchall()
     for row in rows:
-        if not row.get("github_project"):
+        if row["mode"] != "subscription":
             continue
         items = []
         for i in active:
@@ -356,7 +352,9 @@ def attach(db, rows):
                 )
             )
         intent = row["run_intent"]
-        if intent != "running":
+        if row["activity"] == "completed" and not any(i["cause"] == "budget" for i in items):
+            state = "completed"
+        elif intent != "running":
             state = intent
         elif (
             row["blockers"]
