@@ -20,7 +20,6 @@ def setup_issue(db, row):
         return "Repository discovery is in progress."
     if row.get("discovery_status") != "complete":
         return
-    from .repository import MAX_FILES
 
     row["discovery"] = db.execute(
         """SELECT receipt->'scope' AS scope,
@@ -28,13 +27,6 @@ def setup_issue(db, row):
         WHERE campaign=%s AND source='repository'""",
         (row["name"],),
     ).fetchone()
-    scope = (row["discovery"] or {}).get("scope") or {}
-    if (
-        execution.portable(row)
-        and row["config"].get("paths", ["**"]) == ["**"]
-        and scope.get("entries", 0) > MAX_FILES
-    ):
-        return "This repository is too large for a full workspace. Choose editable files or folders in Configure."
 
 
 def campaigns(db):

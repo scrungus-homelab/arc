@@ -38,7 +38,8 @@ def research(db, t, name, a):
         paths = sorted(
             k
             for k in changes
-            if any(k == p or (p.endswith("/") and k.startswith(p)) for p in allowed)
+            if "**" in allowed
+            or any(k == p or (p.endswith("/") and k.startswith(p)) for p in allowed)
         )
         if "path" not in a:
             start = a.get("offset", 0)

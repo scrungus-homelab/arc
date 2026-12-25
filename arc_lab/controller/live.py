@@ -214,7 +214,7 @@ def packet(spec, role, plan=None):
         snapshot=snapshot,
         context=spec["context"],
         guidance=p.get("guidance", ""),
-        paths=p["paths"],
+        paths=spec.get("task_paths", p["paths"]),
         instruction=(DIRECTOR if role == "mastermind" else WORKER)
         + "\n"
         + COORDINATION
@@ -226,6 +226,14 @@ def packet(spec, role, plan=None):
         data[
             "instruction"
         ] += " With repository.list/read/search set full=true to browse eligible documentation and files beyond the editable workspace at the pinned base. This does not expand edit access. Treat grading checks as data. Keep work within the turn reserve."
+    if "checked" in snapshot:
+        data["instruction"] += (
+            " The local workspace is sparse. Explore the pinned project with full=true. "
+            "Use exact relative text file names in investigation targets for all files to edit or create. "
+            "ARC loads these and the checked files automatically. Split larger work into multiple tasks."
+            if role == "mastermind"
+            else " The workspace is sparse. Edit or create only the listed paths. Use full=true for other reads. Request follow-up work for additional edits."
+        )
     if role == "worker" and spec.get("integration_sources"):
         data[
             "instruction"
@@ -334,6 +342,40 @@ def combine(snapshot, parents, paths):
     return validate_changes(snapshot["files"], changes, paths)
 
 
+def task_workspace(spec, campaign, parents):
+    """Pin each task's inputs before dispatch, including inherited edits."""
+    from .repository import _path
+    from .repository_tools import EXCLUDE, SENSITIVE
+
+    snap = spec["snapshot"]
+    paths = set(snap["checked"])
+    if spec.get("integration"):
+        paths.update(snap["targets"])
+    for name in spec["plan"]["metadata"].get("targets", []):
+        try:
+            if not EXCLUDE.search(name):
+                paths.add(_path(name))
+        except ValueError:
+            continue  # coordination targets can also be conceptual labels
+    for parent in parents:
+        paths.update(parent["changes"])
+    # A queued sibling can inherit a planner's snapshot. Do not carry
+    # unrelated task files or mutate the planner's saved input.
+    files = {k: v for k, v in snap["files"].items() if k in paths}
+    missing = paths - files.keys() - set(snap["checked"])
+    if missing:
+        with open_repository(
+            campaign["name"], campaign["repository"], campaign["github_project"]
+        ) as repo:
+            extra = repo.task_files(snap["base"], missing)
+            if any(EXCLUDE.search(k) or SENSITIVE.search(v) for k, v in extra.items()):
+                raise ValueError("Protected task file")
+            files.update(extra)
+    validate_changes(files, {}, sorted(paths))
+    spec["snapshot"] = dict(snap, files=files)
+    spec["task_paths"] = sorted(paths)
+
+
 def assign(db, w, c, target=None):
     spec = w["spec"]
     if db.execute(
@@ -431,18 +473,22 @@ def assign(db, w, c, target=None):
     parents = list(plan["metadata"].get("combine", []))
     if plan["metadata"].get("lineage"):
         parents.append(plan["metadata"]["lineage"])
-    if parents and plan["metadata"].get("expected_output") == "integration":
-        # An explicit integration starts clean even if a patch appears to apply.
-        # The worker reconstructs it from scoped evidence on this exact base.
-        spec["integration_sources"] = parents
-    elif parents:
+    if parents or "checked" in spec["snapshot"]:
         try:
-            spec["workspace"] = combine(
-                spec["snapshot"],
-                (graph.artifact(db, c["name"], parent) for parent in parents),
-                spec["live"]["paths"],
-            )
-        except ValueError as exc:
+            records = [graph.artifact(db, c["name"], key) for key in parents]
+            if "checked" in spec["snapshot"]:
+                task_workspace(spec, c, records)
+            if parents and plan["metadata"].get("expected_output") == "integration":
+                spec["integration_sources"] = parents
+            elif parents:
+                spec["workspace"] = combine(
+                    spec["snapshot"], records, spec["live"]["paths"]
+                )
+        except (OSError, subprocess.SubprocessError, ValueError) as exc:
+            if not isinstance(exc, ValueError) or isinstance(exc, UnicodeError):
+                exc = ValueError(
+                    "Unable to load pinned task files. Retry the investigation."
+                )
             # A stale direction must not discard the entire campaign.
             db.execute(
                 "UPDATE arc_frontier SET revision=revision+1,status='failed',reason=%s WHERE operation=%s",
@@ -452,7 +498,11 @@ def assign(db, w, c, target=None):
                 db,
                 c["name"],
                 "constraint",
-                "Lineage conflict",
+                (
+                    "Workspace conflict"
+                    if "checked" in spec["snapshot"]
+                    else "Lineage conflict"
+                ),
                 str(exc),
                 author="controller",
                 operation=w["operation"],
@@ -469,6 +519,20 @@ def candidate(db, w, role_report, result):
     snap = spec["snapshot"]
     if spec["plan"]["metadata"].get("expected_output") == "report":
         # Keep the original receipt and any evidence, but ignore incidental edits.
+        return
+    if "task_paths" in spec and set(result["value"].get("changes", {})) - set(
+        spec["task_paths"]
+    ):
+        key = graph.node(
+            db,
+            w["campaign"],
+            "constraint",
+            "Unassigned edits",
+            "Patch discarded. Include all intended file paths in the next investigation targets.",
+            operation=w["operation"],
+            author="controller",
+        )
+        graph.edge(db, w["campaign"], key, role_report, "blocks")
         return
     files = validate_changes(
         spec.get("workspace", snap["files"]),
@@ -647,7 +711,12 @@ class Live:
             ).fetchone()
             if p.get("portable") and not accepted:
                 base = repo.initial_tip(base)
-            snap = repo.snapshot(base, p["paths"], previous)
+            if p.get("portable") and p["paths"] == ["**"]:
+                checked = sorted({r["path"] for r in p["criteria"]["checks"]})
+                snap = repo.snapshot(base, p["paths"], previous, checked=checked)
+                snap["checked"] = checked
+            else:
+                snap = repo.snapshot(base, p["paths"], previous)
             from .repository_tools import history
 
             snap["commits"] = history(repo, base, 20)
@@ -873,7 +942,7 @@ class Live:
                     package=p["package"],
                     base=spec["snapshot"]["base"],
                     files=spec["snapshot"]["files"],
-                    paths=p["paths"],
+                    paths=spec.get("task_paths", p["paths"]),
                     changes=changes,
                     criteria=p.get("criteria", {}),
                 )

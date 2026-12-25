@@ -219,7 +219,7 @@ class Repository:
             # Count before asking Git for sizes, which materializes missing blobs.
             tree = self.git("ls-tree", "-rz", base, "--", *selected)
             if tree.count(b"\0") > MAX_FILES:
-                raise ValueError("Select a smaller set of editable files in Configure.")
+                raise ValueError("Task exceeds the workspace file limit.")
             # Only request objects reachable from fetched commits, never from
             # a locally generated candidate tree.
             if tree and self.git("cat-file", "-t", base).strip() == b"commit":
@@ -339,7 +339,19 @@ class Repository:
             different=len(different),
         )
 
-    def snapshot(self, base, paths, previous=None):
+    def task_files(self, base, paths):
+        """Resolve exact file targets against an immutable base, never expand folders."""
+        if not paths or base == EMPTY_BASE and self.empty_start:
+            return {}
+        for path in paths:
+            _path(path)
+        self._fetch(1, base)
+        rows = self.git("ls-tree", "-z", base, "--", *sorted(paths)).split(b"\0")
+        if any(row and not row.startswith(b"100644 blob ") for row in rows):
+            raise ValueError("Choose exact regular text file targets")
+        return self._files(base, sorted(paths))
+
+    def snapshot(self, base, paths, previous=None, *, checked=None):
         heads = self.heads()
         if heads.get(BRANCH) != base or not base:
             raise ValueError("research branch moved")
@@ -371,6 +383,23 @@ class Repository:
                 != previous["integrated"]
             ):
                 raise ValueError("lost research ancestry")
+        if checked is not None:
+            # A portable grade depends only on checked files. Include upstream
+            # deltas when they fit the existing integration protocol.
+            selected = set(checked)
+            if not selected or list(paths) != ["**"]:
+                raise ValueError("invalid automatic workspace")
+            if integrated != main:
+                touched = self.git(
+                    "diff", "--no-renames", "--name-only", "-z", integrated, main
+                ).split(b"\0")[:-1]
+                if len(touched) <= 32:
+                    for raw in touched:
+                        try:
+                            selected.add(_path(raw.decode()))
+                        except ValueError:
+                            pass  # outside_scope below prevents integration
+            paths = sorted(selected)
         files = self._files(base, paths)
         before = self._files(integrated, paths)
         incoming = self._files(main, paths)
@@ -481,7 +510,10 @@ class Repository:
                 ).strip()
             entries.append(mode + b" " + oid + b"\t" + path.encode() + b"\0")
         self.git("update-index", "-z", "--index-info", data=b"".join(entries))
-        tree = self.git("write-tree").decode().strip()
+        # Partial clones intentionally omit unrelated blobs. Every edited
+        # blob was written above and the exact tree delta is verified below.
+        flags = ["--missing-ok"] if self.partial else []
+        tree = self.git("write-tree", *flags).decode().strip()
         # Confirm Git did not drop a target or replace any unrelated index entry.
         delta = self.git(
             "diff-tree",

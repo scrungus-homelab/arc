@@ -341,6 +341,8 @@ export function edit(action, c = {}) {
   if (byId('confirm').disabled) return
   byId('check-list').replaceChildren()
   byId('editable-paths').value = (c.config?.paths || []).filter((p) => p !== '**').join('\n')
+  byId('restricted-workspace').hidden = !byId('editable-paths').value
+  byId('automatic-workspace').hidden = !byId('restricted-workspace').hidden
   byId('checks').hidden = action !== 'configure' || !c.execution_policy?.portable
   if (!byId('checks').hidden) (c.config.checks || []).forEach(addCheck)
   byId('chat-launch').hidden = action !== 'create' || overview.fixtures
