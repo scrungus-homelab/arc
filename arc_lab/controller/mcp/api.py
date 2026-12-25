@@ -52,10 +52,10 @@ def chat_call(db, token, body):
     # Scope is resolved only from the active reply. There is no planning
     # attempt, upload capability or user-selected campaign on this path.
     active = db.execute(
-        """UPDATE arc_message m SET tool_calls=tool_calls+1 FROM arc_chat t
+        """UPDATE arc_message m SET tool_calls=tool_calls+1,progress_at=clock_timestamp() FROM arc_chat t
         WHERE m.thread=t.id AND m.state='running' AND m.tool_hash=%s
-        AND m.updated>clock_timestamp()-interval '120 seconds'
-        AND m.tool_calls<24
+        AND m.updated>clock_timestamp()-interval '90 seconds'
+        AND m.stop_reason IS NULL AND m.observed_tokens<m.reserved
         RETURNING t.campaign,t.revision,m.request""",
         (digest(token.encode()),),
     ).fetchone()

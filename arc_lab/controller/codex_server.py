@@ -143,14 +143,23 @@ class Server:
                 raise TimeoutError("Codex request timed out")
             data = data[os.write(pipe, data) :]
 
+    monitor = None
+
     def _receive(self):
         while True:
             while b"\n" not in self.buffer:
                 wait = self.deadline - time.monotonic()
-                if (
-                    wait <= 0
-                    or not select.select([self.process.stdout], [], [], wait)[0]
-                ):
+                if wait <= 0:
+                    raise TimeoutError("Codex response timed out")
+                if not select.select(
+                    [self.process.stdout],
+                    [],
+                    [],
+                    min(1, wait) if self.monitor else wait,
+                )[0]:
+                    if self.monitor:
+                        self.monitor()
+                        continue
                     raise TimeoutError("Codex response timed out")
                 chunk = os.read(self.process.stdout.fileno(), 65536)
                 if not chunk or len(self.buffer) + len(chunk) > 2**21:
@@ -192,8 +201,14 @@ class Server:
         turn = started["turn"]["id"]
         total = None
         text = ""
-        for _ in range(8192):
+        if self.monitor:
+            self.monitor(turn, "turn/started")
+        notifications = 0
+        while self.monitor or notifications < 8192:
+            notifications += 1
             event = self._receive()
+            if self.monitor:
+                self.monitor()
             params = event.get("params", {})
             if params.get("threadId") != self.thread:
                 continue
@@ -213,6 +228,8 @@ class Server:
                 )
             if params.get("turnId") != turn:
                 continue
+            if self.monitor:
+                self.monitor(turn, method, params)
             if method == "item/agentMessage/delta" and self.delta:
                 self.delta(params["delta"])
             if method == "thread/tokenUsage/updated":
@@ -227,13 +244,17 @@ class Server:
                         dict(
                             type="item.completed",
                             item=dict(
-                                type="command_execution"
-                                if item["type"] == "commandExecution"
-                                else "file_change",
+                                type=(
+                                    "command_execution"
+                                    if item["type"] == "commandExecution"
+                                    else "file_change"
+                                ),
                                 status=session.excerpt(item.get("status", ""), 40),
-                                exit_code=status
-                                if type(status) is int and -256 <= status <= 255
-                                else None,
+                                exit_code=(
+                                    status
+                                    if type(status) is int and -256 <= status <= 255
+                                    else None
+                                ),
                                 output=session.excerpt(
                                     item.get("aggregatedOutput", ""), 512
                                 ),
@@ -250,7 +271,7 @@ def research(spec, values=None, hosts=None):
     role = spec["mcp"].get("profile", spec["role"])
     args = (
         session.BASE
-        + session.environment_args(values,hosts)
+        + session.environment_args(values, hosts)
         + launcher(role)
         + [
             "-c",
@@ -263,8 +284,13 @@ def research(spec, values=None, hosts=None):
     try:
         with Server() as server:
             server.deadline = time.monotonic() + spec["timeout"]
-            server.start(args, cwd=session.WORK, **({"values": values} if values else {}), **options)
-            reply = server._reply(session.prompt(spec, values,hosts).decode())
+            server.start(
+                args,
+                cwd=session.WORK,
+                **({"values": values} if values else {}),
+                **options,
+            )
+            reply = server._reply(session.prompt(spec, values, hosts).decode())
     except RenewalRequired:
         return [dict(type="error", message="token expired")], -1
     except (

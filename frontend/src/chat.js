@@ -42,6 +42,24 @@ export function chat(
   const log = item(root, 'section', undefined, 'chat-log')
   log.setAttribute('aria-label', 'Conversation')
   const box = item(root, 'div', undefined, 'chat-compose')
+  const activity = item(box, 'div', undefined, 'chat-activity')
+  activity.hidden = true
+  const spinner = item(activity, 'span', undefined, 'chat-spinner')
+  spinner.setAttribute('aria-hidden', 'true')
+  const phase = item(activity, 'span')
+  phase.setAttribute('role', 'status')
+  const metrics = item(activity, 'small')
+  let active,
+    cancelQueued = false
+  const stop = button(activity, 'Stop reply', () => {
+    if (!active || active.stop_reason) return
+    if (busy) {
+      cancelQueued = active.request
+      stop.disabled = true
+      return
+    }
+    call({ verb: 'cancel', request: active.request })
+  })
   const input = item(box, 'textarea')
   input.maxLength = 4000
   input.rows = 3
@@ -221,7 +239,25 @@ export function chat(
       data.spent.toLocaleString() +
       ' chat tokens · Counts towards the campaign budget' +
       (data.remaining == null ? '' : ' · ' + data.remaining.toLocaleString() + ' available')
-    pending = data.messages.some((m) => ['waiting', 'starting', 'running'].includes(m.state))
+    active = data.messages.find((m) => ['waiting', 'starting', 'running'].includes(m.state))
+    pending = Boolean(active)
+    activity.hidden = !pending
+    log.setAttribute('aria-busy', String(pending))
+    if (active) {
+      stop.disabled = Boolean(active.stop_reason)
+      const label = active.stop_reason
+        ? 'Stopping…'
+        : { waiting: 'Queued…', starting: 'Preparing context…', running: 'Working…' }[active.state]
+      if (phase.textContent !== label) phase.textContent = label
+      const elapsed = Math.max(0, Math.floor((Date.now() - Date.parse(active.created)) / 1000))
+      metrics.textContent = [
+        Number.isFinite(elapsed) ? Math.floor(elapsed / 60) + 'm ' + (elapsed % 60) + 's' : '',
+        active.tool_calls ? active.tool_calls + ' tool calls' : '',
+        active.observed_tokens ? active.observed_tokens.toLocaleString() + ' tokens so far' : '',
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    }
     if (!data.messages.length) {
       item(log, 'strong', form ? 'Let’s define success.' : 'What would you like to know?')
       item(
@@ -250,6 +286,28 @@ export function chat(
           (m.review ? ' · ' + m.review : '') +
           (m.tokens ? ' · ' + m.tokens.toLocaleString() + ' tokens' : ''),
       )
+      if (m.state === 'unknown' || m.stop_reason || (m.state === 'failed' && m.observed_tokens)) {
+        const reason =
+          {
+            cancelled: 'Stopped by you.',
+            inactive: 'No progress for five minutes.',
+            budget: 'Chat allowance reached.',
+          }[m.stop_reason] || 'Reply interrupted.'
+        item(
+          reply,
+          'small',
+          reason +
+            (m.state === 'unknown'
+              ? ' Usage unconfirmed. ' +
+                (m.reserved || 0).toLocaleString() +
+                ' tokens held. You can send a new message.'
+              : '') +
+            (m.answer && m.answer !== 'Chat usage unresolved. Research is independent.'
+              ? ' Partial response below.'
+              : ''),
+          'chat-notice',
+        )
+      }
       const open =
         m.state === 'answered' &&
         m.kind !== 'question' &&
@@ -258,17 +316,21 @@ export function chat(
         !data.messages.some((x) => x.parent === m.request && x.state !== 'failed')
       if (open) preview(reply, m, data.messages)
       else {
-        item(
-          reply,
-          'p',
-          m.answer ||
-            {
-              waiting: 'Waiting for capacity…',
-              starting: 'Reading context…',
-              running: 'Thinking…',
-            }[m.state] ||
-            'No reply',
+        if (
+          m.answer !== 'Chat usage unresolved. Research is independent.' &&
+          (m.answer || m.state !== 'unknown')
         )
+          item(
+            reply,
+            'p',
+            m.answer ||
+              {
+                waiting: 'Waiting for capacity…',
+                starting: 'Reading context…',
+                running: 'Thinking…',
+              }[m.state] ||
+              'No reply',
+          )
         if (m.review === 'accepted' && m.kind === 'objective' && applyObjective)
           button(reply, 'Review objective in form', () => applyObjective(m.answer))
         if (m.review === 'accepted' && m.kind === 'evaluator') {
@@ -318,6 +380,12 @@ export function chat(
     if (signal.signal.aborted || busy) return false
     clearTimeout(timer)
     lock(true)
+    if (payload.verb === 'send') {
+      activity.hidden = false
+      phase.textContent = 'Sending…'
+      metrics.textContent = ''
+      stop.disabled = true
+    }
     status.textContent = ''
     const headers = { 'Content-Type': 'application/json', 'X-ARC-Control': '1' }
     if (scope.github_id) {
@@ -342,6 +410,11 @@ export function chat(
       return false
     } finally {
       lock(false)
+      if (!pending) activity.hidden = true
+      const queued = cancelQueued
+      cancelQueued = false
+      if (queued && active?.request === queued && !active.stop_reason)
+        call({ verb: 'cancel', request: queued })
     }
   }
   async function send(kind, body, parent) {

@@ -80,15 +80,32 @@ def build(db, t, m):
             "SELECT answer FROM arc_message WHERE thread=%s AND request=%s",
             (t["id"], m["parent"]),
         ).fetchone()["answer"][:20000]
-    if chat.retry(m["body"]):
+    if chat.retry(m["body"]) or m["body"].strip().lower() in (
+        "continue",
+        "please continue",
+    ):
         failed = db.execute(
-            """SELECT body FROM arc_message WHERE thread=%s AND ordinal<%s
-        AND ordinal>coalesce((SELECT max(ordinal) FROM arc_message WHERE thread=%s AND state='answered' AND ordinal<%s),0) AND state='failed' ORDER BY ordinal DESC LIMIT 5""",
+            """SELECT body,answer,state FROM arc_message WHERE thread=%s AND ordinal<%s
+        AND ordinal>coalesce((SELECT max(ordinal) FROM arc_message WHERE thread=%s AND state='answered' AND ordinal<%s),0) AND state IN ('failed','unknown') ORDER BY ordinal DESC LIMIT 5""",
             (t["id"], m["ordinal"], t["id"], m["ordinal"]),
         ).fetchall()
-        context["retry_of"] = next(
-            (f["body"] for f in failed if not chat.retry(f["body"])), None
+        prior = next(
+            (
+                f
+                for f in failed
+                if not chat.retry(f["body"])
+                and f["body"].strip().lower() not in ("continue", "please continue")
+            ),
+            None,
         )
+        if prior:
+            context["retry_of"] = prior["body"]
+            if (
+                prior["state"] == "unknown"
+                and prior["answer"]
+                and prior["answer"] != "Chat usage unresolved. Research is independent."
+            ):
+                context["partial_reply"] = prior["answer"][-6000:]
     sources = []
     if t["campaign"]:
         name = t["campaign"]

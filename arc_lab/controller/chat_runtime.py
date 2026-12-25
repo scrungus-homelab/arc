@@ -26,6 +26,7 @@ def job(image):
     body["metadata"].update(
         name=name, labels={"arc.io/chat": "v1"}, annotations={"arc.io/spec": key}
     )
+    body["spec"]["activeDeadlineSeconds"] = 3600
     template = body["spec"]["template"]
     template["metadata"]["labels"] = {"app": "arc-subscription", "arc.io/chat": "v1"}
     pod = template["spec"]
@@ -36,7 +37,7 @@ def job(image):
     return body
 
 
-def finish(db, key, result=None, error=None):
+def finish(db, key, result=None, error=None, reason=None):
     """Settle once, releasing only this message's reservation."""
     with db.transaction():
         db.execute(
@@ -47,7 +48,9 @@ def finish(db, key, result=None, error=None):
         m = db.execute(
             "SELECT * FROM arc_message WHERE request=%s FOR UPDATE", (key,)
         ).fetchone()
-        if not m or m["state"] not in chat.PENDING:
+        if not m or (
+            m["state"] not in chat.PENDING and not (m["state"] == "unknown" and result)
+        ):
             return
         t = db.execute(
             "SELECT * FROM arc_chat WHERE id=%s FOR UPDATE", (m["thread"],)
@@ -70,13 +73,18 @@ def finish(db, key, result=None, error=None):
                 receipt=digest(encode([result["thread"], result["turn"]])),
             )
             if (
-                result["state"] == "finished"
+                not (m["stop_reason"] or reason)
+                and result["state"] == "finished"
                 and isinstance(result["text"], str)
                 and 0 < len(result["text"]) <= 65536
             ):
                 state, text = "answered", result["text"].replace("\x00", "")
             else:
-                text = "The reply was incomplete. Usage was recorded."
+                text = (
+                    m["answer"]
+                    or result.get("text")
+                    or "The reply was incomplete. Usage was recorded."
+                )
         if t["campaign"]:
             db.execute(
                 "UPDATE arc_campaign SET chat_reserved=chat_reserved-%s WHERE name=%s",
@@ -85,16 +93,16 @@ def finish(db, key, result=None, error=None):
             if tokens:
                 chat.charge(db, t["campaign"], dict(m, tokens=tokens, receipt=receipt))
         db.execute(
-            """UPDATE arc_message SET tool_hash=NULL,state=%s,answer=%s,receipt=%s,tokens=%s,reserved=0,updated=now()
+            """UPDATE arc_message SET tool_hash=NULL,stop_reason=coalesce(stop_reason,%s),state=%s,answer=%s,receipt=%s,tokens=%s,reserved=0,updated=now()
                  WHERE request=%s""",
-            (state, text, Jsonb(receipt), tokens, key),
+            (reason, state, text, Jsonb(receipt), tokens, key),
         )
 
 
 def claim(db, only=None):
     with db.transaction():
         if db.execute(
-            "SELECT 1 FROM arc_message WHERE state IN ('running','starting','unknown')"
+            "SELECT 1 FROM arc_message WHERE state IN ('running','starting')"
         ).fetchone():
             return
         m = db.execute(
@@ -109,19 +117,95 @@ def claim(db, only=None):
         return m
 
 
+def unresolved(db, key, reason=None):
+    # Keep the hold and the last streamed answer. A matching late receipt
+    # may settle this operation once, but it must never be resubmitted.
+    db.execute(
+        """UPDATE arc_message SET state='unknown',tool_hash=NULL,
+        stop_reason=coalesce(stop_reason,%s,'interrupted'),updated=now()
+        WHERE request=%s AND state='running'""",
+        (reason, key),
+    )
+
+
+def progress(db, key, used, active):
+    if type(used) is not int or not 0 <= used < 10**10 or type(active) is not bool:
+        raise ValueError("Invalid progress")
+    with db.transaction():
+        row = db.execute(
+            """SELECT c.* FROM arc_campaign c JOIN arc_chat t ON t.campaign=c.name
+            JOIN arc_message m ON m.thread=t.id WHERE m.request=%s FOR UPDATE OF c""",
+            (key,),
+        ).fetchone()
+        thread = db.execute(
+            "SELECT t.* FROM arc_chat t JOIN arc_message m ON m.thread=t.id WHERE m.request=%s FOR UPDATE OF t",
+            (key,),
+        ).fetchone()
+        m = db.execute(
+            "SELECT * FROM arc_message WHERE request=%s FOR UPDATE", (key,)
+        ).fetchone()
+        if not m or m["state"] != "running":
+            return "cancelled"
+        used = max(used, m["observed_tokens"])
+        reason = m["stop_reason"]
+        extra = 0
+        if not reason and used >= m["reserved"] // 2 and used:
+            try:
+                free = max(0, chat.available_tokens(db, thread, row, None))
+            except ValueError:
+                free = 0
+            extra = min(free, max(0, used + chat.RESERVE - m["reserved"]))
+            if used >= m["reserved"] + extra:
+                reason = "budget"
+            if extra and row:
+                db.execute(
+                    "UPDATE arc_campaign SET chat_reserved=chat_reserved+%s WHERE name=%s",
+                    (extra, row["name"]),
+                )
+        db.execute(
+            """UPDATE arc_message SET updated=clock_timestamp(),observed_tokens=%s,
+            progress_at=CASE WHEN %s THEN clock_timestamp() ELSE progress_at END,
+            stop_reason=%s,reserved=reserved+%s WHERE request=%s""",
+            (used, active, reason, extra, key),
+        )
+        return reason
+
+
 def call(db, channel, m, packet):
     key = str(m["request"])
     transfer.send(channel, encode(dict(packet, request=key, thread=str(m["thread"]))))
-    partial = ""
+    saved = partial = ""
     last = 0
     while True:
-        response = device.receive(channel, 1 << 20)
+        response = None
+        try:
+            response = device.receive(channel, 1 << 20)
+        finally:
+            if (
+                partial
+                and (not response or "delta" not in response)
+                and partial != saved
+            ):
+                db.execute(
+                    "UPDATE arc_message SET answer=%s WHERE request=%s AND state='running'",
+                    (partial.replace("\x00", ""), key),
+                )
+                saved = partial
         if response.get("request") != key:
             raise ValueError("Unexpected chat message.")
+        if "progress" in response:
+            reason = progress(db, key, response["progress"], response["active"])
+            transfer.send(channel, encode(dict(request=key, stop=reason)))
+            continue
+        if response.get("unresolved"):
+            unresolved(db, key, response.get("reason"))
+            return False
         if "result" in response:
-            finish(db, key, response["result"])
+            finish(db, key, response["result"], reason=response.get("reason"))
             return bool(
-                response["result"] and response["result"]["state"] == "finished"
+                not response.get("reason")
+                and response["result"]
+                and response["result"]["state"] == "finished"
             )
         partial = (partial + response["delta"])[:65536]
         if time.monotonic() - last > 0.35:
@@ -129,6 +213,7 @@ def call(db, channel, m, packet):
                 "UPDATE arc_message SET answer=%s WHERE request=%s AND state='running'",
                 (partial.replace("\x00", ""), key),
             )
+            saved = partial
             last = time.monotonic()
 
 
@@ -189,7 +274,7 @@ class Service:
                         )
                         tool_hash = digest(packet["mcp"]["token"].encode())
                     if not db.execute(
-                        """UPDATE arc_message SET state='running',sources=%s,tool_hash=%s,updated=now()
+                        """UPDATE arc_message SET state='running',sources=%s,tool_hash=%s,updated=now(),progress_at=now()
                             WHERE request=%s AND state='starting' RETURNING request""",
                         (Jsonb(sources), tool_hash, m["request"]),
                     ).fetchone():
@@ -237,13 +322,10 @@ class Service:
                     while not self.cancel.is_set():
                         # On controller loss only a read of the original journal is safe.
                         old = db.execute(
-                            """SELECT * FROM arc_message WHERE state IN ('starting','running','unknown') LIMIT 1"""
+                            """SELECT * FROM arc_message WHERE state IN ('starting','running') LIMIT 1"""
                         ).fetchone()
                         if old and old["state"] == "starting":
                             finish(db, old["request"])
-                            continue
-                        if old and old["state"] == "unknown":
-                            self.wait(10)
                             continue
                         if (
                             old
@@ -267,11 +349,7 @@ class Service:
                             # No work is retried. A missing response gets one
                             # offline lookup once the previous Job has expired.
                             if old:
-                                db.execute(
-                                    """UPDATE arc_message SET state='unknown',answer='Chat usage unresolved. Research is independent.'
-                                    WHERE request=%s AND state='running'""",
-                                    (old["request"],),
-                                )
+                                unresolved(db, old["request"])
                             else:
                                 self.wait(1)
             except Exception as exc:

@@ -493,8 +493,13 @@ CREATE TABLE IF NOT EXISTS arc_message (
 CREATE INDEX IF NOT EXISTS arc_chat_history ON arc_message(thread,ordinal);
 CREATE UNIQUE INDEX IF NOT EXISTS arc_chat_pending ON arc_message(thread)
     WHERE state IN ('waiting','starting','running');
-CREATE UNIQUE INDEX IF NOT EXISTS arc_chat_dispatch ON arc_message((true))
-    WHERE state IN ('starting','running','unknown');
+-- An unresolved receipt retains its reservation but owns no execution slot.
+CREATE UNIQUE INDEX IF NOT EXISTS arc_chat_active ON arc_message((true))
+    WHERE state IN ('starting','running');
+DROP INDEX IF EXISTS arc_chat_dispatch;
+ALTER TABLE arc_message ADD COLUMN IF NOT EXISTS stop_reason text;
+ALTER TABLE arc_message ADD COLUMN IF NOT EXISTS observed_tokens bigint NOT NULL DEFAULT 0;
+ALTER TABLE arc_message ADD COLUMN IF NOT EXISTS progress_at timestamptz;
 ALTER TABLE arc_campaign ADD COLUMN IF NOT EXISTS chat_reserved bigint NOT NULL DEFAULT 0 CHECK(chat_reserved >= 0);
 ALTER TABLE arc_chat ADD COLUMN IF NOT EXISTS budget bigint NOT NULL DEFAULT 0;
 ALTER TABLE arc_message ADD COLUMN IF NOT EXISTS reserved bigint NOT NULL DEFAULT 0;

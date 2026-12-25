@@ -118,7 +118,7 @@ class Driver:
         key = body["metadata"]["annotations"]["arc.io/spec"]
         uid = str(uuid.UUID(rt.dispatch(body)))
         path = "/" + body["metadata"]["name"]
-        until = time.monotonic() + 300
+        until = time.monotonic() + body["spec"]["activeDeadlineSeconds"]
         pod_id = None
         while time.monotonic() < until and not cancel.is_set():
             job = rt.request(path)

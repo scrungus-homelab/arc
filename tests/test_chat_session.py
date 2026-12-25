@@ -109,15 +109,47 @@ class Chat(unittest.TestCase):
             with self.assertRaises(chat.RenewalRequired):
                 self.runtime._login()
 
+    def test_watchdog_counts_progress_not_heartbeats(self):
+        with (
+            patch.object(chat.time, "monotonic", return_value=0) as now,
+            patch.object(self.runtime, "_send") as send,
+        ):
+            progress = chat.Progress(self.runtime, lambda used, active: None)
+            progress("t", "turn/started")
+            for ts in [150, 300, 450, 600]:
+                now.return_value = ts
+                progress("t", "item/agentMessage/delta", {"delta": "ok"})
+            send.assert_not_called()
+            now.return_value = 850
+            progress()
+            send.assert_not_called()
+            now.return_value = 905
+            progress()
+            self.assertEqual(progress.reason, "inactive")
+            self.assertEqual(send.call_args.args[0]["method"], "turn/interrupt")
+            now.return_value = 908
+            progress()
+            send.assert_called_once()
+
     def test_unresolved_charge_isolated(self):
         with patch.object(self.runtime, "_reply", side_effect=TimeoutError) as run:
             op = uid()
             with self.assertRaises(TimeoutError):
                 self.runtime.reply(op, "question", allowance=100)
-            for key in [op, uid()]:
-                with self.assertRaisesRegex(RuntimeError, "unresolved chat"):
-                    self.runtime.reply(key, "question", allowance=100)
+            with self.assertRaisesRegex(RuntimeError, "unresolved chat"):
+                self.runtime.reply(op, "question", allowance=100)
             run.assert_called_once()
+            run.side_effect = None
+            run.return_value = dict(
+                state="finished",
+                text="fresh",
+                usage=dict(input_tokens=1, output_tokens=2),
+            )
+            self.assertEqual(
+                self.runtime.reply(uid(), "next", allowance=100)["text"], "fresh"
+            )
+            with self.assertRaisesRegex(RuntimeError, "unresolved chat"):
+                chat.lookup(self.scope, op)
         self.assertFalse((self.root / "turns/pending").exists())
         with (
             patch.object(session, "preflight"),
@@ -187,12 +219,15 @@ class Chat(unittest.TestCase):
             patch.object(subscription, "inspect", return_value="session_detected"),
             chat.Conversation(self.scope) as c,
         ):
+            c.monitor = chat.Progress(c, lambda used, active: None)
             a = c.reply(operation, "hello", allowance=96)
+            self.assertEqual(c.monitor.used, 48)
             self.assertEqual(a["text"], "ok")
             self.assertEqual(a, c.reply(operation, "hello", allowance=96))
             with self.assertRaisesRegex(ValueError, "conflict"):
                 c.reply(operation, "changed", allowance=96)
             self.write(chat._grant()["accessToken"].replace(".fixture", ".renewed"))
+            c.monitor = chat.Progress(c, lambda used, active: None)
             b = c.reply(uid(), "next", allowance=96)
             self.assertEqual(a["thread"], b["thread"])
             self.assertNotEqual(a["turn"], b["turn"])
