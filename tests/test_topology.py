@@ -140,7 +140,7 @@ class Topology(unittest.TestCase):
         self.node("other")
         self.assertEqual(
             json.loads(self.request(self.path)[1]),
-            dict(campaign="demo", version=1, nodes=[], edges=[], truncated=False),
+            dict(campaign="demo", version=1, nodes=[], edges=[], truncated=False, roles=[]),
         )
         a, b, c, d = [self.node() for _ in range(4)]
         for source, target in [(a, b), (b, a), (c, b)]:
@@ -148,6 +148,8 @@ class Topology(unittest.TestCase):
         key = self.graph.add(
             self.db, "demo", dict(kind="investigation", title="private"), "operator"
         )
+        control = self.graph.node(self.db, "demo", "control", "pause", "pause", author="operator")
+        self.graph.edge(self.db, "demo", control, key, "controls")
         headers, body = self.request(self.path)
         data = json.loads(body)
         self.assertNotIn(b"private", body)

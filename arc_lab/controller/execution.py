@@ -28,8 +28,7 @@ def portable(row):
 
 
 def minimum(policy):
-    # Subscription usage arrives after a turn. Keep room for both roles.
-    return 32000 if policy.get("portable") else 2 * policy["reserve"]
+    return 1
 
 
 def generate(row):

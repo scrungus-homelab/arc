@@ -573,8 +573,7 @@ class Coordinator:
                     spec.update(
                         planner=str(origin["operation"]), snapshot=origin["snapshot"]
                     )
-                if policy.get("portable"):
-                    spec["turn_reserve"] = amount
+                spec["turn_reserve"] = amount
                 spec["package"] = spec["live"]["package"]
                 if incidents.enabled() and spec["live"].get("portable"):
                     spec["intent_epoch"] = row["intent_epoch"]

@@ -139,7 +139,6 @@
             {remaining == null ? '—' : fmt(Math.abs(remaining))}
             {testUnits ? 'units' : 'tokens'}
           </dd>
-          {#if live && required != null}<small>{fmt(required)} required for two turns</small>{/if}
         </div>
       </dl>
 
@@ -177,7 +176,8 @@
           {/each}
           {#if missing > 0}
             <p class="warning">
-              Use Change budget to add at least {fmt(missing)} tokens for two turns.
+              Use Change budget to add at least {fmt(missing)}
+              {missing === 1 ? 'token' : 'tokens'} to fund the next turn.
             </p>
           {:else if !actions.length && !issues.length}
             <p>

@@ -28,6 +28,9 @@ def migrate(db):
             raise ValueError("drain legacy subscription work before migrating")
         if db.execute("SELECT version FROM arc_version").fetchone()["version"] != 1:
             raise ValueError("unsupported controller schema")
+        from .saved_plan import reconcile_conclusions
+
+        reconcile_conclusions(db)
 
 
 def digest(data):

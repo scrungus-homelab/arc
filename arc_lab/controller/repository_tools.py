@@ -260,8 +260,7 @@ def research_read(turn, name, args):
     project = turn.get("github_project")
     files = spec.get("workspace", snap["files"])
     browse = (
-        "checked" in snap
-        and snap["base"] != repository.EMPTY_BASE
+        snap["base"] != repository.EMPTY_BASE
         and (
             name in ("repository.list", "repository.search")
             or name == "repository.read"
@@ -269,12 +268,10 @@ def research_read(turn, name, args):
         )
     )
     if args.get("full", browse):
-        # Only portable campaigns have the same project-wide read boundary
-        # as setup chat. Registered evaluators retain their reviewed scope.
         if (
-            not policy.get("portable")
-            or not project
-            or project["id"] != policy["repository_id"]
+            not policy.get("repository") or not turn.get("campaign")
+            or (project and project["id"] != policy.get("repository_id"))
+            or (not project and policy.get("repository_id"))
             or snap["base"] == repository.EMPTY_BASE
         ):
             return {"error": "Only the approved workspace is available."}

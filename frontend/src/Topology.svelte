@@ -16,6 +16,7 @@
   let warning = $state('')
   let counts = $state('')
   let active = $state(0)
+  let roles = $state<string[]>([])
   let partial = $state(false)
   function toggle() {
     paused = !paused
@@ -61,6 +62,7 @@
     const name = campaign
     counts = ''
     active = 0
+    roles = []
     partial = false
     warning = ''
     renderer?.update({ nodes: [], edges: [] })
@@ -123,8 +125,12 @@
           return
         }
         if (!r.ok) throw Error()
-        const graph: Graph & { campaign: string; version: number; truncated?: boolean } =
-          await r.json()
+        const graph: Graph & {
+          campaign: string
+          version: number
+          truncated?: boolean
+          roles?: string[]
+        } = await r.json()
         const text = r.headers.get('ETag') || JSON.stringify(graph)
         if (stopped) return
         if (text === previous && previous) {
@@ -143,6 +149,7 @@
         etag = r.headers.get('ETag') ?? ''
         sequence++
         counts = fmt(graph.nodes.length) + ' nodes · ' + fmt(graph.edges.length) + ' edges'
+        roles = graph.roles ?? []
         active = graph.nodes.filter((n) => n.active).length
         partial = !!graph.truncated
         if (!graph.nodes.length) {
@@ -208,7 +215,11 @@
   <footer>
     <span><b>@</b> active　# hub　o node　. : / path</span><span role="status">
       {backend === 'webgl2' ? 'WebGL2 · ' : backend === 'canvas' ? 'Canvas · ' : ''}{warning}
-      {partial ? 'Partial graph · ' : ''}{counts ? fmt(active) + ' active' : ''}
+      {partial ? 'Partial graph · ' : ''}{roles.length
+        ? roles.join(' · ')
+        : counts
+          ? fmt(active) + ' active'
+          : ''}
     </span>
   </footer>
 </section>

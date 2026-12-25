@@ -225,3 +225,44 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+def reconcile_conclusions(db):
+    """Finalize proven historical conclusions without scheduling another turn."""
+    candidates = db.execute("""
+        SELECT w.* FROM arc_work w JOIN arc_campaign c ON c.name=w.campaign
+        WHERE w.state='failed' AND w.lane='mastermind' AND w.evidence IS NULL
+        AND c.desired='paused' AND c.activity='blocked'
+        AND c.approved::text=w.spec->>'revision'
+        AND c.unknowns=c.waived_unknowns
+        AND c.blockers=jsonb_build_array(w.operation::text || ' mastermind failed or exceeded reservation')
+        AND NOT (w.spec ?| array['plan','implementation','promotion'])
+        AND EXISTS (SELECT FROM arc_node WHERE operation=w.operation AND campaign=c.name
+                    AND author='mastermind' AND kind='conclusion')
+        AND NOT EXISTS (SELECT FROM arc_work s WHERE s.campaign=c.name AND s.operation<>w.operation
+                        AND (s.state NOT IN ('finished','failed') OR s.updated>=w.updated))
+        AND NOT EXISTS (SELECT FROM arc_review WHERE operation=w.operation)
+        AND NOT EXISTS (SELECT FROM arc_workspace WHERE operation=w.operation AND role<>'mastermind')
+        FOR UPDATE OF w,c""").fetchall()
+    for w in candidates:
+        name, op = w["campaign"], str(w["operation"])
+        c = db.execute("SELECT * FROM arc_campaign WHERE name=%s", (name,)).fetchone()
+        turns = db.execute("SELECT * FROM arc_turn WHERE operation=%s", (op,)).fetchall()
+        if len(turns) != 1 or turns[0]["role"] != "mastermind":
+            continue
+        try:
+            with db.transaction():
+                tokens, _ = verified(db, name, op, turns[0])
+                require(c["spent"] >= tokens > w["spec"]["live"]["reserve"])
+                require(w["spec"]["snapshot"]["base"])
+        except (ValueError, KeyError, TypeError):
+            continue
+        if not db.execute(
+            """UPDATE arc_cursor SET concluded=true WHERE campaign=%s AND approval=%s
+               AND NOT concluded RETURNING campaign""", (name, c["approved"])
+        ).fetchone():
+            continue
+        live.finish(db, w, c, dict(head=w["spec"]["snapshot"]["base"], idle=True))
+        db.execute("UPDATE arc_campaign SET blockers='[]',run_intent='paused' WHERE name=%s", (name,))
+        storage.audit(db, "conclusion/" + op, name, "reconcile-conclusion", "migration",
+                      "Verified settled planner conclusion", dict(operation=op, tokens=tokens))

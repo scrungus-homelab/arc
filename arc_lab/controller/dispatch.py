@@ -190,8 +190,15 @@ def poll(leader, runtime, request, body, resources=None, *, recovered=None, obse
                             and owner["approval_binding"] == digest(encode(live.policy(owner)))
                             and not owner["blockers"]
                             and owner["unknowns"] == owner["waived_unknowns"]
-                            and (role == "grade" or live.remaining(owner) >= spec["turn_reserve"])
                         )
+                    if role != "grade":
+                        from . import incidents, live, scheduling
+
+                        if not scheduling.refit(db, owner, op):
+                            work = dict(operation=op, campaign=owner["name"], spec=owner["spec"])
+                            ws.require(incidents.cancel_unsubmitted(db, work, role, withdraw=True))
+                            live.defer_unissued(db, work, owner)
+                            return
                     if {"evolution", "knowledge"} & owner["spec"].get(
                         "live", {}
                     ).keys():

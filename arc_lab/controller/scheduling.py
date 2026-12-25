@@ -4,7 +4,7 @@ import os
 
 
 def minimum(p):
-    return 16000 if p.get("portable") else p.get("reserve", 0)
+    return 1
 
 
 def supported():
@@ -198,10 +198,24 @@ def choose(db, c, p):
 
 
 def reserve_amount(p, budget, planning):
-    if p.get("portable"):
-        count = 2 if planning and budget >= 32000 else 1
-        return min(p["reserve"], budget // count) if budget >= 16000 * count else 0
-    return p["reserve"] if budget >= p["reserve"] else 0
+    count = 2 if planning and budget >= 2 else 1
+    return max(0, min(p["reserve"], budget // count))
+
+
+def refit(db, campaign, operation):
+    """Under the campaign lock, shrink an unissued hold after sibling settlement."""
+    rows = occupied(db, campaign["name"])
+    left = balance(campaign)
+    own = 0
+    for row in rows:
+        if str(row["operation"]) == str(operation):
+            own = row["reserved_tokens"]
+        else:
+            left -= row["reserved_tokens"]
+    amount = max(0, min(left, own))
+    if amount != own:
+        db.execute("UPDATE arc_work SET reserved_tokens=%s WHERE operation=%s", (amount, operation))
+    return amount
 
 
 def agents(db, name):

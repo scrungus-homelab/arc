@@ -181,13 +181,13 @@ class Research(unittest.TestCase):
         self.change("pause", revision=2)
         self.db.execute("UPDATE arc_campaign SET spent=4,ceiling=9")
         (row,) = self.control.campaigns(self.db)
-        self.assertFalse(row["eligible"])
-        self.assertEqual(row["admission"], dict(required=10, remaining=5, issues=[]))
+        self.assertTrue(row["eligible"])
+        self.assertEqual(row["admission"], dict(required=1, remaining=5, issues=[]))
         self.db.execute("UPDATE arc_campaign SET config='{}',spent=11,unknowns=1")
         (row,) = self.control.campaigns(self.db)
         self.assertFalse(row["eligible"])
         checks = row["admission"]
-        self.assertEqual((checks["required"], checks["remaining"]), (10, -2))
+        self.assertEqual((checks["required"], checks["remaining"]), (1, -2))
         for field in ("model", "objective", "receipts"):
             self.assertIn(field, " ".join(checks["issues"]))
 

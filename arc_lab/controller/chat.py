@@ -189,10 +189,7 @@ def reserve(db, thread, row, data):
             FROM arc_work w WHERE campaign=%s AND state IN ('reserved','dispatching','submitted')""",
             (row["name"],),
         ).fetchone()
-        floor = (
-            execution.minimum(live.policy(row)) if row["desired"] == "running" else 0
-        )
-        available -= max(int(active["n"]), floor)
+        available -= int(active["n"])
     else:
         from .control import amount
 

@@ -168,7 +168,7 @@ test('reviewed limit, start checks and package comparison', async (t) => {
   const text = await details.innerText()
   assert.match(text, /620,000 \/ 630,000/)
   assert.match(text, /10,000 tokens/)
-  assert.match(text, /160,000 required/)
+  assert.doesNotMatch(text, /required for two turns/)
   assert.match(text, /5,000 reserved/)
   assert.match(text, /Waiting for dependencies/)
   assert.match(text, /Draining/)

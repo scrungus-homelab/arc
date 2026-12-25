@@ -1334,6 +1334,27 @@ class Mounted(unittest.TestCase):
         self.assertEqual(self.work()["reserved_tokens"], 0)
         self.assertEqual(len(self.runtime.sent), 1)
 
+    def test_migrate_settled_conclusion(self):
+        from arc_lab.controller import storage
+
+        self.runtime.lost = False
+        self.runtime.adaptive = lambda req, record, call: call(
+            "campaign.conclude", body="done", request_id="done")
+        self.historical_block("mastermind")
+        self.assertEqual(self.work()["state"], "failed")
+        ledger = self.db.execute("SELECT * FROM arc_usage").fetchall()
+        with self.db.transaction(force_rollback=True):
+            self.db.execute("UPDATE arc_usage SET tokens=tokens+1")
+            storage.migrate(self.db)
+            self.assertEqual(self.work()["state"], "failed")
+        storage.migrate(self.db)
+        storage.migrate(self.db)
+        self.assertEqual(self.work()["state"], "finished")
+        self.assertEqual(self.db.execute("SELECT * FROM arc_usage").fetchall(), ledger)
+        self.assertEqual(self.db.execute("SELECT desired,activity,blockers FROM arc_campaign").fetchone(),
+                         dict(desired="paused", activity="completed", blockers=[]))
+        self.assertEqual(len(self.runtime.sent), 1)
+
     def historical_block(self, role):
         # Reproduce the old post-charge failure only in migration fixtures.
         from arc_lab.controller import live as controller

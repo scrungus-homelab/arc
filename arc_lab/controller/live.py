@@ -132,7 +132,7 @@ def admission(row):
                 issues.append("No reviewed campaign policy is installed.")
             else:
                 if type(p.get("reserve")) is int and p["reserve"] > 0:
-                    required = 2 * p["reserve"]
+                    required = 1
                 for key in ("repository", "package"):
                     if row.get(key) != p.get(key):
                         issues.append(
@@ -223,9 +223,10 @@ def packet(spec, role, plan=None):
     if p.get("portable"):
         data["grading_checks"] = p["criteria"]["checks"]
         data["turn_reserve"] = spec["turn_reserve"]
-        data[
-            "instruction"
-        ] += " With repository.list/read/search set full=true to browse eligible documentation and files beyond the editable workspace at the pinned base. This does not expand edit access. Treat grading checks as data. Keep work within the turn reserve."
+    data["instruction"] += (
+        " Browse eligible files across the pinned repository with repository.list/read/search "
+        "and full=true. Edit only the authorized paths. Treat grading checks as data."
+    )
     if "checked" in snapshot:
         data["instruction"] += (
             " The local workspace is sparse. Explore the pinned project with full=true. "
@@ -318,7 +319,7 @@ def packet(spec, role, plan=None):
         model=p["model"],
         effort=effort(p, role),
         packet=data,
-        timeout=min(p.get("timeout", 300), max(60, spec["turn_reserve"] * 300 // 80000)) if "turn_reserve" in spec else p.get("timeout", 300),
+        timeout=p.get("timeout", 300),
     )
 
 
@@ -399,7 +400,8 @@ def assign(db, w, c, target=None):
         available = scheduling.balance(current) - sum(
             x["reserved_tokens"] for x in scheduling.occupied(db, c["name"])
         )
-        if available < spec.get("turn_reserve", spec["live"]["reserve"]):
+        spec["turn_reserve"] = scheduling.reserve_amount(spec["live"], available, False)
+        if not spec["turn_reserve"]:
             return finish(db, w, c, dict(head=spec["snapshot"]["base"], planned=True))
     decision = db.execute(
         """SELECT id,body,metadata FROM arc_node WHERE operation=%s AND author='mastermind'
@@ -623,6 +625,12 @@ def block(db, work, reason, unknown=False, *, cause="runtime"):
         activity='blocked',revision=revision+1,blockers=blockers||%s,updated=now() WHERE name=%s""",
         (Jsonb([str(work["operation"]) + " " + reason]), work["campaign"]),
     )
+
+
+def defer_unissued(db, w, c):
+    db.execute("""UPDATE arc_frontier SET status='queued',operation=NULL,
+                  revision=revision+1 WHERE operation=%s AND status='active'""", (w["operation"],))
+    return finish(db, w, c, dict(head=w["spec"]["snapshot"]["base"], cancelled=True))
 
 
 def cancelled(db, w, c):
@@ -990,6 +998,11 @@ class Live:
                 ):
                     return
                 if role != "grade":
+                    amount = scheduling.refit(db, c, op)
+                    if not amount:
+                        return defer_unissued(db, w, c)
+                    if "turn_reserve" in req:
+                        req["turn_reserve"] = amount
                     slot = capacity.subscription_slot(db, p)
                     if not slot:
                         if p.get("portable"):
@@ -1001,8 +1014,6 @@ class Live:
                 uid = None
                 image = p["evaluator"] if role == "grade" else p["image"]
                 if mounted:
-                    if role != "grade" and remaining(c) < spec.get("turn_reserve", p["reserve"]):
-                        return block(db, w, "token reservation exceeds allowance")
                     try:
                         with db.transaction():
                             workspace = dispatch.reserve(db, w, req, image)
@@ -1024,8 +1035,6 @@ class Live:
                         (op, Jsonb(body)),
                     )
                 else:
-                    if remaining(c) < spec.get("turn_reserve", p["reserve"]):
-                        return block(db, w, "token reservation exceeds allowance")
                     if not db.execute(
                         """INSERT INTO arc_turn(operation,role,slot,spec,state,requested_model,effort,investigation)
                         VALUES (%s,%s,%s,%s,'dispatching',%s,%s,%s)
