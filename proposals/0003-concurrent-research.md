@@ -55,7 +55,7 @@ A mastermind remains a logical role reconstructed from its own campaign state on
 
 Use existing [graph selection and wake-up logic](https://github.com/scrungus/arc/blob/a320ac0/arc_lab/controller/graph.py#L658-L691) as the starting point. Coalesce events received while a director is busy into one subsequent wake. Advance only through events represented in the reserved snapshot. Check expected frontier revisions before applying a decision so a late response cannot overwrite an operator pause or redirect an already claimed worker.
 
-Start with settled reports, evaluations and operator guidance. When [0002](0002-campaign-knowledge.md) is available, selected observations can also wake the director. Suppress duplicate or noisy events. New guidance goes into a follow-up or an explicit cancellation request. Never silently change the task underneath an active experiment. Neither Obsidian nor deterministic replay is a dependency.
+Start with settled reports, evaluations and operator guidance. When [0002](archive/0002-campaign-knowledge.md) is available, selected observations can also wake the director. Suppress duplicate or noisy events. New guidance goes into a follow-up or an explicit cancellation request. Never silently change the task underneath an active experiment. Neither Obsidian nor deterministic replay is a dependency.
 
 ### Investigation tools under concurrent scheduling
 

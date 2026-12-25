@@ -4,7 +4,7 @@
 
 ## Completion record
 
-[ARC 2d18904](https://github.com/scrungus-homelab/arc/commit/2d1890462a5d127d9e0456f2a9818e5edc5d4a80) replaced file coordination with role-specific MCP tools for mounted campaigns. Agents can retrieve evidence during a turn and pass supporting files by reference. The existing graph provides continuity between turns. Proposals [0002](../0002-campaign-knowledge.md) and [0003](../0003-concurrent-research.md) retain their separate knowledge and concurrency work.
+[ARC 2d18904](https://github.com/scrungus-homelab/arc/commit/2d1890462a5d127d9e0456f2a9818e5edc5d4a80) replaced file coordination with role-specific MCP tools for mounted campaigns. Agents can retrieve evidence during a turn and pass supporting files by reference. The existing graph provides continuity between turns. Proposals [0002](0002-campaign-knowledge.md) and [0003](../0003-concurrent-research.md) retain their separate knowledge and concurrency work.
 
 [Production rollout](https://github.com/scrungus-homelab/config/commit/2aab77bb43ee8503da534657a1716d1d3da1c431) deployed [ARC 84e47c9](https://github.com/scrungus-homelab/arc/commit/84e47c9f95fc3834e4968fc8d051afee8c56ca63). All 284 automated tests passed. Both roles exercised same-turn retrieval with a scripted provider. The production rollout kept campaigns paused. The original checklist below records the proposed evaluation plan. A live comparison of briefing strategies remains unmeasured.
 
@@ -74,7 +74,7 @@ Names below describe the intended interface. Advertise only tools the current ro
 | `investigations.create` | Queue an investigation subject to policy | Propose a follow-up linked to the current investigation |
 | `investigations.reprioritise` | Change eligible queued work with a revision check | No direct priority changes |
 
-Use the existing graph and investigation queue. [0003](../0003-concurrent-research.md#investigation-tools-under-concurrent-scheduling) extends these calls with concurrent claim and revision handling. [0002](../0002-campaign-knowledge.md#knowledge-and-observation-tools-for-mcp) defines `knowledge.*` and `observations.*`. Neither proposal is required for this release.
+Use the existing graph and investigation queue. [0003](../0003-concurrent-research.md#investigation-tools-under-concurrent-scheduling) extends these calls with concurrent claim and revision handling. [0002](0002-campaign-knowledge.md#knowledge-and-observation-tools-for-mcp) defines `knowledge.*` and `observations.*`. Neither proposal is required for this release.
 
 Retrieve approved evidence projections only. A comparison across incompatible metrics should explain the mismatch rather than rank candidates. No tool can mark a claim verified, modify an approved evaluator, increase an allowance or publish a commit.
 
@@ -82,7 +82,7 @@ Retrieve approved evidence projections only. A comparison across incompatible me
 
 Reuse the [existing graph context](../../arc_lab/controller/graph.py). Include only the latest campaign summary, capped at 2,500 characters. Keep unresolved questions, follow-ups and evidence links on their investigations. A replacement worker can retrieve those records by investigation ID. Treat summaries as untrusted guidance. Live state, policy and operator decisions take precedence.
 
-Do not add a notebook, a separate memory index or a required reflection step. Older summaries stay in graph history and never accumulate in the briefing. [0002](../0002-campaign-knowledge.md#working-memory-and-growth-limits) owns reusable claims and their lifecycle.
+Do not add a notebook, a separate memory index or a required reflection step. Older summaries stay in graph history and never accumulate in the briefing. [0002](0002-campaign-knowledge.md#working-memory-and-growth-limits) owns reusable claims and their lifecycle.
 
 ## Local stdio server per agent turn
 

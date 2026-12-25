@@ -6,7 +6,7 @@
 
 ## Executive summary
 
-A researcher can use the [0002 timeline](0002-campaign-knowledge.md) to see that a test failed after a particular event. To understand a timing-dependent failure they may also need to reproduce the original execution, then change one scheduling choice. This proposal separates those operations and defines what ARC can infer from each.
+A researcher can use the [0002 timeline](archive/0002-campaign-knowledge.md) to see that a test failed after a particular event. To understand a timing-dependent failure they may also need to reproduce the original execution, then change one scheduling choice. This proposal separates those operations and defines what ARC can infer from each.
 
 | Operation | Result | Evidence |
 | --- | --- | --- |

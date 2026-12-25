@@ -6,7 +6,6 @@ Use this directory for design decisions that need review before implementation. 
 
 | ID | Proposal | Status | Decision requested |
 | --- | --- | --- | --- |
-| 0002 | [Curated campaign knowledge](0002-campaign-knowledge.md) | Proposed | Share a searchable observation timeline, challenge claims and curate knowledge in PostgreSQL for every campaign. |
 | 0003 | [Concurrent autonomous research](0003-concurrent-research.md) | Proposed | Keep one mastermind per campaign and let independent workers and evaluators progress without waiting for a whole round. |
 | 0006 | [Multi-tenancy with independently editable ARC deployments](0006-multi-tenancy.md) | Proposed | Route arc.lab by login to the admin on main or a regular user on their own branch in the same cluster. |
 | 0008 | [From campaign findings to ARC improvements](0008-framework-improvement.md) | Proposed | Trial private extraction and synthetic reproduction before considering a dedicated ARC research campaign. |
@@ -18,6 +17,7 @@ Use this directory for design decisions that need review before implementation. 
 | ID | Proposal | Status | Recorded | Implementation |
 | --- | --- | --- | --- | --- |
 | 0001 | [Adaptive evaluators with a protected research objective](archive/0001-adaptive-evaluators.md) | Done | 2026-12-24 | [ARC fc92b45](https://github.com/scrungus-homelab/arc/commit/fc92b45ca2af4f64775264a4c94cdd0f0bea90ef) |
+| 0002 | [Curated campaign knowledge](archive/0002-campaign-knowledge.md) | Done | 2026-12-25 | [ARC c88b015](https://github.com/scrungus-homelab/arc/commit/c88b015f6339a211def3f6cadc9bd7e8a44bb556) · [Onboarding 6eb7268](https://github.com/scrungus-homelab/arc/commit/6eb7268a0045f875c7cc564567aeecd16e330c52) |
 | 0004 | [Agent-directed context and MCP coordination](archive/0004-agent-directed-context.md) | Done | 2026-12-24 | [ARC 2d18904](https://github.com/scrungus-homelab/arc/commit/2d1890462a5d127d9e0456f2a9818e5edc5d4a80) |
 | 0005 | [UI overhaul](archive/0005-ui-overhaul.md) | Done | 2026-12-23 | [PR #40](https://github.com/scrungus/arc/pull/40) |
 

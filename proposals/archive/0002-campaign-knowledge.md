@@ -1,8 +1,18 @@
 # 0002 — Curated campaign knowledge
 
-**Status** Proposed · **Date** 2026-12-22 · **Original baseline** `591157c3e93c` · **Reviewed against** `cb0fab9`
+**Status** Done · **Recorded** 2026-12-25 · **Proposed** 2026-12-22 · **Original baseline** `591157c3e93c` · **Reviewed against** `cb0fab9`
 
-**Decision requested** Agree on campaign-scoped observation sharing and curated knowledge, stored in PostgreSQL for every campaign. Include a read-only searchable timeline and challenge tools for workers and the analist. Track executable replay separately in [0011](0011-deterministic-replay.md).
+## Completion record
+
+[ARC c88b015](https://github.com/scrungus-homelab/arc/commit/c88b015f6339a211def3f6cadc9bd7e8a44bb556) shipped PostgreSQL knowledge for every campaign, separate exploration and knowledge graphs, searchable observations, challenges and analist review. [ARC 6eb7268](https://github.com/scrungus-homelab/arc/commit/6eb7268a0045f875c7cc564567aeecd16e330c52) added scope selection, a reading estimate and approval of historical leads during campaign creation.
+
+The [production rollout](https://github.com/scrungus-homelab/config/commit/d87da9dc0dede8fcd98a8625706faa8be99e1937) passed readiness checks. All three existing campaigns remained paused. Importing their history is deferred until an interface for existing campaigns is available.
+
+The design and checklist below preserve the original discussion.
+
+## Original proposal
+
+**Decision requested** Agree on campaign-scoped observation sharing and curated knowledge, stored in PostgreSQL for every campaign. Include a read-only searchable timeline and challenge tools for workers and the analist. Track executable replay separately in [0011](../0011-deterministic-replay.md).
 
 ## Executive summary
 
@@ -14,7 +24,7 @@ Workers often encounter useful evidence outside their assignment. Let other work
 
 ## Three levels of research information
 
-At the original baseline the [dashboard](https://github.com/scrungus-homelab/arc/blob/591157c3e93c/arc_lab/controller/index.html) called the campaign's [research graph](../arc_lab/controller/graph.py) the knowledge graph. Its nodes include decisions, hypotheses, investigations, implementations and evaluator results. The [schema](../arc_lab/controller/schema.sql) scopes nodes and edges to a campaign.
+At the original baseline the [dashboard](https://github.com/scrungus-homelab/arc/blob/591157c3e93c/arc_lab/controller/index.html) called the campaign's [research graph](../../arc_lab/controller/graph.py) the knowledge graph. Its nodes include decisions, hypotheses, investigations, implementations and evaluator results. The [schema](../../arc_lab/controller/schema.sql) scopes nodes and edges to a campaign.
 
 | Proposed view | Question | Example |
 | --- | --- | --- |
@@ -26,7 +36,7 @@ Keep the exploration graph and its receipts as the evidence trail. Give each kno
 
 ## Sharing observations across investigations
 
-At the baseline revision, [the session reader](../arc_lab/controller/session.py) keeps at most 64 recent command or file-change events with short output excerpts. [Agent recall](../arc_lab/controller/recall.py) deliberately excludes private logs and raw evaluator data. Those excerpts are incomplete and may contain sensitive text. Keep that boundary when extending recall.
+At the baseline revision, [the session reader](../../arc_lab/controller/session.py) keeps at most 64 recent command or file-change events with short output excerpts. [Agent recall](../../arc_lab/controller/recall.py) deliberately excludes private logs and raw evaluator data. Those excerpts are incomplete and may contain sensitive text. Keep that boundary when extending recall.
 
 1. **Capture selectively.** Extract permitted, structured observations from worker activity, such as a diagnostic code, a named measurement or a test outcome. A worker need not recognise its significance or explicitly promote it. Start with allowlisted fields from synthetic tools. Exclude secrets, private reasoning, raw terminal transcripts and protected evaluator inputs and outputs.
 2. **Index by origin.** Give each observation a stable ID, campaign, investigation, operation, attempt, ordered step, event type, source digest and relevant run conditions. Store bounded searchable records in PostgreSQL with references to retained artifacts. Mark omissions, truncation and expiry explicitly.
@@ -37,7 +47,7 @@ For example, a worker investigating memory consumption might leave a CPU saturat
 
 ## Decision record — who decides what to trust
 
-**Agreed governance (option B).** All AI judgement belongs to agents. The controller runs deterministic queries and policy checks. It never starts a hidden Codex review, calls a model, generates embeddings or interprets prose. An analist review is an explicit, budgeted agent turn. The analist approves the classification, interprets the evidence and decides whether to endorse a claim. ARC enforces minimum requirements that the analist may strengthen. No second vote is required for knowledge. [0001](archive/0001-adaptive-evaluators.md) retains its separate rules for evaluator changes.
+**Agreed governance (option B).** All AI judgement belongs to agents. The controller runs deterministic queries and policy checks. It never starts a hidden Codex review, calls a model, generates embeddings or interprets prose. An analist review is an explicit, budgeted agent turn. The analist approves the classification, interprets the evidence and decides whether to endorse a claim. ARC enforces minimum requirements that the analist may strengthen. No second vote is required for knowledge. [0001](0001-adaptive-evaluators.md) retains its separate rules for evaluator changes.
 
 Workers, the mastermind and the analist can propose classifications, cite evidence and challenge revisions. Operators can submit attributed corrections. The mastermind prioritises spending. The analist can commission bounded replication or falsification work within the existing methodology allowance. Workers execute those investigations. If no allowance remains, keep the review pending. Recording a challenge or plan never reserves compute by itself.
 
@@ -111,7 +121,7 @@ Bind each plan to a claim revision, policy version, metric, comparison and requi
 2. **Reconcile.** Find existing claims about the same subject. Merge duplicate evidence, distinguish different conditions and surface genuine disagreement. A newer result does not automatically win.
 3. **Validate.** Check provenance, campaign ownership, evidence quality and scope. Apply the evidence rules for the declared type and scope. Route unresolved conflicts to a focused investigation. Keep speculative interpretations labelled.
 4. **Publish.** ARC applies a structured, versioned change. Default recall supplies current claims applicable to the investigation, with citations and relevant caveats. Show disputed or stale claims separately as warnings or open questions.
-5. **Revisit.** Trigger review when a dependency changes, contrary evidence arrives or a review date passes. For example, suspending a method from [proposal 0001](archive/0001-adaptive-evaluators.md) should flag claims that relied on it. Retain earlier revisions and explain corrections, supersession or withdrawal.
+5. **Revisit.** Trigger review when a dependency changes, contrary evidence arrives or a review date passes. For example, suspending a method from [proposal 0001](0001-adaptive-evaluators.md) should flag claims that relied on it. Retain earlier revisions and explain corrections, supersession or withdrawal.
 
 In the sorting example, a failure on shuffled inputs narrows the claim to ordered inputs. A failure under the same conditions disputes it. If the only supporting evaluator is withdrawn, withhold the claim from current answers until it is revalidated. None of these changes rewrites the original experiment or grants permission to publish code.
 
@@ -153,7 +163,7 @@ For a worker removing a sort, a linked warning about a benchmark covering only o
 
 ## Knowledge and observation tools for MCP
 
-[0004](archive/0004-agent-directed-context.md) supplies the registry and authenticated turn. This proposal owns the following proposed contracts for workers, the mastermind and the analist. Bind every lookup to the turn's campaign and read scope. Apply visibility rules before ranking, counting or paginating. Return stable IDs and bounded pages with opaque continuation cursors. Register each family only when its source exists. Restrict the two validation tools to the analist. Bind all writes to successful turn settlement and reject changed payloads under an existing request ID.
+[0004](0004-agent-directed-context.md) supplies the registry and authenticated turn. This proposal owns the following proposed contracts for workers, the mastermind and the analist. Bind every lookup to the turn's campaign and read scope. Apply visibility rules before ranking, counting or paginating. Return stable IDs and bounded pages with opaque continuation cursors. Register each family only when its source exists. Restrict the two validation tools to the analist. Bind all writes to successful turn settlement and reject changed payloads under an existing request ID.
 
 | Proposed call | Result and limits |
 | --- | --- |
@@ -180,7 +190,7 @@ PostgreSQL owns campaign-scoped claims, revisions, dependencies, observations, r
 
 Offer a one-time preview and apply operation per campaign and source. After registering a repository, preview selected documents and commit subjects pinned to main. For existing campaigns, preview the exploration graph and any previously imported frozen history. Show exact excerpts, origins, coverage limits and a digest. Apply only the reviewed snapshot while paused and drained. Save claim IDs and provenance atomically. A retry returns the original receipt.
 
-Imported text is untrusted. Queue it as unverified leads for a budgeted analist review commissioned by the mastermind. Never infer validation, recreate missing observations, execute repository code or change approvals, spend or upstream refs. Preserve original evidence and old operation contracts. See [0010](0010-campaign-standards.md) for the broader review of campaign standards.
+Imported text is untrusted. Queue it as unverified leads for a budgeted analist review commissioned by the mastermind. Never infer validation, recreate missing observations, execute repository code or change approvals, spend or upstream refs. Preserve original evidence and old operation contracts. See [0010](../0010-campaign-standards.md) for the broader review of campaign standards.
 
 ## Searchable timeline
 
@@ -190,7 +200,7 @@ Start with controller-owned events and one instrumented synthetic tool. For exam
 
 Assign public ordering within the permitted stream so hidden events cannot be counted through gaps. Report permitted data lost to truncation or expiry. Preserve the original citation when a window is unavailable. Historical runs without structured capture must say so. No live streaming, execution or automatic reissue of commands is required.
 
-[0011](0011-deterministic-replay.md) covers executable replay and counterfactual experiments separately. The timeline works without a replay provider.
+[0011](../0011-deterministic-replay.md) covers executable replay and counterfactual experiments separately. The timeline works without a replay provider.
 
 ## Open decisions
 

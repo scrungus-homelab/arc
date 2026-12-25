@@ -18,7 +18,7 @@ Start with one question that can be tested in a clean checkout without access to
 | Repeated retries delay a promising investigation | The mastermind adjusts priorities. | Under a fixed allowance, can a retry indefinitely displace eligible work? |
 | A benchmark omits a supported input | Improve the product evaluator under [0001](archive/0001-adaptive-evaluators.md). | Only investigate ARC if a reusable mechanism, such as evidence attribution, is implicated. |
 
-The [research graph](https://github.com/scrungus-homelab/arc/blob/fc92b45ca2af4f64775264a4c94cdd0f0bea90ef/docs/research-director.md) and [MCP tools](https://github.com/scrungus-homelab/arc/blob/fc92b45ca2af4f64775264a4c94cdd0f0bea90ef/arc_lab/controller/mcp/registry.py) support campaign research. This proposal adds no cross-campaign read access. [0002](0002-campaign-knowledge.md) may retain the local lesson. Neither its knowledge backend nor implementation of 0001 is required for a manual trial.
+The [research graph](https://github.com/scrungus-homelab/arc/blob/fc92b45ca2af4f64775264a4c94cdd0f0bea90ef/docs/research-director.md) and [MCP tools](https://github.com/scrungus-homelab/arc/blob/fc92b45ca2af4f64775264a4c94cdd0f0bea90ef/arc_lab/controller/mcp/registry.py) support campaign research. This proposal adds no cross-campaign read access. [0002](archive/0002-campaign-knowledge.md) may retain the local lesson. Neither its knowledge backend nor implementation of 0001 is required for a manual trial.
 
 ## Extract a question without exporting the campaign
 

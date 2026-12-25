@@ -19,7 +19,7 @@ Keep project objectives, hardware requirements, evaluator implementations, resou
 
 ## Worked example and trust boundaries
 
-A new campaign and a first-generation import both expose [campaign knowledge](0002-campaign-knowledge.md). The older campaign may have gaps in historical observations. A one-time evidence import can supply reviewable leads. Both campaigns use the same review rules from then on. A zero turn allowance prevents new paid reviews while leaving the graph readable.
+A new campaign and a first-generation import both expose [campaign knowledge](archive/0002-campaign-knowledge.md). The older campaign may have gaps in historical observations. A one-time evidence import can supply reviewable leads. Both campaigns use the same review rules from then on. A zero turn allowance prevents new paid reviews while leaving the graph readable.
 
 The controller computes effective settings deterministically. Keep historical receipt readers isolated from new execution paths. An operator can preview a campaign's version, missing prerequisites and approval changes without exposing private data or invoking an agent.
 
