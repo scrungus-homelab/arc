@@ -437,6 +437,7 @@ test('routed contexts keep independent tokens and clear open edits', async (t) =
     'https://github.com/apps/example-code/installations/new',
   )
   await pages[1].locator('#editor textarea[name="objective"]').fill('unsaved')
+  await pages[1].route('**/_arc/session', (route) => route.fulfill({ status: 401 }), { times: 1 })
   await pages[1].route('**/api*', (route) => route.fulfill({ status: 401 }))
   await pages[1].getByText('Sign in to ARC').waitFor({ timeout: 20000 })
   assert.equal(await pages[1].locator('#editor').count(), 0)
@@ -733,4 +734,63 @@ test('resolved receipts and pending approval do not produce warnings', async (t)
   await page.getByRole('button', { name: 'Copy operation ID' }).click()
   assert.equal(await page.evaluate(() => window.copied), id)
   assert.ok(!(await page.locator('#campaign-restrictions').innerText()).includes(id))
+})
+
+test('budget survives session outages and fresh sign-in without replaying a write', async (t) => {
+  const fixture = await serve()
+  t.after(fixture.close)
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const p = await browser.newPage()
+  p.setDefaultTimeout(10000)
+  const c = fixture.state.api.campaigns[3]
+  let status = 200,
+    csrf = 'first',
+    writes = 0
+  await p.route(fixture.url + '/**', async (route) => {
+    const request = route.request()
+    if (request.isNavigationRequest()) {
+      const response = await route.fetch()
+      return route.fulfill({
+        response,
+        body: (await response.text()).replace('<html ', '<html data-routed '),
+      })
+    }
+    const url = new URL(request.url())
+    if (url.pathname === '/_arc/session')
+      return route.fulfill({
+        status,
+        json: { id: 'demo', csrf, expires: new Date(Date.now() + 60000) },
+      })
+    if (url.pathname === '/api' && request.method() === 'POST') writes++
+    return route.continue()
+  })
+  await p.goto(fixture.url + '/?campaign=' + c.name)
+  await p.locator('.inspector').getByRole('button', { name: 'Change budget' }).click()
+  const input = p.locator('#controls [name=budget]')
+  await input.fill('9000000')
+  const resume = () =>
+    p.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })))
+  status = 503
+  await resume()
+  await p.getByText(/Reconnecting to ARC/).waitFor()
+  status = 200
+  await input.waitFor()
+  assert.equal(await input.inputValue(), '9000000')
+  await p.route('**/api*', (route) => route.fulfill({ status: 401 }), { times: 1 })
+  await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  await p.waitForTimeout(500)
+  assert.ok(await input.isVisible())
+  status = 401
+  await resume()
+  await p.getByText('Sign in to ARC').waitFor()
+  assert.equal(await p.locator('#editor').count(), 0)
+  assert.doesNotMatch(await p.locator('body').innerText(), /9000000/)
+  status = 200
+  csrf = 'second'
+  await p.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await p.getByText(/Draft restored/).waitFor()
+  assert.equal(await input.inputValue(), '9000000')
+  assert.equal(writes, 0)
+  assert.equal(await p.evaluate(() => sessionStorage.getItem('arc.pendingBudget')), null)
 })

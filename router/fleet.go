@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"log"
 	"os"
 	"regexp"
 	"time"
@@ -69,6 +70,9 @@ func (a *router) refresh(raw []byte, now time.Time) bool {
 		}
 	}
 	a.dynamic = next
+	if err := a.pruneLocked(now); err != nil {
+		log.Fatal("session withdrawal failed")
+	}
 	return ok
 }
 
@@ -99,6 +103,9 @@ func (a *router) startFleet(ctx context.Context) {
 func (a *router) binding(sub string) (Route, string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	return a.bindingLocked(sub)
+}
+func (a *router) bindingLocked(sub string) (Route, string) {
 	for _, v := range a.Config.Routes {
 		if v.Subject == sub {
 			return v, ""

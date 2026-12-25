@@ -8,6 +8,7 @@ let checking: Promise<boolean> | undefined
 function expire(keepDraft = true) {
   if (ended) return
   const edit = document.querySelector<HTMLFormElement>('dialog[open] form')
+  const budget = edit?.dataset.budgetCampaign
   const draft = keepDraft && edit && owner ? Array.from(new FormData(edit).entries()) : []
   ended = true
   clearTimeout(timer)
@@ -21,14 +22,16 @@ function expire(keepDraft = true) {
   title.textContent = keepDraft ? 'Session ended' : 'Signed out'
   const help = document.createElement('p')
   help.textContent = draft.length
-    ? 'Open a new tab to sign in, then return here to copy your draft.'
+    ? budget
+      ? 'Sign in in a new tab, then return here to review your budget change.'
+      : 'Sign in in a new tab, then return here to copy your draft.'
     : 'Sign in to reopen your workspace.'
   card.append(title, help, link)
   document.body.replaceChildren(card)
   document.body.hidden = false
   if (!draft.length) return
 
-  // Keep text in this tab only. Never restore an actionable form or request ID.
+  // Never replay a write or retain a request ID.
   link.target = '_blank'
   link.rel = 'noopener noreferrer'
   const recover = document.createElement('button')
@@ -55,6 +58,20 @@ function expire(keepDraft = true) {
       if (document.hidden) return
       clearInterval(retry)
       if (current.id === owner) {
+        const amount = draft.find(([name]) => name === 'budget')?.[1]
+        if (budget && typeof amount === 'string' && /^\d+$/.test(amount)) {
+          // Rebuild from current server data after the same workspace signs back in.
+          try {
+            sessionStorage.setItem(
+              'arc.pendingBudget',
+              JSON.stringify({ owner, campaign: budget, amount, until: Date.now() + 60000 }),
+            )
+            location.reload()
+            return
+          } catch {
+            // Storage may be unavailable in private browsing. Offer the text below.
+          }
+        }
         help.textContent = 'Copy your draft before reopening ARC.'
         recover.hidden = true
         text.textContent = draft
@@ -101,7 +118,8 @@ async function checkSession() {
     redirect: 'error',
     signal: AbortSignal.timeout(12000),
   })
-  if (!response.ok || ended) return false
+  if (ended || response.status === 401 || response.status === 403) return false
+  if (!response.ok) throw Error('Session check unavailable')
   const session = await response.json()
   const remaining = Date.parse(session.expires) - Date.now()
   if (ended || !session.id || !session.csrf || !(remaining > 0)) return false
@@ -120,12 +138,39 @@ async function checkSession() {
   return true
 }
 
+async function waitForSession() {
+  let delay = 750
+  let notice: HTMLElement | undefined
+  try {
+    while (!ended) {
+      try {
+        return await checkSession()
+      } catch {
+        if (ended) return false
+        // Keep the existing view private and intact during a router rollout.
+        if (!notice) {
+          document.body.hidden = true
+          notice = document.createElement('main')
+          notice.className = 'session-gate'
+          notice.setAttribute('role', 'status')
+          notice.textContent = 'Reconnecting to ARC… This tab will keep your draft.'
+          document.documentElement.append(notice)
+        }
+        await new Promise((resolve) => setTimeout(resolve, delay))
+        delay = Math.min(5000, delay * 2)
+      }
+    }
+    return false
+  } finally {
+    notice?.remove()
+    if (notice && !ended) document.body.hidden = false
+  }
+}
+
 function verify() {
-  checking ??= checkSession()
-    .catch(() => false)
-    .finally(() => {
-      checking = undefined
-    })
+  checking ??= waitForSession().finally(() => {
+    checking = undefined
+  })
   return checking
 }
 
@@ -151,6 +196,7 @@ export async function initializeSession() {
 export async function request(path: string, options: RequestInit = {}) {
   if (ended) throw Error('Signed out')
   if (!owner) return fetch(path, options)
+  if (checking) throw Error('Checking ARC session')
   const headers = new Headers(options.headers)
   const sent = csrf
   headers.set('X-ARC-CSRF', sent)
@@ -161,8 +207,9 @@ export async function request(path: string, options: RequestInit = {}) {
     else if (sent !== csrf && ['GET', 'HEAD'].includes((options.method ?? 'GET').toUpperCase())) {
       headers.set('X-ARC-CSRF', csrf)
       response = await run()
-      if (response.status === 401 || response.status === 403) expire()
-    } else if (response.status === 401 && sent === csrf) expire()
+    }
+    // An upstream 401 may concern GitHub or Codex. Only the session endpoint
+    // can establish that the ARC login ended.
   }
   if (ended) throw Error('Sign in again')
   return response

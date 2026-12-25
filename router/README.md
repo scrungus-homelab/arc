@@ -44,9 +44,8 @@ Each target is the derived HTTP Service URL checked by config.go.
 Provision independent random base64url secrets of at least 32 characters.
 Never commit populated configuration. Provide a private writable memory
 volume at /enrollment for pending references. Match the verified subject
-independently before assigning a deployment. Replace the router to revoke
-all sessions immediately. A ready workspace gets a one-hour session when Kanidm
-provides a refresh token. The router keeps the token in memory, rotates it on
+independently before assigning a deployment. Logout revokes the current local session immediately. A ready workspace gets a one-hour session when Kanidm
+provides a refresh token. The router rotates the token on
 demand and checks signed identity, roles and route binding at least every five
 minutes of use. A login without refresh credentials retains the shorter token
 or five-minute deadline. Logout is local.
@@ -58,10 +57,28 @@ A shared origin requires trusted operators and separate browser profiles.
 Block service worker registration while allowing the dashboard layout worker.
 Opening a second tab uses a separate temporary handoff cookie.
 After a session change, a tab may retry one read for the same workspace.
-Expiry removes the dashboard. An open dialog can retain draft text in the current
-tab for manual copying after fresh same-owner verification. Logout discards it.
-No actions are replayed.
-A restart ends router sessions independently of running work.
+Only the session endpoint confirms sign-out. Transient outages hide the
+dashboard during revalidation and keep unsaved edits in the tab. Following
+expiry and fresh same-workspace verification, a numeric budget draft can
+reopen with current campaign data. The tab uses session storage for up to
+one minute across that reload. Other drafts can be copied. No writes replay.
+
+### Optional restart continuity
+
+Run one router with Recreate and set ARC_SESSION_DIR to a private writable
+volume. Mount an independent random 32-byte binary key at /session-key/key.
+Only the router needs these mounts. The router atomically saves completed
+refreshable sessions in an authenticated, encrypted file. Pending OAuth
+requests and cross-origin handoffs remain in memory. Keep this ephemeral
+session database out of backups. Never restore an older snapshot.
+
+On restart the router discards expired or changed bindings. The first request
+must rotate the refresh token and verify the same subject, current group claims
+and workspace before access. The absolute one-hour deadline stays fixed.
+Without ARC_SESSION_DIR a restart ends all sessions. To revoke all persisted
+sessions, stop the router, remove sessions.v1 from its dedicated volume, and
+restart. Rotate the key while stopped if required. An unreadable snapshot
+blocks startup.
 
 ## Device login
 

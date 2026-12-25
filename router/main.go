@@ -45,6 +45,7 @@ type session struct {
 var upstreamTransport = &http.Transport{ResponseHeaderTimeout: 15 * time.Second, DisableCompression: true, IdleConnTimeout: time.Minute}
 
 type router struct {
+	sessions        *sessionFile
 	renew           [64]sync.Mutex
 	dynamic         map[string]Route
 	epochs, streams map[string]string
@@ -92,8 +93,12 @@ func newRouter(ctx context.Context, c Config) (*router, error) {
 }
 func (a *router) put(w http.ResponseWriter, s session) {
 	k := random()
-	b, _ := json.Marshal(s)
-	a.store.Commit(k, b, s.Until)
+	a.mu.Lock()
+	err := a.commitLocked(k, s)
+	a.mu.Unlock()
+	if err != nil {
+		panic(http.ErrAbortHandler)
+	}
 	http.SetCookie(w, &http.Cookie{Name: cookie, Value: k, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode, Path: "/", Expires: s.Until})
 }
 func (a *router) get(k string, consume bool) (s session) {
@@ -101,6 +106,15 @@ func (a *router) get(k string, consume bool) (s session) {
 	defer a.mu.Unlock()
 	b, ok, _ := a.store.Find(k)
 	if consume {
+		if f := a.sessions; f != nil {
+			if entry, exists := f.grants[k]; exists {
+				delete(f.grants, k)
+				if err := f.save(); err != nil {
+					f.grants[k] = entry
+					panic(http.ErrAbortHandler)
+				}
+			}
+		}
 		a.store.Delete(k)
 		for key, cancel := range a.active {
 			if strings.HasPrefix(key, k+".") {
@@ -279,10 +293,10 @@ func (a *router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.VerifyBy.IsZero() && time.Until(s.VerifyBy) < 30*time.Second {
-		var ok bool
-		s, ok = a.renewSession(k)
-		if !ok {
-			w.WriteHeader(http.StatusUnauthorized)
+		var status int
+		s, status = a.renewSession(k)
+		if status != http.StatusOK {
+			w.WriteHeader(status)
 			return
 		}
 	}
@@ -414,6 +428,10 @@ func main() {
 	client := &http.Client{Timeout: 12 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool}}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	http.DefaultClient = client
 	a, e := newRouter(oidc.ClientContext(context.Background(), client), c)
+	for retry := 0; e != nil && retry < 5; retry++ {
+		time.Sleep(2 * time.Second)
+		a, e = newRouter(oidc.ClientContext(context.Background(), client), c)
+	}
 	if e != nil {
 		log.Fatal("discovery failed")
 	}
@@ -422,6 +440,22 @@ func main() {
 	}
 	a.isolated = os.Getenv("ARC_ISOLATED_ORIGINS") == "1"
 	a.startFleet(context.Background())
+	if dir := os.Getenv("ARC_SESSION_DIR"); dir != "" {
+		key, err := os.ReadFile("/session-key/key")
+		if err != nil || a.restore(dir, key) != nil {
+			log.Fatal("session storage unavailable")
+		}
+		go func() {
+			for now := range time.Tick(time.Minute) {
+				a.mu.Lock()
+				err := a.pruneLocked(now)
+				a.mu.Unlock()
+				if err != nil {
+					log.Fatal("session cleanup failed")
+				}
+			}
+		}()
+	}
 	srv := http.Server{Addr: ":8080", Handler: a, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: time.Minute, ErrorLog: log.New(io.Discard, "", 0)}
 	log.Fatal(srv.ListenAndServe())
 }

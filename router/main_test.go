@@ -25,6 +25,7 @@ func TestIsolation(t *testing.T) {
 	var mu sync.Mutex
 	codes := map[string]url.Values{}
 	var rotations int
+	var unavailable bool
 	refreshAs := "owner"
 	provider := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -50,6 +51,10 @@ func TestIsolation(t *testing.T) {
 			if r.FormValue("grant_type") == "refresh_token" {
 				mu.Lock()
 				defer mu.Unlock()
+				if unavailable {
+					w.WriteHeader(503)
+					return
+				}
 				rotations++
 				if r.FormValue("refresh_token") != fmt.Sprintf("r%d", rotations) {
 					w.WriteHeader(400)
@@ -186,6 +191,10 @@ func TestIsolation(t *testing.T) {
 	call("/api", "", "", 401).Body.Close()
 	call("/_arc/unknown", "", "", 404).Body.Close()
 	call("/ready", "", "", 404).Body.Close()
+	dir, keyBytes := t.TempDir(), []byte(random()[:32])
+	if err := a.restore(dir, keyBytes); err != nil {
+		t.Fatal(err)
+	}
 	x, y := login("owner", 303), login("alice", 303)
 	token := func(k string) string {
 		resp := call("/_arc/session", k, "", 200)
@@ -205,14 +214,38 @@ func TestIsolation(t *testing.T) {
 		b, _ := json.Marshal(sess)
 		a.store.Commit(k, b, sess.Until)
 	}
-	due(x)
+	// Restore into a fresh router. A first request must reverify with the issuer.
+	fresh, err := newRouter(context.Background(), a.Config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = fresh.restore(dir, keyBytes); err != nil {
+		t.Fatal(err)
+	}
+	// Use the existing HTTP fixture for later requests.
+	restored := fresh.get(x, false)
+	if restored.Subject != "owner" || restored.VerifyBy.After(time.Now()) {
+		t.Fatal("owner not due for verification")
+	}
+	raw, _ := json.Marshal(restored)
+	a.store.Commit(x, raw, restored.Until)
+	mu.Lock()
+	unavailable = true
+	mu.Unlock()
+	call("/_arc/session", x, "", 503).Body.Close()
+	if a.get(x, false).Subject != "owner" {
+		t.Fatal("temporary issuer outage discarded session")
+	}
+	mu.Lock()
+	unavailable = false
+	mu.Unlock()
 	var group sync.WaitGroup
 	for i := 0; i < 5; i++ {
 		group.Add(1)
 		go func() {
 			defer group.Done()
-			s, ok := a.renewSession(x)
-			if !ok || s.CSRF != tx || s.Refresh != "r2" || !s.Until.Equal(originalDeadline) {
+			s, status := a.renewSession(x)
+			if status != 200 || s.CSRF != tx || s.Refresh != "r2" || !s.Until.Equal(originalDeadline) {
 				t.Error("rotation lost session binding")
 			}
 		}()

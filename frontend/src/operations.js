@@ -2,7 +2,7 @@ import { environment, attachEnvironment } from './environment.js'
 import { chat } from './chat'
 import { resetDiscovery, selectRepository, attachDiscovery } from './discovery'
 import { knowledgePanel } from './knowledge'
-import { githubApp, request as fetch } from './session'
+import { githubApp, owner, request as fetch } from './session'
 import { effectiveLimit } from './metrics'
 import './operations.css'
 
@@ -14,6 +14,29 @@ export function initialize(callback) {
 }
 export function setOverview(data) {
   overview = data
+  if (data && owner && !dialog.open) {
+    try {
+      const saved = sessionStorage.getItem('arc.pendingBudget')
+      if (saved) {
+        sessionStorage.removeItem('arc.pendingBudget')
+        const draft = JSON.parse(saved)
+        const campaign = data.campaigns.find((c) => c.name === draft.campaign)
+        if (
+          draft.owner === owner &&
+          draft.until > Date.now() &&
+          campaign &&
+          campaign.desired !== 'stopped' &&
+          /^\d+$/.test(draft.amount)
+        ) {
+          edit('budget', campaign)
+          form.elements.budget.value = draft.amount
+          byId('context').textContent += ' · Draft restored. Review before saving.'
+        }
+      }
+    } catch {
+      /* Storage can be unavailable. */
+    }
+  }
   if (dialog.open && request?.action === 'create' && data) repositoryOptions()
 }
 
@@ -362,6 +385,7 @@ export function edit(action, c = {}) {
     fields.configure.push('concurrency')
   }
   if (c.capacity && !c.execution_policy?.portable) fields.configure.push('resources')
+  form.dataset.budgetCampaign = action === 'budget' ? c.name : ''
   request = { action, name: c.name, revision: c.revision }
   const title =
     action === 'approve' && c.execution_policy?.portable
