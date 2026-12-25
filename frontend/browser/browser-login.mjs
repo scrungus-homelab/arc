@@ -10,6 +10,7 @@ try {
   p.setDefaultTimeout(10000)
   const state = 'A'.repeat(43)
   let done = false
+  let stranded = true
   await context.route('**/*', async (route) => {
     const r = route.request(),
       u = new URL(r.url())
@@ -21,6 +22,16 @@ try {
         json: { id: 'demo', csrf: 'test', expires: new Date(Date.now() + 60000) },
       })
     if (path.startsWith('/codex/')) {
+      if (path === '/codex/cancel') {
+        assert.equal(r.headers()['x-arc-csrf'], 'test')
+        assert.deepEqual(r.postDataJSON(), { attempt: 'old-tab' })
+        stranded = false
+        return route.fulfill({ json: { state: 'cancelling' } })
+      }
+      if (path === '/codex/status' && stranded)
+        return route.fulfill({
+          json: { state: 'connecting', available: false, attempt: 'old-tab', method: 'connect' },
+        })
       if (path === '/codex/status')
         return route.fulfill({ json: { state: 'disconnected', available: true } })
       if (path === '/codex/browser') return route.fulfill({ json: { handle: 'opaque' } })
@@ -48,6 +59,8 @@ try {
     return route.fulfill({ response })
   })
   await p.goto(origin)
+  await p.getByText('Device-code sign-in started', { exact: false }).waitFor()
+  await p.getByText('Cancel login').click()
   await p.getByText('Browser sign-in').click()
   await p.getByText('Helper running', { exact: false }).click()
   await p.getByText('Open helper').click()

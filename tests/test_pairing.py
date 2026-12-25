@@ -104,6 +104,32 @@ class Device(unittest.TestCase):
             ["probe", "connect", "probe", "disconnect"],
         )
 
+    def test_another_tab_can_only_cancel_the_observed_attempt(self):
+        def run(image, mode, cancel, publish):
+            if mode == "probe":
+                return False
+            publish(dict(code=CODE, url=device.URL))
+            cancel.wait(3)
+            raise TimeoutError
+
+        self.driver.run.side_effect = run
+        first = self.call("connect")[1]
+        status = self.call("status")[1]
+        self.assertEqual(status["method"], "connect")
+        self.assertNotIn("handle", status)
+        self.assertNotIn(CODE, json.dumps(status))
+        ref = dict(attempt=status["attempt"])
+        self.assertEqual(self.call("progress", ref)[0], 409)
+        self.assertEqual(self.call("cancel", {})[0], 409)
+        self.assertEqual(self.call("cancel", ref)[0], 202)
+        self.wait()
+        self.assertEqual(self.call("status")[1]["state"], "disconnected")
+        self.assertEqual(self.call("progress", first)[0], 409)
+        second = self.call("connect")[1]
+        self.assertEqual(self.call("cancel", ref)[0], 409)
+        self.assertEqual(self.call("cancel", second)[0], 202)
+        self.wait()
+
     def test_expiry_and_cancel(self):
         def run(image, mode, cancel, publish):
             if mode == "probe":

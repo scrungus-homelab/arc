@@ -227,6 +227,10 @@ class Pairing:
         }[mode]
         self.cancel = Cancellation()
         self.closing = False
+        self.method = mode
+        # Separate cancellation reference for other signed-in tabs. It cannot
+        # read the challenge, submit a callback, or cancel a subsequent login.
+        self.attempt = secrets.token_urlsafe(16)
         self.deadline = self.clock() + (360 if mode == "probe" else 300)
         self.handle = secrets.token_urlsafe(32) if mode in ("connect","browser") else None
         self.worker = threading.Thread(target=self.run, args=(mode,), daemon=True)
@@ -236,6 +240,8 @@ class Pairing:
         with self.lock:
             check(not self.cancel.is_set())
             self.challenge = data
+            if data is None:
+                self.state = "checking"
 
     def run(self, mode):
         state = "error"
@@ -266,11 +272,11 @@ class Pairing:
                     self.deadline = self.clock() + 300
             if recover:
                 try:
-                    if (
-                        self.driver.run(self.image, "probe", self.cancel, self.publish)
-                        is False
-                    ):
+                    connected = self.driver.run(self.image, "probe", self.cancel, self.publish)
+                    if connected is False:
                         state = "disconnected"
+                    elif connected:
+                        state = "connected"
                 except Exception:
                     pass
         with self.lock:
@@ -319,6 +325,11 @@ class Pairing:
                 )
             if path == "/codex/status":
                 result = dict(state=self.state, available=self.worker is None)
+                if self.state == "connecting" and self.handle and not self.cancel.is_set():
+                    if self.cancel.reply_ready.is_set():
+                        result["reason"] = "Verifying your ChatGPT sign-in…"
+                    else:
+                        result.update(attempt=self.attempt, method=self.method)
                 if self.state == "checking":
                     result["reason"] = "Checking your Codex profile. ARC waits for previous jobs to finish."
                 return 200, result
@@ -349,12 +360,17 @@ class Pairing:
                 self.challenge=None
                 self.cancel.reply_ready.set()
                 return 202,{}
-            if not self.handle or body != {"handle": self.handle}:
-                return 409, {}
-            if path == "/codex/cancel" and self.worker:
+            if path == "/codex/cancel":
+                if (not self.handle or not self.worker or self.state != "connecting"
+                    or self.cancel.reply_ready.is_set() or self.cancel.is_set()
+                    or body not in ({"handle": self.handle}, {"attempt": self.attempt})):
+                    return 409, {}
                 self.cancel.set()
                 self.handle = self.challenge = None
-                return 202, dict(state="cancelling")
+                self.state = "cancelling"
+                return 202, dict(state=self.state)
+            if not self.handle or body != {"handle": self.handle}:
+                return 409, {}
             if path != "/codex/progress":
                 return 409, {}
             if not self.worker:

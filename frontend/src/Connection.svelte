@@ -7,6 +7,7 @@
   let code = $state('')
   let url = $state('')
   let handle = $state('')
+  let attempt = $state('')
   let timer: ReturnType<typeof setTimeout>
   let busy = $state(false)
   let closed = false
@@ -93,7 +94,9 @@
               signal,
               method: 'POST',
               headers: { 'Content-Type': 'application/json', 'X-ARC-Control': '1' },
-              body: JSON.stringify(handle ? { handle } : {}),
+              body: JSON.stringify(
+                handle ? { handle } : action === 'cancel' && attempt ? { attempt } : {},
+              ),
             },
       )
       if (response.status === 404 && !status) return
@@ -107,6 +110,7 @@
       if (!response.ok) throw Error()
       const result = await response.json()
       if (closed) return
+      attempt = result.attempt ?? ''
       available = result.available ?? available
       status = result.state ?? 'connecting'
       if (browser !== (result.browser ?? '')) {
@@ -119,6 +123,12 @@
       if (!browser)
         reason =
           result.reason ?? (status === 'error' ? 'ARC could not verify your Codex profile.' : '')
+      if (status === 'connecting' && !handle && !result.handle && !reason) {
+        const method = result.method === 'browser' ? 'Browser sign-in' : 'Device-code sign-in'
+        reason = attempt
+          ? method + ' started in another tab. Finish there or cancel to start again here.'
+          : 'Waiting for the current login to finish…'
+      }
       if (code !== result.code) copyNotice = ''
       code = result.code ?? ''
       url = result.url ?? ''
@@ -206,7 +216,7 @@
       <button type="button" disabled={busy} onclick={() => run('disconnect')}>
         Disconnect Codex
       </button>
-    {:else if handle && (status === 'connecting' || status === 'pending')}
+    {:else if (handle || attempt) && (status === 'connecting' || status === 'pending')}
       {#if browser}
         {#if ready}
           <a target="_blank" rel="noreferrer" href={browser}>Sign in with ChatGPT ↗</a>
@@ -214,6 +224,7 @@
           <button type="button" onclick={openHelper}>Open helper</button>
         {/if}
       {/if}
+      {#if handle && !browser && !code && !reason}<span>Waiting for Codex…</span>{/if}
       <button type="button" disabled={busy} onclick={() => run('cancel')}>Cancel login</button>
     {:else if status === 'disconnected'}
       {#if personal}
