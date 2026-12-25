@@ -386,6 +386,14 @@ def change(db, data, source, fixtures=False, *, project=None):
             updated=str(new["updated"]),
             last_turn=str(new["last_turn"]) if new["last_turn"] else None,
         )
+        if "environment" in data:
+            from . import agent_env
+
+            if fixtures or action not in ("create", "configure") or new["mode"] != "subscription":
+                raise ValueError("Agent environment requires a subscription campaign.")
+            agent_env.bind(db, name, data["environment"],data.get("hosts"))
+            after["hosts"] = data.get("hosts")
+            after["environment"] = data["environment"]
         if execution.automatic(new) and action in ("create", "configure", "budget"):
             result["execution_policy"] = execution.generate(new)
             after["execution_policy"] = digest(encode(result["execution_policy"]))

@@ -59,6 +59,12 @@ def reserve(db, work, request, image):
             ids = spec["plan"]["metadata"].get("artifact_ids", [])
             artifacts.attach(db, work["campaign"], ids, attachments)
         api.configure(request)
+        if db.execute(
+            """SELECT 1 FROM arc_campaign c WHERE c.name=%s AND
+            (external_hosts <> '[]' OR EXISTS(SELECT 1 FROM arc_secret_grant WHERE campaign=c.name))""",
+            (work["campaign"],),
+        ).fetchone():
+            request["mcp"]["environment"] = True
         if "evolution" in spec["live"] or "knowledge" in spec["live"]:
             from .mcp import registry
 

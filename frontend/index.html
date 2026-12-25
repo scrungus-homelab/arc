@@ -229,6 +229,28 @@
             Available capacity and budget may limit parallel work.</small
           >
         </label>
+        <details id="agent-environment" hidden>
+          <summary>Agent environment</summary>
+          <p>
+            Agents and programs they run can read and share selected values. Only grant keys you
+            trust this campaign to use.
+          </p>
+          <div id="env-options"></div>
+          <button type="button" id="manage-secrets">Manage secrets</button>
+          <label
+            >Allowed HTTPS hosts
+            <input
+              id="env-hosts"
+              placeholder="api.example.com, data.example.com"
+              maxlength="520"
+              autocomplete="off"
+            />
+            <small
+              >Exact public hosts on port 443. Leave blank to keep external access off. Agents can
+              send any selected value to these hosts.</small
+            >
+          </label>
+        </details>
         <fieldset id="checks" hidden>
           <legend>Workspace and evaluator</legend>
           <label
@@ -269,5 +291,37 @@
       </form>
     </dialog>
     <dialog id="draft-chat" aria-label="Discuss this campaign"></dialog>
+    <dialog id="secrets">
+      <form id="secret-form" autocomplete="off">
+        <h2>Workspace secrets</h2>
+        <p>
+          Values are hidden after saving. Share them with individual campaigns under Agent
+          environment.
+        </p>
+        <fieldset id="secret-fields">
+          <label
+            >Variable name<input
+              id="secret-name"
+              required
+              maxlength="64"
+              pattern="[A-Z][A-Z0-9_]{0,63}"
+              placeholder="WEATHER_API_KEY"
+          /></label>
+          <label
+            >Value<input
+              type="password"
+              id="secret-value"
+              required
+              autocomplete="new-password"
+              maxlength="8192"
+          /></label>
+          <button id="secret-save" class="primary">Save secret</button>
+          <button type="button" id="secret-reset" hidden>Cancel replacement</button>
+          <small id="secret-status" role="status"></small>
+          <div id="secret-list"></div>
+          <button type="button" id="secret-close">Done</button>
+        </fieldset>
+      </form>
+    </dialog>
   </body>
 </html>

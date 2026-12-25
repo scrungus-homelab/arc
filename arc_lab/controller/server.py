@@ -370,6 +370,7 @@ class Handler(BaseHTTPRequestHandler):
                 "/refresh",
                 "/models",
                 "/package-review",
+                "/agent-secrets",
                 *pairing.ACTIONS,
             )
             or self.headers.get_all("Origin")
@@ -380,9 +381,24 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(403, {})
         try:
             size = int(self.headers.get("Content-Length", "0"))
-            if not 0 < size <= (262144 if self.path == "/research" else 8192):
+            if not 0 < size <= (262144 if self.path in ("/research", "/agent-secrets") else 8192):
                 return self.send(413, {})
             data = json.loads(self.rfile.read(size))
+            if self.path == "/agent-secrets":
+                from . import agent_env
+
+                if self.server.fixtures or not agent_env.enabled():
+                    return self.send(404, {})
+                try:
+                    with connect() as db:
+                        result = agent_env.command(db, data)
+                except psycopg.errors.UniqueViolation:
+                    return self.send(409, {"error": "That variable already exists."})
+                except Exception as exc:
+                    # No parser, driver or encryption diagnostics cross this boundary.
+                    message = str(exc) if type(exc) is ValueError and str(exc) in agent_env.MESSAGES else "Secret request failed."
+                    return self.send(409, {"error": message})
+                return self.send(200, result)
             if self.path in pairing.ACTIONS:
                 if not getattr(self.server, "pairing", None):
                     return self.send(404, {})

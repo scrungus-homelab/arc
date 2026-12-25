@@ -1,6 +1,6 @@
 /* Keep the evidence browser and operator forms independent of overview styles. */
 #research,
-dialog:is(#input, #editor) {
+dialog:is(#input, #editor, #secrets) {
   color: #e7e6df;
   color-scheme: dark;
   overflow-wrap: anywhere;
@@ -10,17 +10,17 @@ dialog:is(#input, #editor) {
   width: min(94%, 1200px);
   margin: 20px auto;
 }
-dialog:is(#input, #editor) {
+dialog:is(#input, #editor, #secrets) {
   width: min(94vw, 520px);
   padding: 20px;
   margin: auto;
   border: 1px solid #484d51;
   background: #121416;
 }
-dialog:is(#input, #editor)::backdrop {
+dialog:is(#input, #editor, #secrets)::backdrop {
   background: #08090acc;
 }
-:is(#research, #input, #editor) {
+:is(#research, #input, #editor, #secrets) {
   & [hidden] {
     display: none;
   }
@@ -657,4 +657,46 @@ dialog:is(#input, #editor)::backdrop {
 }
 .check-row button {
   justify-self: start;
+}
+
+#agent-environment {
+  border: 1px solid #42464a;
+  padding: 12px;
+  overflow-wrap: anywhere;
+}
+#agent-environment summary {
+  cursor: pointer;
+}
+#env-options label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+#editor #env-options input {
+  width: auto;
+  accent-color: #ff601b;
+}
+#env-options,
+#secret-list {
+  margin: 12px 0;
+}
+#secrets {
+  width: min(490px, 94vw);
+}
+#secrets fieldset {
+  border: 0;
+  min-width: 0;
+  padding: 0;
+}
+#secret-list > div {
+  padding: 12px 0;
+  border-top: 1px solid #444;
+  overflow-wrap: anywhere;
+}
+#secrets small {
+  display: block;
+  margin: 8px 0;
+}
+#secrets button {
+  margin-right: 8px;
 }

@@ -36,13 +36,20 @@ def ready(config):
     deadline = time.monotonic() + 20
     while True:
         try:
-            reply = post(config, {"ready": True})
+            body = {"ready": True}
+            if config.get("environment"):
+                body["environment"] = True
+            reply = post(config, body)
             if reply.get("ready") is True:
                 if reply.get("contract") != registry.contract(
                     "profile" in config, config.get("profile") in registry.KNOWLEDGE
                 ):
                     raise RuntimeError("incompatible ARC tool contract")
-                return
+                if config.get("environment"):
+                    if not reply.get("environment"):
+                        raise RuntimeError("Agent environment unavailable")
+                    return reply["environment"], reply["hosts"]
+                return {}
         except (OSError, ValueError, http.client.HTTPException):
             pass
         if time.monotonic() >= deadline:

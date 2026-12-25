@@ -108,7 +108,7 @@ def call(db, token, body):
     with db.transaction():
         db.execute("SET LOCAL statement_timeout='4s'")
         turn = db.execute(
-            """SELECT s.attempt,s.operation,s.role,w.campaign,c.github_project,w.spec,w.cancel_reason,t.investigation,m.calls,m.bytes
+            """SELECT s.attempt,s.operation,s.role,w.campaign,c.github_project,c.external_hosts,w.spec,w.cancel_reason,t.investigation,m.calls,m.bytes
             FROM arc_mcp_turn m JOIN arc_workspace s USING(attempt)
             JOIN arc_work w ON w.operation=s.operation JOIN arc_campaign c ON c.name=w.campaign
             JOIN arc_turn t ON t.operation=s.operation AND t.role=s.role
@@ -121,14 +121,29 @@ def call(db, token, body):
         ).fetchone()
         if not turn:
             return chat_call(db, token, body)
-        if body == {"ready": True}:
+        from .. import agent_env, egress
+        from ..secret_filter import contains
+
+        if body in ({"ready": True}, {"ready": True, "environment": True}):
+
+            require(turn["role"] in ("worker", "mastermind") and not turn["cancel_reason"])
+            values = agent_env.resolve(db, turn["campaign"])
+            hosts = turn["external_hosts"]
+            require(bool(values or hosts) == bool(body.get("environment")))
+            if hosts:
+                values["HTTPS_PROXY"] = "http://arc:"+egress.ticket(hosts,turn["attempt"])+"@arc-provider:3128"
             return {
+                **({"environment": values, "hosts": hosts} if values else {}),
                 "ready": True,
                 "contract": registry.contract(
                     "evolution" in turn.get("spec", {}).get("live", {}),
                     "knowledge" in turn.get("spec", {}).get("live", {}),
                 ),
             }
+        if agent_env.enabled():
+            values = agent_env.resolve(db, turn["campaign"])
+            if contains(body, values) or (set(body) == {"outputs"} and contains(body["outputs"], values, binary=True)):
+                return {"error": "Remove secret values from tool data."}
         if set(body) == {"outputs"}:
             return artifacts.upload(db, turn, body["outputs"])
         require(set(body) == {"name", "arguments"} and len(encode(body)) <= 65536)

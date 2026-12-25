@@ -546,3 +546,17 @@ ALTER TABLE arc_campaign ADD COLUMN IF NOT EXISTS identity_hold boolean NOT NULL
 
 ALTER TABLE arc_campaign ADD COLUMN IF NOT EXISTS discovery_status text;
 ALTER TABLE arc_knowledge_import ADD COLUMN IF NOT EXISTS review_revision bigint;
+CREATE TABLE IF NOT EXISTS arc_secret (
+    id uuid PRIMARY KEY, name text UNIQUE NOT NULL, version bigint NOT NULL,
+    sealed bytea NOT NULL, changed timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS arc_secret_grant (
+    campaign text REFERENCES arc_campaign(name) ON DELETE CASCADE,
+    secret uuid REFERENCES arc_secret(id) ON DELETE RESTRICT,
+    PRIMARY KEY(campaign, secret)
+);
+CREATE TABLE IF NOT EXISTS arc_secret_event (
+    occurred timestamptz DEFAULT now(), actor text NOT NULL, action text NOT NULL,
+    secret uuid NOT NULL, version bigint NOT NULL
+);
+ALTER TABLE arc_campaign ADD COLUMN IF NOT EXISTS external_hosts jsonb NOT NULL DEFAULT '[]';

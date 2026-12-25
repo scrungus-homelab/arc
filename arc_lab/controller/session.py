@@ -263,7 +263,20 @@ def collect(files, report):
     return value
 
 
-def prompt(spec):
+def environment_args(values,hosts=None):
+    # Only the trusted, minimal launcher environment plus the explicit grants.
+    if not values:
+        return []
+    args = ["-c", "shell_environment_policy.ignore_default_excludes=true"]
+    if hosts:
+        from .egress import validate
+        domains = ",".join(json.dumps(h)+'="allow"' for h in validate(hosts))
+        args.extend(["-c","features.network_proxy=true","-c",
+            "permissions.arc.network={enabled=true,allow_upstream_proxy=true,domains={"+domains+"}}"])
+    return args
+
+
+def prompt(spec, values=None, hosts=None):
     packet = dict(spec["packet"])
     snapshot = dict(packet.pop("snapshot"))
     snapshot.pop("files")
@@ -272,6 +285,11 @@ def prompt(spec):
     )
     if not isinstance(instruction, str) or not instruction.strip():
         raise ValueError("missing role instruction")
+    if hosts:
+        instruction = ("HTTPS via the managed proxy is available to: " + ", ".join(hosts) + ".\n" + instruction)
+    if values:
+        instruction = ("Available environment variables: " + ", ".join(sorted(values))
+                       + ". Use them by name. Never print, commit or store their values.\n" + instruction)
     label = (
         "analist"
         if spec.get("mcp", {}).get("profile")
@@ -358,7 +376,7 @@ def stop_group(pid):
         pass
 
 
-def invoke(spec):
+def invoke(spec, values=None, hosts=None):
     model = (
         [] if spec["model"] == "subscription-default" else ["--model", spec["model"]]
     )
@@ -366,6 +384,7 @@ def invoke(spec):
 
     args = (
         BASE
+        + environment_args(values,hosts)
         + launcher(spec.get("mcp", {}).get("profile", spec["role"]))
         + [
             "-c",
@@ -381,13 +400,13 @@ def invoke(spec):
         ]
     )
     with tempfile.TemporaryFile() as request:
-        request.write(prompt(spec))
+        request.write(prompt(spec, values,hosts))
         request.seek(0)
         with subprocess.Popen(
             args,
             stdin=request,
             cwd=WORK,
-            env=ENV,
+            env=dict(ENV, **values) if values else ENV,
             start_new_session=True,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
@@ -684,10 +703,15 @@ def execute(spec, *, mounted_key=None):
             )
             save(target, record)
             return record
+        values, hosts = {}, []
         if mounted_key:
             from .mcp.client import ready
 
-            ready(spec["mcp"])
+            granted = ready(spec["mcp"])
+            if spec["mcp"].get("environment"):
+                values, hosts = granted
+                if not values or (set(values).intersection(ENV) - ({"HTTPS_PROXY"} if hosts else set())):
+                    raise RuntimeError("invalid agent environment")
         files = spec["packet"]["snapshot"]["files"]
         stage(files)
         if mounted_key:
@@ -701,9 +725,9 @@ def execute(spec, *, mounted_key=None):
         if auxiliary:
             from .codex_server import research
 
-            events, code = research(spec)
+            events, code = research(spec, values, hosts) if values else research(spec)
         else:
-            events, code = invoke(spec)
+            events, code = invoke(spec, values, hosts) if values else invoke(spec)
         elapsed = time.monotonic_ns() - start
         record = dict(
             operation=op, role=spec["role"], binding=key, **result(events, code, files)
@@ -728,6 +752,16 @@ def execute(spec, *, mounted_key=None):
                     record["attachments"] = attachments()
                 except (OSError, ValueError):
                     record.pop("value", None)
+                    record["state"] = "failed"
+        if values:
+            from .secret_filter import contains
+
+            if contains(record.get("log"), values):
+                record["log"] = []
+            if contains(record.get("value"), values) or contains(record.get("attachments"), values, binary=True):
+                record.pop("attachments", None)
+                record.pop("value", None)
+                if record["state"] == "finished":
                     record["state"] = "failed"
         after = resource.getrusage(resource.RUSAGE_CHILDREN)
         record["cpu_ns"] = max(
@@ -757,6 +791,8 @@ def execute(spec, *, mounted_key=None):
 
                 try:
                     outputs = attachments(Path("/artifacts-out"))
+                    if values and contains(outputs, values, binary=True):
+                        raise ValueError("secret in artifact")
                     if outputs:
                         record["output_status"] = upload(spec["mcp"], outputs)
                 except Exception:

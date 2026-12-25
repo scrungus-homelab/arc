@@ -18,18 +18,28 @@ class Tunnel(socketserver.StreamRequestHandler):
             host, port = target.split(":")
             if (
                 verb != "CONNECT"
-                or host not in HOSTS
                 or port != "443"
                 or version not in ("HTTP/1.0", "HTTP/1.1")
             ):
                 return
+            auth = ""
             for _ in range(20):
-                if self.rfile.readline(1024) == b"\r\n":
+                line = self.rfile.readline(2048)
+                if not line.endswith(b"\r\n"):
+                    return
+                if line.lower().startswith(b"proxy-authorization:"):
+                    auth = line.split(b":",1)[1].strip().decode("ascii")
+                if line == b"\r\n":
                     break
             else:
                 return
+            if host not in HOSTS:
+                from .egress import allows
+                if not allows(host, auth):
+                    return
             ip = socket.gethostbyname(host)
-            if not ipaddress.ip_address(ip).is_global:
+            address = ipaddress.ip_address(ip)
+            if not address.is_global or address.is_multicast or address.is_reserved:
                 return
             with socket.create_connection((ip, 443), timeout=8) as remote:
                 self.wfile.write(b"HTTP/1.1 200 Connection Established\r\n\r\n")

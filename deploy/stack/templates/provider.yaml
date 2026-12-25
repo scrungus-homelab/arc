@@ -21,6 +21,10 @@ spec:
         - name: proxy
           image: {{ .Values.controllerImage }}
           command: [python3, -B, -m, arc_lab.controller.proxy]
+          {{- if .Values.agentSecrets }}
+          env:
+            - {name: ARC_EGRESS_KEY, valueFrom: {secretKeyRef: {name: arc-env-v1, key: egress}}}
+          {{- end }}
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true

@@ -81,13 +81,13 @@ class Server:
         self.resources.close()
         self.access_hash = None
 
-    def start(self, args, *, cwd=None, **options):
+    def start(self, args, *, cwd=None, values=None, **options):
         # Keep client databases and logs outside the agent sandbox.
         home = self.resources.enter_context(
             tempfile.TemporaryDirectory(dir=session.PROFILE.parent / "turns")
         )
         args = args + ["-c", 'cli_auth_credentials_store="ephemeral"', "app-server"]
-        env = dict(session.ENV, CODEX_HOME=home)
+        env = dict(session.ENV, CODEX_HOME=home, **(values or {}))
         if cwd is None:
             env.update(HOME=home, TMPDIR=home)
         self.process = self.resources.enter_context(
@@ -243,13 +243,14 @@ class Server:
         raise ValueError("Codex event limit")
 
 
-def research(spec):
+def research(spec, values=None, hosts=None):
     """Use the approved research profile with no access to a refresh token."""
     from .mcp.registry import launcher
 
     role = spec["mcp"].get("profile", spec["role"])
     args = (
         session.BASE
+        + session.environment_args(values,hosts)
         + launcher(role)
         + [
             "-c",
@@ -262,8 +263,8 @@ def research(spec):
     try:
         with Server() as server:
             server.deadline = time.monotonic() + spec["timeout"]
-            server.start(args, cwd=session.WORK, **options)
-            reply = server._reply(session.prompt(spec).decode())
+            server.start(args, cwd=session.WORK, **({"values": values} if values else {}), **options)
+            reply = server._reply(session.prompt(spec, values,hosts).decode())
     except RenewalRequired:
         return [dict(type="error", message="token expired")], -1
     except (

@@ -105,6 +105,10 @@ spec:
             - {name: ARC_DEVICE_LOGIN, value: "1"}
             {{- end }}
             {{- end }}
+            {{- if .Values.agentSecrets }}
+            - {name: ARC_EGRESS_KEY, valueFrom: {secretKeyRef: {name: arc-env-v1, key: egress}}}
+            - {name: ARC_ENV_KEY_V1, valueFrom: {secretKeyRef: {name: arc-env-v1, key: secret}}}
+            {{- end }}
             - {name: ARC_UPSTREAM, valueFrom: {secretKeyRef: {name: arc-upstream, key: secret}}}
             - {name: ARC_INFERENCE_NAMESPACE, value: {{ $prefix }}-inference}
             - {name: ARC_EVALUATION_NAMESPACE, value: {{ $prefix }}-evaluation}
