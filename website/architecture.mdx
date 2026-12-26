@@ -4,7 +4,7 @@ sidebarTitle: "Architecture"
 description: "Follow a research decision from the work queue to an independently evaluated Git change."
 ---
 
-The controller coordinates campaign work. The mastermind chooses what to investigate, a worker carries out the investigation, and a separate evaluator checks proposed changes. The controller keeps the records needed to recover and review those decisions.
+When an agent proposes a change, how does it reach the research branch? The **controller** coordinates the work and checks the result before updating Git. It keeps the records needed to recover and review those decisions.
 
 ```mermaid
 flowchart TD
@@ -20,21 +20,23 @@ flowchart TD
 
 ## Looking up earlier work
 
-During a mounted campaign, the mastermind, analist and workers can search prior investigations and inspect evidence through MCP tools in the same turn. For example, a worker investigating repeated lookups can check whether an earlier measurement included index construction before deciding how to run the comparison.
+During a mounted campaign, the Mastermind, Analist and workers can search prior investigations and inspect evidence through MCP tools in the same turn. For example, a worker investigating repeated lookups can check whether an earlier measurement included index construction before deciding how to run the comparison.
 
-A worker can leave a supplementary file such as a timing table alongside its report. The briefing shows how many files are available. The mastermind can request an excerpt or forward a selected file to a follow-up investigation. The evaluator checks source changes independently.
+A worker can leave a supplementary file such as a timing table alongside its report. The briefing shows how many files are available. The Mastermind can request an excerpt or forward a selected file to a follow-up investigation. The evaluator checks source changes independently.
 
 ## Campaign knowledge
 
-In Research, the **Exploration graph** shows what a campaign tried and what happened. The **Knowledge graph** shows the conclusions agents can use, their limits and the evidence behind them. Select a claim to follow its evidence back to an investigation, inspect dependencies or challenge a revision.
+The dashboard [exploration graph](/exploration) shows what a campaign tried and what happened. In Research, [Browse claims and dependencies](/knowledge) shows the conclusions agents can use, their limits and the evidence behind them. Select a claim to follow its evidence back to an investigation, inspect dependencies or challenge a revision.
 
-Every campaign can search settled events in the observation timeline. A worker can propose a finding even when the earlier worker omitted the relevant observation from its report. The analist reviews the interpretation. ARC checks the cited records, dependencies and validation plan. Disputed and stale findings appear as warnings.
+Every campaign can search settled events in the observation timeline. A worker can propose a finding even when the earlier worker omitted the relevant observation from its report. The Analist reviews the interpretation. ARC checks the cited records, dependencies and validation plan. Disputed and stale findings appear as warnings.
 
 ## Experimental evaluator reviews
 
-In the synthetic lookup example, a worker can request a shuffled-input test of an earlier implementation. The research graph links the test version, implementation and outcome. A counterexample can trigger an independent review by the analist.
+See [experimental evaluations](/experimental) for the scope of this example.
 
-The analist and mastermind must both approve a test before ARC can mark it as validated. The controller also checks the test against known correct and broken implementations. Validation is advisory. For tests that require nomination, the mastermind chooses which candidates reach the human-approved primary evaluator. Only a passing primary grade can lead to research acceptance.
+In the synthetic lookup example, a worker can request a shuffled-input test of an earlier implementation. The research graph links the test version, implementation and outcome. A counterexample can trigger an independent review by the Analist.
+
+The Analist and Mastermind must both approve a test before ARC can mark it as validated. The controller also checks the test against known correct and broken implementations. Validation is advisory. For tests that require nomination, the Mastermind chooses which candidates reach the human-approved primary evaluator. Only a passing primary grade can lead to research acceptance.
 
 ## What gets stored?
 
@@ -58,7 +60,7 @@ The [local CPU example](/quickstart) uses SQLite and local files under `ARC_HOME
 
 ## Dashboard
 
-In **Exploration graph**, choose **Play from scratch** to watch branches grow from older nodes toward newer ones. Disconnected groups sprout from separate seeds. Timing is compressed and branches can grow in parallel. **Skip to live** returns immediately to the latest graph. Playback leaves the campaign running or paused as it was.
+[Replay the exploration graph](/exploration) to see how investigations branched over time.
 
 On a managed dashboard, only the administrator sees **Admin**. It lists active workspaces. **Open workspace** opens a live deployment in a new tab. Changes there affect that user's campaigns and settings. Signing out of the administrator's dashboard ends that access.
 

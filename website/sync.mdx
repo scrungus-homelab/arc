@@ -1,0 +1,30 @@
+---
+title: "Keep research in sync with main"
+sidebarTitle: "Git synchronization"
+description: "See what happens when your team ships changes during an investigation."
+---
+
+Your team can keep working on `main` while ARC tests ideas on `arc/research`. Only one campaign writes to a repository at a time. Other starts can wait in a queue.
+
+## What if someone changes the search code?
+
+Suppose a teammate fixes how empty lists are handled while an agent works on a faster search. ARC checks upstream history before planning, including after you resume. The Mastermind can recommend how to handle the new work.
+
+| Decision | What happens |
+| --- | --- |
+| Merge | Take the upstream contents on the affected paths. |
+| Adapt | Adjust the implementation to preserve the upstream change alongside the research. |
+| Delegate | Ask a worker to resolve an eligible conflict on one file. |
+| Defer | Leave the change pending for a later decision. |
+
+Seeing a revision or reviewing it doesn't mean the research branch includes it. Integration requires a fresh passing evaluation. If ARC can't establish the history or the change falls outside the approved scope, it needs review.
+
+## What if someone updates the evaluator?
+
+Look for **Repository changes** and select **Review changes** to compare incoming `.arc` files on GitHub. **Diagnostics** shows the registered revision and the observed `main` revision when available.
+
+ARC keeps using the reviewed evaluator until a replacement is reviewed and registered. This keeps a research change from rewriting its own grading rules.
+
+## Can I merge the result?
+
+[Review the current comparison](/review) before proposing a change. If either branch moves, check the new revisions again.

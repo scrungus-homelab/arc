@@ -1,0 +1,34 @@
+---
+title: "Allow access to an external service"
+sidebarTitle: "Network access"
+description: "Choose the public HTTPS hosts that a campaign can contact."
+---
+
+Leave **Allowed HTTPS hosts** blank to keep external access off. If a worker needs to read a catalog from a supplier, allow the supplier's API host.
+
+## Test a local preview
+
+A Codex research agent can run a preview server and a client together in one shell command. Bind the server to `127.0.0.1` and bypass the proxy for that address in the client. Each command has its own loopback interface, so a separate command cannot reuse the server. Leave the host list blank for local previews.
+
+## Choose the destination
+
+Open **Agent environment** in the campaign form. Enter exact public hostnames separated by commas. For example, a fictional catalog service might use these two hosts.
+
+```text
+api.example.com, data.example.com
+```
+
+| What you enter | How ARC treats it |
+| --- | --- |
+| `api.example.com` | Allows HTTPS on port 443 to this host. |
+| `example.com` | Covers that exact name. List each subdomain separately. |
+| `https://api.example.com/items` | Enter the hostname alone. Paths cannot narrow the grant. |
+| `*.example.com` | Wildcards aren't supported. |
+
+Use up to eight distinct names within 500 characters including separators. Check the access summary before saving.
+
+## What if a request fails?
+
+Check whether the service redirects to another host. Review that destination before adding it. If the API needs authentication, verify that you selected the right [secret](/secrets).
+
+Every allowed destination can receive values the campaign can read. Keep unrelated services in separate campaigns when they shouldn't share access. These settings apply to agents. An isolated evaluator has its own restrictions.

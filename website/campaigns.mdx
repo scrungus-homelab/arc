@@ -1,113 +1,52 @@
 ---
-title: "Design a research campaign"
-sidebarTitle: "Campaigns and investigations"
-description: "Turn an open question into a sequence of experiments with clear limits."
+title: "Start your first campaign"
+sidebarTitle: "Your first campaign"
+description: "Choose a repository, define a successful result and review your settings before agents begin work."
 ---
 
-A **campaign** keeps the objective, evidence and resource limits for one line of research. An **investigation** tackles one question within it. Some investigations produce code. Others produce observations that change which experiment is worth running.
+A **campaign** gives your agents a shared goal, a budget and a history of experiments. Start with one question you can test.
 
-## Discuss the objective
+You'll need an ARC dashboard with access to [your repository](/github) and a [Codex connection](/subscription) for subscription research. To try an example on your computer first, [run a local evaluation](/first-evaluation).
 
-In **New campaign**, choose a repository and set a token budget. You can enter the objective directly or open **Chat about this**. Ask about a benchmark or point to a file. The agent can search the repository and read files as needed. Open **Context** to see the sources and revisions it used.
+## Choose a repository
 
-Type any requirements before selecting **Generate objective**. Highlight a passage, add comments and choose **Revise with feedback** to compare versions. **Reject** leaves your field unchanged. **Use in form** copies the suggestion into an editable field. Review the form, then select **New campaign** or **Save changes** to apply it.
+Select **New campaign**, choose your repository and set a token budget. If you use chat to plan the campaign, those tokens count toward the [same budget as research](/budgets).
 
-Choose **Draft evaluator** to discuss what counts as success. Review suggested file checks in the form when available. **Save for review** records the proposal. For a custom benchmark, download and validate the proposed changes separately. Chat cannot install or run an evaluator.
+When you [connect a repository](/github), ARC indexes directories, documentation paths and up to 20 recent commit subjects without using model tokens. Choose [Review and import existing work](/history) to preview excerpts and commits. Agents can use these as leads once you authorize research.
 
-**Save draft & close** keeps your form in this tab until you reload. Select the same repository to resume. Switching repositories clears selected secrets and allowed hosts. Review the access summary before creating the campaign.
+## Give agents a question they can test
 
-## Review the campaign
+Imagine you're improving a shop's catalog search. Instead of asking agents to “make search better,” give them a target and a constraint.
 
-New campaigns start paused. **Overview** shows the next setup step, such as adding checks or reviewing the budget. Once research starts, the same panel shows active assignments, results, recent work and any decision you need to make. Select a result to inspect its evidence.
+> Reduce the number of comparisons needed to find products. Return the same answers as the current search, even for duplicate IDs and empty lists.
 
-The **Mastermind** explains the strategy, the latest result and why work should continue or stop. The **Analist** assesses the evidence independently. Check the dates on the two assessments. They can disagree, or a newer result can arrive before the next review. ARC shows recorded work even when no assessment exists. Opening the dashboard uses no model tokens.
-
-**Pause** keeps the campaign available to resume. **More** includes the option to stop permanently. Use **Workspace** for system information and secrets.
-
-When you connect a GitHub repository, discovery indexes directories, documentation paths and up to 20 recent commit subjects without spending model tokens. Select **Review and import existing work** to preview specific excerpts and commits before importing them. Imported material provides leads for investigation. The Analist can review these sources during approved research.
-
-## Ask about research
-
-Select **Chat** in the campaign action bar. On a large screen you can keep the overview beside the conversation or select **Full screen**. In **Research**, select **Ask about this record** to attach a specific source to your question. You can remove the reference before sending.
-
-**Send** asks a question. It leaves research unchanged. To direct work, choose **Use as…** in the composer or **More** on the campaign. Review and submit the proposed record.
-
-- **Guidance** gives the Mastermind a direction to consider when planning.
-- **Hypothesis** saves a testable idea that future investigations can reference.
-- **Investigation** queues work subject to scheduling, approval and available budget.
-
-These actions remain available through **More** when chat cannot start. They do not start a paused campaign.
-
-Closing chat leaves a submitted reply running. Use **Stop reply** to cancel it. If you see **Reconnecting…**, ARC is checking the same reply. **Recording usage…** means ARC is updating the budget. You can reopen the conversation later. **Refresh chat** checks the conversation without resending a message.
-
-When ARC confirms a reply failed before the turn started, it keeps the question and offers **Retry** or **Edit message**. No tokens were charged for that attempt.
-
-If a reply is interrupted, ARC shows any saved text. Unconfirmed usage stays on hold. **Check usage receipt** looks for the original result without starting another paid turn. Asking the agent to continue starts a new turn using the remaining allowance.
-
-## Check whether a campaign can start
-
-Chat and research share the budget. Draft chat charges carry into the campaign. The available amount on the budget bar starts with the lower of the budget and any applicable spending ceiling, then subtracts spending, chat holds and research reservations. ARC rechecks the balance before admitting work. Actual usage can exceed an estimate.
-
-Check the objective, evaluator, budget and any blockers in the overview. **Compare .arc with main** checks for incoming changes against the registered package revision. A research branch may still need to integrate product changes even when the package is current. Checking the files leaves approvals unchanged.
-
-## Choose models and reasoning levels
-
-Open **Model and concurrency** in **New campaign** or **Configure**. With **Share model between all agents** checked, choose one model and reasoning level for the Mastermind, Worker and Analist. New campaigns start with **Subscription default** and **Medium** reasoning. **Campaign defaults** preserves an existing campaign’s reasoning levels, shown below the controls.
-
-Uncheck the box to choose each role’s model and reasoning level separately. All workers, including those doing replications, share the Worker settings. Checking the box again uses the Mastermind’s settings for all three roles. These choices apply to research turns. The separate chat session and evaluator keep their own settings.
-
-ARC lists the available reasoning levels when Codex reports them. If the catalogue is unavailable, existing selections stay visible. Reopen the form to refresh the list.
-
-Changing the research configuration leaves the campaign paused and clears the previous approval. A budget-only edit can retain a matching approval. Select **Start** to authorize work with the saved objective, model and total budget. Use **Resume** after a pause when the approved settings still match.
-
-A routine ARC subscription image upgrade preserves approval. Each operation records the image it used. A changed evaluator or edit grant requires fresh approval.
-
-The research base is the commit ARC works from. The package revision identifies the registered evaluator package. They can differ as the research branch advances. You can edit file checks in **Configure** when the campaign uses them. A registered evaluator keeps its reviewed paths and grading rules.
-
-## Write a brief
-
-Before starting a campaign, write down the decisions a reviewer will need to make. Here is a brief for the [search example](/walkthrough).
+Here's how that goal translates into the [bundled search example](/walkthrough).
 
 | Decision | Example |
 | --- | --- |
-| What should improve? | Reduce the number of key comparisons per batch. |
-| What must stay true? | Every membership answer must match the reference, including duplicates and empty inputs. |
-| What is the baseline? | The linear scan at a specific Git commit. |
-| What may change? | Search code and its selector. Keep the test inputs and grader fixed. |
-| When should work stop? | Stop at the approved trial or resource limit and report what remains uncertain. |
+| What should improve? | Use fewer key comparisons per batch, including setup work. |
+| What must stay true? | Every answer must match the original search. |
+| What do we compare against? | The current linear search at a specific Git commit. |
+| What may change? | Search code and its selector. Keep the inputs and grading code fixed. |
+| When should work stop? | At the approved resource limit, with open questions recorded. |
 
-A brief describes intent. The project evaluator enforces the test, and the approved campaign policy controls the work that may run. Changing a prompt alone cannot add a new workload or authorize more resources.
+[Write your objective](/objectives) directly or select **Chat about this** to [draft it with an agent](/conversation). The objective guides the agents. Your approved settings determine what they can change.
 
-## Inspect results and activity
+## Decide how to check the answer
 
-Open **Research** for the selected campaign.
+An **evaluator** tests a proposed change against your criteria. For catalog search, it needs to check the answers as well as count comparisons. A search that always says “missing” would otherwise look remarkably efficient.
 
-- **Findings & evidence** shows results, assessments, unresolved questions and the claim browser. Use **Browse repository sources** to inspect imported leads separately. Open a claim to inspect its dependencies, see its review history or challenge it.
-- **Investigations** shows what is running, waiting or complete. Inspect a task, queue a new investigation or change the priority of pending work.
-- **Activity** lets you search the campaign history. Select a record to trace its evidence links. Expand agent observations or usage details for individual events and model performance.
+Use **Draft evaluator** to discuss checks. Review suggested [file checks](/checks) in the form or use a [reviewed project evaluator](/projects) for custom measurements. A chat suggestion still needs review before it can run.
 
-A successful evaluation establishes a result under the tested conditions. Evidence-backed findings, conclusions and evaluations enter the Analist's assessment queue, including those from earlier campaigns. Reviewing a result does not by itself validate a general claim.
+## Review and start
 
-The **Exploration graph** on the dashboard shows how the campaign branched over time. **Trials and history** starts with the selected campaign. Choose **All campaigns** for a workspace-wide view.
+1. Review repository access, [selected secrets](/secrets) and [allowed hosts](/network). Open **Model and concurrency** if you want to [choose models and reasoning levels](/models).
+2. Select **New campaign** to save. **The campaign starts paused.**
+3. Open **Overview**. Check the objective, evaluator and budget. Resolve any setup steps shown there.
+4. Select **Start** to authorize work. If another campaign is writing to this repository, ARC queues your start. You can cancel it while it waits.
 
-## Follow the research history
+## What happens next?
 
-The **mastermind** chooses among open investigations using the objective, existing observations and remaining resources. A worker can inspect the project, test an idea or propose an implementation. A separate evaluator measures eligible candidates.
+**Overview** shows active work, results and decisions that need your attention. Opening the dashboard uses no model tokens. Select a result to [inspect the evidence](/research) or open **Chat** to ask about it.
 
-ARC links these records in a **research graph**. You can trace a claim back to the investigation that made it, the implementation it used and the measurement that tested it. A chain of related implementations is a **lineage**. A child can build on a rejected parent while the accepted version stays unchanged.
-
-## When a campaign waits or pauses
-
-If another campaign is writing to the same repository, ARC queues your start. Cancel the queued start if you no longer want the work to run.
-
-When a connection drops, ARC checks the original job before taking further action. A verified failed turn still counts toward usage. ARC can retry it up to twice while the campaign is running and has budget. If usage is unknown, review the receipt before starting more work.
-
-If you reach the budget, pause the campaign if needed and select the budget bar or **Configure** to set a new total that includes past usage. Resume when you are ready. Changing the total alone leaves a paused campaign paused.
-
-## Decide what to do next
-
-- **The answers changed.** Find a failing case and preserve it before trying to improve the score.
-- **The answers agree but cost increased.** Check whether the comparison includes setup work, then inspect which assumptions could remove it.
-- **The score improved.** Review the exact workload, revision and evidence before deciding whether to [propose the change](/review).
-
-If you want to run a first bounded example yourself, use the [local CPU campaign](/quickstart). Its planner follows fixed rules. The [controller](/architecture) supports longer investigations across multiple workers.
+Use **Pause** to stop and return later. **Resume** continues work when the approval still matches. **More** includes the option to stop permanently. Use **Workspace** for system information and secrets. If work stalls, [check the budget and approval](/budgets).

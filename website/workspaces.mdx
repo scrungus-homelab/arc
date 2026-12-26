@@ -1,0 +1,27 @@
+---
+title: "What can an agent read and change?"
+sidebarTitle: "Agent workspaces"
+description: "Understand which files agents can inspect, edit and pass to the next investigation."
+---
+
+An agent investigating a slow search might need to read the catalog loader and a design note, then edit only the search implementation. ARC builds a workspace for that task.
+
+## How files reach an agent
+
+| Activity | What ARC provides |
+| --- | --- |
+| Explore | Read-only tools to list, search and read eligible files and inspect history at a recorded revision. |
+| Edit | Files selected for the investigation, inherited edits and the paths required by the evaluator, within approved restrictions. |
+| Evaluate | A separate copy of the candidate checked against the reviewed rules. |
+
+The task workspace has a limit of 4,096 files and 8 MiB. Agents can still browse larger repositories through the project tools. Being able to read a file doesn't grant permission to change it.
+
+## How do I narrow the scope?
+
+When **Existing workspace restrictions** appears, list one permitted path per line. End folder paths with `/`. Clearing the list allows automatic project-wide task selection. Review the access summary before saving. Registered evaluators retain their reviewed boundaries.
+
+## What carries over?
+
+A worker can attach a timing table or other supporting file to its report. The Mastermind can forward selected files to a follow-up investigation. These files provide context and stay separate from the code the evaluator grades.
+
+Configure [secrets](/secrets) and [network access](/network) separately. Workers submit changes to ARC for review. The controller handles [Git publication](/sync).

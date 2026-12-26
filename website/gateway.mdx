@@ -1,0 +1,32 @@
+---
+title: "Try the local job gateway"
+sidebarTitle: "Mock gateway and MCP"
+description: "Test job submission, status and cancellation against a simulated remote worker."
+---
+
+The mock gateway runs the trusted CPU evaluator on the same machine. Use it to test a client without contacting remote hardware or starting a managed research campaign.
+
+## Set up a separate campaign
+
+Follow [local campaign setup](/local) through the import step. Use this configuration in place of the local one, then review the target and trial limit before approving.
+
+```bash
+./arc configure "$campaign" --task lookup --trials 2 --target mock
+digest=$(./arc validate "$campaign")
+./arc approve "$campaign" "$digest"
+```
+
+## Start the gateway
+
+```bash
+export ARC_MOCK_TOKEN="$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
+python3 -m arc_lab.gateway "$campaign"
+```
+
+Keep this token private. It applies to this campaign. Run the gateway on a trusted machine and keep the listener local.
+
+## What can a client do?
+
+An authenticated client can check a method, submit it, inspect job status, cancel queued work, read a result or check usage. Submission runs asynchronously. If the reply is lost, repeating the same submission returns the original job.
+
+For a client that uses the Model Context Protocol (MCP), install the dependencies in `requirements-mcp.txt` in a virtual environment. Launch `python3 -m arc_lab.mcp_server` with the same token in its environment. The adapter exposes the gateway operations over standard input and output.

@@ -4,6 +4,8 @@ sidebarTitle: "Worked example"
 description: "See how two investigations combine to produce a better candidate."
 ---
 
+Imagine checking whether a product ID appears in a catalog. You can scan every entry, or jump to the middle of a sorted list and rule out half the products at a time. What if you have to sort the list first?
+
 The [offline rehearsal](https://github.com/scrungus-homelab/arc/tree/main/runner/exploration) uses a tiny repository and scripted decisions. You can inspect exactly why each decision changes. The benchmark runs real Python programs.
 
 ## 1. Set the test before changing the code
@@ -16,7 +18,7 @@ The first candidate sorts the list before each binary search. The search itself 
 
 ## 3. Investigate the input
 
-A second investigation inspects the lists without editing the code. It finds the inputs are ordered. The mastermind combines that observation with the first result and asks for a follow-up starting from the rejected version.
+A second investigation inspects the lists without editing the code. It finds the inputs are ordered. The Mastermind combines that observation with the first result and asks for a follow-up starting from the rejected version.
 
 ## 4. Change one assumption and measure again
 

@@ -40,3 +40,48 @@ Use the [CPU walkthrough](/quickstart) for prerequisites and the [workload catal
 A receipt digest identifies a stored record. A campaign ID selects a campaign report. A Git SHA selects a revision. Keep all three with the experiment when applicable.
 
 See the [project API](/projects) for the manifest, functions and verdicts.
+
+## Manage a local campaign
+
+Use the [step-by-step tutorial](/local) for a complete example. Replace `ID` with the campaign identifier, `JOB` with the job identifier and `METHOD` with an approved candidate such as `index`.
+
+| Command | When to use it |
+| --- | --- |
+| `./arc init` | Initialize the selected state directory. |
+| `./arc import examples/lookup.md` | Save the brief and print a campaign ID. |
+| `./arc configure ID --task lookup --trials 2` | Propose a workload and trial limit. Repeat `--candidate METHOD` to select methods. |
+| `./arc validate ID` | Check the contract and print its digest. |
+| `./arc approve ID DIGEST` | Approve the exact settings you reviewed. |
+| `./arc run ID --once` | Advance one trial. Omit `--once` to continue through the allowance. |
+| `./arc status ID` | Inspect the campaign before deciding what to do next. |
+| `./arc prioritize ID METHOD` | Choose the next candidate. |
+| `./arc steer ID --file note.md` | Record a direction and pause. |
+| `./arc pause ID` | Prevent new dispatch while an active evaluation drains. |
+| `./arc resume ID` | Make the campaign ready to run again. |
+| `./arc stop ID` | Cancel queued work and drain active work. |
+
+To keep working after the dashboard closes, leave `./arc scheduler` running and issue `./arc start ID` in another shell with the same `ARC_HOME`. The scheduler needs a running host. After resuming, use `run` directly or `start` to schedule the campaign again.
+
+## Inspect a single job
+
+| Command | Effect |
+| --- | --- |
+| `./arc check ID METHOD` | Preview a trial without reserving capacity. |
+| `./arc submit ID METHOD` | Reserve one trial and a slot. Repeating the same request returns the job ID. |
+| `./arc tick JOB` | Execute a submitted job. |
+| `./arc result JOB` | Inspect the job state and artifact reference. |
+| `./arc cancel JOB` | Cancel queued work. The trial stays charged. |
+
+Use `--target mock` with `configure`, `check` and `submit` for the [mock gateway](/gateway).
+
+## Commands for prepared environments
+
+These require additional setup or authority. Use `--help` for the arguments supported by your checkout.
+
+| Command | Purpose |
+| --- | --- |
+| `./arc approve-evaluator FILE DIGEST` | Approve a [reviewed CPU fixture revision](/versions). |
+| `./arc planner-preflight` | Check the local planner environment. |
+| `./arc plan ID --local-codex` | Run an authorized advisory session for a configured campaign. This can use subscription capacity. |
+| `./arc gpu-status ATTEMPT` and `./arc gpu-cancel ATTEMPT` | Inspect or request cancellation of a cluster GPU diagnostic. |
+| `./arc dev-status` and `./arc dev-cancel` | Inspect or request cancellation of the developer CPU job. |

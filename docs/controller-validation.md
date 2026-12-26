@@ -14,6 +14,23 @@
 
 Run the existing Linux suite and [quick start](../README.md) before and after framework changes. Add deterministic tests for the new paths. Validate the Helm render, server-side admission and Argo CD diff against staging before syncing. Use a disposable node or a scheduled maintenance window for reboot tests. Do not reboot a shared host as part of ordinary CI.
 
+## Research shell loopback
+
+Run this on Linux with rootless Podman and a locally built `SUBSCRIPTION_IMAGE` from the release being tested. The check uses the image's ARC launcher, CLI and sandbox helpers. It substitutes a synthetic login status and never loads a real profile.
+
+```sh
+podman run --rm --pull=never --network=none --read-only --cap-drop=all \
+  --security-opt=no-new-privileges --user=65532:65532 --workdir=/work \
+  --memory=2g --cpus=2 --pids-limit=256 \
+  --tmpfs=/work:rw,nodev,nosuid,size=256m,mode=1777 \
+  --tmpfs=/tmp:rw,nodev,nosuid,size=1g,mode=1777 \
+  --tmpfs=/profile:rw,nodev,nosuid,size=16m,mode=1777 \
+  -e PYTHONPATH=/opt/arc --entrypoint python3 -i "$SUBSCRIPTION_IMAGE" -B - \
+  < runner/native/loopback_check.py
+```
+
+Require successful preflight and same-command loopback. The shell must fail to reach a listener in the parent namespace and a direct off-host address. The managed proxy must deny unlisted destinations with both empty and restricted host grants.
+
 ## Release rehearsal
 
 The decisive test upgrades **one controller while two different campaigns have work outstanding**. Run this with synthetic inference and disposable repositories first. Repeat with both project packages in staging. No live campaign start is implied.

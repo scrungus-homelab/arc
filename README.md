@@ -1,5 +1,7 @@
 # Autonomous Research Centre (ARC)
 
+[Read the ARC documentation](https://arc-res.mintlify.app) or [follow a worked example](https://arc-res.mintlify.app/walkthrough).
+
 For Kubernetes research campaigns, follow the [campaign onboarding runbook](docs/campaign-onboarding.md). Verify the GitHub App installation and repository scope before enrollment and obtain separate first-run approval.
 
 The [research director](docs/research-director.md) keeps questions, independent investigations, experimental lineages and their evidence in PostgreSQL. Review negative results and continue rejected implementations without changing the accepted Git tip. Try the [offline exploration campaign](runner/exploration/README.md) before connecting any product or provider.

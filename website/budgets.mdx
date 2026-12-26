@@ -1,0 +1,39 @@
+---
+title: "Manage spending and approvals"
+sidebarTitle: "Budgets and approvals"
+description: "See what counts toward your budget and what to check when a campaign waits or pauses."
+---
+
+Your token budget covers the whole campaign. If you spend tokens planning in chat, agents have fewer tokens left for experiments.
+
+## How much can I spend?
+
+ARC starts with the lower of your budget and any approved spending ceiling. It subtracts tokens already spent, amounts held for chat and tokens reserved for research. ARC checks again before starting work. Actual usage can exceed an estimate.
+
+For example, suppose you set a budget of 10,000 tokens and have a ceiling of 8,000. If you've spent 2,000 and another 1,000 are reserved, you have 5,000 available. Raising the budget alone won't change that ceiling.
+
+## Can I start with the remaining balance?
+
+Starting research needs room for a planning turn and a worker turn. Once running, a campaign can use a final single turn for a review or a ready worker. Check [concurrent turns](/parallel) if you see several reservations.
+
+## When do I need to approve work again?
+
+Changing the research configuration leaves the campaign paused and clears the previous approval. A budget-only edit can retain a matching approval. Select **Start** to authorize work with the saved objective, model and total budget. Use **Resume** after a pause when the approved settings still match.
+
+Routine ARC software upgrades preserve approval. ARC records the version used for each operation. If you change the evaluator or which files agents may edit, you need to approve the new settings.
+
+The research base is the commit ARC works from. The package revision identifies the registered evaluator package. They can differ as the research branch advances. You can edit file checks in **Configure** when the campaign uses them. A registered evaluator keeps its reviewed paths and grading rules.
+
+When **Repository changes** appears, use **Review changes** to [inspect incoming package changes](/sync) without changing approvals. Even if the package matches, your research branch might still need updates from the rest of the repository.
+
+## Why is my campaign waiting?
+
+Check **Overview** for missing checks, approval requests and available budget.
+
+**Repository in use.** If another campaign is writing to the same repository, ARC queues your start. Cancel the queued start if you no longer want the work to run.
+
+**Interrupted research.** When a connection drops, ARC checks the original job before taking further action. A verified failed turn still counts toward usage. ARC can retry it up to twice while the campaign is running and has budget. If usage is unknown, review the receipt before starting more work.
+
+**Budget exhausted.** If you reach the budget, pause the campaign if needed and select the budget bar or **Configure** to set a new total that includes past usage. Resume when you are ready. Changing the total alone leaves a paused campaign paused.
+
+For other interruptions, see [campaign recovery](/recovery). For an interrupted chat reply, [check the original usage receipt](/conversation#what-if-i-lose-the-connection) before requesting another turn.

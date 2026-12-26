@@ -10,34 +10,88 @@
   "navigation": {
     "groups": [
       {
-        "group": "Start here",
+        "group": "Getting started",
         "pages": [
           "index",
+          "start",
           "walkthrough",
-          "first-evaluation"
+          "github",
+          "subscription",
+          "campaigns"
         ]
       },
       {
-        "group": "Research campaigns",
+        "group": "Campaigns",
         "pages": [
-          "campaigns",
-          "architecture",
+          "objectives",
+          "history",
+          "conversation",
+          "budgets",
+          "recovery"
+        ]
+      },
+      {
+        "group": "Research agents",
+        "pages": [
+          "agents",
+          "models",
+          "parallel",
+          "workspaces"
+        ]
+      },
+      {
+        "group": "Investigations and knowledge",
+        "pages": [
+          "investigations",
+          "research",
+          "knowledge",
+          "validation",
+          "exploration"
+        ]
+      },
+      {
+        "group": "Evaluation",
+        "pages": [
+          "evaluation",
+          "checks",
+          "experimental",
+          "resources",
+          "gpu"
+        ]
+      },
+      {
+        "group": "Access and integrations",
+        "pages": [
+          "secrets",
+          "network",
+          "sync"
+        ]
+      },
+      {
+        "group": "Results",
+        "pages": [
+          "analytics",
           "review"
         ]
       },
       {
-        "group": "Local CPU tutorial",
+        "group": "Try ARC locally",
         "pages": [
+          "first-evaluation",
           "quickstart",
+          "local",
           "experiments",
+          "versions",
           "evidence"
         ]
       },
       {
-        "group": "Reference",
+        "group": "Developer reference",
         "pages": [
           "projects",
-          "cli"
+          "cli",
+          "gateway",
+          "architecture"
         ]
       }
     ]

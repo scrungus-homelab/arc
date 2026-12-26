@@ -1,0 +1,26 @@
+---
+title: "Write a research objective"
+sidebarTitle: "Objectives"
+description: "Define what should improve, what must stay true and how you will recognize success."
+---
+
+Start with a decision you'd make if you had the answer. If you're considering replacing a catalog search, would fewer comparisons justify switching? Or do you need proof that customers get faster responses?
+
+## Turn a request into a test
+
+“Speed up search” leaves room for an agent to optimize the wrong thing. Here's a narrower brief for the [worked example](/walkthrough).
+
+> Find a search method that uses fewer key comparisons than the current linear scan. Count any sorting or index construction. Keep every answer identical, including for duplicates and empty lists. Flag any assumptions about input order.
+
+| Question | What belongs in the answer |
+| --- | --- |
+| What's the baseline? | The implementation or revision you use today. |
+| What counts as an improvement? | A metric, its direction and any minimum improvement you require. |
+| Which failures rule it out? | Examples that must still work and constraints the change must respect. |
+| What will you decide? | Whether to adopt the change, run a broader test or abandon the idea. |
+
+## Check what ARC can enforce
+
+Use [setup chat](/conversation#plan-a-campaign-in-chat) to refine the wording. Then check the [evaluator](/evaluation). If it counts comparisons, a passing result supports a claim about comparisons. Measuring response time requires a timing test.
+
+Set spending and access in the campaign form. Writing “use more tokens” in a brief cannot raise the [budget](/budgets).
