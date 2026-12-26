@@ -36,7 +36,6 @@ export function chat(
     ready,
     close,
     resize,
-    configure,
     clearSelection,
     inspect,
     selected,
@@ -157,8 +156,6 @@ export function chat(
     thread,
     pending = false,
     busy = false
-  const repair = button(box, 'Review budget', () => configure?.())
-  repair.hidden = true
   let blocked = false
   function lock(value) {
     busy = value
@@ -299,14 +296,13 @@ export function chat(
   }
   let checksEditable = false,
     dataObjective
-  function budget(remaining, spent, canEdit = false) {
+  function budget(remaining, spent) {
     blocked = remaining != null && remaining <= 0
     meter.textContent = blocked
       ? 'No tokens available for new replies. History is still available.'
       : (remaining == null ? '' : remaining.toLocaleString() + ' available · ') +
         (spent ?? 0).toLocaleString() +
         ' chat tokens · Counts towards the campaign budget'
-    repair.hidden = !blocked || !configure || !canEdit
   }
   function render(data) {
     if (data.update && snapshot) {
@@ -348,7 +344,7 @@ export function chat(
     }
     ready?.()
     thread = data.thread
-    budget(data.remaining, data.spent, campaign?.desired === 'paused')
+    budget(data.remaining, data.spent)
     active = data.messages.find((m) => ['waiting', 'starting', 'running'].includes(m.state))
     pending = Boolean(active)
     activity.hidden = !pending
@@ -644,7 +640,6 @@ export function chat(
       budget(
         c.capacity_status?.available ?? c.admission?.remaining ?? snapshot.remaining,
         snapshot.spent,
-        c.desired === 'paused',
       )
       lock(busy)
     }
