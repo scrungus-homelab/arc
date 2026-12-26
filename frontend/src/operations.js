@@ -748,10 +748,6 @@ export function mountCampaignChat(root, c, close, resize, selected, clearSelecti
               showChecks(rules)
             }
           : null,
-      configure: () => {
-        const row = current()
-        if (row?.desired === 'paused') edit('budget', row)
-      },
     },
   )
 }
