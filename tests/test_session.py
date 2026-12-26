@@ -471,4 +471,41 @@ emit(type="turn.completed",usage=dict(input_tokens=31,output_tokens=7))
         self.assertIn("test ! -x /profile/turns", args[-1])
         self.assertIn("test ! -w /dev/termination-log", args[-1])
         self.assertIn("socket.AF_INET", args[-1])
+        self.assertIn("socket.create_connection", args[-1])
+        self.assertIn('interfaces != {"lo"}', args[-1])
+        self.assertIn(session.environment_args(None)[-1], args)
         self.assertNotIn("OPENAI_API_KEY", run.call_args.kwargs["env"])
+
+    def test_private_loopback_does_not_grant_proxy_access(self):
+        import tomllib
+
+        for values in (None, {}, {"SAMPLE": "private"}):
+            args = session.environment_args(values)
+            self.assertIn("features.network_proxy=true", args)
+            policy = tomllib.loads(args[-1])["permissions"]["arc"]["network"]
+            self.assertEqual(
+                policy,
+                dict(
+                    enabled=True,
+                    allow_local_binding=False,
+                    allow_upstream_proxy=False,
+                    domains={},
+                ),
+            )
+            self.assertEqual(
+                "shell_environment_policy.ignore_default_excludes=true" in args,
+                bool(values),
+            )
+            self.assertNotIn("private", str(args))
+
+        grant = {"HTTPS_PROXY": "http://private.invalid"}
+        args = session.environment_args(grant, ["service.example"])
+        policy = tomllib.loads(args[-1])["permissions"]["arc"]["network"]
+        self.assertEqual(policy["domains"], {"service.example": "allow"})
+        self.assertTrue(policy["allow_upstream_proxy"])
+        self.assertFalse(policy["allow_local_binding"])
+        self.assertNotIn("private", str(args))
+        with self.assertRaises(ValueError):
+            session.environment_args(grant, ["admin.lab"])
+        with self.assertRaises(ValueError):
+            session.environment_args({}, ["service.example"])

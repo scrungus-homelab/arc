@@ -6,6 +6,10 @@ description: "Choose the public HTTPS hosts that a campaign can contact."
 
 Leave **Allowed HTTPS hosts** blank to keep external access off. If a worker needs to read a catalog from a supplier, allow the supplier's API host.
 
+## Test a local preview
+
+A Codex research agent can run a preview server and a client together in one shell command. Bind the server to `127.0.0.1` and bypass the proxy for that address in the client. Each command has its own loopback interface, so a separate command cannot reuse the server. Leave the host list blank for local previews.
+
 ## Choose the destination
 
 Open **Agent environment** in the campaign form. Enter exact public hostnames separated by commas. For example, a fictional catalog service might use these two hosts.
