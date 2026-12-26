@@ -9,6 +9,7 @@ import subprocess
 import time
 from pathlib import Path
 
+from ..role_profiles import EFFORTS
 from . import session, subscription
 
 
@@ -43,7 +44,7 @@ def _read(process, *, quota=False, catalog=False):
     receive(1)
     send(method="initialized")
     if catalog:
-        models = {}
+        models, efforts = {}, {}
         params = {"includeHidden": False}
         for number in range(2, 22):
             send(id=number, method="model/list", params=params)
@@ -52,9 +53,24 @@ def _read(process, *, quota=False, catalog=False):
                 slug = entry.get("model")
                 if not entry.get("hidden") and valid_model(slug):
                     models[slug] = None
+                    levels = entry.get("supportedReasoningEfforts")
+                    if isinstance(levels, list):
+                        allowed = [
+                            level
+                            for level in EFFORTS
+                            if any(
+                                isinstance(v, dict)
+                                and v.get("reasoningEffort") == level
+                                for v in levels
+                            )
+                        ]
+                        if allowed:
+                            efforts[slug] = allowed
+                            if entry.get("isDefault") is True:
+                                efforts["subscription-default"] = allowed
             cursor = page.get("nextCursor")
             if cursor is None:
-                return list(models)
+                return dict(models=list(models), efforts=efforts)
             if not isinstance(cursor, str) or not cursor:
                 raise ValueError
             params["cursor"] = cursor
@@ -156,11 +172,15 @@ def run(key, *, catalog=False):
 
 def model_report(key):
     try:
-        models = run(key, catalog=True)
-        if isinstance(models, list) and models:
-            frame = session.encode(dict(binding=key, models=models))
-            if len(frame) <= 4096:
-                return frame
+        result = run(key, catalog=True)
+        if isinstance(result, dict) and result["models"]:
+            # Kubernetes termination messages are limited to 4 KiB.
+            for details in (dict(efforts=result["efforts"]), {}):
+                frame = session.encode(
+                    dict(binding=key, models=result["models"], **details)
+                )
+                if len(frame) <= 4096:
+                    return frame
     except Exception:
         pass
     return session.encode(dict(binding=key, models=[]))

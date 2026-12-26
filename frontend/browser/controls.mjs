@@ -884,6 +884,12 @@ test('repository identity partitions drafts and clears grants even after a faile
   await p.click('#add')
   await select('alpha')
   await objective.fill('Alpha only')
+  await p.click('#advanced summary')
+  assert.equal(await p.isChecked('#share-model'), true)
+  await p.uncheck('#share-model')
+  await p.selectOption('#worker-model', 'demo')
+  await p.selectOption('#analist-effort', 'high')
+  await p.click('#advanced summary')
   await p.fill('[name=budget]', '100000')
   await p.click('#add-check')
   await p.fill('#check-list input', 'test.txt')
@@ -910,6 +916,7 @@ test('repository identity partitions drafts and clears grants even after a faile
   await refresh()
   await p.getByText(/3 connected/).waitFor()
   await select('beta')
+  assert.equal(await p.isChecked('#share-model'), true)
   assert.equal(await objective.inputValue(), '')
   assert.equal(await p.locator('[name=budget]').inputValue(), '0')
   assert.equal(await p.locator('#check-list input').count(), 0)
@@ -917,6 +924,8 @@ test('repository identity partitions drafts and clears grants even after a faile
   await p.click('#confirm')
   await p.getByText('Test stop').waitFor()
   assert.equal(calls[0].github_id, '13')
+  assert.equal(calls[0].effort, 'medium')
+  assert.equal(calls[0].agent_models, undefined)
   for (const key of ['environment', 'hosts', 'draft']) assert.equal(calls[0][key], undefined)
   await select('alpha')
   assert.equal(await objective.inputValue(), 'Alpha only')
@@ -928,6 +937,9 @@ test('repository identity partitions drafts and clears grants even after a faile
   await p.click('#add')
   await select('alpha')
   assert.equal(await objective.inputValue(), 'Alpha only')
+  assert.equal(await p.isChecked('#share-model'), false)
+  assert.equal(await p.locator('#analist-effort').inputValue(), 'high')
+  assert.equal(await p.locator('#worker-model').inputValue(), 'demo')
   let release
   const delayed = new Promise((resolve) => {
     release = resolve
@@ -959,4 +971,108 @@ test('repository identity partitions drafts and clears grants even after a faile
   await p.getByText(/Repository access changed/).waitFor()
   await select('alpha')
   assert.equal(await objective.inputValue(), '')
+})
+
+test('campaign models and effort can be shared, split, restored and shared again', async (t) => {
+  const fixture = await serve()
+  t.after(fixture.close)
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const page = await browser.newPage()
+  page.setDefaultTimeout(4500)
+  const c = fixture.state.api.campaigns[3]
+  const saved = {
+    mastermind: { model: 'main-model', effort: 'medium' },
+    worker: { model: 'main-model', effort: 'low' },
+    analist: { model: 'main-model', effort: 'low' },
+  }
+  c.execution_policy = { agent_models: saved, resources: {}, paths: ['**'] }
+  c.config.model = 'main-model'
+  fixture.state.models = {
+    models: ['main-model', 'small', 'critique'],
+    efforts: {
+      'main-model': ['low', 'medium', 'high'],
+      small: ['low', 'medium'],
+      critique: ['high', 'xhigh'],
+    },
+  }
+  const requests = []
+  const errors = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await page.route('**/api', (route) => {
+    const req = route.request()
+    if (req.method() !== 'POST') return route.continue()
+    const body = req.postDataJSON()
+    requests.push(body)
+    c.config = {
+      ...c.config,
+      model: body.model,
+      effort: body.effort,
+      agent_models: body.agent_models,
+    }
+    return route.fulfill({ json: {} })
+  })
+  const configure = async () => {
+    await page.getByRole('button', { name: 'Configure', exact: true }).click()
+    await page.locator('#editor').waitFor()
+  }
+  const save = async () => {
+    await page.click('#confirm')
+    await page.locator('#editor').waitFor({ state: 'hidden' })
+  }
+  const shared = page.locator('#share-model')
+  await page.goto(fixture.url + '/?campaign=' + c.name)
+  await configure()
+  await page.locator('select[name=model] option[value=small]').waitFor({ state: 'attached' })
+  assert.equal(await shared.isChecked(), true)
+  assert.equal(await page.locator('#worker-profile').isVisible(), false)
+  await page.getByText('Mastermind medium · Worker low · Analist low').waitFor()
+  await save()
+  assert.equal(requests[0].effort, undefined)
+  await configure()
+  await page.selectOption('#mastermind-effort', 'high')
+  await shared.uncheck()
+  assert.equal(await page.locator('#worker-effort').inputValue(), 'high')
+  await page.selectOption('#worker-model', 'small')
+  assert.equal(await page.locator('#worker-effort option[value=high]').count(), 0)
+  await page.selectOption('#worker-effort', 'low')
+  await page.selectOption('#analist-model', 'critique')
+  await page.selectOption('#analist-effort', 'xhigh')
+  await shared.check()
+  await shared.uncheck()
+  assert.equal(await page.locator('#analist-effort').inputValue(), 'xhigh')
+  await save()
+  const split = {
+    mastermind: { model: 'main-model', effort: 'high' },
+    worker: { model: 'small', effort: 'low' },
+    analist: { model: 'critique', effort: 'xhigh' },
+  }
+  assert.deepEqual(requests[1].agent_models, split)
+  assert.equal(requests[1].effort, undefined)
+  await page.route('**/models', (route) => route.fulfill({ status: 503, json: {} }))
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.reload()
+  await configure()
+  await page.getByText(/catalogue unavailable/).waitFor()
+  assert.equal(await shared.isChecked(), false)
+  assert.equal(await page.locator('#analist-model').inputValue(), 'critique')
+  assert.equal(await page.locator('#worker-effort').inputValue(), 'low')
+  assert.equal(await page.locator('#editor').evaluate((e) => e.scrollWidth <= e.clientWidth), true)
+  await shared.check()
+  assert.equal(await page.locator('select[name=model]').inputValue(), 'main-model')
+  await page.selectOption('#mastermind-effort', 'medium')
+  await save()
+  assert.equal(requests[2].effort, 'medium')
+  assert.equal(requests[2].agent_models, undefined)
+
+  // A paused campaign with no saved model has no inherited choices to expand.
+  c.config = {}
+  for (const profile of Object.values(saved)) profile.model = null
+  await page.reload()
+  await configure()
+  await shared.uncheck()
+  for (const selector of ['select[name=model]', '#worker-model', '#analist-model'])
+    assert.equal(await page.locator(selector).inputValue(), 'subscription-default')
+  assert.equal(await page.locator('#worker-effort').inputValue(), 'medium')
+  assert.deepEqual(errors, [])
 })

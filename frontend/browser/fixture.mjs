@@ -221,7 +221,7 @@ export async function serve() {
       if (data.action === 'chat') return res.end(JSON.stringify(state.chat(data)))
     }
     if (req.method === 'POST' && pathname === '/models' && req.headers['x-arc-control'] === '1')
-      return res.end(JSON.stringify({ models: ['demo'] }))
+      return res.end(JSON.stringify(state.models ?? { models: ['demo'] }))
     if (req.method === 'POST' && pathname === '/package-review') {
       let body = ''
       for await (const part of req) body += part

@@ -106,18 +106,47 @@ def campaigns(db):
     return rows
 
 
-def config(data):
+def config(data, prior=None):
     objective, model = data.get("objective"), data.get("model")
     if not isinstance(objective, str) or not objective.strip() or len(objective) > 2000:
         raise ValueError("provide a bounded objective")
     if not isinstance(model, str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,80}", model):
         raise ValueError("invalid model")
     result = dict(objective=objective, model=model)
+    prior = prior or {}
+    if "agent_models" in data and "effort" in data:
+        raise ValueError("Choose shared or per-agent settings.")
+    if "agent_models" in data:
+        result["agent_models"] = data["agent_models"]
+    elif "effort" in data:
+        result["effort"] = data["effort"]
+    elif prior.get("model") == model:
+        for key in ("agent_models", "effort"):
+            if key in prior:
+                result[key] = prior[key]
+    if "agent_models" in result or "effort" in result:
+        agents = execution.profiles(result)
+        execution.validate_profiles(agents)
+        if model != agents["mastermind"]["model"]:
+            raise ValueError("Inconsistent Mastermind model")
     limit = data.get("concurrency", "auto")
     if limit != "auto":
         if type(limit) is not int or not 1 <= limit <= 2:
             raise ValueError("Choose automatic, one or two concurrent research turns")
         result["concurrency"] = limit
+    return result
+
+
+def campaign_config(db, data, mode, prior=None):
+    from . import catalog
+
+    result = config(data, prior)
+    keys = {"effort", "agent_models"}
+    if keys.intersection(result):
+        if mode != "subscription":
+            raise ValueError("Research agent settings require a subscription campaign.")
+        previous = execution.profiles(prior) if keys.intersection(prior or {}) else {}
+        catalog.check_efforts(db, execution.profiles(result), previous)
     return result
 
 
@@ -198,7 +227,7 @@ def change(db, data, source, fixtures=False, *, project=None):
                     repo.lower(),
                     pin if mode == "subscription" else "synthetic",
                     mode,
-                    Jsonb(config(data)),
+                    Jsonb(campaign_config(db, data, mode)),
                     amount(data),
                     Jsonb(blockers),
                     Jsonb(project) if project is not None else None,
@@ -269,8 +298,11 @@ def change(db, data, source, fixtures=False, *, project=None):
                 if action == "configure":
                     previous = row["config"].get("resources", {})
                     prior = row["config"]
-                    row["config"] = config(
-                        dict({"concurrency": prior.get("concurrency", "auto")}, **data)
+                    row["config"] = campaign_config(
+                        db,
+                        dict({"concurrency": prior.get("concurrency", "auto")}, **data),
+                        row["mode"],
+                        prior,
                     )
                     if ("checks" in data or "paths" in data) and execution.grant_for(row) is not None:
                         raise ValueError("This evaluator has a fixed grading contract.")

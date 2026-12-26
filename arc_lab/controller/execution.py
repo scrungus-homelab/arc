@@ -3,8 +3,42 @@
 import os
 import re
 
+from ..role_profiles import selection
 from . import checks, resources
 from .repository import EMPTY_BASE, _scope
+
+
+AGENTS = ("mastermind", "worker", "analist")
+
+
+def validate_profiles(profiles):
+    if not isinstance(profiles, dict) or set(profiles) != set(AGENTS):
+        raise ValueError("Choose a model and reasoning level for each research agent.")
+    for role, profile in profiles.items():
+        if (
+            not isinstance(profile, dict)
+            or set(profile) != {"model", "effort"}
+            or not profile["model"]
+        ):
+            raise ValueError("Invalid model or reasoning level for " + role)
+        # The Analist has a separate research identity on the worker transport.
+        selection("worker" if role == "analist" else role, **profile)
+
+
+def profiles(policy):
+    if "agent_models" in policy:
+        return policy["agent_models"]
+    return {
+        role: dict(
+            model=policy["model"],
+            effort=(
+                policy["effort"]
+                if role == "mastermind"
+                else policy.get("worker_effort", policy["effort"])
+            ),
+        )
+        for role in AGENTS
+    }
 
 
 def grant_for(row):
@@ -46,6 +80,18 @@ def generate(row):
                     "workspace_bytes"):
             if key in grant:
                 result[key] = grant[key]
+    if "agent_models" in cfg:
+        agents = cfg["agent_models"]
+        validate_profiles(agents)
+        if agents["mastermind"]["model"] != result["model"]:
+            raise ValueError("Inconsistent Mastermind model")
+        result.update(
+            agent_models=agents,
+            effort=agents["mastermind"]["effort"],
+            worker_effort=agents["worker"]["effort"],
+        )
+    elif "effort" in cfg:
+        result.update(effort=cfg["effort"], worker_effort=cfg["effort"])
     paths = result["paths"]
     if not isinstance(paths, list) or len(paths) > 64:
         raise ValueError("Choose up to 64 editable files or folders.")
@@ -61,6 +107,19 @@ def generate(row):
 def summary(row):
     """Expose editable fields without disclosing the trusted grant."""
     policy = generate(row)
-    return {k: policy[k] for k in ("base", "branch", "objective", "model", "budget",
-                                    "paths", "evaluator", "repository", "package", "effort",
-                                    "worker_effort", "timeout", "resources")}
+    fields = (
+        "base",
+        "branch",
+        "objective",
+        "model",
+        "budget",
+        "paths",
+        "evaluator",
+        "repository",
+        "package",
+        "effort",
+        "worker_effort",
+        "timeout",
+        "resources",
+    )
+    return dict({k: policy[k] for k in fields}, agent_models=profiles(policy))

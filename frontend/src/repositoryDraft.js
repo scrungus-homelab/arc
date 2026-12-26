@@ -1,4 +1,5 @@
 // In-memory drafts live only for this authenticated page. Never cache permissions.
+import { agentSettings, restoreModels } from './agentModels'
 import { owner } from './session'
 import { environment } from './environment'
 import { selectRepository } from './discovery'
@@ -28,6 +29,7 @@ export function remember(request) {
   const form = get('controls')
   saved.set(request.identity, {
     values: Object.fromEntries(fields.map((k) => [k, form.elements[k].value])),
+    models: agentSettings(),
     history: ['historyMode', 'historyCount', 'historyPaths'].map((id) => [id, get(id).value]),
     draft: request.draft,
     checks: checkRules(),
@@ -69,10 +71,9 @@ export function switchDraft(request, key, repository, githubId, name, addCheck) 
     for (const k of fields) {
       const value = restore?.values[k] ?? defaults[k]
       const target = form.elements[k]
-      if (k === 'model' && value && ![...target.options].some((option) => option.value === value))
-        target.add(new Option(value + ' (draft)', value))
-      target.value = value
+      if (k !== 'model') target.value = value
     }
+    restoreModels({ ...restore?.values, ...restore?.models })
   }
   get('check-list').replaceChildren()
   get('editable-paths').value = ''

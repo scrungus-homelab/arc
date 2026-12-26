@@ -255,6 +255,54 @@ class Controller(unittest.TestCase):
             self.assertEqual(self.db.execute("SELECT run_intent FROM arc_campaign WHERE name='gamma'").fetchone()["run_intent"],"paused")
             self.assertTrue(evolution.current(row,spec))
 
+    def test_model_selection_at_campaign_creation(self):
+        for index, settings in enumerate(
+            (
+                dict(effort="high"),
+                dict(
+                    agent_models={
+                        "mastermind": dict(model="planner", effort="high"),
+                        "worker": dict(model="worker", effort="low"),
+                        "analist": dict(model="critic", effort="medium"),
+                    }
+                ),
+            )
+        ):
+            name = "test" + str(index)
+            project = dict(
+                repository="owner/" + name,
+                owner="1",
+                installation="2",
+                id=str(index + 3),
+                head="a" * 40,
+            )
+            data = dict(
+                action="create",
+                name=name,
+                repository=project["repository"],
+                objective="Test",
+                model="planner",
+                budget=1000,
+                request=str(uuid.uuid4()),
+                mode="subscription",
+                github_id=project["id"],
+                **settings,
+            )
+            self.control.change(self.db, data, "test", project=project)
+            row = next(r for r in self.control.campaigns(self.db) if r["name"] == name)
+            self.assertEqual(row["desired"], "paused")
+            profiles = row["execution_policy"]["agent_models"]
+            self.assertEqual(
+                profiles,
+                settings.get(
+                    "agent_models",
+                    {
+                        role: dict(model="planner", effort="high")
+                        for role in ("mastermind", "worker", "analist")
+                    },
+                ),
+            )
+
     def test_verified_github_create(self):
         project = dict(repository="Owner/test",owner="1",installation="2",id="3",head="a"*40)
         data = dict(action="create", name="test", repository=project["repository"],

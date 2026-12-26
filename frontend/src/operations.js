@@ -1,3 +1,4 @@
+import { startModels, updateModels, attachModels } from './agentModels'
 import { resourceLimits } from './resourceLimits'
 import { environment, attachEnvironment } from './environment.js'
 import { chat } from './chat'
@@ -72,34 +73,10 @@ let modelLoad
 async function modelOptions(mode, current) {
   modelLoad?.abort()
   modelLoad = null
-  const select = form.elements.model,
-    status = byId('model-status')
-  const fixture = mode === 'fixture'
-  const initial = current || (fixture ? 'fixture' : 'subscription-default')
-  const choices = fixture
-    ? [
-        ['CPU only', 'fixture'],
-        ['Offline mastermind and worker', 'native-sandbox'],
-      ]
-    : [['Subscription default', 'subscription-default']]
-  function display(models) {
-    const selected = select.value || initial
-    const options = choices.map(([label, value]) => new Option(label, value))
-    for (const id of models) options.push(new Option(id, id))
-    if (!options.some((o) => o.value === initial))
-      options.push(new Option(initial + ' (saved)', initial))
-    if (!options.some((o) => o.value === selected))
-      options.push(new Option(selected + ' (draft)', selected))
-    select.replaceChildren(...options)
-    select.value = selected
-  }
-  select.replaceChildren()
-  display([])
+  startModels(mode, current)
+  const status = byId('model-status')
   status.textContent = ''
-  if (fixture) return
-  const policy = githubApp
-    ? 'ARC uses your selection for this campaign.'
-    : 'The model must match the reviewed campaign policy before approval.'
+  if (mode === 'fixture') return
   status.textContent = 'Loading Codex models…'
   const load = (modelLoad = new AbortController())
   const { signal } = load
@@ -114,15 +91,16 @@ async function modelOptions(mode, current) {
         headers: { 'Content-Type': 'application/json', 'X-ARC-Control': '1' },
       })
       if (!response.ok) throw Error()
-      const { models } = await response.json()
+      const data = await response.json()
+      const { models } = data
       if (signal.aborted) return
       if (models === null) {
         await new Promise((resolve) => setTimeout(resolve, 1500))
         continue
       }
       if (!models.length) throw Error()
-      display(models)
-      status.textContent = policy
+      updateModels(data)
+      status.textContent = ''
       return
     }
   } catch {
@@ -133,8 +111,8 @@ async function modelOptions(mode, current) {
   if (modelLoad === load)
     status.textContent =
       overview?.subscription === 'blocked'
-        ? 'The subscription default is used until the model list is available.'
-        : 'Codex models unavailable. ' + policy
+        ? 'Connect Codex to see available models and reasoning levels.'
+        : 'Codex catalogue unavailable. Saved selections remain available.'
 }
 dialog.addEventListener('close', () => modelLoad?.abort())
 form.elements.mode.onchange = () => modelOptions(form.elements.mode.value)
@@ -454,6 +432,7 @@ export function edit(action, c = {}) {
         .filter(Boolean)
         .join(' · ')
     : 'New campaigns start paused.'
+  if (action === 'configure') byId('context').textContent = c.name + ' · ' + c.repository
   if (action === 'create' && !overview.fixtures)
     byId('context').textContent = 'New campaigns start paused. Select a repository to begin.'
   if (action === 'discover')
@@ -483,8 +462,7 @@ export function edit(action, c = {}) {
   advanced.hidden = form.elements.concurrency.disabled && form.elements.model.disabled
   advanced.open = action === 'configure' || overview.fixtures
   form.elements.mode.querySelector('[value=fixture]').disabled = !overview.fixtures
-  if (action !== 'create' && !form.elements.model.disabled)
-    modelOptions(c.mode || values.mode, c.config?.model)
+  if (action !== 'create' && !form.elements.model.disabled) modelOptions(c.mode || values.mode, c)
   const connection = byId('codex-connection')
   if (connection && action === 'create' && !overview.fixtures) byId('codex-slot').append(connection)
   if (overview && c.mode === 'subscription' && ['approve', 'resume', 'pause'].includes(action)) {
@@ -544,6 +522,7 @@ form.onsubmit = async (event) => {
     ...Object.fromEntries(new FormData(form)),
   }
   try {
+    attachModels(body)
     attachEnvironment(body)
   } catch (e) {
     byId('error').textContent = e.message
