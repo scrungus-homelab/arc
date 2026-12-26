@@ -37,8 +37,11 @@ class Conversation(Server):
         self.root = session.PROFILE.parent / "turns" / "chat"
 
     def _start(self):
-        if subscription.inspect(session.CLI, session.PROFILE) != "session_detected":
+        status = subscription.inspect(session.CLI, session.PROFILE)
+        if status == "login_required":
             raise RenewalRequired("login required")
+        if status != "session_detected":
+            raise RuntimeError("subscription probe unavailable")
         args = [
             (
                 'permissions.arc.filesystem={"/profile"="deny","/work"="deny","/tmp/arc-chat"="deny","/transfer-tls"="deny"}'
@@ -67,6 +70,8 @@ class Conversation(Server):
 
     def reply(self, operation, message, *, allowance, timeout=60):
         """Admission ceiling counts only this scope's chat usage. Never retry unknown work."""
+        self.dispatched = False
+        self.stage = "request"
         operation = str(uuid.UUID(operation))
         if (
             type(message) is not str
@@ -84,6 +89,7 @@ class Conversation(Server):
         ):
             self.deadline = time.monotonic() + timeout
             self.refreshed = False
+            self.stage = "profile"
             account = _grant()["chatgptAccountId"]
             if self.thread and self.account != account:
                 raise RenewalRequired("account changed")
@@ -94,6 +100,8 @@ class Conversation(Server):
             old = db.execute(
                 "SELECT binding,result FROM replies WHERE operation=?", (operation,)
             ).fetchone()
+            # A prior journal entry is never evidence that a retry is free.
+            self.dispatched = bool(old)
             if old and old[0] != binding:
                 raise ValueError("chat operation conflict")
             if old and old[1] is not None:
@@ -107,9 +115,25 @@ class Conversation(Server):
                 (self.scope,),
             ).fetchone()
             if spent >= allowance:
+                self.stage = "allowance"
                 raise RuntimeError("chat allowance exhausted")
+            self.stage = "startup"
             if self.process is None:
-                self._start()
+                # Only the ephemeral server can be restarted. No turn has been
+                # submitted and no paid request is ever repeated.
+                try:
+                    self._start()
+                except RenewalRequired:
+                    raise
+                except (OSError, RuntimeError, ValueError):
+                    self.resources.close()
+                    if time.monotonic() >= self.deadline or getattr(
+                        self.monitor, "reason", None
+                    ):
+                        raise
+                    self.thread = self.process = self.access_hash = None
+                    self.buffer = b""
+                    self._start()
             else:
                 self._login()
             with db:
@@ -117,6 +141,7 @@ class Conversation(Server):
                     "INSERT INTO replies(operation,scope,binding) VALUES(?,?,?)",
                     (operation, self.scope, binding),
                 )
+            self.dispatched = True
             try:
                 result = self._reply(message)
             except BaseException:
@@ -330,10 +355,22 @@ def exchange(channel, accept=None):
                         allowance=packet["allowance"],
                         timeout=300,
                     )
-                except (OSError, ValueError, RuntimeError):
+                except (OSError, ValueError, RuntimeError, sqlite3.Error) as exc:
+                    if not client.dispatched:
+                        failure = client.stage
+                        if isinstance(exc, RenewalRequired):
+                            failure = "login"
+                        elif isinstance(exc, BlockingIOError):
+                            failure = "busy"
+                        elif isinstance(exc, sqlite3.Error):
+                            failure = "journal"
+                        send(failure=failure)
+                        return
                     try:
                         result = lookup(scope, operation)
-                    except RuntimeError:
+                    except (RuntimeError, OSError, sqlite3.Error):
+                        result = None
+                    if result is None:
                         send(unresolved=True, reason=client.monitor.reason)
                         return
                 if client.monitor.reason:

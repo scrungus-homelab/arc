@@ -10,13 +10,16 @@ import './operations.css'
 
 // The dashboard owns polling. Dialog requests keep the reviewed revision and
 // operation identity across refreshes and ambiguous network failures.
-let refresh, selectCampaign
-export function initialize(callback, select) {
+let refresh, selectCampaign, askAbout
+export function initialize(callback, select, ask) {
+  askAbout = ask
   selectCampaign = select
   refresh = callback
 }
 export function setOverview(data) {
   overview = data
+  const open = data?.campaigns.find((c) => c.name === research?.campaign)
+  if (open && research && research.briefing !== JSON.stringify(open.briefing)) renderFindings(open)
   if (data && owner && !dialog.open) {
     try {
       const saved = sessionStorage.getItem('arc.pendingBudget')
@@ -318,7 +321,7 @@ function repositoryOptions() {
 }
 
 const draft = byId('draft-chat')
-let closeDraft, closeResearch
+let closeDraft
 function dismiss() {
   closeDraft?.()
   closeDraft = null
@@ -411,7 +414,7 @@ export function edit(action, c = {}) {
   form.elements.name.readOnly = false
   const fields = {
     create: ['name', 'repository', 'mode', 'package', 'objective', 'model', 'budget'],
-    configure: ['objective', 'model'],
+    configure: ['objective', 'model', 'budget'],
     budget: ['budget'],
   }
   if (!overview.fixtures) {
@@ -420,7 +423,13 @@ export function edit(action, c = {}) {
   }
   const applyResources = resourceLimits(action === 'configure' ? c : null)
   form.dataset.budgetCampaign = action === 'budget' ? c.name : ''
-  request = { action, name: c.name, revision: c.revision, applyResources }
+  request = {
+    action,
+    name: c.name,
+    revision: c.revision,
+    applyResources,
+    originalLimit: effectiveLimit(c),
+  }
   byId('discard-draft').hidden = true
   byId('cancel').textContent = 'Cancel'
   const title =
@@ -544,6 +553,10 @@ form.onsubmit = async (event) => {
     body.concurrency = Number(body.concurrency)
   for (const k of ['budget']) if (k in body) body[k] = Number(body[k])
   const old = overview.campaigns.find((c) => c.name === body.name)
+  if (body.action === 'configure') {
+    if (body.budget !== request.originalLimit) body.new_budget = body.budget
+    delete body.budget
+  }
   if (!byId('checks').hidden) {
     const rules = checkRules()
     body.checks = rules.length ? rules : null
@@ -641,73 +654,146 @@ function options(id, values, label) {
   for (const value of [...new Set(values.filter(Boolean))].sort())
     select.add(new Option(value, value))
 }
+const tabs = ['findings', 'investigations', 'activity']
+function showTab(tab, navigate = true) {
+  if (!tabs.includes(tab)) tab = 'findings'
+  for (const button of byId('research-views').children) {
+    button.setAttribute('aria-pressed', String(tab === button.dataset.tab))
+    byId(button.dataset.tab).hidden = tab !== button.dataset.tab
+  }
+  if (navigate) {
+    const url = new URL(location.href)
+    url.searchParams.delete('record')
+    url.searchParams.set('tab', tab)
+    history.replaceState(history.state, '', url)
+  }
+}
+for (const button of byId('research-views').children)
+  button.onclick = () => showTab(button.dataset.tab)
+function renderFindings(c) {
+  research.briefing = JSON.stringify(c.briefing)
+  const panel = byId('outcomes')
+  panel.replaceChildren()
+  const data = c.briefing || {}
+  const results = data.results || []
+  const seen = new Set()
+  for (const item of [data.mastermind, data.analist, ...results]) {
+    if (!item || seen.has(item.id)) continue
+    seen.add(item.id)
+    const record = add(panel, 'article')
+    add(record, 'small', item.author + ' · ' + new Date(item.created).toLocaleString())
+    add(
+      record,
+      'h2',
+      item.kind === 'conclusion' ? 'Why the Mastermind recommended stopping' : item.title,
+    )
+    if (item.body) add(record, 'p', item.body)
+    if (item.details?.next_step) add(record, 'p', item.details.next_step)
+    if (item.details?.concern) add(record, 'p', item.details.concern, 'warning')
+    add(record, 'button', 'Inspect evidence ↗').onclick = () => inspect(item.id)
+  }
+  if (!seen.size) {
+    add(panel, 'h2', c.discovery_status === 'complete' ? 'Repository indexed' : 'No findings yet')
+    add(
+      panel,
+      'p',
+      c.discovery_status === 'complete'
+        ? 'Discovery located sources for the agents to review. No research results have been recorded yet.'
+        : 'Findings and independent evaluations will appear here as research progresses.',
+    )
+  }
+  const count = c.discovery?.leads
+  if (count && !c.discovery.commissioned && !data.analist)
+    add(
+      panel,
+      'p',
+      'Repository review has not been queued yet. The Analist can review sources during approved research.',
+    )
+  show(
+    'source-state',
+    count
+      ? fmt(count) +
+          ' leads indexed during discovery. Commit subjects and file paths are unverified sources.'
+      : 'Inspect claims, review history and supporting records.',
+  )
+}
+function renderReviewQueue(items) {
+  const box = byId('review-queue')
+  box.hidden = !items.length
+  const rows = box.querySelector('div')
+  rows.replaceChildren()
+  if (items.length)
+    add(rows, 'p', 'Oldest unreviewed results. Assessment is separate from claim validation.')
+  for (const r of items) add(rows, 'button', r.title + ' · #' + r.id).onclick = () => inspect(r.id)
+}
 export function restoreResearch(data) {
   const params = new URL(location.href).searchParams
   const view = params.get('view')
   const c = data.campaigns.find((row) => row.name === params.get('campaign'))
   if (research) closeWorkspace()
-  if (c && ['research', 'chat'].includes(view)) openResearch(c, view === 'chat', false)
+  if (c && view === 'research')
+    openResearch(c, { tab: params.get('tab'), record: params.get('record') }, false)
 }
 
-export function openResearch(c, conversation = false, navigate = true) {
+export function mountCampaignChat(root, c, close, resize, selected, clearSelection) {
+  const current = () => overview?.campaigns.find((row) => row.name === c.name)
+  return chat(
+    root,
+    { campaign: c.name },
+    {
+      close,
+      resize,
+      selected,
+      clearSelection,
+      inspect: (record) => openResearch(current() || c, { record }),
+      guide:
+        c.desired === 'stopped'
+          ? null
+          : (text, action = 'guidance') => contribute(current() || c, action, text),
+      applyObjective:
+        c.desired === 'paused'
+          ? (text) => {
+              const row = current()
+              if (row?.desired !== 'paused') return
+              edit('configure', row)
+              form.elements.objective.value = text
+              form.elements.objective.focus()
+            }
+          : null,
+      applyChecks:
+        c.desired === 'paused' && c.checks_editable
+          ? (rules) => {
+              const row = current()
+              if (row?.desired !== 'paused' || !row.checks_editable) return
+              edit('configure', row)
+              showChecks(rules)
+            }
+          : null,
+      configure: () => {
+        const row = current()
+        if (row?.desired === 'paused') edit('budget', row)
+      },
+    },
+  )
+}
+
+export function openResearch(c, { tab, record } = {}, navigate = true) {
   if (navigate) {
     const url = new URL(location.href)
     url.searchParams.set('campaign', c.name)
-    url.searchParams.set('view', conversation ? 'chat' : 'research')
+    url.searchParams.set('view', 'research')
+    url.searchParams.delete('record')
+    url.searchParams.delete('tab')
+    if (record) url.searchParams.set('record', record)
+    if (tab) url.searchParams.set('tab', tab)
     history.pushState({ research: true }, '', url)
   }
   research = { campaign: c.name, q: '', cursors: [''], nodes: [], frontier: [], read: 0 }
-  closeResearch?.()
-  const panel = byId('research-chat')
-  panel.open = conversation && c.mode === 'subscription'
-  panel.hidden = c.mode !== 'subscription'
-  panel.ontoggle = () => {
-    if (!research || research.campaign !== c.name) return
-    const url = new URL(location.href)
-    url.searchParams.set('view', panel.open ? 'chat' : 'research')
-    history.replaceState(history.state, '', url)
-    closeResearch?.()
-    closeResearch =
-      panel.open && research?.campaign === c.name
-        ? chat(
-            byId('campaign-conversation'),
-            { campaign: c.name },
-            {
-              inspect,
-              guide:
-                c.desired === 'stopped'
-                  ? null
-                  : (text) => {
-                      propose('guidance')
-                      proposal.elements.title.value = 'Research direction'
-                      proposal.elements.body.value = text
-                      proposal.elements.body.focus()
-                    },
-              applyObjective:
-                c.desired === 'paused'
-                  ? (text) => {
-                      const current = overview.campaigns.find((row) => row.name === c.name)
-                      if (current?.desired !== 'paused') return
-                      edit('configure', current)
-                      form.elements.objective.value = text
-                      form.elements.objective.focus()
-                    }
-                  : null,
-              applyChecks:
-                c.desired === 'paused' && c.checks_editable
-                  ? (rules) => {
-                      const current = overview.campaigns.find((row) => row.name === c.name)
-                      if (!current?.checks_editable || current.desired !== 'paused') return
-                      edit('configure', current)
-                      showChecks(rules)
-                    }
-                  : null,
-              selected: () => (research.selected ? Number(research.selected) : undefined),
-            },
-          )
-        : null
-  }
-  research.knowledge = knowledgePanel(c.name, (id) => loadResearch('', [''], id))
+  research.knowledge = knowledgePanel(c.name, inspect)
+  research.initialRecord = record
+  showTab(record ? 'activity' : tab || 'findings', false)
+  renderFindings(c)
+  byId('contribute').hidden = c.desired === 'stopped'
   byId('overview').hidden = true
   byId('research').hidden = false
   byId('back').focus()
@@ -721,11 +807,11 @@ export function openResearch(c, conversation = false, navigate = true) {
     add(
       imported,
       'p',
-      'These counts describe the original import. The graph below contains records created by the shared controller.',
+      'These counts describe the original import. Search Activity for subsequent work.',
     )
     for (const [kind, count] of Object.entries(c.history_counts))
       add(imported, 'div', kind + ' · ' + fmt(count))
-    add(imported, 'small', 'Import fingerprint · ' + c.source_digest)
+    if (c.source_digest) add(imported, 'small', 'Import fingerprint · ' + c.source_digest)
   }
   for (const id of [
     'timeline',
@@ -741,6 +827,9 @@ export function openResearch(c, conversation = false, navigate = true) {
     show(id, '')
   byId('digest').hidden = true
   byId('digest').open = false
+  byId('map').open = false
+  byId('growth').open = false
+  byId('review-queue').hidden = true
   byId('more').hidden = true
   lookup.reset()
   options('phase', [], 'All states')
@@ -753,14 +842,12 @@ byId('back').onclick = () => {
   if (history.state?.research) return history.back()
   const url = new URL(location.href)
   url.searchParams.delete('view')
+  url.searchParams.delete('tab')
+  url.searchParams.delete('record')
   history.replaceState(null, '', url)
   closeWorkspace()
 }
 function closeWorkspace() {
-  byId('research-chat').ontoggle = null
-  closeResearch?.()
-  closeResearch = null
-  byId('research-chat').open = false
   research.knowledge.close()
   research = null
   byId('research').hidden = true
@@ -771,7 +858,7 @@ function closeWorkspace() {
 async function loadResearch(q = '', cursors = [''], node = null, message = '', back = false) {
   const state = research,
     read = ++state.read
-  const params = new URLSearchParams({ campaign: state.campaign })
+  const params = new URLSearchParams({ campaign: state.campaign, activity: '1' })
   if (node != null) params.set('node', node)
   if (q) params.set('q', q)
   if (cursors.at(-1) !== '') params.set('before', cursors.at(-1))
@@ -782,6 +869,7 @@ async function loadResearch(q = '', cursors = [''], node = null, message = '', b
     const data = await response.json()
     if (research !== state || state.read !== read) return
     if (node != null) {
+      showTab('activity', false)
       if (!data.nodes.some((n) => key(n.id) === key(node))) throw Error('Record unavailable.')
       if (back) state.trail.pop()
       else if (state.selected != null && key(node) !== key(state.selected)) {
@@ -805,7 +893,12 @@ async function loadResearch(q = '', cursors = [''], node = null, message = '', b
       if (data.objective) show('objective', data.objective)
       show('abstract', describe(data.summary || ''))
       byId('digest').hidden = !data.summary
-      renderHistory(data.usage || {}, data.growth || [], data.week || [], data.profiles || [])
+      renderReviewQueue(data.awaiting_assessment || [])
+      try {
+        renderHistory(data.usage || {}, data.growth || [], data.week || [], data.profiles || [])
+      } catch {
+        show('history', 'Usage details unavailable. Refresh to retry.')
+      }
       options(
         'phase',
         data.frontier.map((n) => n.status),
@@ -818,6 +911,11 @@ async function loadResearch(q = '', cursors = [''], node = null, message = '', b
       )
       renderFrontier()
       renderTimeline()
+      if (state.initialRecord) {
+        const id = state.initialRecord
+        state.initialRecord = null
+        return inspect(id)
+      }
     }
     notice(message + 'Snapshot at ' + new Date().toLocaleTimeString())
   } catch (error) {
@@ -868,6 +966,15 @@ function renderFrontier(start = 0) {
     const card = add(byId('frontier'), 'article')
     add(card, 'small', item.status + ' · Priority ' + (item.priority ?? 'unset'))
     add(card, 'b', item.title)
+    if (item.author)
+      add(
+        card,
+        'small',
+        'Proposed by ' + item.author + (item.assignment ? ' · ' + item.assignment : ''),
+      )
+    if (item.body && item.body !== item.reason) add(card, 'p', item.body)
+    if (item.outcome)
+      add(card, 'button', item.outcome.title + ' ↗').onclick = () => inspect(item.outcome.id)
     if (item.cancellation)
       add(
         card,
@@ -921,6 +1028,7 @@ function renderTimeline() {
   }
 }
 function inspect(id) {
+  showTab('activity', false)
   loadResearch('', [''], id)
 }
 function renderRecord(id, data, cursors = [''], visibleNodes = data.nodes) {
@@ -945,6 +1053,12 @@ function renderRecord(id, data, cursors = [''], visibleNodes = data.nodes) {
       .join(' · '),
   )
   add(panel, 'h2', n.title)
+  const campaign = overview?.campaigns.find((c) => c.name === research.campaign)
+  if (campaign?.mode === 'subscription')
+    add(panel, 'button', 'Ask about this record').onclick = () => {
+      closeWorkspace()
+      askAbout(campaign.name, Number(id))
+    }
   add(
     panel,
     'small',
@@ -1039,18 +1153,27 @@ function renderRecord(id, data, cursors = [''], visibleNodes = data.nodes) {
   drawEdges()
 }
 
-for (const action of ['guidance', 'hypothesis', 'investigation'])
-  add(byId('contribute'), 'button', actions[action]).onclick = () => propose(action)
-function propose(action, item) {
+export function contribute(c, action, text = '') {
+  if (c.desired === 'stopped') return
+  propose(action, null, c.name)
+  if (text.trim()) {
+    proposal.elements.title.value =
+      action === 'guidance' ? 'Research direction' : text.trim().slice(0, 100)
+    proposal.elements.body.value = text
+    proposal.elements.body.focus()
+  }
+}
+byId('contribute').onclick = () => propose('investigation')
+function propose(action, item, campaign = research.campaign) {
   pending = {
-    campaign: research.campaign,
+    campaign,
     action,
     node: item?.id ?? null,
     revision: item?.revision,
   }
   proposal.reset()
   show('intent', actions[action])
-  show('target', [research.campaign, item?.title].filter(Boolean).join(' · '))
+  show('target', [campaign, item?.title].filter(Boolean).join(' · '))
   show('denied', '')
   const { title, priority } = proposal.elements
   title.parentElement.hidden = !!item
@@ -1100,7 +1223,13 @@ proposal.onsubmit = async (event) => {
     })
     if (!response.ok) throw Error((await response.json()).error || 'Request denied')
     byId('input').close()
-    loadResearch('', [''], null, 'Saved. ')
+    if (research?.campaign === pending.campaign) loadResearch('', [''], null, 'Saved. ')
+    else {
+      const output = byId('saved-direction')
+      output.textContent = actions[pending.action] + ' · Saved to ' + pending.campaign
+      clearTimeout(output.timer)
+      output.timer = setTimeout(() => (output.textContent = ''), 5000)
+    }
     await refresh()
   } catch (error) {
     show('denied', error.message)
@@ -1145,6 +1274,7 @@ byId('more').onclick = async () => {
   }
 }
 
+const cpu = (n) => duration(n == null ? null : n / 1e6)
 function duration(ms) {
   if (!Number.isFinite(ms)) return 'Unknown'
   if (ms < 1 && ms > 0) return fmt(ms * 1000) + ' µs'
@@ -1362,7 +1492,7 @@ function invocation(panel, turn) {
 function renderHistory(usage, rows, week, profiles) {
   const units = usage.synthetic === true ? 'test units' : 'tokens'
   const total = (n) => (Number.isFinite(n) ? fmt(n) : 'Unknown')
-  const cpu = (n) => duration(n == null ? null : n / 1e6)
+
   show('usage', '')
   function tile(label, value, detail) {
     const el = add(byId('usage'), 'div')
@@ -1527,9 +1657,7 @@ function renderMap(nodes, relations, id) {
     if (key(e.source) === current) neighbors.add(key(e.target))
     if (key(e.target) === current) neighbors.add(key(e.source))
   }
-  const others = nodes
-    .filter((n) => key(n.id) !== current)
-    .sort((a, b) => Number(neighbors.has(key(b.id))) - Number(neighbors.has(key(a.id))))
+  const others = nodes.filter((n) => key(n.id) !== current && neighbors.has(key(n.id)))
   const chart = add(root, 'div')
   const caption = add(root, 'div', undefined, 'bar')
   const preview = add(caption, 'span')

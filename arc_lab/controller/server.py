@@ -105,9 +105,14 @@ class PrivateHTTPS(ThreadingHTTPServer):
 
 def history(db, query):
     """Stable cursors use immutable trial creation order and audit sequence."""
-    args = parse_qs(query, keep_blank_values=True, max_num_fields=2)
-    if not args.keys() <= {"work", "audit"} or any(len(v) != 1 for v in args.values()):
+    args = parse_qs(query, keep_blank_values=True, max_num_fields=3)
+    if not args.keys() <= {"work", "audit", "history"} or any(
+        len(v) != 1 for v in args.values()
+    ):
         raise ValueError("unexpected history parameters")
+    campaign = args.get("history", [None])[0]
+    if campaign is not None and not re.fullmatch("[a-z][a-z0-9-]{0,62}", campaign):
+        raise ValueError("invalid history campaign")
     work_id = args.get("work", [None])[0]
     audit_id = args.get("audit", [None])[0]
     if work_id is not None and not re.fullmatch(
@@ -121,17 +126,17 @@ def history(db, query):
                   evidence,updated,created,job_uid,
                   (SELECT jsonb_object_agg(t.role,t.state)
                    FROM arc_turn t WHERE t.operation=w.operation) AS agents
-           FROM arc_work w WHERE %s::uuid IS NULL OR
-               (created,operation)<(SELECT created,operation FROM arc_work WHERE operation=%s::uuid)
+           FROM arc_work w WHERE (%s::text IS NULL OR campaign=%s) AND (%s::uuid IS NULL OR
+               (created,operation)<(SELECT created,operation FROM arc_work WHERE operation=%s::uuid))
            ORDER BY created DESC,operation DESC LIMIT 51""",
-        (work_id, work_id),
+        (campaign, campaign, work_id, work_id),
     ).fetchall()
     audit = db.execute(
         """SELECT id::text AS cursor,campaign,action,created,
                   changes->'before' AS prior,changes->'after' AS current
-           FROM arc_audit WHERE %s::bigint IS NULL OR id<%s::bigint
+           FROM arc_audit WHERE (%s::text IS NULL OR campaign=%s) AND (%s::bigint IS NULL OR id<%s::bigint)
            ORDER BY id DESC LIMIT 21""",
-        (audit_id, audit_id),
+        (campaign, campaign, audit_id, audit_id),
     ).fetchall()
     older = dict(
         work=str(work[49]["operation"]) if len(work) > 50 else None,
@@ -234,6 +239,7 @@ class Handler(BaseHTTPRequestHandler):
                             args.get("node"),
                             args.get("before"),
                             frontier_offset=args.get("frontier_offset", 0),
+                            activity=args.get("activity") == "1",
                         )
                 return self.send(200, encode(data) if "artifact" in args else data)
             except (ValueError, KeyError, TypeError, psycopg.DataError):

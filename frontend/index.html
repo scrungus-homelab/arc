@@ -8,6 +8,7 @@
   </head>
   <body>
     <div id="overview"></div>
+    <output id="saved-direction" role="status"></output>
     <main id="research" hidden>
       <div class="bar">
         <button id="back">← Campaigns</button><button id="reload">Refresh research</button>
@@ -15,70 +16,83 @@
       <small class="eyebrow">Research workspace</small>
       <h1 id="campaign"></h1>
       <p id="objective"></p>
-      <details id="research-chat" hidden>
-        <summary>Chat with the mastermind</summary>
-        <div id="campaign-conversation"></div>
-      </details>
-      <details id="imported" hidden></details>
-      <nav id="contribute" aria-label="Operator input"></nav>
+
+      <nav id="research-views" aria-label="Research views">
+        <button data-tab="findings">Findings &amp; evidence</button>
+        <button data-tab="investigations">Investigations</button>
+        <button data-tab="activity">Activity</button>
+      </nav>
       <p role="status" id="notice"></p>
-      <div id="usage"></div>
-      <details id="growth" open>
-        <summary>Progress &amp; usage history · Model analytics</summary>
-        <div id="history"></div>
-      </details>
-      <details id="digest">
-        <summary>Campaign summary</summary>
-        <div id="abstract" class="prose"></div>
-      </details>
-      <div class="bar">
-        <h2>Investigation frontier</h2>
-        <select id="phase" aria-label="Investigation status"></select>
+      <div id="findings">
+        <section id="outcomes"></section>
+        <details id="review-queue" hidden>
+          <summary>Awaiting Analist assessment</summary>
+          <div></div>
+        </details>
+        <section aria-labelledby="knowledgeTitle" id="knowledge">
+          <h2 id="knowledgeTitle">Campaign knowledge</h2>
+          <p id="source-state"></p>
+          <button id="browse-sources">Browse repository sources</button>
+          <details id="claims">
+            <summary>Browse claims and dependencies</summary>
+            <form id="claimFilter" class="bar">
+              <input
+                name="query"
+                type="search"
+                maxlength="300"
+                aria-label="Search knowledge"
+                placeholder="Search claims"
+              />
+              <select name="origin" aria-label="Source">
+                <option value="research">Research claims</option>
+                <option value="import">Imported leads</option>
+                <option value="">All sources</option>
+              </select>
+              <select name="status" aria-label="Evidence status">
+                <option value="">All active statuses</option>
+                <option>validated</option>
+                <option>proposed</option>
+                <option>supported</option>
+                <option>corroborated</option>
+                <option>disputed</option>
+                <option>stale</option>
+                <option>withdrawn</option>
+              </select>
+              <select name="queue" aria-label="Review queue">
+                <option value="">All claims</option>
+                <option value="review">Needs review</option>
+              </select>
+              <button>Find claims</button>
+              <button type="button" id="newClaim" hidden>Propose a claim</button>
+            </form>
+            <p id="knowledgeState" role="status"></p>
+            <div class="explorer">
+              <div id="claimList"></div>
+              <article id="claimDetail" hidden></article>
+            </div>
+          </details>
+        </section>
+        <details id="imported" hidden></details>
       </div>
-      <div id="frontier"></div>
-      <div id="pages"></div>
-      <button id="more" hidden>Load more investigations</button>
-      <small id="loaded" role="status"></small>
-      <section aria-labelledby="knowledgeTitle" id="knowledge">
+      <div id="investigations" hidden>
+        <button id="contribute">Queue investigation</button>
         <div class="bar">
-          <h2 id="knowledgeTitle">Knowledge graph</h2>
-          <small>Claims, dependencies and supporting evidence</small>
+          <h2>Investigations</h2>
+          <select id="phase" aria-label="Investigation status"></select>
         </div>
-        <details id="claims">
-          <summary>Browse campaign knowledge</summary>
-          <form id="claimFilter" class="bar">
-            <input
-              name="query"
-              type="search"
-              maxlength="300"
-              aria-label="Search knowledge"
-              placeholder="Search claims"
-            />
-            <select name="status" aria-label="Evidence status">
-              <option value="">All active statuses</option>
-              <option>validated</option>
-              <option>proposed</option>
-              <option>supported</option>
-              <option>corroborated</option>
-              <option>disputed</option>
-              <option>stale</option>
-              <option>withdrawn</option>
-            </select>
-            <select name="queue" aria-label="Review queue">
-              <option value="">All claims</option>
-              <option value="review">Needs review</option>
-            </select>
-            <button>Find claims</button>
-            <button type="button" id="newClaim" hidden>Propose a claim</button>
-          </form>
-          <p id="knowledgeState" role="status"></p>
-          <div class="explorer">
-            <div id="claimList"></div>
-            <article id="claimDetail" hidden></article>
-          </div>
+        <div id="frontier"></div>
+        <div id="pages"></div>
+        <button id="more" hidden>Load more investigations</button>
+        <small id="loaded" role="status"></small>
+      </div>
+      <div id="activity" hidden>
+        <details id="growth">
+          <summary>Usage and model performance</summary>
+          <div id="usage"></div>
+          <div id="history"></div>
         </details>
         <details id="observations">
-          <summary>Observation timeline</summary>
+          <summary>Search agent observations</summary>
           <form id="eventFilter" class="bar">
             <input
               type="search"
@@ -91,32 +105,37 @@
           </form>
           <div id="events"></div>
         </details>
-      </section>
-      <h2>Exploration graph</h2>
-      <form id="lookup">
-        <input
-          type="search"
-          name="q"
-          maxlength="500"
-          placeholder="Search campaign history"
-          aria-label="Search campaign history"
-        />
-        <button>Search</button><button type="button" id="clear">Clear</button>
-      </form>
-      <details id="map" open>
-        <summary>Evidence network</summary>
-        <div id="atlas"></div>
-      </details>
-      <div class="explorer">
-        <section aria-label="Research timeline">
-          <select id="kind" aria-label="Filter this page by kind"></select>
-          <div id="timeline"></div>
-          <div class="bar">
-            <button id="newer">Newer</button><small id="page"></small
-            ><button id="older">Older</button>
-          </div>
-        </section>
-        <article id="record" tabindex="-1"></article>
+
+        <details id="digest">
+          <summary>Latest saved summary</summary>
+          <div id="abstract" class="prose"></div>
+        </details>
+        <h2>Activity</h2>
+        <form id="lookup">
+          <input
+            type="search"
+            name="q"
+            maxlength="500"
+            placeholder="Search campaign history"
+            aria-label="Search campaign history"
+          />
+          <button>Search</button><button type="button" id="clear">Clear</button>
+        </form>
+        <details id="map">
+          <summary>Evidence links for selected record</summary>
+          <div id="atlas"></div>
+        </details>
+        <div class="explorer">
+          <section aria-label="Research timeline">
+            <select id="kind" aria-label="Filter this page by kind"></select>
+            <div id="timeline"></div>
+            <div class="bar">
+              <button id="newer">Newer</button><small id="page"></small
+              ><button id="older">Older</button>
+            </div>
+          </section>
+          <article id="record" tabindex="-1"></article>
+        </div>
       </div>
     </main>
     <dialog id="input" aria-labelledby="intent">

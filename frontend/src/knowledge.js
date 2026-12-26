@@ -195,7 +195,10 @@ export function knowledgePanel(campaign, openEvidence) {
     state.textContent = 'Loading claims…'
     const args = Object.fromEntries([...new FormData(filter)].filter(([, v]) => v.trim()))
     if (before) args.before = before
-    if (related) args.related = related
+    if (related) {
+      args.related = related
+      delete args.origin
+    }
     try {
       const result = await read('knowledge.search', args)
       if (closed || page !== n) return
@@ -280,6 +283,14 @@ export function knowledgePanel(campaign, openEvidence) {
   get('newClaim').onclick = () => editor()
   const claims = get('claims'),
     observations = get('observations')
+  get('browse-sources').onclick = () => {
+    filter.reset()
+    filter.elements.origin.value = 'import'
+    if (claims.open) load()
+    else claims.open = true
+    filter.elements.origin.focus()
+  }
+  filter.elements.origin.onchange = () => load()
   claims.ontoggle = () => {
     if (claims.open) load()
   }

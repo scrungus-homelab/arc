@@ -700,3 +700,72 @@ dialog:is(#input, #editor, #secrets)::backdrop {
 #secrets button {
   margin-right: 8px;
 }
+#research #research-views {
+  border-bottom: 1px solid #34383b;
+  gap: 16px;
+}
+#research #research-views button {
+  padding: 10px 0;
+  text-transform: none;
+  letter-spacing: 0;
+  border: none;
+  background: none;
+  border-bottom: 2px solid transparent;
+  color: #b5babe;
+  font:
+    600 14px Inter,
+    sans-serif;
+}
+#research #research-views button[aria-pressed='true'] {
+  color: #ff9567;
+  border-bottom-color: #ff6827;
+}
+#research #outcomes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  gap: 12px;
+  margin: 15px 0;
+}
+#outcomes article {
+  background: #15181a;
+  padding: 17px;
+}
+#outcomes article h2 {
+  margin: 10px 0;
+}
+#outcomes article p {
+  font:
+    15px/1.56 Inter,
+    sans-serif;
+  color: #c9cdd2;
+  white-space: pre-wrap;
+}
+#research #outcomes button,
+#research #browse-sources {
+  background: none;
+  border: 0;
+  padding: 4px 0;
+  color: #ff9567;
+  font-size: 12px;
+  text-transform: none;
+}
+#research #review-queue button {
+  margin: 5px;
+  white-space: normal;
+  text-align: left;
+}
+@media (max-width: 620px) {
+  #research #research-views {
+    gap: 10px;
+  }
+  #research #research-views button {
+    font-size: 12px;
+  }
+}
+#research #research-views button,
+#research #back,
+#research #reload,
+#research #browse-sources,
+#research #outcomes button {
+  white-space: nowrap;
+}

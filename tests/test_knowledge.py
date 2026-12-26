@@ -136,6 +136,157 @@ class Claims(unittest.TestCase):
             self.db, dict(campaign="demo", tool="knowledge.read", id=key, **args)
         )["record"]
 
+    def test_assessments_cover_existing_and_new_evidence_without_spending(self):
+        from arc_lab.controller import briefing, storage
+        from arc_lab.controller.mcp import operations
+        from psycopg.types.json import Jsonb
+
+        db = self.db
+        before = db.execute(
+            "select desired,revision,spent from arc_campaign where name='demo'"
+        ).fetchone()
+        spec = dict(live=self.live, revision=1, snapshot=dict(base=self.live["base"]))
+
+        def work(**extra):
+            op = uuid.uuid4()
+            current = dict(spec, **extra)
+            db.execute(
+                "INSERT INTO arc_work(operation,campaign,generation,spec,state) VALUES (%s,'demo',1,%s,'finished')",
+                (op, Jsonb(current)),
+            )
+            return dict(campaign="demo", operation=op, spec=current)
+
+        turn = work()
+        finding = self.g.node(
+            db,
+            "demo",
+            "finding",
+            "Observed improvement",
+            "Ordered corpus",
+            author="worker",
+            operation=turn["operation"],
+        )
+        self.g.capture(
+            db,
+            turn,
+            "worker",
+            dict(state="finished", value=dict(report="Ordered only")),
+        )
+        self.g.node(db, "demo", "finding", "Unsupported", "", author="worker")
+        # Upgrade a pre-existing history twice. No new claim, task or charge.
+        db.execute("DROP VIEW arc_awaiting_assessment")
+        db.execute("DELETE FROM arc_schema_migration WHERE version=4")
+        storage.migrate(db)
+        storage.migrate(db)
+        self.assertEqual([r["id"] for r in briefing.pending(db, "demo")], [finding])
+        self.assertEqual(briefing.pending(db, "other"), [])
+        self.assertEqual(
+            self.k.context(db, "demo", spec)["awaiting_assessment"][0]["id"], finding
+        )
+        args = dict(
+            headline="Faster on sorted input",
+            assessment="One run",
+            next_step="Try shuffling",
+            sources=[finding],
+        )
+        for role in ("k_worker", "k_research_worker", "chat_knowledge"):
+            with self.assertRaises(ValueError):
+                registry.check(
+                    role, "campaign.update_briefing", dict(args, request_id="a")
+                )
+        foreign = self.g.node(db, "other", "finding", "Private", "", author="worker")
+        with self.assertRaises(ValueError):
+            briefing.validate(db, "demo", "mastermind", dict(args, sources=[foreign]))
+        with self.assertRaises(ValueError):
+            briefing.validate(db, "demo", "mastermind", dict(args, reviewed=[finding]))
+
+        def deliver(role, values, success=True):
+            turn = work(**(dict(methodology="analist") if role == "worker" else {}))
+            profile = registry.profile(role, turn["spec"])
+            self.assertTrue(
+                registry.check(
+                    profile, "campaign.update_briefing", dict(values, request_id="a")
+                )
+            )
+            _, entry = operations.mutate(
+                db,
+                dict(turn, role=role, attempt=uuid.uuid4()),
+                "campaign.update_briefing",
+                values,
+            )
+            with patch.object(self.g, "pending", return_value=[entry]):
+                self.g.capture(
+                    db,
+                    turn,
+                    role,
+                    dict(
+                        state="finished" if success else "failed",
+                        value=dict(report="Report"),
+                    ),
+                )
+
+        deliver("mastermind", args)
+        review = dict(
+            args, headline="Limited scope", concern="One sample", reviewed=[finding]
+        )
+        deliver("worker", review, False)
+        self.assertEqual(len(briefing.pending(db, "demo")), 1)
+        deliver("worker", review)
+        self.assertFalse(briefing.pending(db, "demo"))
+        self.assertFalse(db.execute("SELECT * FROM arc_claim").fetchall())
+        self.assertFalse(db.execute("SELECT * FROM arc_method_task").fetchall())
+        self.assertEqual(
+            db.execute(
+                "select desired,revision,spent from arc_campaign where name='demo'"
+            ).fetchone(),
+            before,
+        )
+        rows = [dict(name="demo"), dict(name="other")]
+        briefing.attach(db, rows)
+        view = rows[0]["briefing"]
+        self.assertEqual(view["mastermind"]["title"], args["headline"])
+        self.assertEqual(view["analist"]["details"]["concern"], review["concern"])
+        self.assertEqual([n["id"] for n in rows[1]["briefing"]["recent"]], [foreign])
+        self.assertNotIn("analist", rows[1]["briefing"])
+        self.assertNotIn(foreign, [r["id"] for r in view["results"]])
+        self.assertFalse(self.g.view(db, "demo")["awaiting_assessment"])
+
+    def test_sources_do_not_bury_claims_or_activity(self):
+        key = self.command(self.args)
+        self.review(key, 1)
+        record = self.g.node(
+            self.db, "demo", "finding", "Useful finding", "", author="worker"
+        )
+        for i in range(18):
+            self.k.apply(
+                self.db,
+                "demo",
+                "knowledge.propose_update",
+                dict(
+                    type="assertion",
+                    subject="Commit " + str(i),
+                    claim="Commit subject",
+                    conditions="Unverified",
+                    evidence_ids=[],
+                    reason="Import",
+                ),
+                self.live,
+                self.live["base"],
+                "import",
+            )
+
+        def search(origin):
+            return self.k.dashboard(
+                self.db, dict(campaign="demo", tool="knowledge.search", origin=origin)
+            )["items"]
+
+        self.assertEqual([x["id"] for x in search("research")], [key])
+        self.assertEqual(len(search("import")), 12)
+        self.assertEqual(
+            self.g.view(self.db, "demo", limit=5, activity=True)["nodes"][0]["id"],
+            record,
+        )
+
     def test_operator_and_dependencies(self):
         req = str(uuid.uuid4())
         key = self.command(self.args, request=req)

@@ -14,7 +14,7 @@ const receipt="a".repeat(64);
 const nodes=[
   {id:1,title:"First theory",kind:"hypothesis",confidence:"speculation",body:"<img src=x>",status:"open"},
   {id:2,title:"Negative result",kind:"evaluation",confidence:"measured",body:'{"incumbent":1416,"candidate":125}',evidence:[receipt],
-    invocations:[{role:'worker',requested_model:'astra',effort:'low',state:'finished',updated:1,tokens:9,input_tokens:8,output_tokens:1,telemetry:{weekly_before:{used:21},weekly_after:{used:22},weekly_points:1}}],metadata:{report:"kept"},operation:"op-2"},
+    invocations:[{role:'worker',requested_model:'astra',effort:'low',state:'finished',updated:1,cpu_ns:300000000,wall_ms:500,tokens:9,input_tokens:8,output_tokens:1,telemetry:{weekly_before:{used:21},weekly_after:{used:22},weekly_points:1}}],metadata:{report:"kept"},operation:"op-2"},
 ];
 const growth=[
   {kind:"acceptance",id:2,title:"Accepted revision",body:"a".repeat(40)},
@@ -86,7 +86,7 @@ test("research graph, isolation, pagination and authenticated operator actions",
   const content=selector=>page.$eval(selector,el=>el.textContent);
   await page.goto("https://arc.test/");
   await wait("[data-research]");
-  await page.getByRole("button",{name:"Change budget",exact:true}).click();
+  await click(".meter");
   await page.fill('#controls input[name=budget]',"20");
   const confirmations=[];
   page.on("dialog",async dialog=>{
@@ -101,7 +101,7 @@ test("research graph, isolation, pagination and authenticated operator actions",
   assert.ok(controls[0].request);
   assert.deepEqual(controls,Array(2).fill({header:"1",action:"budget",name:"Alpha",
     budget:20,request:controls[0].request,revision:3}));
-  await page.getByText("More actions",{exact:true}).click();
+  await page.getByText("More",{exact:true}).click();
   await page.getByRole("button",{name:"Stop permanently",exact:true}).click();
   await page.keyboard.press("Escape");
   assert.equal(controls.length,2);
@@ -118,10 +118,9 @@ test("research graph, isolation, pagination and authenticated operator actions",
   assert.equal(controls[2].name,"synthetic");
   assert.equal(controls[2].turns,undefined);
   await click("[data-research]");
-  await wait(".neighbor");
-  assert.equal(await content("#objective"),"Alpha objective");
-  await page.getByRole("heading",{name:"Exploration graph"}).waitFor();
-  await page.getByRole("heading",{name:"Knowledge graph"}).waitFor();
+  await page.getByRole("heading",{name:"Campaign knowledge"}).waitFor();
+  await page.waitForFunction(()=>document.querySelector("#objective").textContent==="Alpha objective");
+  assert.equal(await page.locator("#activity").isVisible(),false);
   await click("#claims summary");
   await wait("#claimDetail .hub");
   assert.equal(await content("#claimDetail .hub"),"K42");
@@ -131,6 +130,7 @@ test("research graph, isolation, pagination and authenticated operator actions",
   assert.equal(reads.at(-1).node,"2");
   await click("#record > button");
   await page.locator("#record h2").filter({hasText:"First theory"}).waitFor();
+  await click('[data-tab=findings]');
   await page.getByRole("button",{name:"Challenge",exact:true}).click();
   await page.getByRole("button",{name:"Request review"}).click();
   await wait("#claimDetail .hub");
@@ -138,11 +138,14 @@ test("research graph, isolation, pagination and authenticated operator actions",
   assert.equal(reviews[0].campaign,"Alpha");
   assert.equal(reviews[0].action,"knowledge.challenge");
   assert.equal(reviews[0].args.expected_revision,3);
+  await click("#claims summary");
+  await click('[data-tab=activity]');
+  await click("#growth summary");
+  await click("#map summary");
   await click("#observations summary");
   await wait("#events button");
   assert.match(await content("#events"),/Ordered and shuffled/);
   await click("#observations summary");
-  await click("#claims summary");
   assert.equal(await page.$("#record img"),null);
   assert.equal(await content("#record .prose"),"<img src=x>");
   assert.equal(await page.$$eval(".neighbor",els=>els.length),10);
@@ -159,7 +162,7 @@ test("research graph, isolation, pagination and authenticated operator actions",
   assert.equal((await page.$$("#history .event")).length,3);
   await click("#history .event");
   await wait("#record a");
-  assert.match(await content("#record .invocation"),/astra.*low.*8 in.*1 out.*21% → 22%.*1 pp/);
+  assert.match(await content("#record .invocation"),/astra.*low.*8 in.*1 out.*300 ms CPU.*21% → 22%.*1 pp/);
   assert.deepEqual((await page.locator("#record table tbody td").allTextContents()).slice(-3),["1416","125","-1291"]);
   await click("#record > button");
   await page.locator("#record h2").filter({hasText:"First theory"}).waitFor();
@@ -197,6 +200,7 @@ test("research graph, isolation, pagination and authenticated operator actions",
   await wait("#older:enabled");
   await page.selectOption("#kind","evaluation");
   assert.equal(await content("#record h2"),"Negative result");
+  await click('[data-tab=investigations]');
   await page.selectOption("#phase","paused");
   assert.equal(await page.$$eval("#frontier article",els=>els.length),1);
   await click("#more");
@@ -207,7 +211,11 @@ test("research graph, isolation, pagination and authenticated operator actions",
   assert.match(await content("#frontier"),/Later trial/);
   assert.equal(await page.$eval("#more",el=>el.hidden),true);
   for(const [i,action] of ["guidance","hypothesis","investigation","prioritize","resume","pause"].entries()) {
-    const selector=i<3?"#contribute button:nth-child("+(i+1)+")":
+    if(i<2){
+      await click("#back");
+      await click(".campaign-footer summary");
+    }
+    const selector=i<2?".campaign-footer details button:nth-child("+(i+1)+")":i===2?"#contribute":
       "#frontier article:nth-child("+(i===5?2:1)+") button:nth-child("+(i===3?2:3)+")";
     await click(selector);
     if(i<3) await page.fill("#proposal input[name=title]","New idea");
@@ -221,7 +229,12 @@ test("research graph, isolation, pagination and authenticated operator actions",
       await page.waitForFunction(()=>document.querySelector("#denied").textContent==="Try again");
       await click("#submit");
     }
-    await page.waitForFunction(()=>document.querySelector("#notice").textContent.startsWith("Saved. Snapshot") &&
+    if(i<2){
+      await page.locator("#input").waitFor({state:"hidden"});
+      await click("[data-research]");
+      await click('[data-tab=investigations]');
+      await wait("#frontier article")
+    }else await page.waitForFunction(()=>document.querySelector("#notice").textContent.startsWith("Saved. Snapshot") &&
       !document.querySelector("#input").open);
     const post=posts.at(-1);
     assert.equal(post.action,action);
@@ -233,6 +246,8 @@ test("research graph, isolation, pagination and authenticated operator actions",
     assert.ok(post.request);
   }
   assert.deepEqual(posts[0],posts[1]);
+  await click('[data-tab=activity]');
+  if(!await page.$eval('#map',el=>el.open))await click("#map summary");
   await click('#atlas g[data-id="2"]');
   await page.setViewportSize({width:375,height:760});
   await page.waitForFunction(()=>document.querySelector("#atlas rect").getBoundingClientRect().width<130);
@@ -246,8 +261,11 @@ test("research graph, isolation, pagination and authenticated operator actions",
   await click("#lookup button");
   const sendDelayed=await delayed;
   await click("#back");
-  await click('[data-campaign="Beta"]');
+  await page.selectOption('.switch-campaign select','Beta');
   await click("[data-research]");
+  await click('[data-tab=activity]');
+  if(!await page.$eval('#growth',el=>el.open))await click("#growth summary");
+  if(!await page.$eval('#map',el=>el.open))await click("#map summary");
   await wait(".neighbor");
   await sendDelayed();
   await page.waitForLoadState("networkidle");

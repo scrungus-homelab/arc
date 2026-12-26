@@ -8,12 +8,10 @@ export const utc = (date?: string) =>
 export const finished = (c: Campaign) => c.activity === 'completed' || c.desired === 'stopped'
 export const rehearsal = (c: Campaign) => c.mode === 'fixture' && finished(c)
 export const status = (c: Campaign) => {
+  if (finished(c))
+    return c.desired === 'stopped' && c.activity !== 'completed' ? 'stopped' : 'completed'
   if (c.recovery) return c.recovery.state
-  return c.activity === 'completed'
-    ? 'completed'
-    : c.blockers.length
-      ? 'blocked'
-      : c.activity || c.desired
+  return c.blockers.length ? 'blocked' : c.activity || c.desired
 }
 export function effectiveLimit(c: Pick<Campaign, 'budget' | 'ceiling'>) {
   return c.budget == null ? null : Math.min(c.ceiling ?? c.budget, c.budget)

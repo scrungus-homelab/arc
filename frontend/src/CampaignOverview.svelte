@@ -1,20 +1,67 @@
 <script lang="ts">
-  import type { Campaign, Overview } from './types'
-  import { fmt, utc, status } from './metrics'
+  import type { Campaign, ResearchRecord } from './types'
+  import { openResearch } from './operations.js'
+  import { fmt, finished, status, usage } from './metrics'
   let {
     campaign: c,
-    data,
     edit,
     chat,
   }: {
     campaign: Campaign
-    data: Overview
     edit: (action: string, c: Campaign) => void
     chat: () => void
   } = $props()
   let live = $derived(c.mode === 'subscription')
   let paused = $derived(c.desired === 'paused' && c.activity !== 'queued')
-  let setup = $derived(live && paused && c.approved == null)
+  let active = $derived(c.agents ?? [])
+  let briefing = $derived(c.briefing)
+  let results = $derived(briefing?.results ?? [])
+  let recent = $derived(briefing?.recent ?? [])
+  let setup = $derived(
+    live &&
+      paused &&
+      !finished(c) &&
+      c.approved == null &&
+      !recent.some((r) => ['decision', 'report', 'briefing'].includes(r.kind)) &&
+      !results.length,
+  )
+  let role = $state<'mastermind' | 'analist'>('mastermind')
+  let account = $derived(briefing?.[role])
+  let conclusion = $derived(
+    account?.kind === 'conclusion' ? account : results.find((r) => r.kind === 'conclusion'),
+  )
+  let headline = $derived(
+    account?.kind === 'briefing'
+      ? account.title
+      : role === 'analist'
+        ? 'Evidence review'
+        : finished(c) && conclusion
+          ? 'Why research stopped'
+          : (results[0]?.title ?? (active.length ? 'Work in progress' : status(c))),
+  )
+  let message = $derived(
+    role === 'mastermind' && finished(c) && conclusion && account?.kind !== 'briefing'
+      ? conclusion
+      : account,
+  )
+  const open = (record: ResearchRecord) => openResearch(c, { record: record.id })
+  const when = (r: ResearchRecord) =>
+    new Date(r.created).toLocaleString([], {
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    })
+  const short = (s: string) => (s.length > 240 ? s.slice(0, 237) + '…' : s)
+  const label = (r: ResearchRecord) =>
+    r.kind === 'report' || (r.kind === 'decision' && r.status === 'finished')
+      ? short(r.body || r.title)
+      : r.kind === 'conclusion'
+        ? 'Recommended stopping'
+        : r.kind === 'acceptance'
+          ? 'Accepted the change on the research branch'
+          : r.title
+  let cost = $derived(usage(c))
   let missingChecks = $derived(c.checks_editable && !c.config.checks?.length)
   let needsBudget = $derived(
     (c.capacity_status?.available ?? c.admission?.remaining ?? c.budget - c.spent) <= 0,
@@ -25,11 +72,11 @@
       c.blockers[0] ??
       c.admission?.issues[0],
   )
-  let latest = $derived(data.work.find((w) => w.campaign === c.name))
-  let active = $derived(c.agents ?? [])
 </script>
 
 <section class="progress" aria-label="Campaign overview">
+  <div class="heading"><strong>{c.name}</strong><span>{status(c)}</span></div>
+  <p class="goal">{c.config.objective || 'Objective pending review'}</p>
   {#if setup}
     <h2>
       {needsBudget
@@ -80,38 +127,99 @@
       <li class={{ done: !needsBudget }}>Budget <span>{fmt(c.budget)} tokens</span></li>
     </ul>
   {:else}
-    <h2>
-      {attention
-        ? 'Action required'
-        : c.activity === 'queued'
-          ? 'Start queued'
-          : active.length
-            ? 'Work in progress'
-            : status(c)}
-    </h2>
-    {#if attention}<p>{attention}</p>{/if}
-    {#if live}<button class="primary" onclick={chat}>Chat with the mastermind</button>{/if}
+    {#if !finished(c) && attention}
+      <div class="callout">
+        <strong>Action required</strong>
+        <p>{attention}</p>
+      </div>
+    {/if}
     {#each active as agent (agent.agent)}
-      <article>
-        <strong>{agent.role}</strong> · {agent.cancelling ? 'Draining' : agent.state}
+      <div class="working">
+        <strong>{agent.role}</strong> · {agent.cancelling ? 'Draining' : agent.state} · {fmt(
+          agent.elapsed_seconds,
+        )}s
         {#if agent.task}<p>{agent.task}</p>{/if}
-        <small>{agent.elapsed_seconds}s · {fmt(agent.reserved_tokens)} tokens reserved</small>
-      </article>
+      </div>
     {:else}
-      {#if c.capacity_status?.waiting}<p>{c.capacity_status.waiting}</p>{/if}
+      {#if !finished(c) && c.capacity_status?.waiting}<p>{c.capacity_status.waiting}</p>{/if}
     {/each}
-    {#if latest}
-      <article>
-        <strong>Recent trial · {latest.state}</strong><small>{utc(latest.created)} UTC</small>
-        {#if latest.evidence && /^[a-f0-9]{64}$/.test(latest.evidence)}<a
-            href={'/receipts/' + latest.evidence}
-          >
-            View receipt ↗
-          </a>{/if}
-      </article>
+    {#if live}
+      <div class="roles" role="group" aria-label="Campaign perspective">
+        <button aria-pressed={role === 'mastermind'} onclick={() => (role = 'mastermind')}>
+          Mastermind
+        </button>
+        <button aria-pressed={role === 'analist'} onclick={() => (role = 'analist')}>
+          Analist
+        </button>
+        {#if message}<small>{when(message)}</small>{/if}
+      </div>
+    {/if}
+    {#if role === 'analist' && !account}
+      <h2>Awaiting an Analist review</h2>
+      <p>No independent assessment has been recorded yet.</p>
+    {:else}
+      <h2>{headline}</h2>
+      {#if message?.body}
+        <p class="assessment">{message.body}</p>
+        <button class="link" onclick={() => open(message)}>View record and sources ↗</button>
+        {#if message.details?.base && c.upstream?.research && message.details.base !== c.upstream.research}
+          <small class="warn">Research revision changed since this assessment</small>
+        {:else if results.some((r) => r.id > message.id && r.kind !== 'conclusion')}
+          <small class="warn">New results since this assessment</small>
+        {/if}
+      {:else if finished(c)}
+        <p>{conclusion?.body || 'No stopping explanation was recorded.'}</p>
+      {:else if !results.length}
+        <p>
+          {c.activity === 'queued'
+            ? 'Waiting for a slot to start.'
+            : 'No research results recorded yet.'}
+        </p>
+      {/if}
+      {#each results
+        .filter((r) => r.id !== message?.id && r.kind !== 'conclusion')
+        .slice(0, 3) as result (result.id)}
+        <button class="result" onclick={() => open(result)}>
+          <span>{label(result)}</span><b>↗</b>
+        </button>
+      {/each}
+      {#if message?.details?.next_step}
+        <div class="callout">
+          <strong>{role === 'analist' ? 'What to verify' : 'Recommendation'}</strong>
+          <p>{message.details.next_step}</p>
+        </div>
+      {/if}
+    {/if}
+    {#if briefing?.analist?.details?.concern}
+      <div class="callout concern">
+        <strong>Analist concern · {when(briefing.analist)}</strong>
+        <p>{briefing.analist.details.concern}</p>
+      </div>
+    {/if}
+    <div class="heading activity">
+      <b>Recent work</b><button class="link" onclick={() => openResearch(c, { tab: 'activity' })}>
+        All activity →
+      </button>
+    </div>
+    {#each recent.slice(0, 4) as entry (entry.id)}
+      <button class="event" onclick={() => open(entry)}>
+        <small>{when(entry)}</small><span><b>{entry.author}</b> {label(entry)}</span>
+      </button>
+    {:else}<small>No recent research activity.</small>{/each}
+    {#if needsBudget && live}
+      <div class="callout">
+        <strong>
+          {cost.excess ? fmt(cost.excess) + ' tokens over limit' : 'No tokens available'}
+        </strong>
+        <p>
+          Saved answers are available. New replies need budget. Actual turn usage can exceed the
+          reservation.
+        </p>
+        {#if paused}<button onclick={() => edit('budget', c)}>Review token limit</button>{/if}
+      </div>
     {/if}
   {/if}
-  {#if c.github_project}
+  {#if c.github_project && (setup || (discovery !== 'complete' && !finished(c)))}
     <article>
       <strong>Repository history</strong>
       {#if !c.github_project.head}
@@ -119,7 +227,12 @@
       {:else if discovery === 'pending'}
         <p role="status">Indexing documents and recent commits…</p>
       {:else if discovery === 'complete'}
-        <p>{fmt(c.discovery?.leads ?? 0)} unverified leads imported.</p>
+        <p>
+          Repository indexed · {fmt(c.discovery?.leads ?? 0)} unverified leads. {c.discovery
+            ?.commissioned
+            ? 'Analist review requested.'
+            : 'Review has not been queued yet.'}
+        </p>
         {#if c.discovery?.scope?.files != null}<small>
             {fmt(c.discovery.scope.files)} text paths · {fmt(c.discovery.scope.documents ?? 0)} documents
             · {fmt(c.discovery.scope.commits ?? 0)} commit subjects
@@ -137,6 +250,130 @@
 </section>
 
 <style>
+  .heading,
+  .roles,
+  .result,
+  .event {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+  }
+  .heading {
+    justify-content: space-between;
+    font:
+      600 20px 'IBM Plex Mono',
+      monospace;
+  }
+  .heading span,
+  .working strong,
+  .event b {
+    text-transform: capitalize;
+  }
+  .heading span {
+    font-size: 12px;
+    color: var(--dim);
+  }
+  .roles {
+    border-bottom: 1px solid var(--line);
+    margin: 12px 0 20px;
+    flex-wrap: wrap;
+    gap: 6px 15px;
+  }
+  .roles button,
+  .link,
+  .event,
+  .result {
+    margin: 0;
+    padding: 8px 0;
+    background: transparent;
+    border: none;
+    letter-spacing: 0;
+    text-transform: none;
+    font:
+      500 14px/1.5 Inter,
+      sans-serif;
+  }
+  .roles button {
+    border-bottom: 2px solid transparent;
+    color: var(--dim);
+  }
+  .roles small {
+    margin-left: auto;
+  }
+  .roles [aria-pressed='true'],
+  .link,
+  .result b {
+    color: #ff9567;
+    border-color: var(--accent);
+  }
+  .progress .link {
+    font:
+      12px 'IBM Plex Mono',
+      monospace;
+    padding: 4px 0;
+  }
+  .heading.activity {
+    font-size: 13px;
+    margin: 22px 0 6px;
+  }
+  .callout {
+    padding: 12px 15px;
+    margin-top: 15px;
+    background: #1b1e20;
+    border-left: 2px solid var(--accent);
+  }
+  .callout.concern {
+    border-color: var(--yellow);
+  }
+  .callout p,
+  .working p {
+    margin: 4px 0;
+  }
+  .assessment {
+    white-space: pre-line;
+  }
+  .event,
+  .result {
+    text-align: left;
+    white-space: normal;
+    width: 100%;
+    justify-content: space-between;
+    color: #c3c8cb;
+  }
+  .event {
+    align-items: baseline;
+    justify-content: start;
+    padding: 5px 0;
+    font-size: 13px;
+  }
+  .event small {
+    flex: 0 0 92px;
+    font-size: 11px;
+    margin: 0;
+  }
+  .event b {
+    font-weight: 600;
+    margin-right: 5px;
+    color: var(--white);
+  }
+  .result {
+    border-bottom: 1px solid var(--line);
+  }
+  .event:hover,
+  .result:hover,
+  .link:hover {
+    color: white;
+    background: #1b1e20;
+  }
+  .working {
+    margin: 5px 0;
+    color: #ffae87;
+    font-size: 13px;
+  }
+  .goal {
+    margin: 8px 0 19px;
+  }
+
   .progress {
     padding: clamp(16px, 2vw, 32px);
     overflow: auto;
@@ -162,6 +399,7 @@
   }
   article,
   .steps {
+    list-style: none;
     margin: 20px 0 0;
     padding: 15px 0 0;
     border-top: 1px solid #303336;
@@ -176,6 +414,7 @@
     margin: 6px 0;
   }
   button {
+    white-space: nowrap;
     padding: 9px 13px;
     margin: 3px 7px 3px 0;
     cursor: pointer;

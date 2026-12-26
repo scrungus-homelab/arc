@@ -92,8 +92,7 @@ test('review and annotate an objective without submitting, then ask about resear
   assert.equal(await page.locator('#check-list textarea').inputValue(), '42')
   assert.equal(sent[0].draft, sent.at(-1).draft)
   await page.click('#cancel')
-  await page.locator('[data-research]').first().click()
-  await page.click('#research-chat summary')
+  await page.locator('[data-chat]').click()
   await page.waitForURL(/view=chat/)
   await page.reload()
   await page.getByLabel('Message', { exact: true }).waitFor()
@@ -161,8 +160,7 @@ test('lost send acknowledgements reconcile without replay and keep the composer 
     })
   })
   await p.goto(fixture.url)
-  await p.locator('[data-research]').click()
-  const toggle = p.locator('#research-chat > summary')
+  const toggle = p.locator('[data-chat]')
   await toggle.click()
   const input = p.getByLabel('Message', { exact: true })
   await input.fill('check the README for me')
@@ -181,7 +179,7 @@ test('lost send acknowledgements reconcile without replay and keep the composer 
   await input.waitFor({ state: 'detached' })
   await toggle.click()
   assert.equal(await input.inputValue(), 'Next question')
-  await p.getByRole('button', { name: /Send as guidance/ }).click()
+  await p.getByLabel('Use draft as').selectOption('guidance')
   assert.equal(await p.locator('#proposal [name=body]').inputValue(), 'Next question')
   assert.equal(sends, 1)
 })
@@ -201,8 +199,7 @@ test('a rejected chat read stops polling and offers a read-only retry', async (t
     return route.fulfill({ json: { messages: [], spent: 0, status: 'Paused' } })
   })
   await page.goto(fixture.url)
-  await page.locator('[data-research]').click()
-  await page.click('#research-chat summary')
+  await page.locator('[data-chat]').click()
   await page.getByText('Access unavailable').waitFor()
   await page.getByLabel('Message', { exact: true }).fill('Waiting')
   const send = page.getByRole('button', { name: 'Send', exact: true })
@@ -214,4 +211,114 @@ test('a rejected chat read stops polling and offers a read-only retry', async (t
   assert.ok(await send.isEnabled())
   assert.equal(reads, 2)
   assert.equal(await page.getByLabel('Message', { exact: true }).inputValue(), 'Waiting')
+})
+
+test('completed briefing, independent review, chat recovery and cited research', async (t) => {
+  const { scenario } = await import('./briefing.mjs')
+  const fixture = await scenario()
+  t.after(fixture.close)
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const page = await browser.newPage()
+  page.setDefaultTimeout(4000)
+  const errors = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  const click = (name) => page.getByRole('button', { name, exact: true }).click()
+  await page.goto(fixture.url)
+  await page.getByText('Search latency fell 22%', { exact: true }).first().waitFor()
+  assert.equal(await page.getByText('Ready to start').count(), 0)
+  assert.equal(await page.getByRole('button', { name: 'Start', exact: true }).count(), 0)
+  await click('Analist')
+  await page.getByRole('heading', { name: 'The gain holds on this test set' }).waitFor()
+  await click('Chat')
+  await page.getByText('Why do you recommend stopping?').waitFor()
+  const input = page.getByLabel('Message', { exact: true })
+  await input.fill('Keep this draft')
+  await click('Full screen')
+  assert.equal(await page.locator('.center').isVisible(), false)
+  await page.keyboard.press('Escape')
+  assert.equal(await input.inputValue(), 'Keep this draft')
+  await click('Send')
+  await page.getByText(/No tokens charged/).waitFor()
+  await click('Edit message')
+  assert.equal(await input.inputValue(), 'Keep this draft')
+  await input.fill('A different draft')
+  await click('Retry')
+  await page.locator('.chat-failed').nth(1).waitFor()
+  assert.equal(await input.inputValue(), 'A different draft')
+  assert.equal(await page.getByRole('button', { name: 'Retry', exact: true }).count(), 1)
+  const sent = fixture.calls.filter((m) => m.verb === 'send')
+  assert.equal(sent.length, 2)
+  assert.notEqual(sent[0].request, sent[1].request)
+  await click('Close')
+  await click('Research')
+  await page.locator('#outcomes button').first().click()
+  await click('Ask about this record')
+  await page.getByText(/Including record #17/).waitFor()
+  await input.fill('Why?')
+  await click('Send')
+  await page.locator('.chat-failed').nth(2).waitFor()
+  assert.equal(fixture.calls.at(-1).selected, 17)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await click('Close')
+  await page.locator('.switch-campaign select').selectOption('jev')
+  await page.getByText(/tokens over limit/).waitFor()
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390)
+  assert.deepEqual(errors, [])
+})
+
+test('an indexed repository has leads, a completed campaign retains its stopping reason', async (t) => {
+  const { scenario } = await import('./briefing.mjs')
+  const fixture = await scenario()
+  t.after(fixture.close)
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 320, height: 720 } })
+  page.setDefaultTimeout(4000)
+  const { campaign, state, calls } = fixture
+  Object.assign(campaign, {
+    activity: 'paused',
+    eligible: false,
+    briefing: {},
+    checks_editable: true,
+    spent: 0,
+    config: { ...campaign.config, objective: '' },
+    github_project: { head: 'f'.repeat(40) },
+    discovery_status: 'complete',
+    discovery: { leads: 38, commissioned: false },
+  })
+  const sources = []
+  state.research = (q) => {
+    if (q.get('tool')) {
+      sources.push(q.get('origin'))
+      return { items: [] }
+    }
+    return { nodes: [], edges: [], frontier: [], usage: { tokens: 0, budget: 100000 } }
+  }
+  await page.goto(fixture.url)
+  await page.getByText('Define the objective', { exact: true }).waitFor()
+  await page.getByText(/38 unverified leads/).waitFor()
+  await page.locator('[data-research]').click()
+  await page.getByText('Repository indexed', { exact: true }).waitFor()
+  await page.locator('#browse-sources').click()
+  await page.getByText(/No matching claims/).waitFor()
+  assert.deepEqual(sources, ['import'])
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320)
+  assert.equal(calls.length, 0)
+  campaign.activity = 'completed'
+  campaign.briefing = {
+    mastermind: {
+      id: 19,
+      kind: 'conclusion',
+      author: 'mastermind',
+      body: 'The gain did not replicate.',
+      created: '2026-12-26T11:26:00Z',
+    },
+  }
+  await page.goto(fixture.url)
+  await page.getByRole('heading', { name: 'Why research stopped' }).waitFor()
+  await page.getByText('The gain did not replicate.', { exact: true }).waitFor()
+  await page.getByRole('button', { name: 'Analist', exact: true }).click()
+  await page.getByText(/No independent assessment/).waitFor()
+  assert.equal(calls.length, 0)
 })

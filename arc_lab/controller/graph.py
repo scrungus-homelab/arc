@@ -67,6 +67,7 @@ def add(db, campaign, item, author, op=None, parent=None, *, signal=None):
     """Only proposals enter here. Reserved assertions have separate trusted paths."""
     kind = item["kind"]
     if not re.fullmatch("[a-z][a-z_]{0,47}", kind) or kind in (
+        "briefing",
         "knowledge_ref",
         "knowledge_source",
         "evaluation",
@@ -319,6 +320,7 @@ def view(
     *,
     dashboard=True,
     frontier_offset=0,
+    activity=False,
 ):
     c = db.execute(
         "SELECT config,budget,spent,ceiling,unknowns FROM arc_campaign WHERE name=%s",
@@ -328,6 +330,8 @@ def view(
         raise ValueError("unknown campaign")
     where = "campaign=%s"
     args = [campaign]
+    if activity and not node and not q:
+        where += " AND kind NOT IN ('knowledge_ref','knowledge_source')"
     if before:
         where += " AND id<%s"
         args.append(int(before))
@@ -356,11 +360,15 @@ def view(
     ).fetchall()
     frontier = db.execute(
         """SELECT f.id,n.title,n.body,f.status,f.priority,f.reason,f.operation,f.revision,
+        n.author, t.purpose AS assignment,
+        (SELECT jsonb_build_object('id',r.id,'kind',r.kind,'title',r.title,'status',r.status)
+         FROM arc_node r WHERE r.operation=f.operation AND r.campaign=f.campaign
+         AND r.kind IN ('report','evaluation','acceptance','finding') ORDER BY r.id DESC LIMIT 1) AS outcome,
         f.cancellation,w.lane='grade' AND f.status='active' AS awaiting_grade,
         ARRAY(SELECT d.id FROM arc_edge e JOIN arc_frontier d ON d.id=e.target
           WHERE e.source=f.id AND e.relation='depends_on' AND d.status<>'completed' ORDER BY d.id) AS blocked_by
         FROM arc_frontier f JOIN arc_node n USING(campaign,id)
-        LEFT JOIN arc_work w ON w.operation=f.operation WHERE f.campaign=%s
+        LEFT JOIN arc_work w ON w.operation=f.operation LEFT JOIN arc_method_task t ON t.campaign=f.campaign AND t.investigation=f.id WHERE f.campaign=%s
         ORDER BY (f.status='active') DESC,(f.status='queued') DESC,f.priority DESC,f.id DESC LIMIT 101 OFFSET %s""",
         (campaign, int(frontier_offset)),
     ).fetchall()
@@ -376,6 +384,9 @@ def view(
     ).fetchone()
     extra = {}
     if dashboard:
+        from . import briefing
+
+        extra["awaiting_assessment"] = briefing.pending(db, campaign)
         extra["profiles"] = analytics.profiles(db, campaign)
         # Turn settlement timestamps are reliable only for native work.
         # Count each receipt once regardless of the number of graph nodes.
@@ -669,13 +680,20 @@ def capture(db, w, role, result):
                 "UPDATE arc_node SET metadata=metadata || %s WHERE id=%s",
                 (Jsonb(dict(output_error=result["output_status"]["error"])), key),
             )
-    for item in pending(db, op, role):
+    # The explicit assessment takes precedence over a conclusion in the same turn.
+    writes = pending(db, op, role)
+    for item in sorted(writes, key=lambda record: record.get("kind") == "briefing"):
         # Adaptive actions require the subsequent usage and reservation checks.
         if item.get("kind") in ("adaptive", "knowledge"):
             continue
         try:
             with db.transaction():
-                if role == "worker" and item.get("kind") == "cite_artifact":
+                if item.get("kind") == "briefing":
+                    from . import briefing
+
+                    if not w.get("cancel_reason"):
+                        briefing.save(db, w, author, item, key)
+                elif role == "worker" and item.get("kind") == "cite_artifact":
                     citation(db, w, item, key)
                 elif role == "mastermind" and item.get("kind") in (
                     "upstream:defer",

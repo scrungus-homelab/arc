@@ -1,13 +1,20 @@
 <script lang="ts">
   import Connection from './Connection.svelte'
   import { owner, request as fetch } from './session'
-  import { mount, onMount, unmount } from 'svelte'
+  import { untrack, mount, onMount, unmount } from 'svelte'
   import CampaignOverview from './CampaignOverview.svelte'
+  import CampaignActions from './CampaignActions.svelte'
   import Inspector from './Inspector.svelte'
   import Topology from './Topology.svelte'
   import Header from './Header.svelte'
   import Ledger from './Ledger.svelte'
-  import { edit, initialize, openResearch, restoreResearch, setOverview } from './operations.js'
+  import {
+    edit,
+    initialize,
+    mountCampaignChat,
+    restoreResearch,
+    setOverview,
+  } from './operations.js'
   import type { Overview, Page } from './types'
   import { fmt, usage, rehearsal, status } from './metrics'
   let data = $state.raw<Overview>()
@@ -18,8 +25,61 @@
   let current = $state('')
   const graphView = () => new URL(location.href).searchParams.get('view') === 'graph'
   let graph = $state(graphView())
+  const chatView = () => new URL(location.href).searchParams.get('view') === 'chat'
+  let conversation = $state(chatView())
+  const recordView = () => Number(new URL(location.href).searchParams.get('record')) || undefined
+  let citation = $state(recordView())
+  let full = $state(false)
+  function toggleChat() {
+    if (!selected) return
+    const url = new URL(location.href)
+    url.searchParams.set('campaign', selected.name)
+    url.searchParams.delete('record')
+    citation = undefined
+    if (conversation) url.searchParams.delete('view')
+    else url.searchParams.set('view', 'chat')
+    history.pushState(null, '', url)
+    conversation = !conversation
+    graph = full = false
+    if (!conversation)
+      requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-chat]')?.focus())
+  }
+  function ask(c: string, record: number) {
+    const url = new URL(location.href)
+    url.searchParams.set('campaign', c)
+    url.searchParams.set('view', 'chat')
+    url.searchParams.set('record', String(record))
+    url.searchParams.delete('tab')
+    history.pushState(null, '', url)
+    choice = c
+    graph = full = false
+    citation = record
+    conversation = true
+  }
+  function bindChat(node: HTMLElement) {
+    const view = untrack(() =>
+      mountCampaignChat(
+        node,
+        selected!,
+        toggleChat,
+        () => (full = !full),
+        () => citation,
+        () => {
+          citation = undefined
+          const url = new URL(location.href)
+          url.searchParams.delete('record')
+          history.replaceState(history.state, '', url)
+        },
+      ),
+    )
+    $effect(() => {
+      if (selected) view.update?.(selected, full, citation)
+    })
+    return view
+  }
   function choosePanel(value: boolean) {
     if (graph === value) return
+    conversation = full = false
     const url = new URL(location.href)
     if (selected) url.searchParams.set('campaign', selected.name)
     if (value) url.searchParams.set('view', 'graph')
@@ -28,6 +88,15 @@
     graph = value
   }
   let showLedger = $state(false)
+  let historyCampaign = $state('')
+  function historyScope(name: string) {
+    historyCampaign = name
+    refresh({ work: [], audit: [] })
+  }
+  function toggleLedger() {
+    showLedger = !showLedger
+    historyScope(showLedger ? (selected?.name ?? '') : '')
+  }
   let visible = $derived(
     (data?.campaigns ?? [])
       .filter((c) => include || !rehearsal(c) || c.name === choice)
@@ -46,6 +115,10 @@
   function select(name: string) {
     const url = new URL(location.href)
     if (!graph) url.searchParams.delete('view')
+    if (showLedger) toggleLedger()
+    conversation = full = false
+    url.searchParams.delete('record')
+    citation = undefined
     if (name) url.searchParams.set('campaign', name)
     else url.searchParams.delete('campaign')
     history.pushState(null, '', url)
@@ -63,6 +136,7 @@
     const timer = setTimeout(() => controllerForRequest.abort(), 20000)
     try {
       const query = new URLSearchParams()
+      if (showLedger && historyCampaign) query.set('history', historyCampaign)
       for (const page of ['work', 'audit'] as const)
         if (next[page].length) query.set(page, next[page].at(-1)!)
       const r = await fetch(query.size ? '/api?' + query : '/api', { signal })
@@ -112,6 +186,7 @@
         graph = false
         select(name)
       },
+      ask,
     )
     refresh()
     const tick = () => {
@@ -128,14 +203,35 @@
 </script>
 
 <svelte:window
+  onkeydown={(e) => {
+    if (
+      e.key === 'Escape' &&
+      conversation &&
+      !document.querySelector('dialog[open]') &&
+      !document.getElementById('overview')?.hidden
+    ) {
+      if (full) full = false
+      else toggleChat()
+    }
+  }}
   onpopstate={() => {
+    if (showLedger) toggleLedger()
     choice = bookmark()
     graph = graphView()
+    conversation = chatView()
+    citation = recordView()
+    full = false
     if (data) restoreResearch(data)
     current = ''
   }}
 />
-<div class="dashboard">
+<div
+  class={{
+    dashboard: true,
+    withChat: conversation && selected?.mode === 'subscription',
+    fullChat: full,
+  }}
+>
   <Header {data} {stale} refresh={() => refresh()} create={() => edit('create')} />
   <div id="codex-home"></div>
   {#if data && !data.campaigns.length}
@@ -150,7 +246,22 @@
       <small>Research begins only when you select Start. Setup chat uses your token budget.</small>
     </main>
   {:else}
-    <main class={{ workspace: true, expanded: !showLedger && !data?.work.length }}>
+    <main
+      class={{
+        workspace: true,
+        expanded: !showLedger || conversation,
+        conversing: conversation && selected?.mode === 'subscription',
+        fullscreen: full,
+      }}
+    >
+      <label class="switch-campaign">
+        Campaign
+        <select value={selected?.name} onchange={(e) => select(e.currentTarget.value)}>
+          {#each visible as campaign}<option value={campaign.name}>
+              {campaign.name} · {status(campaign)}
+            </option>{/each}
+        </select>
+      </label>
       <section class="campaigns" aria-label="Campaigns">
         <div class="strip">
           <h1>Campaigns ({visible.length})</h1>
@@ -221,32 +332,54 @@
             {#key selected.name}
               <CampaignOverview
                 campaign={selected}
-                {data}
                 {edit}
-                chat={() => openResearch(selected, true)}
+                chat={() => {
+                  if (!conversation) toggleChat()
+                  else
+                    document
+                      .querySelector<HTMLTextAreaElement>('#campaign-conversation textarea')
+                      ?.focus()
+                }}
               />
             {/key}
           {/if}
-        {/if}
-      </section>
-      {#if selected && data}
-        <div class="inspection-host" inert={stale}>
-          <Inspector
+          <CampaignActions
             campaign={selected}
             fixtures={data.fixtures}
-            gpu={data.gpu ?? []}
-            onedit={edit}
-            onresearch={openResearch}
+            {conversation}
+            toggle={toggleChat}
           />
+        {/if}
+      </section>
+      {#if selected && data && conversation && selected.mode === 'subscription'}
+        {#key selected.name}
+          <aside id="campaign-conversation" aria-label="Campaign chat" {@attach bindChat}></aside>
+        {/key}
+      {:else if selected && data}
+        <div class="inspection-host" inert={stale}>
+          <Inspector campaign={selected} fixtures={data.fixtures} gpu={data.gpu ?? []} />
         </div>
       {:else}<div class="empty">
           {choice ? 'Campaign unavailable · ' + choice : 'No campaign selected'}
         </div>{/if}
     </main>
-    {#if data && (data.work.length || showLedger || pages.work.length)}
-      <Ledger {data} {pages} {move} {polling} {visible} />
-    {:else if data?.audit.length}
-      <button class="show-log" onclick={() => (showLedger = true)}>View operator history</button>
+    {#if data && !conversation && (showLedger || data.work.length || data.audit.length || pages.work.length || pages.audit.length)}
+      <button class="show-log" aria-expanded={showLedger} onclick={toggleLedger}>
+        {showLedger ? 'Hide history' : 'Trials and history'}
+      </button>
+      {#if showLedger}
+        {#key selected?.name}
+          <Ledger
+            {data}
+            {pages}
+            {move}
+            {polling}
+            {visible}
+            filter={historyCampaign}
+            onchange={historyScope}
+          />
+        {/key}
+      {/if}
     {/if}
   {/if}
 </div>

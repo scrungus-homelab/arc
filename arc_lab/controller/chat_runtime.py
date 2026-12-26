@@ -17,6 +17,20 @@ from . import chat_events
 
 LOG = logging.getLogger(__name__)
 
+# Only these fixed codes cross the subscription boundary. No provider
+# messages, CLI stderr, credentials or repository data in diagnostics.
+FAILURES = {
+    "busy": "The workspace is updating its Codex session. Try again shortly.",
+    "login": "Codex sign-in needs attention. Check the workspace connection.",
+    "profile": "The workspace could not read its Codex profile.",
+    "startup": "The Codex process could not start. Retry, or contact an administrator if this continues.",
+    "journal": "The workspace could not open its usage ledger. Contact an administrator.",
+    "allowance": "Chat usage has reached its allowance. Review the campaign budget.",
+    "request": "The message could not be prepared. Try a shorter message.",
+    "launch": "ARC could not launch the chat worker. Try again shortly.",
+    "context": "ARC could not prepare the chat context. Retry your message.",
+}
+
 
 def job(image, name=None):
     # Reuse the projected Pod identity. No request contents, bearer tokens or
@@ -75,12 +89,12 @@ def deliver(db, key, result, reason, partial):
         finish(db, key, result, reason=reason)
 
 
-def finish(db, key, result=None, error=None, reason=None):
+def finish(db, key, result=None, error=None, reason=None, failure=None):
     """Only restart aborted database units. No external action in this transaction."""
-    retry_conflicts(lambda: settle(db, key, result, error, reason))
+    retry_conflicts(lambda: settle(db, key, result, error, reason, failure))
 
 
-def settle(db, key, result, error, reason):
+def settle(db, key, result, error, reason, failure=None):
     with db.transaction():
         _, t, m = locked(db, key)
         if not m or (
@@ -89,9 +103,20 @@ def settle(db, key, result, error, reason):
             return
         if m["state"] == "running" and m["delivery"] is not None:
             result = m["delivery"]["result"]
+            failure = m["delivery"].get("failure")
         reason = m["stop_reason"] or reason
         tokens = receipt = None
-        text = error or "Chat could not start. Check the Codex connection."
+        if result is None and not failure and not error:
+            if m["state"] != "running":
+                failure = "launch"
+            elif m["delivery"] is None:
+                unresolved(db, key, reason)
+                return
+            else:
+                # Older workers staged a null result without a dispatch marker.
+                # Quarantine that envelope like any other unverifiable receipt.
+                result = {}
+        text = error or FAILURES.get(failure)
         state = "failed"
         if result is not None:
             usage = counts(result.get("usage")) if isinstance(result, dict) else None
@@ -146,9 +171,9 @@ def settle(db, key, result, error, reason):
             if tokens:
                 chat.charge(db, t["campaign"], dict(m, tokens=tokens, receipt=receipt))
         db.execute(
-            """UPDATE arc_message SET delivery=NULL,transport=NULL,tool_hash=NULL,stop_reason=%s,state=%s,answer=%s,receipt=%s,tokens=%s,reserved=0,updated=now()
+            """UPDATE arc_message SET delivery=NULL,transport=NULL,tool_hash=NULL,failure=%s,stop_reason=%s,state=%s,answer=%s,receipt=%s,tokens=%s,reserved=0,updated=now()
                  WHERE request=%s""",
-            (reason, state, text, Jsonb(receipt), tokens, key),
+            (failure, reason, state, text, Jsonb(receipt), tokens, key),
         )
 
 
@@ -269,8 +294,31 @@ def receive_turn(db, channel, m, events):
                 lambda: unresolved(db, key, response.get("reason"), partial)
             )
             return False
+        if "failure" in response:
+            failure = response["failure"]
+            if (
+                not isinstance(failure, str)
+                or failure not in FAILURES
+                or used
+                or partial
+                or set(response) != {"request", "failure"}
+            ):
+                unresolved(db, key, partial=partial)
+                return False
+            LOG.warning("Chat before dispatch (%s)", failure)
+            db.execute(
+                """UPDATE arc_message SET tool_hash=NULL,transport=NULL,
+                delivery=%s,updated=clock_timestamp()
+                WHERE request=%s AND state='running' AND delivery IS NULL""",
+                (Jsonb(dict(result=None, failure=failure)), key),
+            )
+            finish(db, key)
+            return False
         if "result" in response:
             result = response["result"]
+            if result is None:
+                unresolved(db, key, partial=partial)
+                return False
             retry_conflicts(
                 lambda: deliver(db, key, result, response.get("reason"), partial)
             )
@@ -345,13 +393,13 @@ class Service:
                     try:
                         prompt, sources = chat_context.build(db, t, m)
                     except chat_context.ContextError as exc:
-                        finish(db, m["request"], error=str(exc))
+                        finish(db, m["request"], error=str(exc), failure="context")
                         break
                     except ValueError:
                         finish(
                             db,
                             m["request"],
-                            error="ARC could not prepare the chat context. Retry your message.",
+                            failure="context",
                         )
                         break
                     allowance = chat.spent(db, t["id"]) + m["reserved"]

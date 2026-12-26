@@ -8,14 +8,10 @@
     campaign: c,
     fixtures,
     gpu,
-    onedit,
-    onresearch,
   }: {
     campaign: Campaign
     fixtures: boolean
     gpu: Gpu[]
-    onedit: (action: string, c: Campaign) => void
-    onresearch: (c: Campaign) => void
   } = $props()
 
   const fmt = new Intl.NumberFormat('en-GB').format
@@ -69,6 +65,7 @@
   )
   let needsAction = $derived(
     c.desired !== 'stopped' &&
+      status !== 'completed' &&
       (actions.length > 0 ||
         issues.length > 0 ||
         missing > 0 ||
@@ -117,38 +114,11 @@
         </div>
         <span class="runtime">
           {live ? 'Codex subscription' : c.mode}
-          {#if c.activity && c.activity !== status}
-            · {c.activity.replaceAll('_', ' ')}{/if}
         </span>
         <div class="revision">
           {#if repo}{@render github(c.repository, '')}{:else}{c.repository}{/if}
         </div>
       </header>
-
-      <section>
-        <h3>Research objective</h3>
-        <p>{c.config.objective || 'Objective pending review'}</p>
-      </section>
-
-      <dl class="allowance">
-        <div>
-          <dt>{testUnits ? 'Test units' : 'Token consumption'} &amp; allowance</dt>
-          <dd class={{ over: spend.excess > 0 }}>
-            {c.spent == null ? '—' : fmt(c.spent)} / {spend.limit == null ? '—' : fmt(spend.limit)}
-            {#if spend.label}({spend.label}){/if}
-          </dd>
-          {#if paused && !missing && c.ceiling != null && c.ceiling < c.budget}<small>
-              Use Change budget to replace the imported limit.
-            </small>{/if}
-        </div>
-        <div>
-          <dt>{remaining != null && remaining < 0 ? 'Over limit' : 'Available now'}</dt>
-          <dd class={{ over: spend.excess > 0 }}>
-            {remaining == null ? '—' : fmt(Math.abs(remaining))}
-            {testUnits ? 'units' : 'tokens'}
-          </dd>
-        </div>
-      </dl>
 
       {#if needsAction}
         <section class="restrictions" id="campaign-restrictions">
@@ -178,7 +148,7 @@
                 {:else if /repository access/i.test(issue)}Restore access to the repository.
                 {:else if /operation|in progress/i.test(issue)}Wait for completion before starting.
                 {:else if /allowance|budget/i.test(issue)}
-                  {#if !missing}Use Change budget to update the limit.{/if}
+                  {#if !missing}Use Configure → Budget to update the limit.{/if}
                 {:else if !issue.includes('Configure')}Ask an administrator to review the campaign.
                 {/if}
               </p>
@@ -186,7 +156,7 @@
           {/each}
           {#if missing > 0}
             <p class="warning">
-              Use Change budget to add at least {fmt(missing)}
+              Use Configure → Budget to add at least {fmt(missing)}
               {missing === 1 ? 'token' : 'tokens'} to fund the next turn.
             </p>
           {:else if !actions.length && !issues.length}
@@ -439,40 +409,5 @@
         </PackageReview>
       {/key}
     </div>
-
-    <nav aria-label="Campaign actions">
-      <button type="button" class="research" data-research onclick={() => onresearch(c)}>
-        Research
-      </button>
-      {#if c.activity === 'queued'}
-        <button type="button" onclick={() => onedit('pause', c)}>Cancel start</button>
-      {:else if c.desired === 'running'}
-        <button type="button" onclick={() => onedit('pause', c)}>Pause</button>
-      {:else if c.desired !== 'stopped'}
-        {#if c.recovery?.state === 'needs attention'}
-          <button type="button" onclick={() => onedit('pause', c)}>Pause</button>
-        {/if}
-        <button
-          class={{ primary: canStart }}
-          disabled={!canStart}
-          aria-describedby={needsAction ? 'campaign-restrictions' : undefined}
-          title={!canStart && needsAction ? 'See required actions above' : undefined}
-          type="button"
-          onclick={() => onedit(c.approved != null ? 'resume' : 'approve', c)}
-        >
-          {c.approved != null ? 'Resume' : 'Start'}
-        </button>
-        <button type="button" onclick={() => onedit('configure', c)}>Configure</button>
-        <button type="button" onclick={() => onedit('budget', c)}>Change budget</button>
-      {/if}
-      {#if c.desired !== 'stopped'}
-        <details class="more-actions">
-          <summary>More actions</summary>
-          <button type="button" class="stop" onclick={() => onedit('stop', c)}>
-            Stop permanently
-          </button>
-        </details>
-      {/if}
-    </nav>
   {/key}
 </aside>

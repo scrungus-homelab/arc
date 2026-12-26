@@ -800,3 +800,130 @@ td:last-child {
     border-bottom: 1px solid var(--line);
   }
 }
+.switch-campaign {
+  display: none;
+}
+.workspace.conversing {
+  grid-template-columns: 43% 57%;
+  height: auto;
+  flex: 1;
+  min-height: 0;
+}
+.workspace.conversing .campaigns,
+.workspace.fullscreen .center {
+  display: none;
+}
+.workspace.fullscreen,
+.workspace.conversing:has(#topology.full) {
+  position: fixed;
+  inset: 0;
+  z-index: 15;
+  grid-template-columns: 100%;
+  background: #111315;
+}
+.workspace.conversing .center {
+  background: #111315;
+}
+#saved-direction:not(:empty) {
+  position: fixed;
+  z-index: 18;
+  bottom: 14px;
+  left: 20px;
+  background: #202527;
+  border: 1px solid #565e60;
+  padding: 12px;
+  color: white;
+}
+@media (min-width: 1081px) {
+  .workspace:not(.conversing) {
+    grid-template-columns: 22% 44% 34%;
+  }
+}
+@media (max-width: 1080px) {
+  .workspace.conversing {
+    display: grid;
+    grid-template-rows: 100%;
+    height: 100dvh;
+    position: fixed;
+    inset: 0;
+    z-index: 14;
+    background: #111315;
+  }
+  .workspace:not(.conversing) {
+    grid-template-rows: minmax(600px, 78dvh) auto;
+  }
+}
+@media (max-width: 880px) {
+  .workspace.conversing {
+    grid-template-columns: 100%;
+  }
+  .workspace.conversing .center,
+  .workspace.conversing .switch-campaign {
+    display: none;
+  }
+}
+@media (max-width: 720px) {
+  .switch-campaign {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    padding: 8px 15px;
+    border-bottom: 1px solid var(--line);
+  }
+  .switch-campaign select {
+    min-width: 0;
+    flex: 1;
+    padding: 7px;
+    background: #191b1d;
+  }
+  .workspace .campaigns {
+    display: none;
+  }
+  .workspace:not(.conversing) .center {
+    min-height: min(610px, 84dvh);
+  }
+}
+.workspace-settings {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  padding: 12px 16px;
+  flex-wrap: wrap;
+  color: var(--dim);
+  overflow-wrap: anywhere;
+}
+.mast h1 {
+  margin-right: auto;
+}
+.mast button,
+.dashboard .modes button,
+.dashboard .roles button,
+.dashboard .progress .link,
+.arc-chat header button {
+  white-space: nowrap;
+}
+.fullChat > :not(.workspace) {
+  display: none;
+}
+@media (max-width: 1080px) {
+  .withChat > :not(.workspace) {
+    display: none;
+  }
+}
+@media (max-width: 720px) {
+  .workspace:not(.conversing) .center {
+    min-height: 0;
+    height: calc(100dvh - 118px);
+    flex: none;
+  }
+  .workspace:not(.conversing) .center:has(#topology) {
+    height: auto;
+  }
+  .dashboard {
+    min-height: 0;
+  }
+  .mast button {
+    font-size: 11px;
+    padding: 6px;
+  }
+}

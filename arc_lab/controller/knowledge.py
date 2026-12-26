@@ -374,6 +374,10 @@ def present(db, c, row, live, base, detail=False):
 def search(db, c, a, live, base, focus=None):
     sql = "SELECT r.data,c.pending,c.challenge" + CURRENT + " AND c.id<%s"
     params = [c, a.get("before", LIMIT)]
+    if a.get("origin") == "research":
+        sql += """ AND (r.data->>'author'<>'import' OR r.data->>'status' IN ('disputed','validated','withdrawn'))"""
+    elif a.get("origin") == "import":
+        sql += " AND r.data->>'author'='import'"
     for key in ("subject", "type"):
         if key in a:
             sql += f" AND r.data->>'{key}'=%s"
@@ -418,9 +422,20 @@ def search(db, c, a, live, base, focus=None):
         params.extend(focus)
     else:
         sql += " ORDER BY c.id DESC LIMIT 13"
-    rows = db.execute(sql, params).fetchall()
+
+    def candidates():
+        # The effective status can change with the base and evidence. Page
+        # through filtered candidates until a full page of matches is found.
+        while True:
+            rows = db.execute(sql, params).fetchall()
+            yield from rows
+            if focus is not None or len(rows) < 13:
+                return
+            params[1] = rows[-1]["data"]["id"]
+
     result = []
-    for row in rows[: 24 if focus is not None else 12]:
+    size = 24 if focus is not None else 12
+    for row in candidates():
         d = present(db, c, row, live, base)
         if (
             (a.get("queue") == "review" and not d["review"])
@@ -428,6 +443,10 @@ def search(db, c, a, live, base, focus=None):
             or (d["group"] == "history" and "status" not in a)
         ):
             continue
+        if len(result) == size:
+            return dict(
+                items=result, next_before=result[-1]["id"] if focus is None else None
+            )
         result.append(
             dict(
                 id=d["id"],
@@ -442,9 +461,7 @@ def search(db, c, a, live, base, focus=None):
                 conditions=d["conditions"][:100],
             )
         )
-    return dict(
-        items=result, next_before=rows[11]["data"]["id"] if len(rows) == 13 else None
-    )
+    return dict(items=result, next_before=None)
 
 
 def read(db, c, tool, a, live, base):
@@ -823,5 +840,9 @@ def context(db, c, spec, focus=None):
             selected.append(entry)
         if len(selected) == 5:
             break
+    if analist or not focus:
+        from . import briefing
+
+        page["awaiting_assessment"] = briefing.pending(db, c)
     page["knowledge"] = selected
     return page

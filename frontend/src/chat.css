@@ -13,16 +13,6 @@
   margin-top: 6px;
   color: #ff8a5b;
 }
-#research-chat {
-  border: 1px solid #373c40;
-  margin: 16px 0;
-  background: #121416;
-}
-#research-chat > summary {
-  padding: 12px 16px;
-  cursor: pointer;
-  color: #ff8a5b;
-}
 .arc-chat {
   display: grid;
   grid-template-rows: auto minmax(120px, 1fr) auto;
@@ -194,4 +184,122 @@
   .chat-spinner {
     animation: none;
   }
+}
+#campaign-conversation {
+  height: 100%;
+  min-height: 0;
+  background: #0f1113;
+  font-size: 15px;
+  grid-template-rows: auto minmax(90px, 1fr) auto;
+}
+#campaign-conversation header {
+  gap: 9px;
+  padding: 12px 20px;
+}
+#campaign-conversation .chat-log {
+  padding: 26px 24px;
+  width: 100%;
+  max-width: 780px;
+  margin: 0 auto;
+}
+#campaign-conversation .chat-compose {
+  width: min(100%, 790px);
+  margin: auto;
+  padding: 14px 20px;
+  max-height: 46dvh;
+  overflow: auto;
+}
+#campaign-conversation textarea {
+  border-radius: 9px;
+  padding: 12px;
+  background: #181b1e;
+}
+#campaign-conversation .chat-log .chat-human {
+  background: #24292e;
+  border: 0;
+  border-radius: 13px 13px 3px 13px;
+  max-width: 87%;
+}
+#campaign-conversation .chat-reply {
+  margin-bottom: 24px;
+  line-height: 1.65;
+}
+#campaign-conversation .chat-reply > small:first-child {
+  color: #f3f3ef;
+  font-weight: 600;
+}
+#campaign-conversation .chat-reply > small:first-child:before {
+  content: '◆';
+  color: var(--accent);
+  margin-right: 9px;
+}
+#campaign-conversation .chat-failed {
+  border-left: 2px solid var(--yellow);
+  background: #251f18;
+  padding: 14px 16px;
+}
+.arc-chat .chat-actions button,
+.arc-chat .chat-actions select {
+  padding: 7px 9px;
+  letter-spacing: 0;
+  font:
+    500 12px/17px 'IBM Plex Mono',
+    monospace;
+  white-space: nowrap;
+  text-transform: none;
+}
+.arc-chat .chat-actions select {
+  background: #1b1e20;
+  color: #c1c6ca;
+  border: 1px solid #42464a;
+  border-radius: 4px;
+}
+#campaign-conversation summary {
+  font:
+    12px 'IBM Plex Mono',
+    monospace;
+  margin-top: 13px;
+}
+#campaign-conversation .chat-compose small:empty {
+  display: none;
+}
+#campaign-conversation .chat-log .chat-reply button {
+  margin: 6px 7px 0 0;
+  font-size: 13px;
+  text-transform: none;
+}
+@media (max-width: 880px) {
+  .chat-size {
+    display: none;
+  }
+  #campaign-conversation .chat-log {
+    padding: 17px;
+  }
+  #campaign-conversation .chat-compose {
+    padding: 8px 12px;
+  }
+  #campaign-conversation .chat-actions {
+    gap: 4px;
+  }
+  #campaign-conversation .chat-actions button {
+    padding: 7px;
+  }
+  #campaign-conversation .chat-compose textarea {
+    height: 58px;
+  }
+  #campaign-conversation header {
+    padding: 9px 12px;
+  }
+  #campaign-conversation header > div {
+    flex: 1;
+    min-width: 0;
+  }
+}
+#campaign-conversation .chat-size,
+#campaign-conversation header button {
+  font:
+    500 12px 'IBM Plex Mono',
+    monospace;
+  text-transform: none;
+  letter-spacing: 0;
 }

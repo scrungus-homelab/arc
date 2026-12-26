@@ -48,8 +48,11 @@
 <header class="mast">
   {#if owner}<button onclick={logout}>Log out · {owner}</button>{/if}
   <h1><b>A</b> ARC <span>Autonomous Research Centre</span></h1>
-  <div class="release">Release <span title={data?.framework}>{data?.framework || '—'}</span></div>
-  <div class={{ health: true, ready: !stale && f?.controller_ready }} role="status">
+  <div
+    hidden={!!f?.controller_ready && !stale}
+    class={{ health: true, ready: !stale && f?.controller_ready }}
+    role="status"
+  >
     {stale
       ? 'Data stale'
       : !data
@@ -61,10 +64,10 @@
             : 'Tick overdue'}
   </div>
   {#if data}<button aria-expanded={metrics} onclick={() => (metrics = !metrics)}>
-      System status
+      Workspace
     </button>{/if}
   {#if $admin}<a class="admin" href="/_arc/admin">Admin</a>{/if}
-  {#if data && !data.fixtures}<button disabled={stale} onclick={manageSecrets}>Secrets</button>{/if}
+
   <button id="add" disabled={!data || stale} onclick={create}>+ New campaign</button>
 </header>
 {#if stale}<div role="alert" class="warning">
@@ -80,6 +83,15 @@
     {#if detail}<span>{detail}</span>{/if}
   </div>
 {/snippet}
+{#if metrics}
+  <div class="workspace-settings">
+    <span>Controller · {f?.controller_ready ? 'Ready' : 'Unavailable'}</span>
+    <span>Release · {data?.framework || '—'}</span>
+    {#if data && !data.fixtures}<button disabled={stale} onclick={manageSecrets}>
+        Manage secrets
+      </button>{/if}
+  </div>
+{/if}
 <dl class="telemetry" hidden={!metrics}>
   {@render metric(
     'DB read',

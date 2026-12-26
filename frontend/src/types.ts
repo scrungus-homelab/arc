@@ -1,11 +1,38 @@
+export interface ResearchRecord {
+  id: number
+  kind: string
+  title: string
+  body?: string
+  status: string
+  author: string
+  created: string
+  details?: {
+    next_step: string
+    sources: number[]
+    base: string
+    revision: number
+    concern?: string
+  }
+}
 export interface Campaign {
+  briefing?: {
+    mastermind?: ResearchRecord
+    analist?: ResearchRecord
+    results?: ResearchRecord[]
+    recent?: ResearchRecord[]
+  }
+  chat_reserved?: number
   discovery_status?: string | null
-  discovery?: { scope?: { files?: number; documents?: number; commits?: number }; leads: number }
+  discovery?: {
+    scope?: { files?: number; documents?: number; commits?: number }
+    leads: number
+    commissioned?: boolean
+  }
   name: string
   mode: string
   desired: string
   recovery?: {
-    state: 'running' | 'paused' | 'stopped' | 'waiting' | 'needs attention'
+    state: 'completed' | 'running' | 'paused' | 'stopped' | 'waiting' | 'needs attention'
     auto_resume: boolean
     incidents: Array<{
       id: number

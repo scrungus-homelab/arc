@@ -28,7 +28,17 @@ def chat_receipts(db):
         WHERE state='unknown' AND receipt_checked_at IS NULL""")
 
 
-MIGRATIONS = (baseline, chat_receipts)
+def chat_failures(db):
+    db.execute("ALTER TABLE arc_message ADD COLUMN IF NOT EXISTS failure text")
+
+
+def campaign_briefings(db):
+    from . import briefing
+
+    briefing.migrate(db)
+
+
+MIGRATIONS = (baseline, chat_receipts, chat_failures, campaign_briefings)
 
 
 def migrate(db):

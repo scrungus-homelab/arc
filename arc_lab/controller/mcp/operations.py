@@ -126,6 +126,19 @@ def invoke(db, t, name, args):
 
 def mutate(db, t, name, a):
     c, op, role = t["campaign"], t["operation"], t["role"]
+    if name == "campaign.update_briefing":
+        from .. import briefing
+
+        profile = registry.profile(role, t["spec"])
+        author = "analist" if profile in registry.KNOWLEDGE_ANALISTS else role
+        briefing.validate(db, c, author, a)
+        require(
+            not db.execute(
+                "SELECT 1 FROM arc_mcp_write WHERE attempt=%s AND pending->>'kind'='briefing'",
+                (t["attempt"],),
+            ).fetchone()
+        )
+        return dict(status="pending successful receipt"), dict(a, kind="briefing")
     if name.startswith("knowledge."):
         from .. import knowledge
 

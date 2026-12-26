@@ -23,8 +23,7 @@
   margin-top: 12px;
 }
 .inspector header,
-.inspector .identity,
-.inspector nav {
+.inspector .identity {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -155,16 +154,6 @@
   color: #ff8a5b;
   text-underline-offset: 2px;
 }
-.inspector nav {
-  padding: 12px 16px;
-  background: #08090a;
-  border-top: 1px solid #303336;
-  gap: 8px;
-  max-height: 50%;
-  overflow: visible;
-  flex: none;
-}
-
 .inspector button {
   display: inline-flex;
   align-items: center;
@@ -206,7 +195,6 @@
     padding: 7px 8px;
     letter-spacing: 0.03em;
   }
-  .inspector nav,
   .inspector .inspection {
     padding: 12px;
   }
@@ -240,21 +228,4 @@
 .incident > div {
   font-size: 0.9em;
   opacity: 0.8;
-}
-.inspector .more-actions {
-  margin-left: auto;
-  position: relative;
-}
-.more-actions summary {
-  cursor: pointer;
-  padding: 8px 4px;
-}
-.inspector .more-actions button {
-  position: absolute;
-  bottom: 100%;
-  right: 0;
-  white-space: nowrap;
-  background: var(--bg);
-  z-index: 2;
-  border: 1px solid currentColor;
 }

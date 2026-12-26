@@ -7,14 +7,17 @@
     move,
     polling,
     visible,
+    filter,
+    onchange,
   }: {
     data: Overview
     pages: Record<Page, string[]>
     move: (page: Page, cursor?: string) => void
     polling: boolean
     visible: Campaign[]
+    filter: string
+    onchange: (campaign: string) => void
   } = $props()
-  let filter = $state('')
   let audit = $state(false)
   let initial = true
   $effect(() => {
@@ -36,14 +39,14 @@
     <button aria-pressed={audit} onclick={() => (audit = true)}>Operator history</button>
     {#if !audit}
       <span>Showing {rows.length} operations</span>
-      <label>
-        Filter <select bind:value={filter}>
-          <option value="">All campaigns</option>{#each visible as c}<option value={c.name}>
-              {c.name}
-            </option>{/each}
-        </select>
-      </label>
     {/if}
+    <label>
+      Filter <select value={filter} onchange={(e) => onchange(e.currentTarget.value)}>
+        <option value="">All campaigns</option>{#each visible as c}<option value={c.name}>
+            {c.name}
+          </option>{/each}
+      </select>
+    </label>
     {#if pages[page].length || data.older?.[page]}
       <nav aria-label="Pagination">
         <button disabled={polling || !pages[page].length} onclick={() => move(page)}>Newer</button>
@@ -97,7 +100,7 @@
     </table>
   </div>
   <div class="scroll" hidden={!audit} id="audit">
-    {#each data.audit as a}
+    {#each data.audit.filter((a) => !filter || a.campaign === filter) as a}
       {const title = $derived([a.campaign, a.action, utc(a.created) + ' UTC'].join(' · '))}
       {#if a.current}<details>
           <summary>{title}</summary>

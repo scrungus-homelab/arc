@@ -496,6 +496,29 @@ class Controller(unittest.TestCase):
             self.change("approve", revision=1)
         self.assertIsNone(self.leader.reserve())
 
+    def test_history_scope_and_budget_configuration(self):
+        from arc_lab.controller.server import history
+
+        self.change("create")
+        self.change("create", "other")
+        self.change("configure", revision=1, new_budget=15, objective="Updated")
+        row = self.db.execute(
+            "SELECT config,budget,desired FROM arc_campaign WHERE name='demo'"
+        ).fetchone()
+        self.assertEqual(
+            (row["budget"], row["config"]["objective"], row["desired"]),
+            (15, "Updated", "paused"),
+        )
+        for campaign in ("demo", "other"):
+            self.db.execute(
+                "INSERT INTO arc_work(operation,campaign,generation,spec,state) VALUES (%s,%s,1,'{}','finished')",
+                (uuid.uuid4(), campaign),
+            )
+        work, events, _ = history(self.db, "history=demo")
+        self.assertEqual([r["campaign"] for r in work], ["demo"])
+        self.assertEqual({r["campaign"] for r in events}, {"demo"})
+        self.assertEqual(len(history(self.db, "")[0]), 2)
+
     def test_history_roundtrip(self):
         from arc_lab.controller.legacy import Inventory
 

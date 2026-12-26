@@ -23,6 +23,62 @@ def answer(text="Next experiment: measure 100 repeated lookups"):
 
 
 class Transport(unittest.TestCase):
+
+    def test_classified_startup_failure_and_uncertain_dispatch(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(session, "PROFILE", root / "login"))
+        self.enterContext(
+            patch.object(
+                chat_session, "_grant", return_value={"chatgptAccountId": "test"}
+            )
+        )
+        for failure, category in [
+            (chat_session.RenewalRequired("private"), "login"),
+            (RuntimeError("private"), "startup"),
+            (None, None),
+        ]:
+            with self.subTest(category=category):
+                a, b = socket.socketpair()
+                a.settimeout(3)
+                packet = dict(
+                    thread=str(uuid.uuid4()),
+                    request=str(uuid.uuid4()),
+                    message="hi",
+                    allowance=10,
+                )
+                with (
+                    a,
+                    b,
+                    patch.object(
+                        chat_session.Conversation, "_start", side_effect=failure
+                    ),
+                    patch.object(
+                        chat_session.Conversation,
+                        "_reply",
+                        side_effect=RuntimeError("private"),
+                    ) as turn,
+                ):
+                    worker = threading.Thread(
+                        target=chat_session.exchange, args=(b,), daemon=True
+                    )
+                    worker.start()
+                    transfer.send(a, session.encode(packet))
+                    reply = device.receive(a)
+                    worker.join(2)
+                    self.assertNotIn("private", str(reply))
+                    self.assertEqual(turn.call_count, int(category is None))
+                    self.assertEqual(
+                        reply,
+                        dict(
+                            request=packet["request"],
+                            **(
+                                {"failure": category}
+                                if category
+                                else {"unresolved": True, "reason": None}
+                            ),
+                        ),
+                    )
+
     def test_stream_reconnect_and_no_retry(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(patch.object(session, "PROFILE", root / "login"))
@@ -71,6 +127,25 @@ class Transport(unittest.TestCase):
         self.assertEqual(response, transfer.receive(channel))
         transfer.send(channel, session.encode(dict(close=True)))
         worker.join(5)
+
+    def test_only_cold_start_is_retried(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        with (
+            patch.object(session, "PROFILE", root / "login"),
+            patch.object(
+                chat_session, "_grant", return_value=dict(chatgptAccountId="test")
+            ),
+            chat_session.Conversation(str(uuid.uuid4())) as client,
+            patch.object(
+                client, "_start", side_effect=[OSError("transient"), None]
+            ) as start,
+            patch.object(client, "_reply", return_value=answer()) as turn,
+        ):
+            request = str(uuid.uuid4())
+            result = client.reply(request, "question", allowance=10)
+            self.assertEqual(client.reply(request, "question", allowance=10), result)
+            self.assertEqual(start.call_count, 2)
+            turn.assert_called_once_with("question")
 
     def test_interrupt_handshake(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -158,6 +233,60 @@ class Ledger(unittest.TestCase):
             request=str(uuid.uuid4()),
         )
 
+    def test_old_generic_error_does_not_authorize_retry(self):
+        self.chat.command(self.db, self.send)
+        original = "Chat could not start. Check the Codex connection."
+        self.runtime_module.finish(self.db, self.send["request"], error=original)
+        data = self.chat.command(self.db, dict(verb="read", campaign="demo"))
+        message = data["messages"][0]
+        self.assertIsNone(message["failure"])
+        self.assertIn("cause is unknown", message["answer"])
+        self.assertEqual(
+            self.db.execute("SELECT answer FROM arc_message").fetchone()["answer"],
+            original,
+        )
+
+    def test_start_failure_is_durable_and_uncertain_delivery_keeps_hold(self):
+        rt = self.runtime_module
+        key = self.send["request"]
+        self.chat.command(self.db, self.send)
+        rt.claim(self.db)
+        m = self.db.execute(
+            "UPDATE arc_message SET state='running' RETURNING *"
+        ).fetchone()
+        with (
+            patch.object(
+                device, "receive", return_value=dict(request=key, failure="busy")
+            ),
+            patch.object(rt, "finish"),
+        ):
+            self.assertFalse(rt.receive_turn(self.db, None, m, Mock()))
+        rt.finish(self.db, key)
+        rt.finish(self.db, key)
+        row = self.db.execute(
+            "SELECT state,reserved,failure,answer FROM arc_message"
+        ).fetchone()
+        self.assertEqual(
+            (row["state"], row["failure"], row["reserved"]), ("failed", "busy", 0)
+        )
+        self.assertNotIn("Codex connection", row["answer"])
+        key = str(uuid.uuid4())
+        self.chat.command(self.db, dict(self.send, request=key))
+        rt.claim(self.db)
+        m = self.db.execute(
+            "UPDATE arc_message SET state='running' WHERE state='starting' RETURNING *"
+        ).fetchone()
+        with patch.object(
+            device, "receive", return_value=dict(request=key, result=None)
+        ):
+            rt.receive_turn(self.db, None, m, Mock())
+        self.assertEqual(
+            self.db.execute(
+                "SELECT state,reserved FROM arc_message WHERE request=%s", (key,)
+            ).fetchone(),
+            dict(state="unknown", reserved=self.initial_budget),
+        )
+
     def test_retry_and_existing_discovery(self):
         from arc_lab.controller import control, knowledge_import, repository
 
@@ -219,7 +348,7 @@ class Ledger(unittest.TestCase):
                         )
                         # Recreate the pre-ledger deployment used by this upgrade fixture.
                         self.db.execute(
-                            "DROP TABLE arc_schema_migration; ALTER TABLE arc_message DROP COLUMN receipt_checked_at, DROP COLUMN unverified_delivery"
+                            "DROP TABLE arc_schema_migration; ALTER TABLE arc_message DROP COLUMN receipt_checked_at, DROP COLUMN unverified_delivery, DROP COLUMN failure"
                         )
                         storage.migrate(self.db)
                         storage.migrate(self.db)
@@ -302,6 +431,31 @@ class Ledger(unittest.TestCase):
             self.db.execute("SELECT spent,chat_reserved FROM arc_campaign").fetchone(),
             dict(spent=3, chat_reserved=0),
         )
+
+    def test_staged_null_delivery_does_not_block_future_chat(self):
+        rt = self.runtime_module
+        self.change("pause", revision=2)
+        self.change("budget", revision=3, budget=100000)
+        key = self.send["request"]
+        self.chat.command(self.db, self.send)
+        self.db.execute("UPDATE arc_message SET state='running'")
+        rt.deliver(self.db, key, None, None, "Partial")
+        rt.finish(self.db, key)
+        self.assertEqual(
+            self.db.execute(
+                "SELECT state,reserved,delivery,unverified_delivery,answer FROM arc_message"
+            ).fetchone(),
+            dict(
+                state="unknown",
+                reserved=32768,
+                delivery=None,
+                unverified_delivery={"result": None},
+                answer="Partial",
+            ),
+        )
+        next_key = str(uuid.uuid4())
+        self.chat.command(self.db, dict(self.send, request=next_key))
+        self.assertEqual(str(rt.claim(self.db)["request"]), next_key)
 
     def test_invalid_receipt_retains_hold_without_blocking_other_turns(self):
         rt = self.runtime_module

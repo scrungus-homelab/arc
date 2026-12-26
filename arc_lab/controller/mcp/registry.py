@@ -461,6 +461,23 @@ RULES["variation"] = dict(
 )
 
 
+define(
+    "campaign.update_briefing",
+    "Refresh your own campaign assessment after a successful turn. Cite campaign record IDs. Only the Analist may mark reviewed sources from the assessment queue. This never validates a claim.",
+    dict(
+        headline=dict(NAME, maxLength=120),
+        assessment=dict(TEXT, maxLength=750),
+        next_step=NAME,
+        sources=IDS,
+        reviewed=IDS,
+        concern=NAME,
+    ),
+    ["headline", "assessment", "next_step", "sources"],
+    KNOWLEDGE_ANALISTS + ("k_mastermind", "k_research_mastermind"),
+    True,
+)
+
+
 def knowledge_tools():
     search = dict(query=NAME, before=ID)
     target = dict(id=ID, expected_revision=ID, reason=NAME)
@@ -471,6 +488,7 @@ def knowledge_tools():
             dict(
                 search,
                 queue=dict(NAME, enum=["review"]),
+                origin=dict(NAME, enum=["research", "import"]),
                 status=dict(NAME, enum=STATES),
                 subject=NAME,
                 related=ID,

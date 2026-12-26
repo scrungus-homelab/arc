@@ -57,7 +57,7 @@ def campaigns(db):
     discoveries = by_campaign(
         db,
         """SELECT campaign,receipt->'scope' AS scope,
-        jsonb_array_length(receipt->'claims') AS leads FROM arc_knowledge_import
+        jsonb_array_length(receipt->'claims') AS leads,review_revision IS NOT NULL AS commissioned FROM arc_knowledge_import
         WHERE source='repository'""",
     )
     for row in rows:
@@ -99,6 +99,9 @@ def campaigns(db):
             row["github_app"] = live.app_transport()
             row["key_registered"] = live.registration(row["name"], row["repository"])
         row.pop("evaluator_grant", None)
+    from . import briefing
+
+    briefing.attach(db, rows)
     incidents.attach(db, rows)
     return rows
 
@@ -263,25 +266,7 @@ def change(db, data, source, fixtures=False, *, project=None):
             elif action in ("configure", "budget"):
                 if desired != "paused" or active(db, name):
                     raise ValueError("pause and drain before editing")
-                if action == "budget":
-                    if amount(data) < row["spent"] + row["chat_reserved"]:
-                        raise ValueError("budget below known usage")
-                    updated = dict(row, budget=amount(data))
-                    # Historical receipt reconciliation needs the original measurement.
-                    if row["unknowns"] == row["waived_unknowns"]:
-                        updated["ceiling"] = None
-                    if row["approved"] is not None and row["mode"] == "subscription":
-                        # Generated policies include the total. Carry forward only a
-                        # matching approval, never sign off on unrelated policy drift.
-                        old = approval_digest(live.policy(row))
-                        new_binding = approval_digest(live.policy(updated))
-                        db.execute(
-                            """UPDATE arc_campaign SET approval_binding=%s
-                               WHERE name=%s AND approval_binding=%s""",
-                            (new_binding, name, old),
-                        )
-                    row = updated
-                else:
+                if action == "configure":
                     previous = row["config"].get("resources", {})
                     prior = row["config"]
                     row["config"] = config(
@@ -307,7 +292,33 @@ def change(db, data, source, fixtures=False, *, project=None):
                         reviewed = live.policy(row)
                         if "resources" in reviewed:
                             resources.check_quota(reviewed["resources"])
-                    row["approved"] = None
+                    if (
+                        "environment" in data
+                        or "new_budget" not in data
+                        or prior != row["config"]
+                    ):
+                        row["approved"] = None
+                if action == "budget" or "new_budget" in data:
+                    total = amount(
+                        data if action == "budget" else {"budget": data["new_budget"]}
+                    )
+                    if total < row["spent"] + row["chat_reserved"]:
+                        raise ValueError("budget below known usage")
+                    updated = dict(row, budget=total)
+                    # Historical receipt reconciliation needs the original measurement.
+                    if row["unknowns"] == row["waived_unknowns"]:
+                        updated["ceiling"] = None
+                    if row["approved"] is not None and row["mode"] == "subscription":
+                        # Generated policies include the total. Carry forward only a
+                        # matching approval, never sign off on unrelated policy drift.
+                        old = approval_digest(live.policy(row))
+                        new_binding = approval_digest(live.policy(updated))
+                        db.execute(
+                            """UPDATE arc_campaign SET approval_binding=%s
+                               WHERE name=%s AND approval_binding=%s""",
+                            (new_binding, name, old),
+                        )
+                    row = updated
             elif action in ("approve", "resume"):
                 if issue := setup_issue(db, row):
                     raise ValueError(issue)

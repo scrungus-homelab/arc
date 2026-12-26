@@ -212,6 +212,14 @@ export async function serve() {
     )
     res.setHeader('Content-Type', 'application/json')
     res.setHeader('Cache-Control', 'no-store')
+    if (state.research && pathname === '/research' && req.method === 'GET')
+      return res.end(JSON.stringify(state.research(searchParams)))
+    if (state.chat && pathname === '/api' && req.method === 'POST') {
+      let body = ''
+      for await (const part of req) body += part
+      const data = JSON.parse(body)
+      if (data.action === 'chat') return res.end(JSON.stringify(state.chat(data)))
+    }
     if (req.method === 'POST' && pathname === '/models' && req.headers['x-arc-control'] === '1')
       return res.end(JSON.stringify({ models: ['demo'] }))
     if (req.method === 'POST' && pathname === '/package-review') {

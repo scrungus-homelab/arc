@@ -31,7 +31,20 @@ function download(text) {
 export function chat(
   root,
   scope,
-  { form, ready, close, inspect, selected, applyObjective, applyChecks, guide, hasChecks } = {},
+  {
+    form,
+    ready,
+    close,
+    resize,
+    configure,
+    clearSelection,
+    inspect,
+    selected,
+    applyObjective,
+    applyChecks,
+    guide,
+    hasChecks,
+  } = {},
 ) {
   const key = scope.draft ?? scope.campaign
   const composer = composers.get(key) ?? { text: '' }
@@ -44,6 +57,17 @@ export function chat(
   const title = item(header, 'div')
   item(title, 'strong', 'Chat with the mastermind')
   item(title, 'small', scope.campaign || scope.repository)
+  if (resize) {
+    const full = button(
+      header,
+      'Full screen',
+      () => {
+        full.textContent = resize() ? 'Restore' : 'Full screen'
+      },
+      'chat-size',
+    )
+    full.style.marginLeft = 'auto'
+  }
   if (close) button(header, 'Close', close)
   const log = item(root, 'section', undefined, 'chat-log')
   log.setAttribute('aria-label', 'Conversation')
@@ -66,6 +90,9 @@ export function chat(
     }
     call({ verb: 'cancel', request: active.request })
   })
+  let campaign
+  const citation = button(box, '', () => clearSelection?.())
+  citation.hidden = true
   const input = item(box, 'textarea')
   input.value = composer.text
   input.oninput = () => {
@@ -78,17 +105,36 @@ export function chat(
     : 'Ask about the research or suggest a next step…'
   input.setAttribute('aria-label', 'Message')
   const actions = item(box, 'div', undefined, 'chat-actions')
-  if (form || applyObjective)
-    button(actions, 'Generate objective', () =>
-      send(
-        'objective',
-        input.value.trim() ? input.value : 'Generate the objective from our discussion.',
-      ),
+  const objective = () =>
+    send(
+      'objective',
+      input.value.trim() ? input.value : 'Generate the objective from our discussion.',
     )
-  const evaluator = button(actions, 'Draft evaluator', () =>
-    send('evaluator', input.value.trim() ? input.value : 'Help me set up my first evaluator.'),
-  )
-  if (guide) button(actions, 'Send as guidance…', () => guide(input.value))
+  const draftChecks = () =>
+    send('evaluator', input.value.trim() ? input.value : 'Help me set up my first evaluator.')
+  const generate = form || applyObjective ? button(actions, 'Generate objective', objective) : null
+  const evaluator = button(actions, 'Draft evaluator', draftChecks)
+  const menu = item(actions, 'select')
+  menu.hidden = true
+  menu.setAttribute('aria-label', 'Use draft as')
+  menu.add(new Option('Use as…', ''))
+  if (guide) {
+    for (const [key, label] of [
+      ['guidance', 'Guidance'],
+      ['hypothesis', 'Hypothesis'],
+      ['investigation', 'Investigation'],
+    ])
+      menu.add(new Option(label, key))
+  }
+  if (applyObjective) menu.add(new Option('Draft objective', 'objective'))
+  if (applyChecks) menu.add(new Option('Draft evaluator', 'evaluator'))
+  menu.hidden = menu.options.length < 2
+  menu.onchange = () => {
+    if (menu.value === 'objective') objective()
+    else if (menu.value === 'evaluator') draftChecks()
+    else if (menu.value) guide(input.value, menu.value)
+    menu.value = ''
+  }
   const submit = button(actions, 'Send', () => send('question', input.value), 'chat-send')
   const meter = item(box, 'small', 'Chat counts towards the campaign token budget.')
   if (form) {
@@ -111,10 +157,30 @@ export function chat(
     thread,
     pending = false,
     busy = false
+  const repair = button(box, 'Review budget', () => configure?.())
+  repair.hidden = true
+  let blocked = false
   function lock(value) {
     busy = value
-    for (const b of root.querySelectorAll('.chat-actions button,.chat-review button'))
-      b.disabled = value || pending || !!composer.uncertain || !retryRead.hidden
+    for (const option of menu.options) {
+      if (['objective', 'evaluator'].includes(option.value))
+        option.disabled =
+          value ||
+          blocked ||
+          pending ||
+          !!composer.uncertain ||
+          !retryRead.hidden ||
+          campaign?.desired !== 'paused'
+    }
+    for (const b of root.querySelectorAll(
+      '.chat-actions button,.chat-review button,.retry-message',
+    ))
+      b.disabled =
+        (blocked && !b.closest('.chat-review')) ||
+        value ||
+        pending ||
+        !!composer.uncertain ||
+        !retryRead.hidden
   }
   function preview(parent, m, messages) {
     const review = item(parent, 'div', undefined, 'chat-review')
@@ -233,6 +299,15 @@ export function chat(
   }
   let checksEditable = false,
     dataObjective
+  function budget(remaining, spent, canEdit = false) {
+    blocked = remaining != null && remaining <= 0
+    meter.textContent = blocked
+      ? 'No tokens available for new replies. History is still available.'
+      : (remaining == null ? '' : remaining.toLocaleString() + ' available · ') +
+        (spent ?? 0).toLocaleString() +
+        ' chat tokens · Counts towards the campaign budget'
+    repair.hidden = !blocked || !configure || !canEdit
+  }
   function render(data) {
     if (data.update && snapshot) {
       data = {
@@ -244,11 +319,14 @@ export function chat(
     }
     snapshot = data
     checksEditable = data.checks_editable
-    evaluator.hidden = !!(
-      data.evaluator_configured ||
-      hasChecks?.() ||
-      (!form && !applyChecks && !applyObjective)
+    if (generate) generate.hidden = !form && Boolean(data.objective || campaign?.config.objective)
+    evaluator.hidden = Boolean(
+      data.evaluator_configured || hasChecks?.() || (!form && !applyChecks),
     )
+    for (const option of menu.options) {
+      if (option.value === 'objective') option.hidden = !generate?.hidden
+      if (option.value === 'evaluator') option.hidden = !evaluator.hidden
+    }
     if (composer.retry) {
       const recorded = data.messages.some((m) => m.request === composer.retry.id)
       if (recorded) {
@@ -270,12 +348,7 @@ export function chat(
     }
     ready?.()
     thread = data.thread
-    meter.textContent =
-      data.status +
-      ' · ' +
-      data.spent.toLocaleString() +
-      ' chat tokens · Counts towards the campaign budget' +
-      (data.remaining == null ? '' : ' · ' + data.remaining.toLocaleString() + ' available')
+    budget(data.remaining, data.spent, campaign?.desired === 'paused')
     active = data.messages.find((m) => ['waiting', 'starting', 'running'].includes(m.state))
     pending = Boolean(active)
     activity.hidden = !pending
@@ -309,14 +382,15 @@ export function chat(
         form
           ? 'Explore the selected repository, describe your goal or ask how to measure it. Review each proposal before accepting.'
           : guide
-            ? 'Messages stay in chat. Choose Send as guidance to review a direction for the next planning decision.'
+            ? 'Questions stay in chat. Choose Use as… to review a direction, idea or investigation before saving.'
             : 'Ask about previous experiments, results or evidence.',
       )
     }
     for (const m of data.messages) {
       const previousRow = rows.get(m.request)
       const revised = data.messages.some((x) => x.parent === m.request && x.state !== 'failed')
-      const signature = JSON.stringify([m, revised, dataObjective, checksEditable])
+      const canRetry = m.failure && m === data.messages.at(-1)
+      const signature = JSON.stringify([m, revised, dataObjective, checksEditable, canRetry])
       if (previousRow?.signature === signature) continue
       const node = document.createElement('div')
       if (previousRow) previousRow.node.replaceWith(node)
@@ -359,6 +433,20 @@ export function chat(
           'chat-notice',
         )
       }
+      if (m.failure && m.state === 'failed' && !m.tokens && !m.reserved) {
+        item(reply, 'p', m.answer || 'Chat did not start.')
+        reply.classList.add('chat-failed')
+        item(reply, 'small', 'No tokens charged · Your message is saved.')
+        if (canRetry) {
+          button(reply, 'Retry', () => send(m.kind, m.body, m.parent, m.selected), 'retry-message')
+          button(reply, 'Edit message', () => {
+            if (input.value && input.value !== m.body && !confirm('Replace the current draft?'))
+              return
+            input.value = composer.text = m.body
+            input.focus()
+          })
+        }
+      }
       if (m.state === 'unknown') {
         if (m.checking) item(reply, 'small', 'Checking usage receipt…')
         else
@@ -374,7 +462,7 @@ export function chat(
         !revised
       if (open) preview(reply, m, data.messages)
       else {
-        if (m.answer || m.state !== 'unknown')
+        if (!m.failure && (m.answer || m.state !== 'unknown'))
           item(
             reply,
             'p',
@@ -407,7 +495,11 @@ export function chat(
       if (m.sources?.length) {
         const list = item(reply, 'details')
         list.open = !!previousRow?.node.querySelector('.chat-reply > details')?.open
-        item(list, 'summary', 'Context · ' + m.sources.length + ' sources')
+        item(
+          list,
+          'summary',
+          'Context · ' + m.sources.length + (m.sources.length === 1 ? ' source' : ' sources'),
+        )
         for (const ref of m.sources) {
           if (ref.node && inspect)
             button(list, '#' + ref.node + ' ' + ref.title, () => inspect(ref.node))
@@ -497,8 +589,9 @@ export function chat(
         call({ verb: 'cancel', request: queued })
     }
   }
-  async function send(kind, body, parent) {
-    if (!body.trim() || busy || pending || composer.uncertain || !retryRead.hidden) return
+  async function send(kind, body, parent, record = selected?.()) {
+    if (blocked || !body.trim() || busy || pending || composer.uncertain || !retryRead.hidden)
+      return
     const budget = Number(form?.elements.budget.value)
     if (form && budget <= 0) {
       status.textContent = 'Set a campaign token budget before sending a message.'
@@ -509,13 +602,17 @@ export function chat(
       kind,
       body,
       parent,
-      selected: selected?.(),
+      selected: record,
       objective: form?.elements.objective.value,
       budget: form ? budget : undefined,
     }
     const signature = JSON.stringify(payload)
     if (signature !== composer.retry?.signature)
-      composer.retry = { signature, id: crypto.randomUUID(), text: parent ? '' : input.value }
+      composer.retry = {
+        signature,
+        id: crypto.randomUUID(),
+        text: parent || body !== input.value ? '' : input.value,
+      }
     if (await call({ ...payload, request: composer.retry.id })) {
       log.scrollTop = log.scrollHeight
     }
@@ -528,9 +625,31 @@ export function chat(
   }
   call({ verb: 'read' })
   input.focus({ preventScroll: true })
-  return () => {
+  const dispose = () => {
     signal.abort()
     clearTimeout(timer)
     root.replaceChildren()
   }
+  dispose.update = (c, full, record) => {
+    campaign = c
+    if (generate) generate.hidden = c.desired !== 'paused' || !!c.config.objective
+    for (const option of menu.options) {
+      if (['objective', 'evaluator'].includes(option.value))
+        option.disabled = blocked || busy || pending || c.desired !== 'paused'
+    }
+    citation.hidden = !record
+    if (record) citation.textContent = 'Including record #' + record + ' · Remove ×'
+
+    if (snapshot && !pending) {
+      budget(
+        c.capacity_status?.available ?? c.admission?.remaining ?? snapshot.remaining,
+        snapshot.spent,
+        c.desired === 'paused',
+      )
+      lock(busy)
+    }
+    const resizeButton = root.querySelector('.chat-size')
+    if (resizeButton) resizeButton.textContent = full ? 'Restore' : 'Full screen'
+  }
+  return dispose
 }

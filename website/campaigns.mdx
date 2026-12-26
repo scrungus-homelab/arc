@@ -18,21 +18,35 @@ Choose **Draft evaluator** to discuss what counts as success. Review suggested f
 
 ## Review the campaign
 
-New campaigns start paused. The overview shows the next setup step, such as adding checks or reviewing the budget. After you start, look here for current assignments, blockers and recent results. Open the graph for a closer look. **Pause** keeps the campaign available to resume. **Stop permanently** is under **More actions**.
+New campaigns start paused. **Overview** shows the next setup step, such as adding checks or reviewing the budget. Once research starts, the same panel shows active assignments, results, recent work and any decision you need to make. Select a result to inspect its evidence.
 
-When you connect a GitHub repository, automatic discovery indexes mastermindies, documents and up to 20 recent commit subjects without spending model tokens. Choose **Review and import existing work** to preview specific excerpts and commits before importing them. Imported leads still need verification.
+The **Mastermind** explains the strategy, the latest result and why work should continue or stop. The **Analist** assesses the evidence independently. Check the dates on the two assessments. They can disagree, or a newer result can arrive before the next review. ARC shows recorded work even when no assessment exists. Opening the dashboard uses no model tokens.
+
+**Pause** keeps the campaign available to resume. **More** includes the option to stop permanently. Use **Workspace** for system information and secrets.
+
+When you connect a GitHub repository, discovery indexes directories, documentation paths and up to 20 recent commit subjects without spending model tokens. Select **Review and import existing work** to preview specific excerpts and commits before importing them. Imported material provides leads for investigation. The Analist can review these sources during approved research.
 
 ## Ask about research
 
-Open the campaign chat or select a record in **Research** to include it in your question. The current assignment can continue while you chat. **Send** asks a question without directing future work. To give the mastermind an instruction, type it, select **Send as guidance** and review the text before submitting it.
+Select **Chat** in the campaign action bar. On a large screen you can keep the overview beside the conversation or select **Full screen**. In **Research**, select **Ask about this record** to attach a specific source to your question. You can remove the reference before sending.
+
+**Send** asks a question. It leaves research unchanged. To direct work, choose **Use as…** in the composer or **More** on the campaign. Review and submit the proposed record.
+
+- **Guidance** gives the Mastermind a direction to consider when planning.
+- **Hypothesis** saves a testable idea that future investigations can reference.
+- **Investigation** queues work subject to scheduling, approval and available budget.
+
+These actions remain available through **More** when chat cannot start. They do not start a paused campaign.
 
 Closing chat leaves a submitted reply running. Use **Stop reply** to cancel it. If you see **Reconnecting…**, ARC is checking the same reply. **Recording usage…** means ARC is updating the budget. You can reopen the conversation later. **Refresh chat** checks the conversation without resending a message.
+
+When ARC confirms a reply failed before the turn started, it keeps the question and offers **Retry** or **Edit message**. No tokens were charged for that attempt.
 
 If a reply is interrupted, ARC shows any saved text. Unconfirmed usage stays on hold. **Check usage receipt** looks for the original result without starting another paid turn. Asking the agent to continue starts a new turn using the remaining allowance.
 
 ## Check whether a campaign can start
 
-Chat and research share the budget. Draft chat charges carry into the campaign. **Available now** starts with the lower of the budget and any applicable spending ceiling, then subtracts spending, chat holds and research reservations. ARC rechecks the balance before admitting work. Actual usage can exceed an estimate.
+Chat and research share the budget. Draft chat charges carry into the campaign. The available amount on the budget bar starts with the lower of the budget and any applicable spending ceiling, then subtracts spending, chat holds and research reservations. ARC rechecks the balance before admitting work. Actual usage can exceed an estimate.
 
 Check the objective, evaluator, budget and any blockers in the overview. **Compare .arc with main** checks for incoming changes against the registered package revision. A research branch may still need to integrate product changes even when the package is current. Checking the files leaves approvals unchanged.
 
@@ -40,7 +54,7 @@ Check the objective, evaluator, budget and any blockers in the overview. **Compa
 
 In **New campaign** or **Configure**, open **Model and concurrency** to choose from the models Codex lists for the subscription. **Subscription default** lets Codex choose. A saved model stays selected even if the list is unavailable. Reopen the dialog to retry.
 
-Saving configuration leaves the campaign paused and clears the previous approval. Select **Start** to authorize work with the saved objective, model and total budget. Use **Resume** after a pause when the approved settings still match.
+Changing the research configuration leaves the campaign paused and clears the previous approval. A budget-only edit can retain a matching approval. Select **Start** to authorize work with the saved objective, model and total budget. Use **Resume** after a pause when the approved settings still match.
 
 A routine ARC subscription image upgrade preserves approval. Each operation records the image it used. A changed evaluator or edit grant requires fresh approval.
 
@@ -60,6 +74,18 @@ Before starting a campaign, write down the decisions a reviewer will need to mak
 
 A brief describes intent. The project evaluator enforces the test, and the approved campaign policy controls the work that may run. Changing a prompt alone cannot add a new workload or authorize more resources.
 
+## Inspect results and activity
+
+Open **Research** for the selected campaign.
+
+- **Findings & evidence** shows results, assessments, unresolved questions and the claim browser. Use **Browse repository sources** to inspect imported leads separately. Open a claim to inspect its dependencies, see its review history or challenge it.
+- **Investigations** shows what is running, waiting or complete. Inspect a task, queue a new investigation or change the priority of pending work.
+- **Activity** lets you search the campaign history. Select a record to trace its evidence links. Expand agent observations or usage details for individual events and model performance.
+
+A successful evaluation establishes a result under the tested conditions. Evidence-backed findings, conclusions and evaluations enter the Analist's assessment queue, including those from earlier campaigns. Reviewing a result does not by itself validate a general claim.
+
+The **Exploration graph** on the dashboard shows how the campaign branched over time. **Trials and history** starts with the selected campaign. Choose **All campaigns** for a workspace-wide view.
+
 ## Follow the research history
 
 The **mastermind** chooses among open investigations using the objective, existing observations and remaining resources. A worker can inspect the project, test an idea or propose an implementation. A separate evaluator measures eligible candidates.
@@ -72,7 +98,7 @@ If another campaign is writing to the same repository, ARC queues your start. Ca
 
 When a connection drops, ARC checks the original job before taking further action. A verified failed turn still counts toward usage. ARC can retry it up to twice while the campaign is running and has budget. If usage is unknown, review the receipt before starting more work.
 
-If you reach the budget, choose **Change budget** to set a new total that includes past usage. Resume when you are ready. Changing the total alone leaves a paused campaign paused.
+If you reach the budget, pause the campaign if needed and select the budget bar or **Configure** to set a new total that includes past usage. Resume when you are ready. Changing the total alone leaves a paused campaign paused.
 
 ## Decide what to do next
 

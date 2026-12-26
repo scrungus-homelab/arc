@@ -315,7 +315,7 @@ def _command(db, data, project):
         if tracking:
             tracking = uuid.UUID(tracking)
         messages = db.execute(
-            """SELECT request,kind,body,state,answer,review,guidance,
+            """SELECT request,kind,body,state,answer,review,guidance,failure,selected,
                     state='unknown' AND receipt_checked_at IS NULL AS checking,
                     sources || coalesce(reads.items,'[]'::jsonb) AS sources,parent,tokens,
                     created,objective,tool_calls+reads.total AS tool_calls,stop_reason,
@@ -341,6 +341,14 @@ def _command(db, data, project):
         if tracking:
             return _command(db, dict(data, tracking=None), project)
         for m in messages:
+            # The old catch-all message proved neither a login problem nor a
+            # safe retry. Preserve the stored transcript and avoid implying either.
+            if (
+                m["state"] == "failed"
+                and not m["failure"]
+                and m["answer"] == "Chat could not start. Check the Codex connection."
+            ):
+                m["answer"] = "No reply was recorded. The cause is unknown."
             if m["kind"] == "evaluator" and m["state"] == "answered":
                 m["checks"] = proposed_checks(m["answer"])
         return dict(
