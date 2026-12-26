@@ -1,5 +1,7 @@
 # 0003 — Concurrent autonomous research
 
+**2026-12-26** Remaining acceptance work is tracked in [0017](0017-end-to-end-cleanup.md). The original design and rollout record follow.
+
 **Status** Accepted · **Proposed** 2026-12-22 · **Decision recorded** 2026-12-25 · **Original baseline** [a320ac0](https://github.com/scrungus-homelab/arc/tree/a320ac0fa4ee1989d8cbbd1bcd3fd0b96f7efe4d) · **Reviewed against** [afea6e8](https://github.com/scrungus-homelab/arc/tree/afea6e86be76fa9b033acdc3d100f157f136d362)
 
 ## Decision and scope
