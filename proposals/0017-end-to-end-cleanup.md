@@ -32,7 +32,7 @@ Start with a small repository whose sample report has a wrong total. Pin a prima
 
 ## Verification record
 
-The forced two-worker workload tests coordination and accounting. [0018](0018-token-efficiency.md) owns the architectural review and plain Codex comparison. Closing 0017 does not depend on the benchmark.
+The forced two-worker workload tests coordination and accounting. [0018](0018-token-efficiency.md) owns the architectural review and plain Codex comparison. Run the efficiency review before resuming live research verification here. Reuse the resulting architecture for those trials. Independent offline verification can proceed in parallel.
 
 ### Live baseline on aede432
 

@@ -1,6 +1,6 @@
 # 0018 — Token efficiency and research outcomes
 
-**Status** Proposed · **Date** 2026-12-26
+**Status** Baseline measured · architecture decision pending · **Date** 2026-12-26
 
 How much independently verified research progress does ARC deliver per percentage point of subscription allowance compared with an ordinary Codex CLI session? Compare both the cost of reaching the same quality and the quality reached at the same cost. Measure where delegation, independent assessment and retained knowledge earn back their cost.
 
@@ -58,7 +58,7 @@ ARC retains its campaign, exploration graph, knowledge, experiments and accepted
 - Include failed attempts, retries, duplicate work, abandoned hypotheses and recovery. Keep chat out of the primary comparison. If testing chat, use a matched no-chat control and report incremental cost and delay separately within the approved stage.
 - Record model and runtime versions, configuration, fixture and evaluator revisions, seeds and sanitised receipt totals. Change one architectural factor at a time. Keep raw sessions, account details and credentials private.
 
-### Proposed aggregate ceilings
+### Original planning estimates
 
 | Stage | Paired trials | Raw tokens across both arms |
 | --- | --- | ---: |
@@ -67,7 +67,7 @@ ARC retains its campaign, exploration graph, knowledge, experiments and accepted
 | Full comparison | Five A pairs and five B → C pairs of sequences | 6,000,000 |
 | **Maximum across stages** | | **7,200,000** |
 
-Review each stage before authorising the next. If A exhausts its allowance without a verified result, investigate before proceeding. Reserve headroom for in-flight turns that can exceed estimates. Stop admissions when the remaining allowance cannot safely support another turn. These ceilings include both arms, all roles and any chat controls. They grant no live execution, spending, credit purchase or increase to the separate 0017 allowance.
+The operator subsequently authorised up to 10,000,000 subscription tokens for the entire effort, including both arms, setup, failures and repeats. Keep the prior 0017 run separate. Review results before expanding each stage. If A exhausts its allowance without a verified result, investigate before proceeding. Reserve headroom for in-flight turns that can exceed estimates. Stop admissions when the remaining allowance cannot safely support another turn. This approval does not cover paid API use, buying credits, production releases or increasing the separate 0017 allowance.
 
 ## Measuring efficiency
 
@@ -110,3 +110,21 @@ Run deterministic checks for prompt size, redundant calls and receipt accounting
 ## Completion
 
 Deliver a reproducible comparison with limitations, identify which architectural changes improved verified outcomes per unit of usage, and record the release decision. Keep operational verification and the original canary evidence in [0017](0017-end-to-end-cleanup.md).
+
+## Trial protocol and deviations
+
+The original 200,000-token A estimate proved too low. The pilot used 2,030,429 tokens across all three workloads including two standalone setup attempts. Both setup attempts recovered from tooling issues and passed, but were excluded from the paired comparison. The local sandbox needed the Codex helper binaries and dedicated writable scratch space. Count every attempt against the authorised ceiling.
+
+The repeat series uses ARC controller revision 570fe7f against standalone Codex CLI 0.180.0, GPT-6.3 Astra at medium effort. Keep the model and tools fixed for the series. The plan specified five paired seeds, alternating order. Stop after four complete pairs at the operator’s request and keep any unpaired costs separate. Use a fresh workspace for A and B. C starts only after a verified B result. Both arms retain their own session or campaign. The controller runs against disposable PostgreSQL and Git with a local transport for real model calls and MCP. Evaluate on an isolated Linux CPU. This is separate from 0017 fleet and session-lifecycle testing.
+
+The first submission is the common stopping point for this series. Compare pass rates, spend per success and verified performance. This isolates coordination cost without giving either system extra rounds of grader feedback. Additional optimisation beyond a pass at fixed spending checkpoints remains a separate experiment. Keep the baseline and setup runs distinct from the repeated trials.
+
+## Four-pair baseline
+
+The 0018 implementation branch contains the protocol, measurements and analysis in `runner/efficiency/RESULTS.md`. Both systems passed all twelve primary submissions. ARC spent 2.19× as many raw tokens on A, 1.97× on B and 3.03× on C. Combined B+C averaged 565,568 tokens for ARC and 227,338 for Codex. The four paired ratios ranged from 1.79× to 3.61×. The aggregate weighted ratio was 2.91×. None of the cost targets held.
+
+ARC produced faster implementations in most comparisons. Pair 12’s advantage shrank substantially on sparse keys. Standalone reached all four B+C passes below 300,000 tokens per sequence. ARC reached none at that retrospective checkpoint. The four-pair stopping decision and single synthetic repository limit generalisation. This measures first submissions, leaving best quality at matched post-pass spending unresolved.
+
+Keep the release gate advisory. Planning accounted for 28% of ARC B+C tokens. Workers alone spent 1.80× standalone, and follow-up workers received no curated knowledge claims. Test safe worker continuation first with fresh authorization and verified inputs. Compare it with fresh workers before changing other factors. Review a one-turn implementation path separately, preserving approval boundaries and external grading. No expansion of Mastermind authority was approved. Keep the live part of 0017 on hold pending the architecture decision.
+
+The series stopped at 6,684,157 subscription tokens, including 4,429,700 matched, 2,030,429 setup and pilot, and 224,028 for an unpaired fifth ARC A already in flight. The shared weekly meter moved from 11% to 13% used. Actual benchmark attribution remains unresolved.
