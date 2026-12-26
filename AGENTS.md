@@ -2,7 +2,7 @@
 
 ## Public documentation
 
-Update the relevant pages in `website/` alongside user-facing changes. Keep operator runbooks, internal plans, credentials and deployment details outside the site. Use only bundled synthetic examples.
+Follow the [public documentation style guide](docs/public-documentation.md) when updating `website/` alongside user-facing changes. Lead with the reader’s goal, show one realistic example and explain what ARC handles and what the reader controls. Keep operator runbooks, internal plans, credentials and deployment details outside the site. Fictional scenarios can illustrate verified behavior. Use bundled synthetic examples for commands and measurements.
 
 Run `python3 tools/update_reference.py` when CPU fixtures or methods change and commit the generated `website/experiments.mdx`. Check navigation in `website/docs.json` and run `mint validate` from `website/` before publishing.
 

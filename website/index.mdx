@@ -1,36 +1,42 @@
 ---
-title: "Autonomous Research Centre"
+title: "What is ARC?"
 sidebarTitle: "Overview"
-description: "ARC coordinates research agents, tests their changes against a baseline and keeps the evidence for the next investigation."
+description: "Give research agents a question about your code, follow their experiments and decide which changes to keep."
 ---
 
-Give ARC a question, a codebase and a way to judge an answer. Across a series of experiments, agents can propose changes, inspect failures and build on earlier attempts. You decide what the agents may change, how much work they can do and whether a result belongs in your product.
+ARC (Autonomous Research Centre) helps you test ideas in a Git repository. You choose the goal, the checks a change must pass and how much work to allow. Agents try different approaches and keep a record of what worked, what failed and why.
 
-## How a failed experiment becomes useful
+## How does a campaign work?
 
-Imagine a team asking **can we search these lists with fewer comparisons while returning exactly the same answers?**
+Imagine you run an online shop. Your catalog grows every week. Can you find products with fewer comparisons and still return exactly the same matches?
 
-In ARC's [scripted example](/walkthrough), the first attempt uses binary search. It gets every answer right but spends more work sorting the input than the original search spent scanning it. ARC keeps the rejected code. A separate investigation finds that the lists already arrive sorted. The next attempt reuses the search and removes the sort.
+You can keep that question and all the work on it together in a **campaign**. Each **investigation** explores one idea.
 
-The team can now review the change, the earlier failure and the assumption that made the improvement possible. If the product also accepts unsorted lists, the team has a reason to ask for another test before merging.
+| Investigation | What you learn |
+| --- | --- |
+| Try binary search | Sorting the catalog before every search costs more comparisons than it saves. |
+| Check how the catalog arrives | The sample lists are already sorted. |
+| Try again without sorting | The new search passes on those lists. You still need to check whether every supplier sends sorted data. |
 
-## Where to start
+ARC keeps the first attempt so another agent can build on it. You can [reproduce this example](/walkthrough) with the bundled lists and see exactly how many comparisons each approach takes.
+
+## Where should I start?
 
 <CardGroup cols={2}>
-  <Card title="Follow an investigation" icon="magnifying-glass" href="/walkthrough">
-    Trace the two attempts and reproduce the measurements on your computer.
+  <Card title="Start a campaign" icon="flask" href="/campaigns">
+    Choose a repository in your ARC dashboard and give your agents a goal.
   </Card>
-  <Card title="Run your first evaluation" icon="terminal" href="/first-evaluation">
-    Compare two Git revisions with a small Python example. No account or cluster required.
+  <Card title="Try ARC locally" icon="terminal" href="/first-evaluation">
+    Check two changes with Git and Python. No account or cluster required.
   </Card>
-  <Card title="Design a campaign" icon="flask" href="/campaigns">
-    Define the question, acceptance criteria and limits for a research agent.
+  <Card title="Follow the research" icon="magnifying-glass" href="/research">
+    Trace a finding to the experiment behind it and see what agents plan to try next.
   </Card>
-  <Card title="Connect a project" icon="code-branch" href="/projects">
-    Supply the evaluator and choose the exact version ARC will trust.
+  <Card title="Review a change" icon="code-branch" href="/review">
+    Decide whether a result holds up on the code you use today.
   </Card>
 </CardGroup>
 
-## What runs where?
+## What do I control?
 
-The local examples teach individual parts of ARC with fixed inputs. The [campaign controller](/architecture) coordinates ongoing investigations, separate evaluation jobs and a persistent research history. Running a local example leaves your product repository and any live campaigns untouched.
+You authorize research, set a [budget](/budgets) and can pause work. You can also [ask questions or suggest an investigation](/conversation) as the campaign develops. Accepted changes stay on a research branch until you decide what belongs in your product.

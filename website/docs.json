@@ -10,34 +10,42 @@
   "navigation": {
     "groups": [
       {
-        "group": "Start here",
+        "group": "Getting started",
         "pages": [
           "index",
-          "walkthrough",
-          "first-evaluation"
+          "campaigns",
+          "walkthrough"
         ]
       },
       {
-        "group": "Research campaigns",
+        "group": "Running a campaign",
         "pages": [
-          "campaigns",
-          "architecture",
+          "conversation",
+          "budgets"
+        ]
+      },
+      {
+        "group": "Research and results",
+        "pages": [
+          "research",
           "review"
         ]
       },
       {
-        "group": "Local CPU tutorial",
+        "group": "Try ARC locally",
         "pages": [
+          "first-evaluation",
           "quickstart",
           "experiments",
           "evidence"
         ]
       },
       {
-        "group": "Reference",
+        "group": "Developer reference",
         "pages": [
           "projects",
-          "cli"
+          "cli",
+          "architecture"
         ]
       }
     ]
