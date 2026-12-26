@@ -336,7 +336,8 @@
                   </div>
                   {#each Object.entries(policy.agent_models ?? {}) as [role, profile]}
                     <div>
-                      {role[0].toUpperCase() + role.slice(1)} · {profile.model} · {profile.effort} reasoning
+                      {role[0].toUpperCase() + role.slice(1)} · {profile.model || 'Model unset'} · {profile.effort}
+                      reasoning
                     </div>
                   {/each}
                   <div>Turn timeout · {policy.timeout}s</div>

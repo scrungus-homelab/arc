@@ -117,7 +117,7 @@ export function restoreModels(config = {}, policy) {
   defaults = null
   share.checked = !config.agent_models
   const model = config.model || (fixture ? 'fixture' : base)
-  if (!fixture && !config.effort && !config.agent_models && policy?.agent_models)
+  if (!fixture && config.model && !config.effort && !config.agent_models && policy?.agent_models)
     defaults = policy.agent_models
   const effort = config.effort || (defaults ? '' : 'medium')
   draw(config.agent_models || { mastermind: { model, effort } })

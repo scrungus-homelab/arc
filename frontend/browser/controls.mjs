@@ -1064,5 +1064,15 @@ test('campaign models and effort can be shared, split, restored and shared again
   await save()
   assert.equal(requests[2].effort, 'medium')
   assert.equal(requests[2].agent_models, undefined)
+
+  // A paused campaign with no saved model has no inherited choices to expand.
+  c.config = {}
+  for (const profile of Object.values(saved)) profile.model = null
+  await page.reload()
+  await configure()
+  await shared.uncheck()
+  for (const selector of ['select[name=model]', '#worker-model', '#analist-model'])
+    assert.equal(await page.locator(selector).inputValue(), 'subscription-default')
+  assert.equal(await page.locator('#worker-effort').inputValue(), 'medium')
   assert.deepEqual(errors, [])
 })
