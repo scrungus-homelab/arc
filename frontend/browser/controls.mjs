@@ -240,7 +240,9 @@ test('routed contexts keep independent tokens and clear open edits', async (t) =
       await route.fulfill({ response, body })
     })
     await page.route('**/_arc/session', (route) =>
-      route.fulfill({ json: { id, csrf: id, expires: new Date(Date.now() + 60000) } }),
+      route.fulfill({
+        json: { id, csrf: id, admin: id === 'first', expires: new Date(Date.now() + 60000) },
+      }),
     )
     await page.route('**/_arc/logout', (route) => {
       assert.equal(route.request().headers()['x-arc-csrf'], id)
@@ -281,6 +283,9 @@ test('routed contexts keep independent tokens and clear open edits', async (t) =
     }
     await page.goto(fixture.url)
     await page.getByText('Log out · ' + id).waitFor()
+    const admin = page.locator('header a[href="/_arc/admin"]')
+    assert.equal(await admin.count(), id === 'first' ? 1 : 0)
+    if (id === 'first') assert.ok(await admin.isVisible())
   }
   assert.ok(await pages[1].getByText('Connect Codex').isDisabled())
   await pages[0].locator('#add').click()

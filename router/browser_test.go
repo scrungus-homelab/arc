@@ -23,7 +23,7 @@ func TestBrowserHandoff(t *testing.T) {
 	ts := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/admin" && "https://"+r.Host == a.Origin {
 			a.put(w, session{Subject: "admin", CSRF: random(), Until: time.Now().Add(time.Minute)})
-			http.Redirect(w, r, directory, 303)
+			http.Redirect(w, r, adminPage, 303)
 			return
 		}
 		if r.URL.Path == "/start" && "https://"+r.Host == a.Origin {
@@ -55,20 +55,26 @@ const assert=require("node:assert/strict");
  const session=JSON.parse(await page.locator("body").innerText());
  assert.equal(session.id,"alice");
  assert.equal(session.github,true);
+ assert.equal(session.admin,false);
  assert.equal(await page.evaluate(()=>document.cookie),"");
  for(const host of ["bob.arc.test","arc.test"]){
    const r=await page.goto(root.replace("arc.test",host)+"/_arc/session");
    assert.equal(r.status(),401);
  }
  await page.goto(root+"/admin")
+ await page.getByRole("heading",{name:"Admin",exact:true}).waitFor()
  const popup=page.context().waitForEvent("page")
  await page.getByRole("button",{name:/OPEN WORKSPACE/}).last().click()
  const child=await popup
  await child.waitForURL(root.replace("arc.test","bob.arc.test")+"/",{timeout:8000})
- assert.equal(JSON.parse(await child.locator("body").innerText()).id,"bob")
+ const delegated=JSON.parse(await child.locator("body").innerText())
+ assert.equal(delegated.id,"bob")
+ assert.equal(delegated.admin,false)
  assert.equal(await child.evaluate(()=>window.opener===null),true)
  await page.goto(root+"/_arc/session")
- assert.equal(JSON.parse(await page.locator("body").innerText()).id,"owner")
+ const owner=JSON.parse(await page.locator("body").innerText())
+ assert.equal(owner.id,"owner")
+ assert.equal(owner.admin,true)
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1})
 `, a.Origin)

@@ -28,6 +28,7 @@ dl,
 dd {
   margin: 0;
 }
+.mast .admin,
 button,
 input,
 textarea,
@@ -45,12 +46,18 @@ summary,
 select {
   cursor: pointer;
 }
+.mast .admin {
+  text-decoration: none;
+  color: var(--accent);
+}
+.mast .admin,
 button {
   font-weight: 500;
   letter-spacing: 0.045em;
   text-transform: uppercase;
   line-height: 1.2;
 }
+.mast .admin:hover,
 button:hover {
   border-color: var(--dim);
   background: #25282b;
@@ -103,7 +110,8 @@ a {
   border-bottom: 1px solid var(--line);
 }
 .mast {
-  padding: 0 16px;
+  flex-wrap: wrap;
+  padding: 6px 16px;
   min-height: 56px;
   gap: 14px;
 }
@@ -417,11 +425,24 @@ td[data-state='failed'] {
 }
 #topology footer {
   padding: 6px 16px;
+  gap: 6px;
   min-height: 32px;
   border-top: 1px solid var(--line);
   color: var(--dim);
   justify-content: space-between;
   flex-wrap: wrap;
+}
+#topology .replay {
+  color: var(--accent);
+  font-size: 11px;
+  min-width: 23ch;
+  white-space: nowrap;
+}
+@container (max-width:650px) {
+  #topology .replay + span {
+    order: 1;
+    flex-basis: 100%;
+  }
 }
 @container (max-width:590px) {
   .graphbar {

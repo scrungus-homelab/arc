@@ -43,6 +43,10 @@ func TestWorkspaceDelegation(t *testing.T) {
 	}
 	owner, user := login("admin"), login("one")
 	csrf := a.get(owner, false).CSRF
+	call("", adminPage, "", "", "", 401)
+	call("", adminPage, user, "", "", 403)
+	call("alice.", adminPage, user, "", "", 404)
+	call("", adminPage, owner, "", "", 200)
 	call("", directory, "", "", "", 401)
 	call("", directory, user, "", "", 403)
 	call("alice.", directory, user, "", "", 404)
@@ -69,6 +73,7 @@ func TestWorkspaceDelegation(t *testing.T) {
 	call("alice.", "/_arc/session", child, "", "", 200)
 	call("bob.", "/_arc/session", child, "", "", 403)
 	call("", directory, child, "", "", 403)
+	call("", adminPage, child, "", "", 403)
 	if a.get(child, false).CSRF == csrf || a.get(child, false).Refresh != "" {
 		t.Fatal("grant copied")
 	}

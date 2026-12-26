@@ -176,7 +176,7 @@ func (a *router) callback(w http.ResponseWriter, r *http.Request, s session) {
 	}
 	a.put(w, next)
 	if s.Picker && a.isAdmin(next) {
-		http.Redirect(w, r, directory, 303)
+		http.Redirect(w, r, adminPage, 303)
 		return
 	}
 	http.Redirect(w, r, "/", 303)
@@ -266,7 +266,7 @@ func (a *router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.Subject == "" {
-		if html && adminPath && path == directory {
+		if html && adminPath && directoryIndex(path) {
 			http.Redirect(w, r, "/_arc/login?workspaces=1", 302)
 			return
 		}
@@ -374,7 +374,7 @@ func (a *router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if info {
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]any{"id": v.ID, "csrf": s.CSRF, "expires": s.Until, "github": a.githubApp != "", "githubApp": a.githubApp})
+		json.NewEncoder(w).Encode(map[string]any{"id": v.ID, "admin": origin == a.Origin && a.isAdmin(s), "csrf": s.CSRF, "expires": s.Until, "github": a.githubApp != "", "githubApp": a.githubApp})
 		return
 	}
 	deadline := s.Until

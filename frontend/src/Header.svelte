@@ -1,6 +1,6 @@
 <script lang="ts">
   import { manageSecrets } from './environment.js'
-  import { request as fetch, owner, logout } from './session'
+  import { request as fetch, owner, logout, admin } from './session'
   import type { Overview } from './types'
   import { utc, fmt } from './metrics'
   let {
@@ -63,6 +63,7 @@
   {#if data}<button aria-expanded={metrics} onclick={() => (metrics = !metrics)}>
       System status
     </button>{/if}
+  {#if $admin}<a class="admin" href="/_arc/admin">Admin</a>{/if}
   {#if data && !data.fixtures}<button disabled={stale} onclick={manageSecrets}>Secrets</button>{/if}
   <button id="add" disabled={!data || stale} onclick={create}>+ New campaign</button>
 </header>

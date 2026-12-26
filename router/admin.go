@@ -10,6 +10,7 @@ import (
 	"time"
 )
 
+const adminPage = "/_arc/admin"
 const directory = "/_arc/workspaces"
 const supportPath = "/_arc/support"
 
@@ -17,17 +18,17 @@ type workspace struct{ ID, Label string }
 
 var picker = template.Must(template.New("picker").Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Workspaces · ARC</title>
+<title>Admin · ARC</title>
 <style nonce="{{.Nonce}}">
 :root{background:#121416;color:#e7e6df;color-scheme:dark;font:14px/1.5 monospace}
 body{margin:0}header{background:#090a0b;border-bottom:1px solid #303336;padding:14px 5vw;display:flex;align-items:center;gap:20px}
-b{color:#ff5c1a;font-size:17px}main{max-width:680px;margin:10vh auto;padding:0 5vw}
-h1{font:600 30px system-ui;margin:0}p,small{color:#b4b7b8}a{color:#ff783e;margin-left:auto}
+b{color:#ff5c1a;font-size:17px}main{max-width:680px;margin:6vh auto;padding:0 5vw}
+h1{font:600 30px system-ui;margin:0}h2{margin:32px 0 0;font-size:17px}form div{min-width:0;overflow-wrap:anywhere}p,small{color:#b4b7b8}a{color:#ff783e;margin-left:auto}
 form{background:#191b1d;border:1px solid #393d40;padding:18px;margin-top:12px;display:flex;gap:14px;flex-wrap:wrap;align-items:center;justify-content:space-between}
 strong,small{display:block}strong{font-size:16px}
 button{background:#ff5c1a;color:#090a0b;padding:9px 15px;font:bold 13px monospace;border:0;cursor:pointer}button:hover{background:#ff814e}
 </style></head><body><header><b>ARC</b> ADMIN <a href="/">My dashboard</a></header>
-<main><h1>Active workspaces</h1><p>Open a live deployment in a new tab. Changes affect that user's campaigns and settings. Admin access ends when you sign out of your own workspace.</p>
+<main><h1>Admin</h1><h2>Active workspaces ({{len .Rows}})</h2><p>Open a live deployment in a new tab. Changes affect that user's campaigns and settings. Admin access ends when you sign out of your own workspace.</p>
 {{range .Rows}}<form action="/_arc/workspaces/{{.ID}}" method="post" target="_blank" rel="noopener">
 <div>{{if .Label}}<strong>{{.Label}}</strong><small>{{.ID}}</small>{{else}}<strong>{{.ID}}</strong>{{end}}</div>
 <input type="hidden" name="proof" value="{{$.CSRF}}"><button>OPEN WORKSPACE ↗</button></form>
@@ -83,7 +84,7 @@ func (a *router) workspaces(w http.ResponseWriter, r *http.Request, k string, s 
 		bridgeForm(w, a.destination(v)+supportPath, proof)
 		return
 	}
-	if r.URL.Path != directory || r.Method != "GET" {
+	if !directoryIndex(r.URL.Path) || r.Method != "GET" {
 		http.NotFound(w, r)
 		return
 	}
@@ -131,6 +132,10 @@ func (a *router) acceptSupport(w http.ResponseWriter, r *http.Request, origin st
 	http.Redirect(w, r, "/", 303)
 }
 
+func directoryIndex(path string) bool {
+	return path == adminPage || path == directory
+}
+
 func directoryPath(path string) bool {
-	return path == directory || strings.HasPrefix(path, directory+"/")
+	return directoryIndex(path) || strings.HasPrefix(path, directory+"/")
 }

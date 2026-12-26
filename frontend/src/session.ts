@@ -1,3 +1,6 @@
+import { writable } from 'svelte/store'
+
+export const admin = writable(false)
 export let githubApp = ''
 export let owner = ''
 let csrf = ''
@@ -132,6 +135,7 @@ async function checkSession() {
     session.github === true && /^[a-z0-9-]{1,100}$/.test(session.githubApp ?? '')
       ? session.githubApp
       : ''
+  admin.set(session.admin === true)
   owner = session.id
   clearTimeout(timer)
   timer = window.setTimeout(resume, remaining)

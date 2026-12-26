@@ -18,9 +18,40 @@
   let active = $state(0)
   let roles = $state<string[]>([])
   let partial = $state(false)
+  let latest = $state.raw<Layout>()
+  let replay = $state(0)
+  let timer: number | undefined
+
+  function stopReplay() {
+    clearInterval(timer)
+    replay = 0
+    renderer?.pause(paused)
+    if (latest) renderer?.update(latest)
+  }
+
+  function play() {
+    const snapshot = latest
+    if (!snapshot || snapshot.nodes.length < 2) return
+    const size = snapshot.nodes.length
+    // Layout is sorted by node ID. Batch large histories into a short replay.
+    const steps = Math.min(size - 1, 80)
+    const duration = Math.min(8000, 1000 + steps * 240)
+    const start = performance.now()
+    renderer?.pause(true)
+    replay = 1
+    renderer?.update(snapshot, 1)
+    timer = window.setInterval(() => {
+      const step = Math.floor(((performance.now() - start) * steps) / duration)
+      if (step >= steps) return stopReplay()
+      const count = 1 + Math.floor(((size - 1) * step) / steps)
+      renderer?.update(snapshot, count)
+      replay = count
+    }, duration / steps)
+  }
+
   function toggle() {
     paused = !paused
-    renderer?.pause(paused)
+    if (!replay) renderer?.pause(paused)
   }
   async function fullscreen() {
     if (document.fullscreenElement) return document.exitFullscreen()
@@ -60,6 +91,8 @@
   })
   $effect(() => {
     const name = campaign
+    latest = undefined
+    replay = 0
     counts = ''
     active = 0
     roles = []
@@ -97,7 +130,8 @@
           }) => {
             if (stopped || data.sequence !== sequence || data.campaign !== name) return
             try {
-              renderer?.update(data.layout)
+              latest = data.layout
+              if (!replay) renderer?.update(data.layout)
               message = ''
             } catch {
               unavailable()
@@ -153,6 +187,8 @@
         active = graph.nodes.filter((n) => n.active).length
         partial = !!graph.truncated
         if (!graph.nodes.length) {
+          latest = undefined
+          stopReplay()
           renderer?.update({ nodes: [], edges: [] })
           message = 'No research nodes yet'
         } else draw(graph)
@@ -171,6 +207,8 @@
     document.addEventListener('visibilitychange', read)
     return () => {
       stopped = true
+      clearInterval(timer)
+      renderer?.pause(paused)
       request?.abort()
       worker?.terminate()
       clearInterval(id)
@@ -188,7 +226,9 @@
   <div class="graphbar">
     <h2>Exploration topology</h2>
     <span title={campaign}>{campaign ?? '—'} {counts ? ':: ' + counts : ''}</span>
-    <button onclick={toggle} disabled={fallback}>{paused ? 'Resume drift' : 'Pause drift'}</button>
+    <button onclick={toggle} disabled={fallback || !!replay}>
+      {paused ? 'Resume drift' : 'Pause drift'}
+    </button>
     <button aria-label={full ? 'Exit fullscreen' : 'Fullscreen'} onclick={fullscreen}>
       <svg
         width="12"
@@ -213,13 +253,20 @@
     {#if message}<div class="message">{message}</div>{/if}
   </div>
   <footer>
+    {#if latest && latest.nodes.length > 1 && !fallback}
+      <button class="replay" onclick={replay ? stopReplay : play}>
+        {#if replay}Skip to live{:else}<span aria-hidden="true">▶</span> Play from scratch{/if}
+      </button>
+    {/if}
     <span><b>@</b> active　# hub　o node　. : / path</span><span role="status">
-      {backend === 'webgl2' ? 'WebGL2 · ' : backend === 'canvas' ? 'Canvas · ' : ''}{warning}
-      {partial ? 'Partial graph · ' : ''}{roles.length
-        ? roles.join(' · ')
-        : counts
-          ? fmt(active) + ' active'
-          : ''}
+      {#if replay}Replaying · {fmt(replay)} {replay === 1 ? 'node' : 'nodes'}{:else}
+        {backend === 'webgl2' ? 'WebGL2 · ' : backend === 'canvas' ? 'Canvas · ' : ''}{warning}
+        {partial ? 'Partial graph · ' : ''}{roles.length
+          ? roles.join(' · ')
+          : counts
+            ? fmt(active) + ' active'
+            : ''}
+      {/if}
     </span>
   </footer>
 </section>

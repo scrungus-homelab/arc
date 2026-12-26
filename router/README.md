@@ -112,7 +112,7 @@ renewal. Verify both separately before considering campaign dispatch.
 
 ## Admin workspace access
 
-Open `/_arc/workspaces` on the trusted entry host. Only the verified owner
+Choose **Admin** on your dashboard to open `/_arc/admin` on the trusted entry host. The previous `/_arc/workspaces` link opens the same page. Only the verified owner
 with the admin claim and isolated origins enabled can list active deployments.
 Optional `ARC_WORKSPACE_LABELS` JSON maps stack IDs to display names. It has no
 effect on permissions. Use the stack ID to distinguish duplicate names.
