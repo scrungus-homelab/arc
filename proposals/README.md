@@ -9,7 +9,6 @@ Use this directory for design decisions that need review before implementation. 
 | 0003 | [Concurrent autonomous research](0003-concurrent-research.md) | Accepted | Schedule independent investigations under one mastermind with configurable concurrency and a shared budget. |
 | 0006 | [Multi-tenancy with independently editable ARC deployments](0006-multi-tenancy.md) | Proposed | Route arc.lab by login to the admin on main or a regular user on their own branch in the same cluster. |
 | 0008 | [From campaign findings to ARC improvements](0008-framework-improvement.md) | Proposed | Trial private extraction and synthetic reproduction before considering a dedicated ARC research campaign. |
-| 0010 | [One campaign standard](0010-campaign-standards.md) | Proposed | Audit opt-ins and legacy paths, define one campaign contract and migrate older campaigns safely. |
 | 0011 | [Deterministic execution replay and counterfactual experiments](0011-deterministic-replay.md) | Proposed | Trial isolated replay and separately budgeted branches on a synthetic CPU workload. |
 
 ## Archive
@@ -20,6 +19,7 @@ Use this directory for design decisions that need review before implementation. 
 | 0002 | [Curated campaign knowledge](archive/0002-campaign-knowledge.md) | Done | 2026-12-25 | [ARC c88b015](https://github.com/scrungus-homelab/arc/commit/c88b015f6339a211def3f6cadc9bd7e8a44bb556) · [Onboarding 6eb7268](https://github.com/scrungus-homelab/arc/commit/6eb7268a0045f875c7cc564567aeecd16e330c52) |
 | 0004 | [Agent-directed context and MCP coordination](archive/0004-agent-directed-context.md) | Done | 2026-12-24 | [ARC 2d18904](https://github.com/scrungus-homelab/arc/commit/2d1890462a5d127d9e0456f2a9818e5edc5d4a80) |
 | 0005 | [UI overhaul](archive/0005-ui-overhaul.md) | Done | 2026-12-23 | [PR #40](https://github.com/scrungus/arc/pull/40) |
+| 0010 | [One campaign standard](archive/0010-campaign-standards.md) | Done | 2026-12-26 | [ARC aede432](https://github.com/scrungus-homelab/arc/commit/aede432356bff2f3fd9cb9a9317710c83739608b) |
 
 Mark a proposal **Done** when its agreed scope has shipped. Record the date and implementation link in the proposal, then move it to `archive/` with its original filename. Move its row from the active table to the archive and update relative links. Preserve the original design and decision history.
 

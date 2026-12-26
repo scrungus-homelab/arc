@@ -190,7 +190,7 @@ PostgreSQL owns campaign-scoped claims, revisions, dependencies, observations, r
 
 Offer a one-time preview and apply operation per campaign and source. After registering a repository, preview selected documents and commit subjects pinned to main. For existing campaigns, preview the exploration graph and any previously imported frozen history. Show exact excerpts, origins, coverage limits and a digest. Apply only the reviewed snapshot while paused and drained. Save claim IDs and provenance atomically. A retry returns the original receipt.
 
-Imported text is untrusted. Queue it as unverified leads for a budgeted analist review commissioned by the mastermind. Never infer validation, recreate missing observations, execute repository code or change approvals, spend or upstream refs. Preserve original evidence and old operation contracts. See [0010](../0010-campaign-standards.md) for the broader review of campaign standards.
+Imported text is untrusted. Queue it as unverified leads for a budgeted analist review commissioned by the mastermind. Never infer validation, recreate missing observations, execute repository code or change approvals, spend or upstream refs. Preserve original evidence and old operation contracts. See [0010](0010-campaign-standards.md) for the broader review of campaign standards.
 
 ## Searchable timeline
 
