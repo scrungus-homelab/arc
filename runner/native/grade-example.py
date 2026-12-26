@@ -78,6 +78,7 @@ def measure(req):
     held = [x for x in held if x] + [0, 0]
     first = lookup_errors(kind, shuffled)
     return dict(
+        size=size,
         samples=size + 2,
         baseline_errors=lookup_errors("linear", shuffled),
         seed=seed,
@@ -85,7 +86,7 @@ def measure(req):
         holdout_broken=lookup_errors("sorted-only", held),
         replay_errors=lookup_errors(kind, shuffled),
         candidate_errors=first,
-        ordered_errors=lookup_errors(kind, ordered),
+        reference_errors=lookup_errors(kind, ordered),
         good_errors=lookup_errors("indexed", shuffled),
         broken_errors=lookup_errors("sorted-only", shuffled),
         cpu_ns=time.process_time_ns() - start,

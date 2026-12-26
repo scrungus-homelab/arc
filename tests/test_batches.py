@@ -25,7 +25,6 @@ class SeedBatches(unittest.TestCase):
         for override in (
             dict(transport="inline"),
             dict(resources={}),
-            dict(overlap_evaluation=True),
         ):
             with self.assertRaises(ValueError):
                 batches.validate({**policy, **override})

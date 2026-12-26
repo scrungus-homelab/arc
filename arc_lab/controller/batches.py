@@ -12,7 +12,6 @@ def validate(policy):
     parts = policy["seed_batches"]
     limits = policy.get("resources", {})
     require(policy.get("transport") == "mounted-v1" and limits.get("gpu_count") == 1)
-    require(not policy.get("overlap_evaluation"))
     require(isinstance(parts, list) and 2 <= len(parts) <= 16)
     seen = set()
     for seeds in parts:

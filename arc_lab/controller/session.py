@@ -273,12 +273,7 @@ def prompt(spec, values=None, hosts=None):
     if values:
         instruction = ("Available environment variables: " + ", ".join(sorted(values))
                        + ". Use them by name. Never print, commit or store their values.\n" + instruction)
-    label = (
-        "analist"
-        if spec.get("mcp", {}).get("profile")
-        in ("analist", "k_research_analist", "k_analist")
-        else spec["role"]
-    )
+    label = spec.get("mcp", {}).get("profile", spec["role"])
     return (
         f"You are the ARC {label}. The approved snapshot is in your current directory. "
         "Use local tools for the assigned task. Keep scratch/build outputs in /tmp/arc. "

@@ -9,11 +9,23 @@ from psycopg.types.json import Jsonb
 from arc_lab.controller.repository import _scope
 
 # Explicitly classify every input. The ledger remains authoritative for spend and budget.
-PARAMETERS = {"criteria", "effort", "worker_effort", "guidance", "timeout", "resources",
-              "overlap_evaluation", "promotion_criteria", "evolution", "seed_batches", "knowledge", "reserve",
-              "workspace_seconds", "workspace_bytes"}
+PARAMETERS = {
+    "criteria",
+    "effort",
+    "worker_effort",
+    "guidance",
+    "timeout",
+    "resources",
+    "promotion_criteria",
+    "evolution",
+    "seed_batches",
+    "knowledge",
+    "reserve",
+    "workspace_seconds",
+    "workspace_bytes",
+}
 BINDINGS = {"repository", "package", "base", "evaluator", "paths"}
-RETIRED = {"budget", "turns", "transport", "objective", "model"}
+RETIRED = {"overlap_evaluation", "budget", "turns", "transport", "objective", "model"}
 
 
 def convert(row, policy, project):
@@ -39,7 +51,8 @@ def convert(row, policy, project):
     binding["head"] = row["package"]
     grant = {k: policy[k] for k in PARAMETERS | BINDINGS if k in policy}
     from arc_lab.controller.knowledge import standard
-    grant["knowledge"] = standard(policy)["knowledge"]
+
+    grant["knowledge"] = standard(grant)["knowledge"]
     grant["repository_id"] = project["id"]
     return binding, grant
 

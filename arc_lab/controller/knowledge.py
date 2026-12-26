@@ -35,7 +35,7 @@ def validate(p):
         type(k.get("methodology_turns")) is int
         and 0 <= k["methodology_turns"] <= LIMIT
     )
-    if "evolution" in p:
+    if "methodology_turns" in p.get("evolution", {}):
         require(k["methodology_turns"] == p["evolution"]["methodology_turns"])
     require(
         type(k.get("retention", 10000)) is int
@@ -60,7 +60,7 @@ def configured(db, c):
     ).fetchone()
     require(row)
     if row["mode"] == "subscription":
-        return standard(execution.generate(row))
+        return execution.generate(row)
     return standard(dict(row, turns=0, base="unbound"))
 
 
@@ -89,6 +89,9 @@ def flag_conflicts(db, w, n):
         WHERE fresh.campaign=%s AND fresh.source=%s AND fresh.relation='tests'
         AND prior.kind=%s AND prior.author='evaluator' AND prior.status=%s AND old.state='finished'
         AND old.spec->'snapshot'->>'base'=%s AND old.spec->'live'->>'evaluator'=%s
+        AND (prior.kind <> 'measurement' OR EXISTS (
+            SELECT FROM arc_measurement a JOIN arc_measurement b USING(campaign,method)
+            WHERE a.campaign=fresh.campaign AND a.result=fresh.source AND b.result=prior.id))
         AND r.data->>'status'='validated' AND k.challenge IS NULL""",
         (
             c,
@@ -194,7 +197,7 @@ def evidence(db, c, ids, live, base, after=None):
             """SELECT w.spec->'live'->>'package' AS package,
             w.spec->'snapshot'->>'base' AS base,w.spec->'live'->>'evaluator' AS evaluator,
             w.spec->'live'->'resources' AS resources, w.created, m.result AS measured,
-            w.spec->'measurement'->>'size' AS size, w.spec->'live'->'seed_batches' AS batches,
+            w.spec->'measurement'->>'size' AS size, w.spec->'measurement'->>'family' AS family, w.spec->'live'->'seed_batches' AS batches,
             m.job_uid AS diagnostic_job,
             m.method,t.tier,r.job_uid,r.result IS NOT NULL AS graded
             FROM arc_work w LEFT JOIN arc_measurement m USING(operation)
@@ -229,10 +232,12 @@ def evidence(db, c, ids, live, base, after=None):
                 or n["status"] == "inconclusive"
             ):
                 continue
-            # The private holdout seed is not a new sample of the public workload.
-            run.update(methods=str(w["method"]), controls=["ordered", "shuffled"])
-            if w["size"]:
-                run["datasets"] = "lookup.workload.v1/" + w["size"]
+            # Repeating a control or changing a predicate creates no new dataset.
+            run.update(
+                methods=str(w["method"]), controls=["positive", "negative", "replay"]
+            )
+            if w["size"] and w["family"]:
+                run["datasets"] = w["family"] + "/" + w["size"]
         elif not (
             w["graded"]
             and w["job_uid"]
@@ -660,8 +665,7 @@ def apply(db, c, tool, a, live, base, author, report=None):
 def stage(db, t, tool, a):
     spec = t["spec"]
     require(not spec.get("integration"))
-    role = registry.profile(t["role"], spec)
-    author = "analist" if role in registry.KNOWLEDGE_ANALISTS else t["role"]
+    author = registry.profile(t["role"], spec)
     _, unmet = prepare(
         db, t["campaign"], tool, a, spec["live"], spec["snapshot"]["base"], author
     )
@@ -672,10 +676,10 @@ def stage(db, t, tool, a):
 
 def settle(db, w, role, report, result):
     spec, c = w["spec"], w["campaign"]
-    if "knowledge" not in spec["live"] or spec.get("integration"):
+    if spec.get("integration"):
         return
     profile = registry.profile(role, spec)
-    author = "analist" if profile in registry.KNOWLEDGE_ANALISTS else role
+    author = profile
     # Capture only fixed event names and dispositions. Never index arguments,
     # command output, evaluator bodies, secrets or restricted filenames.
     calls = db.execute(
@@ -761,7 +765,7 @@ def operator(db, c, data):
         tool in ("knowledge.challenge", "knowledge.propose_update")
         and "request_id" not in a
     )
-    registry.check("k_worker", tool, dict(a, request_id=data["request"]))
+    registry.check("worker", tool, dict(a, request_id=data["request"]))
     return apply(db, c, tool, a, live, base, "operator")
 
 
@@ -787,7 +791,7 @@ def dashboard(db, args):
     }
     require(
         tool.startswith(("knowledge.", "observations."))
-        and not registry.check("k_worker", tool, a)
+        and not registry.check("worker", tool, a)
     )
     c = args["campaign"]
     live, base = dashboard_scope(db, c)

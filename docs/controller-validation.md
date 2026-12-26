@@ -437,7 +437,7 @@ a performance gain or authorize a change to a product branch.
 Drain active subscription work before upgrading the director and MCP contract.
 Back up PostgreSQL and the accepted Git store together. Apply the previous
 schema and run the new migration twice on a disposable database. The current
-knowledge-enabled director uses contract version 6. Keep the controller,
+director uses contract version 7. Follow the [campaign upgrade checks](campaign-standard.md). Keep the controller,
 subscription and transfer images on the same revision.
 
 Run `test_scheduling`, `test_exploration` and the mounted suite against

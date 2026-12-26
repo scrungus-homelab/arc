@@ -1,36 +1,53 @@
-"""Opt-in adaptive CPU measurements. Mutations run under the campaign lock."""
+"""Advisory measurements for retained implementations. Mutations run under the campaign lock."""
+
+import re
 
 from psycopg.types.json import Jsonb
 
 from .storage import approval_digest
-from . import graph
+from . import checks, graph
 from .mcp import registry
 from .repository import validate_changes
 from .storage import digest, encode, store
 from .workspace import require
 
-FAMILY = "lookup.workload.v1"
+
+def standard(policy):
+    """Every campaign can run portable checks. Project grants can add a workload."""
+    limits = policy.get("evolution", {})
+    require(isinstance(limits, dict))
+    require(
+        limits.keys() <= {"family", "measurements", "methodology_turns", "nomination"}
+    )
+    if "family" in limits:
+        require(re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}", limits["family"]))
+        require(limits["family"] != checks.FAMILY)
+    result = dict(
+        measurements=2**53 - 1,
+        methodology_turns=policy["knowledge"]["methodology_turns"],
+        nomination=False,
+    )
+    result.update(limits)
+    require(type(result["nomination"]) is bool)
+    require(
+        type(result["measurements"]) is int and 0 <= result["measurements"] <= 2**53 - 1
+    )
+    return result
 
 
-def validate(policy):
-    if "evolution" not in policy:
-        return
+def measurement(policy, item, record):
+    """Only the reviewed project runner or ARC's isolated checks image can execute."""
+    if "check" in item:
+        check = item["check"]
+        checks.validate_probe(check, record["changes"])
+        runner = policy["checks_image"]
+        require(
+            re.fullmatch(r"registry\.lab/arc/evaluator@sha256:[a-f0-9]{64}", runner)
+        )
+        return runner, dict(family=checks.FAMILY, check=check)
     limits = policy["evolution"]
-    require(
-        isinstance(limits, dict)
-        and set(limits) == {"family", "measurements", "methodology_turns", "nomination"}
-    )
-    require(limits["family"] == FAMILY and type(limits["nomination"]) is bool)
-    for k in ("measurements", "methodology_turns"):
-        require(type(limits[k]) is int and 0 <= limits[k] <= 2**53 - 1)
-    require(
-        policy.get("transport") == "mounted-v1"
-        and policy["paths"] == ["lookup.txt"]
-        and not policy.get("resources", {}).get("gpu_count")
-        and not policy.get("overlap_evaluation")
-        and "seed_batches" not in policy
-        and policy.get("criteria", {}) == {}
-    )
+    require("family" in limits and "size" in item and "seed_batches" not in policy)
+    return policy["evaluator"], dict(family=limits["family"], size=item["size"])
 
 
 def current(c, spec):
@@ -68,30 +85,37 @@ def retained(db, campaign, spec, key):
     require(
         not prior.get("integration")
         and prior["live"]["package"] == spec["live"]["package"]
-        and prior["snapshot"]["files"] == snap["files"]
+        and prior["live"].get("repository") == spec["live"].get("repository")
     )
     record = graph.artifact(db, campaign, key)
     require(record["base"] == snap["base"] == prior["snapshot"]["base"])
-    validate_changes(snap["files"], record["changes"], spec["live"]["paths"])
-    return node, record
+    files = snap["files"]
+    original = prior["snapshot"]["files"]
+    if "checked" in snap and "checked" in prior["snapshot"]:
+        # Two tasks on the same pinned commit can have different sparse views.
+        # Restore only the original bytes of the candidate's changed paths.
+        paths = set(record["changes"])
+        require(paths <= set(prior["task_paths"]))
+        require(all(original.get(k) == files[k] for k in paths & files.keys()))
+        files = {**files, **{k: original[k] for k in paths & original.keys()}}
+    else:
+        require(files == original)
+    validate_changes(files, record["changes"], spec["live"]["paths"])
+    return node, record, files
 
 
 def stage(db, t, name, args):
     spec = t["spec"]
     c = t["campaign"]
-    limits = spec["live"].get("evolution") or spec["live"]["knowledge"]
+    limits = spec["live"]["evolution"]
     if name in ("measurements.propose", "evaluations.request_final"):
         require(not spec.get("integration"))
-        _, record = retained(db, c, spec, args["implementation"])
+        _, record, _ = retained(db, c, spec, args["implementation"])
         if name == "measurements.propose":
             require(t["investigation"] == spec["plan"]["id"] and limits["measurements"])
-            require(
-                spec["snapshot"]["files"] == {"lookup.txt": "linear\n"}
-                and record["changes"].get("lookup.txt")
-                in ("sorted-only\n", "indexed\n")
-            )
+            measurement(spec["live"], args, record)
         else:
-            require(limits["nomination"] and not spec["snapshot"].get("pending"))
+            require(not spec["snapshot"].get("pending"))
         require(
             not db.execute(
                 """SELECT 1 FROM arc_mcp_write WHERE attempt=%s AND pending->>'tool'=%s""",
@@ -129,12 +153,7 @@ def commission(db, w, purpose, target, title, body):
                          WHERE campaign=%s AND approval=%s""",
         (c, spec["revision"]),
     ).fetchone()["n"]
-    if (
-        used
-        >= (spec["live"].get("evolution") or spec["live"]["knowledge"])[
-            "methodology_turns"
-        ]
-    ):
+    if used >= spec["live"]["knowledge"]["methodology_turns"]:
         return False
     author = "analist" if purpose == "replication" else "controller"
     task = graph.add(
@@ -166,9 +185,7 @@ def reserve(db, w, item, report):
     spec, c, op = w["spec"], w["campaign"], w["operation"]
     p = spec["live"]
     require(not spec.get("implementation") and not spec.get("integration"))
-    require(spec["snapshot"]["files"] == {"lookup.txt": "linear\n"})
-    node, record = retained(db, c, spec, item["implementation"])
-    require(record["changes"]["lookup.txt"] in ("indexed\n", "sorted-only\n"))
+    node, record, _ = retained(db, c, spec, item["implementation"])
     plan = spec["plan"]["id"]
     used = db.execute(
         """SELECT count(*) AS n FROM arc_measurement
@@ -176,15 +193,20 @@ def reserve(db, w, item, report):
         (c, spec["revision"]),
     ).fetchone()["n"]
     require(used < p["evolution"]["measurements"])
+    runner, parameters = measurement(p, item, record)
     recipe = dict(
-        family=FAMILY,
-        size=item["size"],
+        **parameters,
         package=p["package"],
-        runner=p["evaluator"],
+        runner=runner,
         objective=p["objective"],
         policy=approval_digest(p),
         revision=1,
     )
+    if "size" in parameters:
+        resources = p["resources"]
+        recipe["max_cpu_ns"] = (
+            resources["cpu_milli"] * resources["deadline"] * 1_000_000
+        )
     key = digest(encode(recipe))
     method = db.execute(
         "SELECT id,tier FROM arc_method WHERE campaign=%s AND digest=%s", (c, key)
@@ -197,8 +219,8 @@ def reserve(db, w, item, report):
             db,
             c,
             "evaluator_version",
-            "Shuffled lookup",
-            f"Size {item['size']}, recipe {key}",
+            parameters["family"],
+            f"Diagnostic recipe {key}",
             operation=op,
             author="controller",
             metadata=recipe,
@@ -230,9 +252,8 @@ def reserve(db, w, item, report):
         ).fetchone()
     )
     return dict(
-        measurement=dict(
-            family=FAMILY, size=item["size"], implementation_digest=node["evidence"]
-        ),
+        measurement=dict(**parameters, implementation_digest=node["evidence"]),
+        measurement_image=runner,
         subject=node["id"],
     )
 
@@ -241,20 +262,23 @@ def check_evidence(e, size):
     fields = {
         "baseline_errors",
         "candidate_errors",
-        "ordered_errors",
+        "reference_errors",
         "good_errors",
         "broken_errors",
         "holdout_good",
         "holdout_broken",
         "replay_errors",
     }
-    require(isinstance(e, dict) and set(e) == fields | {"samples", "cpu_ns", "seed"})
+    require(
+        isinstance(e, dict) and set(e) == fields | {"size", "samples", "cpu_ns", "seed"}
+    )
     require(
         all(type(x) is int for x in e.values())
-        and e["samples"] == size + 2
+        and e["size"] == size
+        and 0 < e["samples"] < 2**63
         and 0 <= e["seed"] < 2**63
         and 0 <= e["cpu_ns"] < 2**63
-        and all(0 <= e[k] <= size + 2 for k in fields)
+        and all(0 <= e[k] <= e["samples"] for k in fields)
     )
     return (
         e["baseline_errors"] == e["good_errors"] == e["holdout_good"] == 0
@@ -277,7 +301,12 @@ def collect(db, w, uid, result):
         require(graph.artifact(db, c, m["result"]) == result)
         return m["result"]
     e = result["evidence"]
-    valid = check_evidence(e, spec["measurement"]["size"])
+    portable = "check" in spec["measurement"]
+    valid = (
+        checks.valid_evidence(e)
+        if portable
+        else check_evidence(e, spec["measurement"]["size"])
+    )
     if not valid:
         db.execute(
             """UPDATE arc_method SET tier='suspended', revision=revision+1
@@ -292,14 +321,14 @@ def collect(db, w, uid, result):
         else "no_counterexample"
     )
     summary = (
-        f"Shuffled errors {e['candidate_errors']} of {e['samples']}, "
-        f"ordered errors {e['ordered_errors']}. Controls valid: {valid}."
+        f"Candidate errors {e['candidate_errors']} of {e['samples']}, "
+        f"baseline errors {e['baseline_errors']}. Controls valid: {valid}."
     )
     key = graph.node(
         db,
         c,
         "measurement",
-        "Lookup diagnostic: " + status,
+        "Measurement: " + status,
         summary,
         author="evaluator",
         confidence="measured",
@@ -317,15 +346,11 @@ def collect(db, w, uid, result):
         "UPDATE arc_measurement SET result=%s,job_uid=%s WHERE operation=%s",
         (key, uid, op),
     )
-    if "knowledge" in w["spec"]["live"]:
-        from . import knowledge
+    from . import knowledge
 
-        knowledge.observe(
-            db,
-            w,
-            key,
-            [("input_order", "ordered and shuffled"), ("diagnostic", status)],
-        )
+    knowledge.observe(
+        db, w, key, [("method", spec["measurement"]["family"]), ("diagnostic", status)]
+    )
     if not valid:
         event = graph.node(
             db,
@@ -448,10 +473,14 @@ def qualified(db, c, proposal):
     result = graph.artifact(db, c, proposal["measurement"])
     method = graph.lookup(db, c, proposal["method"])["metadata"]
     require(digest(encode(method)) == proposal["recipe_digest"])
+    if method.get("family") == checks.FAMILY:
+        return result["verdict"] == "measured" and checks.valid_evidence(
+            result["evidence"]
+        )
     return (
         result["verdict"] == "measured"
         and check_evidence(result["evidence"], method["size"])
-        and 0 < result["evidence"]["cpu_ns"] <= 1_000_000_000
+        and 0 < result["evidence"]["cpu_ns"] <= method["max_cpu_ns"]
     )
 
 
@@ -526,15 +555,12 @@ def apply(db, w, item, role, report):
     tool, a = item["tool"], item["args"]
     profile = registry.profile(role, spec)
     registry.check(profile, tool, dict(a, request_id="settlement"))
-    author = "analist" if profile in ("analist", *registry.KNOWLEDGE_ANALISTS) else role
+    author = profile
     if tool == "measurements.propose":
         return reserve(db, w, a, report)
     if tool == "evaluations.request_final":
-        require(
-            spec["live"]["evolution"]["nomination"]
-            and not spec["snapshot"].get("pending")
-        )
-        node, _ = retained(db, c, spec, a["implementation"])
+        require(not spec["snapshot"].get("pending"))
+        node, _, _ = retained(db, c, spec, a["implementation"])
         require(
             not db.execute(
                 """SELECT 1 FROM arc_node WHERE operation=%s
@@ -585,8 +611,6 @@ def apply(db, w, item, role, report):
 
 def settle(db, w, c, role, report):
     spec = w["spec"]
-    if not {"knowledge", "evolution"} & spec["live"].keys():
-        return
     require(current(c, spec))
     if role == "worker" and spec.get("integration"):
         return

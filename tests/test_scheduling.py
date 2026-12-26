@@ -11,26 +11,25 @@ from arc_lab.controller.mcp import registry
 
 class Permissions(unittest.TestCase):
     def test_scoped_readers_and_writes(self):
-        for role in ("worker", "research_worker", "k_worker", "k_research_worker"):
-            registry.check(role, "agents.list", {})
-            for name, args in (
-                ("campaign.capacity", {}),
-                (
-                    "investigations.cancel",
-                    dict(id=1, expected_revision=1, reason="duplicate", request_id="x"),
-                ),
-                (
-                    "investigations.create",
-                    dict(title="a", body="b", wake_policy={}, request_id="x"),
-                ),
-                (
-                    "research.record_finding",
-                    dict(title="a", body="b", notify_mastermind=True, request_id="x"),
-                ),
-            ):
-                with self.assertRaises(ValueError):
-                    registry.check(role, name, args)
-        for role in ("mastermind", "analist", "k_analist", "k_research_analist"):
+        registry.check("worker", "agents.list", {})
+        for name, args in (
+            ("campaign.capacity", {}),
+            (
+                "investigations.cancel",
+                dict(id=1, expected_revision=1, reason="duplicate", request_id="x"),
+            ),
+            (
+                "investigations.create",
+                dict(title="a", body="b", wake_policy={}, request_id="x"),
+            ),
+            (
+                "research.record_finding",
+                dict(title="a", body="b", notify_mastermind=True, request_id="x"),
+            ),
+        ):
+            with self.assertRaises(ValueError):
+                registry.check("worker", name, args)
+        for role in registry.VOTERS:
             registry.check(role, "campaign.capacity", {})
 
 

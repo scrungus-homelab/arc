@@ -81,37 +81,17 @@ See [the example evaluator](../runner/native/grade-example.py) and [Job renderer
 
 ## 4. Bind policy and create paused
 
-Add a reviewed entry to the deployment values under campaigns. The following example illustrates the shape only. Replace every example value, including the digest and both Git pins. Supply the product's exact criteria and guidance. Policies reside outside browser control.
+Use **New campaign** to select the repository, objective, model and budget. Add file checks or verify the reviewed evaluator grant. Save the campaign paused. Use **Research settings** to compare the effective values with the approved scope. Keep evaluator bindings and images under operator control.
 
-```yaml
-campaigns:
-  example:
-    repository: owner/example
-    transport: mounted-v1
-    resources: {cpu_milli: 4000, memory_mib: 8192, scratch_mib: 8192, deadline: 7200, gpu_count: 0}
-    package: "<reviewed 40-character product SHA>"
-    base: "<verified 40-character research SHA>"
-    evaluator: "registry.lab/arc/evaluator@sha256:<64 hexadecimal digits>"
-    paths: [src/lookup.py, experiments/]
-    timeout: 300
-    overlap_evaluation: false
-    guidance: "Limit changes to the reviewed lookup implementation."
-    criteria: {}
-    objective: "Improve exact lookup throughput while preserving results"
-    model: gpt-6.3-astra
-    effort: medium
-    worker_effort: low
-    budget: 160000
-    reserve: 80000
-```
+For migrations, use the [offline grant import](campaign-recovery.md#rehearse-the-offline-grant-import) with the reviewed snapshot and matching repository inventory. Follow the [upgrade checklist](campaign-standard.md) before releasing the stack. A registered project can supply a [measurement workload](projects.md#advisory-measurements) in addition to the standard file diagnostics.
 
-Budget is a cumulative ceiling, including imported spend. Reserve is a per-turn admission allowance. Allow two turns per trial. The CLI reports usage after each call, so a single call can overrun a reservation. ARC records the actual charge once and processes the verified result. Exhaustion stops new paid turns. A completed worker patch can still be graded. Once running, the campaign reserves turns separately. A final review can use a single remaining turn. See [concurrent investigations](research-director.md#concurrent-investigations). Do not reuse a repair grant as a general allowance.
+Budget is a cumulative ceiling, including imported spend. Reserve is a per-turn admission allowance. The CLI reports usage after each call, so a single call can overrun a reservation. ARC records the actual charge once and processes the verified result. Exhaustion stops new paid turns. A completed worker patch can still be graded. Once running, the campaign reserves turns separately. A final review can use a single remaining turn. See [concurrent investigations](research-director.md#concurrent-investigations). Do not reuse a repair grant as a general allowance.
 
-The reviewed model applies to both roles and must match the campaign configuration. The mastermind uses `effort`. Workers inherit it unless the policy includes `worker_effort`. Codex calls light reasoning `low`. Changing either effort changes the approval binding. For existing campaigns, pause and drain first, deploy the matching controller and subscription images, update the reviewed policy and use Configure to match the model. Preserve the objective, resource settings and budget. Verify preflight and obtain separate approval before resuming.
+Review the model and reasoning level for the Mastermind, Worker and Analist in **Configure**. The campaign can share one selection or set each role separately. Changes affect the approval binding. Pause and drain work before changing the approved settings. Verify preflight and obtain authorization before restarting.
 
 See [Model analytics](model-analytics.md) for comparisons across settings.
 
-For a new campaign, choose New campaign, subscription mode and the matching package, objective, model, trial count and approved budget. For a migration, use the [frozen history import procedure](controller-staging.md#rehearse-an-import) on a disposable copy first. Import once into the stopped destination. Verify the report and all evidence hashes before starting the controller. Keep original pins until reviewed. To replace a token limit, pause the campaign, let active work finish and use **Change budget**. Enter the new total including tokens already used. Saving replaces the old allowance and keeps existing approval. It leaves the campaign paused. The total must cover spent and reserved tokens. Missing receipts still require reconciliation.
+For a migration, use the [frozen history import procedure](controller-staging.md#rehearse-an-import) on a disposable copy first. Import once into the stopped destination. Verify the report and all evidence hashes before starting the controller. Keep original pins until reviewed. To replace a token limit, pause the campaign, let active work finish and edit **Token budget** in **Configure**. Enter the new total including tokens already used. Saving leaves the campaign paused. Review any changed approval before resuming. The total must cover spent and reserved tokens. Missing receipts still require reconciliation.
 
 Every campaign includes PostgreSQL knowledge. Before the first run or after a frozen history migration, [preview historical leads](projects.md#importing-historical-knowledge-once) while paused. This step is only for pre-existing evidence.
 
@@ -135,9 +115,9 @@ This does not amend budgets, waive unknowns, or authorize inference. Stop on any
 ## 5. First live run and rollback
 
 1. Verify one active writer, matching controller release, healthy database and off-node backup, subscription login, enforced admission, isolated network, image pins, Git refs, policy digest and effective allowance. Confirm no old scheduler is running. Run the [release checklist](controller-validation.md).
-2. Obtain explicit first-run approval per campaign with the exact import report, objective, model, evaluator, branch and allowance. Use Approve and start only after approval. Creating, configuring or deploying a campaign never authorizes a run.
+2. Obtain explicit first-run approval per campaign with the exact import report, objective, model, evaluator, branch and allowance. Select **Start** only after approval. Creating, configuring or deploying a campaign never authorizes a run.
 3. Watch the mastermind, worker and evaluation Jobs. Verify that the operation received one charge per provider turn. Compare evidence against the expected candidate. Confirm main stayed unchanged and the research branch advanced only on a passing verdict. Each new planning cycle fetches main and the research tip. The current controller supplies a scoped diff to the planner for adaptation or deferral.
-4. Verify the campaign pauses at its trial limit. Review actual spend and Git state before authorizing more trials. Product promotion is a separate [human-reviewed workflow](research-integration.md).
+4. Verify no new inference starts after budget exhaustion. Review actual spend and Git state before authorizing more trials. Product promotion is a separate [human-reviewed workflow](research-integration.md).
 5. On ambiguity, pause and drain. Preserve the namespace, original Job and pod IDs, turn journal, database, source and Git refs. Do not replay a turn, infer a missing receipt, resubmit missing work, or reset a ref. Reconcile evidence before resuming. Roll back the image digest only with a compatible database and one active writer. Restore a backup in isolation first.
 
 Hand off the product and framework pins, repository ID, policy digest, branch tips, preflight result, test receipts, approvals, unresolved items, backup location and rollback owner. Report what ran and what remains paused.

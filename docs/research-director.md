@@ -160,8 +160,9 @@ is limited to 2,500 characters. Earlier summaries remain searchable.
 
 ## Execution limits and failure semantics
 
-One credential slot remains serialized. With `overlap_evaluation: true`, a
-submitted evaluator with a recorded UID frees the planning lane. Trial counts
+A submitted evaluation or measurement with a recorded Job UID frees its
+planning slot for independent work. Agent concurrency, repository ownership
+and dependency checks still apply. Trial counts
 include pending work and the global controller capacity still applies. A
 stale comparison cannot supersede a newer accepted tip. Rebase an older
 experimental delta explicitly before continuing it against a changed base.

@@ -624,6 +624,10 @@ test('campaigns configure checks, start once and cancel queued work', async (t) 
     github_project: { id: '77', head: 'a'.repeat(40) },
     checks_editable: true,
     execution_policy: {
+      policy_version: 1,
+      concurrency: 'auto',
+      measurements: 4,
+      methodology_turns: 2,
       paths: ['**'],
       branch: 'arc/research',
       resources: { cpu_milli: 4000, memory_mib: 8192, deadline: 7200 },
@@ -636,6 +640,9 @@ test('campaigns configure checks, start once and cancel queued work', async (t) 
     p.waitForRequest((r) => r.method() === 'POST' && new URL(r.url()).pathname === '/api')
   const button = (name) => p.getByRole('button', { name, exact: true })
   await p.goto(fixture.url + '/?campaign=' + c.name)
+  await p.getByText('Research settings · v1').click()
+  await p.getByText('Measurements per approval · 4').waitFor()
+  await p.getByText('Concurrent turns · Auto').waitFor()
   await button('Discover repository').click()
   const discovery = post()
   await p.locator('#confirm').click()

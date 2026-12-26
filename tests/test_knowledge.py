@@ -34,11 +34,11 @@ class Permissions(unittest.TestCase):
                 )
                 self.assertEqual(
                     "evaluators.vote" in names,
-                    adaptive and (task == "analist" or role == "mastermind"),
+                    task == "analist" or role == "mastermind",
                 )
                 self.assertEqual("campaign.conclude" in names, role == "mastermind")
-        for role in registry.BOTH + registry.RESEARCH:
-            self.assertFalse(
+        for role in registry.RESEARCH:
+            self.assertTrue(
                 any(t["name"].startswith("knowledge.") for t in registry.catalog(role))
             )
         args = dict(id=5, expected_revision=1, request_id="c", reason="Contradiction")
@@ -49,7 +49,7 @@ class Permissions(unittest.TestCase):
             dict(author="analist"),
         ):
             with self.assertRaises(ValueError):
-                registry.check("k_worker", "knowledge.challenge", args | extra)
+                registry.check("worker", "knowledge.challenge", args | extra)
 
 
 @unittest.skipUnless(
@@ -82,8 +82,21 @@ class Claims(unittest.TestCase):
         self.k.validate(self.live)
         self.db.execute("UPDATE arc_campaign SET mode='subscription'")
         from arc_lab.controller.execution import generate
-        self.enterContext(patch("arc_lab.controller.execution.generate",
-            lambda row: generate(row) if row.get("github_project") else json.loads(os.getenv("TEST_GRANTS", "{}")).get(row["name"], dict(row, turns=0, base="unbound"))))
+
+        self.enterContext(
+            patch(
+                "arc_lab.controller.execution.generate",
+                lambda row: (
+                    generate(row)
+                    if row.get("github_project")
+                    else knowledge.standard(
+                        json.loads(os.getenv("TEST_GRANTS", "{}")).get(
+                            row["name"], dict(row, turns=0, base="unbound")
+                        )
+                    )
+                ),
+            )
+        )
         self.enterContext(
             patch.dict(
                 os.environ,
@@ -189,7 +202,7 @@ class Claims(unittest.TestCase):
             next_step="Try shuffling",
             sources=[finding],
         )
-        for role in ("k_worker", "k_research_worker", "chat_knowledge"):
+        for role in ("worker", "chat_knowledge"):
             with self.assertRaises(ValueError):
                 registry.check(
                     role, "campaign.update_briefing", dict(args, request_id="a")

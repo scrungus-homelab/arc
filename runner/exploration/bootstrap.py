@@ -100,7 +100,7 @@ def explore(db, directory):
         package=base,
         model="demo",
         turns=3,
-        budget=24,
+        budget=21,
         objective="Reduce comparisons on sorted key lookups.",
     )
     policy = dict(
@@ -117,6 +117,7 @@ def explore(db, directory):
         live, "registration", lambda n, r: (n, r) == (NAME, REPO)
     ), patch("arc_lab.controller.resources.check_quota", return_value={}), patch.dict(
         os.environ,
+        ARC_CHECKS_IMAGE=policy["evaluator"],
         ARC_SUBSCRIPTION_IMAGE="registry.lab/arc/subscription@sha256:" + "a" * 64,
     ):
         created = change(db, "create", mode="subscription", **settings)
@@ -137,8 +138,8 @@ def explore(db, directory):
         and not row["blockers"]
         and not row["unknowns"]
         and row["approved"] is None
-        and row["spent"] == dashboard["usage"]["tokens"] == 18
-        and len(runtime.dispatched) == 8
+        and row["spent"] == dashboard["usage"]["tokens"] == 21
+        and len(runtime.dispatched) == 9
         and git("rev-parse", "main") == git("rev-parse", "arc/research^") == base
         and all(
             git("show", "arc/research:" + path) == text.strip()
@@ -174,7 +175,9 @@ def bootstrap(db):
             if db.execute(
                 """SELECT 1 FROM arc_campaign c JOIN arc_audit a ON c.name=a.campaign
                     WHERE c.name=%s AND c.repository=%s AND c.activity='completed'
-                    AND c.desired='paused' AND c.approved IS NULL AND c.spent=18
+                    AND c.desired='paused' AND c.approved IS NULL AND c.spent>0
+                    AND c.spent=(SELECT sum(tokens) FROM arc_usage WHERE campaign=c.name)
+                    AND EXISTS (SELECT FROM arc_node WHERE campaign=c.name AND kind='acceptance')
                     AND a.source=%s AND a.action='create'""",
                 (NAME, REPO, SOURCE),
             ).fetchone():

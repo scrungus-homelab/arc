@@ -1,7 +1,8 @@
 # Legacy agent contracts
 
 This audit covers the Python paths under `arc_lab` outside the controller.
-These adapters still serve pinned campaigns and fixtures. Changing their
+Local commands, registered project jobs and fixtures still call these adapters.
+See [campaign upgrades](campaign-standard.md) for the subscription controller. Changing their
 prompts alone cannot grant a safe native workspace.
 
 ## Changes to shared code

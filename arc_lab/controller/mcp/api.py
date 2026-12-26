@@ -35,9 +35,9 @@ def issue(db, identity, request):
 
 
 def chat_profile(row):
-    from .. import execution, knowledge
+    from .. import execution
 
-    return "chat_knowledge", knowledge.standard(execution.generate(row))
+    return "chat_knowledge", execution.generate(row)
 
 
 def chat_grant(db, token):
@@ -190,10 +190,7 @@ def call(db, token, body):
             return {
                 **({"environment": values, "hosts": hosts} if values else {}),
                 "ready": True,
-                "contract": registry.contract(
-                    "evolution" in turn.get("spec", {}).get("live", {}),
-                    "knowledge" in turn.get("spec", {}).get("live", {}),
-                ),
+                "contract": registry.contract(),
             }
         if agent_env.enabled():
             values = agent_env.resolve(db, turn["campaign"])

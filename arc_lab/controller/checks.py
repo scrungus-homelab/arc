@@ -50,7 +50,76 @@ def matches(rule, text):
         return False
 
 
+FAMILY = "repository.check.v1"
+
+
+def validate_probe(check, changes):
+    workspace.require(
+        isinstance(check, dict)
+        and set(check) == {"path", "test", "value", "positive", "negative"}
+    )
+    workspace.require(len(workspace.encode(check)) <= 8192)
+    rule = {k: check[k] for k in ("path", "test", "value")}
+    validate([rule])
+    workspace.require(rule["path"] in changes)
+    for key in ("positive", "negative"):
+        workspace.require(isinstance(check[key], str) and check[key].strip())
+    return rule
+
+
+def probe(request):
+    """A diagnostic never returns a publication verdict or executes candidate code."""
+    params = request["measurement"]
+    workspace.require(
+        params["family"] == FAMILY
+        and set(params) == {"family", "check", "implementation_digest"}
+    )
+    record = dict(base=request["base"], changes=request["changes"])
+    workspace.require(
+        workspace.digest(workspace.encode(record)) == params["implementation_digest"]
+    )
+    check = params["check"]
+    rule = validate_probe(check, request["changes"])
+    files = request["files"]
+    after = validate_changes(files, request["changes"], request["paths"])
+    path = rule["path"]
+    evidence = dict(
+        samples=1,
+        baseline_errors=int(not matches(rule, files.get(path))),
+        candidate_errors=int(not matches(rule, after.get(path))),
+        good_errors=int(not matches(rule, check["positive"])),
+        broken_errors=int(not matches(rule, check["negative"])),
+    )
+    return dict(
+        operation=request["operation"],
+        role="grade",
+        binding=workspace.digest(workspace.encode(request)),
+        verdict="measured",
+        evidence=evidence,
+    )
+
+
+def valid_evidence(e):
+    workspace.require(
+        isinstance(e, dict)
+        and set(e)
+        == {
+            "samples",
+            "baseline_errors",
+            "candidate_errors",
+            "good_errors",
+            "broken_errors",
+        }
+    )
+    workspace.require(
+        all(type(v) is int and v in (0, 1) for v in e.values()) and e["samples"] == 1
+    )
+    return e["good_errors"] == 0 and e["broken_errors"] == 1
+
+
 def grade(request):
+    if "measurement" in request:
+        return probe(request)
     rules = validate(request["criteria"]["checks"])
     files = request["files"]
     changes = request["changes"]

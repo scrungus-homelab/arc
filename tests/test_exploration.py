@@ -277,7 +277,6 @@ class Exploration(unittest.TestCase):
         from arc_lab.controller import session
         import base64
 
-        self.p["overlap_evaluation"] = True
         os.environ["TEST_GRANTS"] = json.dumps({"demo": self.p})
         self.change("pause", revision=6)
         self.change("approve", revision=7)

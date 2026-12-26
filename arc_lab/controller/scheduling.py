@@ -9,7 +9,8 @@ def supported():
 
 def limit(row, policy):
     maximum = supported()
-    return min(row["config"].get("concurrency", maximum), maximum)
+    requested = policy.get("concurrency", row["config"].get("concurrency", "auto"))
+    return maximum if requested == "auto" else min(requested, maximum)
 
 
 def occupied(db, name):
@@ -67,8 +68,8 @@ def capacity_status(c, p, active, shared, waiting_on_dependencies):
         waiting = "Insufficient unreserved tokens"
     elif busy >= limit(c, p):
         waiting = "All campaign inference slots occupied"
-    elif grades and not p.get("overlap_evaluation"):
-        waiting = "Waiting for evaluation"
+    elif any(not x["evaluating"] for x in grades):
+        waiting = "Preparing evaluation"
     elif shared["unresolved"]:
         waiting = "Waiting for shared usage reconciliation"
     elif shared["busy"] >= supported():

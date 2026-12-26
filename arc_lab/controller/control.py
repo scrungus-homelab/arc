@@ -91,7 +91,7 @@ def campaigns(db):
             ]
             row["checks_editable"] = execution.grant_for(row) is None
             try:
-                row["execution_policy"] = execution.summary(row)
+                row["execution_policy"] = execution.summary(row, policy)
             except (KeyError, TypeError, ValueError):
                 pass  # Admission reports invalid bindings without hiding other campaigns.
             if row["desired"] == "paused" and work[name]:
@@ -662,7 +662,7 @@ class Coordinator:
                 spec["package"] = spec["live"]["package"]
                 spec["intent_epoch"] = row["intent_epoch"]
                 spec["coordination"] = "mcp-v1"
-                spec["director_version"] = 6
+                spec["director_version"] = 7
             elif row["config"]["model"] == "native-sandbox":
                 agent = getattr(self.backend, "agent", None)
                 if agent is None:

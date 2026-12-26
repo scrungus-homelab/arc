@@ -48,6 +48,22 @@ def campaign_environments(db):
     environments.migrate(db)
 
 
+def standard_policy(db):
+    # Do not silently extend pre-standard approvals to new measurement tools.
+    # Paused campaigns stay paused. Preserve all issued specs and receipts.
+    db.execute(
+        """UPDATE arc_campaign SET evaluator_grant=evaluator_grant-'overlap_evaluation'
+                  WHERE evaluator_grant ? 'overlap_evaluation'"""
+    )
+    db.execute(
+        """UPDATE arc_campaign SET desired=CASE WHEN desired='running' THEN 'paused' ELSE desired END,
+                  run_intent=CASE WHEN run_intent='running' THEN 'paused' ELSE run_intent END,
+                  activity=CASE WHEN desired='running' OR activity='queued' THEN 'paused' ELSE activity END,
+                  approved=NULL,approval_binding=NULL,revision=revision+1,updated=now()
+                  WHERE mode='subscription' AND approved IS NOT NULL"""
+    )
+
+
 MIGRATIONS = (
     baseline,
     chat_receipts,
@@ -55,6 +71,7 @@ MIGRATIONS = (
     campaign_briefings,
     model_efforts,
     campaign_environments,
+    standard_policy,
 )
 
 
@@ -89,9 +106,7 @@ def migrate(db):
                     OR spec#>>'{live,transport}' IS DISTINCT FROM 'mounted-v1'
                     OR spec->>'director_version' IS DISTINCT FROM
                     (CASE WHEN spec ? 'promotion' THEN '3'
-                          WHEN (spec->'live') ? 'knowledge' THEN '6'
-                          WHEN (spec->'live') ? 'evolution' THEN '4'
-                          WHEN (spec->'live') ? 'seed_batches' THEN '2' ELSE '1' END)
+                          ELSE '7' END)
                     OR (NOT (spec ? 'promotion') AND spec->>'coordination' IS DISTINCT FROM 'mcp-v1'))
                 AND state IN ('reserved','dispatching','submitted','unknown') LIMIT 1"""
         ).fetchone():

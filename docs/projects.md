@@ -158,11 +158,49 @@ A measured result alone cannot qualify a proposal. Independent seed batches
 are measurement-only and cannot use this path. Drain director version 3
 operations before rolling back to a controller without promotion support.
 
-## Adaptive lookup measurements (experimental)
+## Advisory measurements
 
-Only the bundled synthetic mounted CPU evaluator supports this initial contract.
-A reviewed campaign policy opts in with the following field. Omission keeps the
-existing MCP catalog and automatic grading behaviour.
+Every subscription campaign can test retained changes. A worker or analist
+calls `measurements.propose` on a report-only turn with a unique request ID,
+implementation node ID, hypothesis, falsifier and exactly one of `check` or
+`size`. The implementation must come from a finished worker on the same
+repository, base and package. ARC checks the original edit scope and the
+current grant. Rebase explicitly if the research branch has advanced.
+
+### Check a changed file
+
+This synthetic request compares JSON values. It works with either built-in
+checks or a project evaluator as the primary gate.
+
+```json
+{
+  "request_id": "verify-total",
+  "implementation": 57,
+  "hypothesis": "The example report preserves the total",
+  "falsifier": "The report is missing or differs from the expected JSON",
+  "check": {
+    "path": "result.json",
+    "test": "json-equals",
+    "value": "{\"total\":3}",
+    "positive": "{\"total\": 3}",
+    "negative": "{\"total\":4}"
+  }
+}
+```
+
+The check object must fit in 8 KiB. Use `contains`, `excludes`, `equals` or
+`json-equals` and supply passing and failing file contents. ARC runs
+`repository.check.v1` in the pinned checks image on CPU. It compares the
+baseline and candidate and verifies the controls. The controller repeats
+the comparison against the sealed inputs before recording the receipt.
+This measures one changed file. It cannot execute submitted code or prove
+the result generalizes beyond that file.
+
+### Register a project workload
+
+The project owns its workloads and success criteria. A reviewed grant can
+name a family implemented by its pinned evaluator and set ceilings per
+approval. For example, the bundled synthetic evaluator supports this grant.
 
 ```json
 {
@@ -175,24 +213,23 @@ existing MCP catalog and automatic grading behaviour.
 }
 ```
 
-Use the exact path `lookup.txt`, an initial `linear` fixture and no seed
-batches or overlapping evaluation. Counts are ceilings per campaign approval.
-Methodology investigations (including analist turns) consume ordinary worker
-slots and token reservations. The example limits are illustrative.
+Omit the family for file checks alone. Omitting the counts leaves ordinary
+resource, capacity and budget limits in force. A zero ceiling permits no
+further work of that type. Analist and replication turns consume agent slots
+and token reservations. The methodology allowance is shared with knowledge
+review. Only one diagnostic can be reserved per investigation.
 
-A report-only worker calls `measurements.propose` with request_id,
-implementation, size (8–256), hypothesis and falsifier. The controller derives
-the investigation, base, reviewed runner and recipe. A settled request may
-reserve one paired measurement per investigation. A candidate must be a
-retained implementation against the current snapshot. Changed bases require
-explicit rebase. Never upload a runner or use a worker file as a receipt.
-
-The mounted grade transport carries a separate measurement object with the
-frozen recipe and implementation digest. Only the measured verdict is valid.
-Evidence contains the full sample count, baseline and candidate error counts,
-control outcomes, a paired comparison against the ordered workload and CPU
-time. The controller binds it to the sealed request and Job and records a
-measurement outside the primary review path. No diagnostic may publish.
+Use `size` (8–256) for a registered workload without seed batches. The
+mounted grader receives `measurement` containing `family`, `size` and
+`implementation_digest`. Return verdict `measured` with integer evidence
+fields `size`, `samples`, `seed`, `cpu_ns`, `baseline_errors`,
+`reference_errors`, `candidate_errors`, `replay_errors`, `good_errors`,
+`broken_errors`, `holdout_good` and `holdout_broken`. Count errors against
+the supplied sample count. Qualification requires positive CPU time within
+the reviewed CPU allocation times the deadline, clean baseline and good
+controls, detection of broken controls on both sets and identical candidate
+and replay error counts. ARC binds the recipe, request and Job to the
+implementation. No diagnostic can publish a change.
 
 ### Using the synthetic recipe
 
@@ -203,8 +240,7 @@ image. Submitted source is never executed. The fixture compares ordered and
 shuffled membership queries, repeats the candidate run and samples fresh
 duplicate-heavy controls. A valid version must detect the known broken
 implementation on both control sets, report no baseline or known-good errors,
-reproduce the error count and use at most one CPU second for qualification.
-These are synthetic criteria only. The replay seed stays in private evidence.
+reproduce the error count and stay within the reviewed compute limits. The replay seed stays in private evidence.
 
 | Tool | Who can call it | Effect after successful settlement |
 | --- | --- | --- |
@@ -214,7 +250,7 @@ These are synthetic criteria only. The replay seed stays in private evidence.
 | `evaluators.propose` | Analist | Open a promotion or demotion against a measurement node. |
 | `evaluators.vote` | Analist or mastermind | Record one approve or reject decision with a reason for this proposal. |
 | `evaluators.flag` | Analist or mastermind | Record a concern against an evaluator version. |
-| `evaluations.request_final` | Mastermind | When nomination is enabled, select one retained implementation for the primary grade instead of assigning a worker. |
+| `evaluations.request_final` | Mastermind | Select one retained implementation for the primary grade instead of assigning a worker. |
 
 Use a unique request ID per write. Retry a lost response with the same ID
 and arguments within the attempt. Pending writes settle only after a valid
@@ -227,15 +263,15 @@ Commission another analist turn to vote after a proposal becomes visible.
 Both voters must agree on the same revision and evidence. A rejection leaves
 the existing tier unchanged. Failed controls suspend the version immediately.
 Tier 2 remains advisory. No vote or measurement can bypass the primary gate.
-When nomination is false, ordinary implementations still go straight to
-primary grading. Upstream integrations retain their existing mandatory grade.
+An experiment stays available for later nomination. Ordinary implementations
+go straight to primary grading unless the grant requires nomination. Upstream integrations retain their existing mandatory grade.
 When nomination is true, allow a later director turn and enough remaining
 tokens for its normal reservation. Production comparison and publication
 still require separate operator action.
 
-Adaptive operations use director version 4. Drain them before rollback.
+Research operations use director version 7. Drain them before rollback.
 Rehearse the [mounted tests](../tests/test_mounted.py) with disposable
-PostgreSQL and run Linux isolation checks before enabling this experiment.
+PostgreSQL and run Linux isolation checks before deployment.
 
 ### Rehearse adaptive grading locally
 
@@ -243,6 +279,9 @@ On Linux, use rootless Podman and point libpq at a disposable PostgreSQL
 database where the test user can create and drop schemas. From the ARC root run
 
 ```sh
+podman build -f Containerfile.checks -t localhost/arc-checks:trial .
+ARC_TEST_POSTGRES=1 ARC_TEST_CHECKS_IMAGE=localhost/arc-checks:trial \
+  python3 -m unittest discover -s tests -p test_mounted.py -k portable_experiment -v
 podman build -f runner/native/Containerfile.example -t localhost/arc-grade:trial .
 ARC_TEST_POSTGRES=1 ARC_TEST_EVALUATOR_IMAGE=localhost/arc-grade:trial \
   python3 -m unittest discover -s tests -p test_mounted.py -k adaptive -v
@@ -276,7 +315,12 @@ The policy can tune these defaults. This synthetic example shows an explicit ove
 }
 ```
 
-All fields are optional. By default ARC retains 10,000 observations per campaign. Analist work shares the [adaptive measurements](#adaptive-lookup-measurements-experimental) methodology limit when present. Otherwise the campaign turn limit is the upper bound. An explicit `methodology_turns` must fit the turn limit and match any shared allowance. Zero turns leaves search and operator access available. Nothing increases the approved budget or schedules a review automatically. A knowledge-only campaign has no evaluator vote or nomination powers. Drain director version 5 operations before rolling back. The schema additions are independent of the primary grading path.
+All fields are optional. By default ARC retains 10,000 observations per
+campaign. Analist work shares the [measurement](#advisory-measurements)
+methodology limit. If both sections give an allowance they must agree.
+A zero allowance keeps search and operator access available. The approved
+token budget still applies. Review the [upgrade checks](campaign-standard.md)
+before migrating a running system.
 
 ### Proposing and reviewing claims
 

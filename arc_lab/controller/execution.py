@@ -4,10 +4,11 @@ import os
 import re
 
 from ..role_profiles import selection
-from . import checks, resources
+from . import batches, checks, evolution, knowledge, resources
 from .repository import EMPTY_BASE, _scope
 
 
+POLICY_VERSION = 1
 AGENTS = ("mastermind", "worker", "analist")
 
 
@@ -57,9 +58,11 @@ def generate(row):
                 or not re.fullmatch(r"[1-9][0-9]{0,18}", project["id"])
                 or not re.fullmatch(r"(?:[a-f0-9]{40})?", project["head"])
                 or project["head"] != row["package"]):
-            raise ValueError("campaign repository binding changed")
+            raise ValueError(
+                "Refresh the GitHub connection and review the registered repository revision."
+            )
     if not project and not grant:
-        raise ValueError("missing repository binding")
+        raise ValueError("Connect a repository before configuring this campaign.")
     result = dict(
         repository=repo, package=pin, base=pin, branch="arc/research",
         objective=cfg.get("objective"), model=cfg.get("model"), budget=row["budget"],
@@ -73,11 +76,27 @@ def generate(row):
         if (grant["repository"] != repo or grant["package"] != pin
                 or grant.get("repository_id") != result.get("repository_id")
                 or not grant["evaluator"] or "checks" in cfg or "paths" in cfg):
-            raise ValueError("evaluator binding changed")
-        for key in ("base", "evaluator", "paths", "criteria", "guidance", "effort",
-                    "worker_effort", "reserve", "timeout", "resources", "knowledge",
-                    "promotion_criteria", "evolution", "seed_batches", "overlap_evaluation", "workspace_seconds",
-                    "workspace_bytes"):
+            raise ValueError(
+                "Ask the operator to register the evaluator for this repository and package revision."
+            )
+        for key in (
+            "base",
+            "evaluator",
+            "paths",
+            "criteria",
+            "guidance",
+            "effort",
+            "worker_effort",
+            "reserve",
+            "timeout",
+            "resources",
+            "knowledge",
+            "promotion_criteria",
+            "evolution",
+            "seed_batches",
+            "workspace_seconds",
+            "workspace_bytes",
+        ):
             if key in grant:
                 result[key] = grant[key]
     if "agent_models" in cfg:
@@ -95,19 +114,61 @@ def generate(row):
     paths = result["paths"]
     if not isinstance(paths, list) or len(paths) > 64:
         raise ValueError("Choose up to 64 editable files or folders.")
-    exact, prefixes = _scope(paths)
+    try:
+        exact, prefixes = _scope(paths)
+    except ValueError as exc:
+        raise ValueError(
+            "Fix editable paths in Configure. Use repository-relative files or folders."
+        ) from exc
     if cfg.get("checks"):
         rules = checks.validate(cfg["checks"])
         if any(r["path"] not in exact and not r["path"].startswith(prefixes) for r in rules):
             raise ValueError("Include every evaluator file in the editable paths.")
-        result.update(grading_checks=rules, criteria={"checks": rules}, evaluator=os.environ["ARC_CHECKS_IMAGE"])
+        result.update(
+            grading_checks=rules,
+            criteria={"checks": rules},
+            evaluator=os.getenv("ARC_CHECKS_IMAGE"),
+        )
+    # One effective policy for admission, approval, display and all new work.
+    # Do not persist runtime availability or mutable slot occupancy in an approval.
+    try:
+        ceiling = resources.reviewed(result["resources"])
+        result.update(
+            resource_ceiling=ceiling,
+            resources=resources.effective(ceiling, cfg.get("resources", {})),
+        )
+    except (TypeError, ValueError) as exc:
+        raise ValueError(
+            "Reduce evaluator limits in Configure to the reviewed resource ceiling."
+        ) from exc
+    result.update(
+        policy_version=POLICY_VERSION,
+        checks_image=os.getenv("ARC_CHECKS_IMAGE", ""),
+        concurrency=cfg.get("concurrency", "auto"),
+        agent_models=profiles(result),
+    )
+    try:
+        batches.validate(result)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(
+            "Review seed batches. Use distinct seeds and a single GPU."
+        ) from exc
+    try:
+        result = knowledge.standard(result)
+        result["evolution"] = evolution.standard(result)
+    except (KeyError, TypeError, AttributeError, ValueError) as exc:
+        raise ValueError(
+            "Review the evaluator grant’s measurement and methodology limits."
+        ) from exc
     return result
 
 
-def summary(row):
-    """Expose editable fields without disclosing the trusted grant."""
-    policy = generate(row)
+def summary(row, policy=None):
+    """Expose effective fields without disclosing the trusted grant."""
+    policy = policy or generate(row)
     fields = (
+        "policy_version",
+        "concurrency",
         "base",
         "branch",
         "objective",
@@ -122,4 +183,10 @@ def summary(row):
         "timeout",
         "resources",
     )
-    return dict({k: policy[k] for k in fields}, agent_models=profiles(policy))
+    return dict(
+        {k: policy[k] for k in fields},
+        agent_models=profiles(policy),
+        methodology_turns=min(policy["knowledge"]["methodology_turns"], 2**53 - 1),
+        measurements=policy["evolution"]["measurements"],
+        require_nomination=policy["evolution"]["nomination"],
+    )

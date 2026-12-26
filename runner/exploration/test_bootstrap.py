@@ -87,5 +87,5 @@ class Startup(unittest.TestCase):
                 generation, db.execute("SELECT generation FROM arc_version").fetchone()
             )
             self.assertEqual(
-                db.execute("SELECT count(*) AS n FROM arc_usage").fetchone()["n"], 6
+                db.execute("SELECT count(*) AS n FROM arc_usage").fetchone()["n"], 7
             )

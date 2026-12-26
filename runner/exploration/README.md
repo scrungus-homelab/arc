@@ -30,7 +30,7 @@ The integration test replaces Job dispatch and inference with deterministic
 scripts. It reconnects a new controller to the same PostgreSQL schema during
 the first evaluation, then verifies job identity, receipts, graph retrieval,
 dashboard data, artifacts and Git publication. It does not restart the
-database server. The six synthetic receipts carry three test units each.
+database server. The seven synthetic receipts carry three test units each.
 These are ledger fixtures. They provide no estimate of model use, cost,
 cluster resource consumption or autonomous research effectiveness.
 
@@ -87,8 +87,8 @@ Transaction timestamps may coincide across the three turns.
 
 The demo exercises the subscription controller path using local OfflineJobs.
 The dashboard will show subscription mode with no registered key. Expect
-`exploration-demo` paused and completed, no approval, 18 synthetic units
-spent out of 24, two evaluations and one acceptance. Leave it paused.
+`exploration-demo` paused and completed, no approval, 21 synthetic units
+spent out of 21 including the final review, two evaluations and one acceptance. Leave it paused.
 
 For a coordinated staging restart check, first capture the acceptance SHA,
 operation IDs, usage and graph counts. After the operator recreates the pod

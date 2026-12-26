@@ -5,9 +5,10 @@ import hashlib
 import json
 import sys
 
-BOTH = ("mastermind", "worker")
+RESEARCH = ("mastermind", "worker", "analist")
+VOTERS = ("mastermind", "analist")
 DIRECTOR = ("mastermind",)
-WORKER = ("worker",)
+WORKER = ("worker", "analist")
 TOOLS = {}
 ID = dict(type="integer", minimum=1, maximum=2**63 - 1)
 OFFSET = dict(ID, minimum=0)
@@ -134,7 +135,7 @@ def output_schema(name, write):
     )
 
 
-def define(name, description, fields, required=(), roles=BOTH, write=False):
+def define(name, description, fields, required=(), roles=RESEARCH, write=False):
     if write:
         fields = dict(fields, request_id=dict(NAME, maxLength=96))
         required = (*required, "request_id")
@@ -217,15 +218,7 @@ define(
     "campaign.capacity",
     "Read this campaign's available tokens, reservations and slot limits. No reservation is made.",
     {},
-    roles=(
-        "mastermind",
-        "research_mastermind",
-        "analist",
-        "k_mastermind",
-        "k_research_mastermind",
-        "k_analist",
-        "k_research_analist",
-    ),
+    roles=VOTERS,
 )
 define(
     "investigations.check_overlap",
@@ -286,7 +279,7 @@ for kind in (
             **({"escalation": ESCALATION} if kind == "finding" else {})
         ),
         ["title", "body"],
-        DIRECTOR if kind == "summary" else BOTH,
+        DIRECTOR if kind == "summary" else RESEARCH,
         True,
     )
 REQUIREMENTS = dict(type="array", items=dict(NAME, maxLength=129), maxItems=8)
@@ -399,48 +392,36 @@ define(
 )
 
 
-RESEARCH = ("research_mastermind", "research_worker", "analist")
-VOTERS = ("research_mastermind", "analist")
-KNOWLEDGE = tuple("k_" + r for r in BOTH + RESEARCH + ("research_analist",))
-KNOWLEDGE_ANALISTS = ("k_research_analist", "k_analist")
-
-
 def profile(role, spec):
-    live = spec.get("live", {})
-    if "knowledge" in live:
-        if role == "worker" and spec.get("methodology") == "analist":
-            return "k_research_analist" if "evolution" in live else "k_analist"
-        return "k_" + ("research_" if "evolution" in live else "") + role
-    if "evolution" not in live:
-        return role
-    if role == "worker" and spec.get("methodology") == "analist":
-        return "analist"
-    return "research_" + role
-
-
-def allowed(role, roles):
-    if role in KNOWLEDGE:
-        if role in roles:
-            return True
-        role = {"k_analist": "worker", "k_research_analist": "analist"}.get(
-            role, role[2:]
-        )
-    if role in RESEARCH and roles in (BOTH, DIRECTOR, WORKER):
-        role = "mastermind" if role == "research_mastermind" else "worker"
-    return role in roles
+    # Only the controller can assign an Analist investigation to a worker transport.
+    return (
+        "analist" if role == "worker" and spec.get("methodology") == "analist" else role
+    )
 
 
 define(
     "measurements.propose",
-    "Request a shuffled lookup measurement on a retained implementation. Submit a report without changes.",
+    "Measure a retained implementation on a report-only turn. Supply a check with passing and failing file contents, or size for a registered workload.",
     dict(
         implementation=ID,
         size=dict(ID, minimum=8, maximum=256),
+        check=dict(
+            type="object",
+            properties=dict(
+                path=NAME,
+                test=dict(NAME, enum=["contains", "equals", "excludes", "json-equals"]),
+                value=TEXT,
+                positive=TEXT,
+                negative=TEXT,
+            ),
+            required=["path", "test", "value", "positive", "negative"],
+            additionalProperties=False,
+        ),
         hypothesis=NAME,
         falsifier=NAME,
     ),
-    ["implementation", "size", "hypothesis", "falsifier"],
-    ("research_worker", "analist"),
+    ["implementation", "hypothesis", "falsifier"],
+    WORKER,
     True,
 )
 define(
@@ -448,7 +429,7 @@ define(
     "Nominate a retained implementation for primary grading instead of assigning a worker.",
     dict(implementation=ID, reason=NAME),
     ["implementation", "reason"],
-    ("research_mastermind",),
+    DIRECTOR,
     True,
 )
 define(
@@ -456,7 +437,7 @@ define(
     "Commission a bounded methodology investigation. The mastermind commissions the analist. The analist commissions a worker.",
     dict(title=NAME, body=TEXT, target=ID),
     ["title", "body", "target"],
-    VOTERS + KNOWLEDGE_ANALISTS + ("k_mastermind", "k_research_mastermind"),
+    VOTERS,
     True,
 )
 define(
@@ -517,9 +498,7 @@ RULES = {
     k: dict(ID, maximum=1000 if k == "seeds" else IDS["maxItems"])
     for k in ("executions", "seeds", "datasets", "methods", "environments")
 }
-RULES["controls"] = dict(
-    type="array", maxItems=8, items=dict(NAME, enum=["ordered", "shuffled"])
-)
+RULES["controls"] = dict(type="array", maxItems=8, items=NAME)
 RULES["variation"] = dict(
     NAME, enum=["seeds", "datasets", "methods", "environments", "repeatability"]
 )
@@ -537,7 +516,7 @@ define(
         concern=NAME,
     ),
     ["headline", "assessment", "next_step", "sources"],
-    KNOWLEDGE_ANALISTS + ("k_mastermind", "k_research_mastermind"),
+    VOTERS,
     True,
 )
 
@@ -579,7 +558,7 @@ def knowledge_tools():
             ["id"],
         ),
     ]:
-        define(name, desc, fields, required, KNOWLEDGE)
+        define(name, desc, fields, required, RESEARCH)
     define(
         "knowledge.propose_update",
         "Propose a scoped claim or a revision. Cite exploration node IDs as evidence. No self-validation.",
@@ -597,7 +576,7 @@ def knowledge_tools():
             review_days=dict(ID, maximum=3650),
         ),
         ["subject", "claim", "type", "conditions", "reason", "evidence_ids"],
-        KNOWLEDGE,
+        RESEARCH,
         True,
     )
     define(
@@ -605,7 +584,7 @@ def knowledge_tools():
         "Open a review without spending or withdrawing the finding.",
         dict(target, evidence_ids=IDS, suggested_test=NAME),
         list(target),
-        KNOWLEDGE,
+        RESEARCH,
         True,
     )
     define(
@@ -613,7 +592,7 @@ def knowledge_tools():
         "Precommit additional evidence requirements for a finding before new runs.",
         dict(target, **RULES),
         [*target, "variation", "executions"],
-        KNOWLEDGE_ANALISTS,
+        ("analist",),
         True,
     )
     define(
@@ -627,21 +606,12 @@ def knowledge_tools():
             ),
         ),
         [*target, "decision", "evidence_ids"],
-        KNOWLEDGE_ANALISTS,
+        ("analist",),
         True,
     )
 
 
 knowledge_tools()
-
-
-def is_worker(role):
-    return role.removeprefix("k_") in (
-        "worker",
-        "research_worker",
-        "analist",
-        "research_analist",
-    )
 
 
 define(
@@ -720,10 +690,8 @@ def catalog(role):
             if not write and chat_allowed(role, name)
         ]
 
-    tools = [
-        copy.deepcopy(spec) for roles, _, spec in TOOLS.values() if allowed(role, roles)
-    ]
-    if is_worker(role):
+    tools = [copy.deepcopy(spec) for roles, _, spec in TOOLS.values() if role in roles]
+    if role in WORKER:
         for spec in tools:
             if spec["name"] == "investigations.create":
                 fields = spec["inputSchema"]["properties"]
@@ -778,14 +746,9 @@ def discover(role, args, packages=()):
     )
 
 
-def contract(adaptive=False, knowledge=False):
+def contract():
     data = json.dumps(
-        [
-            catalog(role)
-            for role in (
-                KNOWLEDGE if knowledge else BOTH + RESEARCH if adaptive else BOTH
-            )
-        ],
+        [catalog(role) for role in RESEARCH],
         sort_keys=True,
         separators=(",", ":"),
     )
@@ -834,13 +797,15 @@ def check(role, name, args):
     if role in ("chat", "chat_knowledge", "chat_draft"):
         if not chat_allowed(role, name) or TOOLS[name][1]:
             raise ValueError("tool unavailable")
-        role = "k_mastermind" if role == "chat_knowledge" else "mastermind"
-    if name not in TOOLS or not allowed(role, TOOLS[name][0]):
+        role = "mastermind"
+    if name not in TOOLS or role not in TOOLS[name][0]:
         raise ValueError("tool unavailable")
     _, write, spec = TOOLS[name]
     validate(spec["inputSchema"], args)
+    if name == "measurements.propose" and ("check" in args) == ("size" in args):
+        raise ValueError("Supply one check or one registered workload size.")
     if (
-        is_worker(role)
+        role in WORKER
         and name == "investigations.create"
         and args.keys()
         & {

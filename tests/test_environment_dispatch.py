@@ -109,7 +109,7 @@ class Dispatch(unittest.TestCase):
         tool = self.register("go")
         self.assertEqual(self.call("environment.search", query="go")["tools"], ["go@1"])
         self.assertEqual(self.call("environment.inspect")["epoch"], 0)
-        for role in ("worker", "analist", "k_mastermind"):
+        for role in registry.RESEARCH:
             registry.check(
                 role,
                 "environment.request",
@@ -481,7 +481,7 @@ class Dispatch(unittest.TestCase):
             schema = "prior_" + uuid4().hex
             db.execute("CREATE SCHEMA " + schema)
             db.execute("SET LOCAL search_path TO " + schema)
-            with patch.object(storage, "MIGRATIONS", storage.MIGRATIONS[:-1]):
+            with patch.object(storage, "MIGRATIONS", storage.MIGRATIONS[:5]):
                 storage.migrate(db)
             db.execute("""INSERT INTO arc_campaign(name,repository,package,mode,desired,activity,config,budget,spent)
                           VALUES ('existing','demo/old','','subscription','paused','paused','{}',100,42)""")

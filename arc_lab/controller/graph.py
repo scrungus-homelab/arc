@@ -886,10 +886,9 @@ def complete(db, w, report):
             ),
         )
         edge(db, campaign, key, impl, "tests")
-        if "knowledge" in w["spec"]["live"]:
-            from . import knowledge
+        from . import knowledge
 
-            knowledge.observe(db, w, key, [("evaluation", verdict)])
+        knowledge.observe(db, w, key, [("evaluation", verdict)])
         if not report.get("stale") and report["head"] != w["spec"]["snapshot"]["base"]:
             accepted = node(
                 db,

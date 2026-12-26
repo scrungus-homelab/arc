@@ -1506,11 +1506,15 @@ class Mounted(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         saved_plan.resume(self.db, args)
                 saved_plan.resume(self.db, args)
+        # Publication can immediately reserve another operation. Follow the recovered one.
         for _ in range(20):
             self.leader.tick()
-            if self.work()["state"] == "finished":
+            state = self.db.execute(
+                "SELECT state FROM arc_work WHERE operation=%s", (w["operation"],)
+            ).fetchone()["state"]
+            if state == "finished":
                 break
-        self.assertEqual(self.work()["state"], "finished")
+        self.assertEqual(state, "finished")
         self.assertEqual(len(self.runtime.sent), 3)
         c = self.db.execute("select * from arc_campaign").fetchone()
         self.assertEqual(c["budget"], 10)
@@ -1527,6 +1531,101 @@ class Mounted(unittest.TestCase):
 
     def test_saved_patch(self):
         self.saved("worker")
+
+    def test_portable_experiment_and_nomination_without_grant(self):
+        from arc_lab.controller import checks
+
+        image = os.getenv("ARC_TEST_CHECKS_IMAGE")
+        if image:
+            self.runtime = self.jobs.live.agent = self.jobs.live.evaluator = PodmanCluster(image)
+            self.runtime.db = lambda: self.db
+            self.p["evaluator"] = self.runtime.reference
+        self.personal_recovery()
+        self.enterContext(
+            patch("arc_lab.controller.live.open_repository", self.jobs.live.repository)
+        )
+        self.enterContext(
+            patch(
+                "arc_lab.controller.live.publish_accepted", side_effect=AssertionError
+            )
+        )
+        self.runtime.lost = False
+        self.runtime.assignment = dict(
+            expected_output="experiment", targets=["result.json"]
+        )
+
+        def act(request, record, call):
+            if not call:
+                record.clear()
+                record.update(checks.grade(request))
+                return
+            implementation = self.db.execute(
+                "SELECT id FROM arc_node WHERE kind='implementation'"
+            ).fetchone()
+            measured = self.db.execute(
+                "SELECT result FROM arc_measurement WHERE result IS NOT NULL"
+            ).fetchone()
+            if request["role"] == "mastermind":
+                if measured:
+                    result = call(
+                        "evaluations.request_final",
+                        implementation=implementation["id"],
+                        reason="Review independently",
+                        request_id="grade",
+                    )
+                    self.assertEqual(result["status"], "pending settlement")
+                elif implementation:
+                    result = call(
+                        "investigations.create",
+                        request_id="diagnostic",
+                        title="Test result",
+                        body="Verify JSON",
+                        expected_output="report",
+                    )
+                    self.assertEqual(result["status"], "committed")
+            elif not implementation:
+                record["value"]["changes"] = {
+                    "result.json": '{"count": 2}',
+                    "lookup.txt": "indexed",
+                }
+            else:
+                record["value"]["changes"] = {}
+                result = call(
+                    "measurements.propose",
+                    implementation=implementation["id"],
+                    check=dict(
+                        path="result.json",
+                        test="json-equals",
+                        value='{"count":2}',
+                        positive='{"count":2}',
+                        negative='{"count":3}',
+                    ),
+                    hypothesis="Two matches",
+                    falsifier="Wrong count",
+                    request_id="probe",
+                )
+                self.assertEqual(result, {"status": "pending settlement"})
+
+        self.runtime.adaptive = act
+        for _ in range(125):
+            self.leader.tick()
+            if self.db.execute(
+                "SELECT 1 FROM arc_review WHERE result IS NOT NULL"
+            ).fetchone():
+                break
+        grades = [r for r in self.runtime.requests.values() if r["role"] == "grade"]
+        self.assertEqual(["measurement" in r for r in grades], [True, False])
+        self.assertEqual(
+            self.db.execute("SELECT tier FROM arc_method").fetchone()["tier"],
+            "experimental",
+        )
+        self.assertEqual(
+            self.db.execute(
+                "SELECT result->>'verdict' AS v FROM arc_review"
+            ).fetchone()["v"],
+            "passed",
+        )
+        self.assertEqual(self.git("rev-parse", "arc/research"), self.tip)
 
     def test_adaptive_measurement_and_nomination(self):
         self.adaptive_trial("sorted-only")
@@ -1553,7 +1652,7 @@ class Mounted(unittest.TestCase):
         self.assertNotIn("knowledge", self.p)
         self.test_recover()
         self.assertTrue(self.db.execute("SELECT 1 FROM arc_observation LIMIT 1").fetchone())
-        self.assertEqual(self.work()["spec"]["director_version"], 6)
+        self.assertEqual(self.work()["spec"]["director_version"], 7)
 
     def test_knowledge_standalone(self):
         self.p["knowledge"] = dict(methodology_turns=1, retention=16)
@@ -1695,12 +1794,11 @@ class Mounted(unittest.TestCase):
                 self.assertEqual(result, dict(status="pending settlement"))
                 self.assertEqual(result, call(tool, request_id=tool, **args))
 
-            self.assertTrue(profile.startswith("k_"))
-            profile = "analist" if profile == "k_research_analist" else profile[2:]
+            self.assertIn(profile, ("analist", "mastermind", "worker"))
             if knowledge:
                 key = latest("knowledge_ref")
-                if profile == "research_mastermind" and n == 3:
-                    hits = call("observations.search", query="shuffled")["items"]
+                if profile == "mastermind" and n == 3:
+                    hits = call("observations.search", query="lookup.workload")["items"]
                     self.assertEqual(len(hits), 1)
                     window = call("observations.inspect", id=hits[0]["id"])
                     self.assertEqual(len(window["items"]), 2)
@@ -1727,7 +1825,7 @@ class Mounted(unittest.TestCase):
                         reason="Receipt verified",
                         evidence_ids=[],
                     )
-                if profile == "research_mastermind" and n == 4:
+                if profile == "mastermind" and n == 4:
                     self.assertEqual(
                         call("knowledge.read", id=key)["record"]["group"], "current"
                     )
@@ -1739,7 +1837,7 @@ class Mounted(unittest.TestCase):
                     )
                 if profile == "analist" and n == 4:
                     self.assertTrue(call("knowledge.read", id=key)["record"]["review"])
-            if profile == "research_mastermind":
+            if profile == "mastermind":
                 if n == 2:
                     call(
                         "investigations.create",

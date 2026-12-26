@@ -143,6 +143,118 @@ class Controller(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "changed binding"):
             migrate(*args[:3], dict(demo=dict(project, id="11")), apply=True)
 
+    def test_campaign_policy_parity_after_import_and_upgrade(self):
+        from arc_lab.controller import execution, live, storage
+        from arc_lab.controller.mcp import registry
+        from tools.import_campaign_grants import convert
+        from psycopg.types.json import Jsonb
+        from unittest.mock import patch
+
+        repo, pin = "owner/demo", "a" * 40
+        project = dict(id="9", owner="8", installation="7", repository=repo, head=pin)
+        config = dict(model="demo", objective="Review", resources={"cpu_milli": 250})
+        grant = dict(
+            repository=repo,
+            package=pin,
+            base=pin,
+            paths=["src/"],
+            evaluator="registry.lab/arc/evaluator@sha256:" + "b" * 64,
+        )
+        snapshot = dict(
+            grant, **config, turns=2, transport="mounted-v1", overlap_evaluation=False
+        )
+        snapshot["resources"] = {"cpu_milli": 500}
+        old = dict(
+            grant,
+            repository_id=project["id"],
+            resources=snapshot["resources"],
+            overlap_evaluation=False,
+        )
+        self.db.execute("DELETE FROM arc_schema_migration WHERE version=7")
+        self.db.execute(
+            """INSERT INTO arc_campaign
+            (name,repository,package,mode,config,budget,spent,github_project,evaluator_grant,approved)
+            VALUES ('demo',%s,%s,'subscription',%s,500,15,%s,%s,1)""",
+            (repo, pin, Jsonb(config), Jsonb(project), Jsonb(old)),
+        )
+        self.db.execute(
+            """INSERT INTO arc_campaign
+            (name,repository,package,mode,config,budget,spent,desired,activity,run_intent,approved)
+            VALUES ('closed','owner/closed',%s,'subscription',%s,500,0,'stopped','stopped','stopped',1)""",
+            (pin, Jsonb(config)),
+        )
+        storage.migrate(self.db)
+        storage.migrate(self.db)
+        closed = self.db.execute(
+            "SELECT desired,activity,run_intent FROM arc_campaign WHERE name='closed'"
+        ).fetchone()
+        self.assertEqual(set(closed.values()), {"stopped"})
+        upgraded = self.db.execute(
+            "SELECT * FROM arc_campaign WHERE name='demo'"
+        ).fetchone()
+        self.assertEqual(
+            (upgraded["desired"], upgraded["approved"], upgraded["spent"]),
+            ("paused", None, 15),
+        )
+        self.assertNotIn("overlap_evaluation", upgraded["evaluator_grant"])
+        self.assertFalse(self.db.execute("SELECT 1 FROM arc_work").fetchone())
+        binding, imported = convert(upgraded, snapshot, project)
+        self.assertNotIn("overlap_evaluation", imported)
+        fresh = dict(
+            grant, repository_id=project["id"], resources=snapshot["resources"]
+        )
+        with (
+            patch.dict(
+                os.environ,
+                ARC_SUBSCRIPTION_IMAGE="registry.lab/arc/subscription@sha256:"
+                + "f" * 64,
+                ARC_CHECKS_IMAGE=grant["evaluator"],
+            ),
+            patch.object(live, "app_id", return_value=True),
+        ):
+            expected = live.policy(dict(upgraded, evaluator_grant=fresh))
+            with patch.dict(os.environ, ARC_CHECKS_IMAGE=""):
+                self.assertIn(
+                    "checks evaluator image", live.admission(upgraded)[1]["issues"][0]
+                )
+            with patch.dict(
+                os.environ,
+                ARC_CHECKS_IMAGE="registry.lab/arc/evaluator@sha256:" + "c" * 64,
+            ):
+                self.assertNotEqual(
+                    storage.approval_digest(live.policy(upgraded)),
+                    storage.approval_digest(expected),
+                )
+            for row in (
+                upgraded,
+                dict(upgraded, evaluator_grant=imported, github_project=binding),
+            ):
+                effective, admission = live.admission(row)
+                self.assertTrue(admission["eligible"])
+                self.assertEqual(effective, expected)
+                self.assertEqual(
+                    storage.approval_digest(expected),
+                    storage.approval_digest(effective),
+                )
+                visible = execution.summary(row)
+                self.assertEqual(visible["policy_version"], 1)
+                self.assertEqual(visible["resources"]["cpu_milli"], 250)
+                self.assertNotIn("guidance", visible)
+                self.assertFalse(live.admission(dict(row, budget=15))[1]["eligible"])
+                self.assertIn(
+                    "Configure", live.admission(dict(row, config={}))[1]["issues"][0]
+                )
+                for role in registry.RESEARCH:
+                    profile = registry.profile(
+                        "worker" if role == "analist" else role,
+                        dict(live=effective, methodology=role),
+                    )
+                    self.assertEqual(profile, role)
+                    self.assertIn(
+                        "evaluators.inspect",
+                        {t["name"] for t in registry.catalog(profile)},
+                    )
+
     def test_account_switch_requires_new_start(self):
         from arc_lab.controller import incidents
         self.enable()

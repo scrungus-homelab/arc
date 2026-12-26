@@ -10,6 +10,14 @@ from . import workspace as ws
 from .live_jobs import template
 
 
+def job_limits(spec):
+    limits = spec["live"].get("resources")
+    if limits and "check" in spec.get("measurement", {}):
+        # Portable diagnostics never allocate a GPU or bypass the CPU limits.
+        return dict(limits, gpu_count=0, vram_mib=0, priority="normal")
+    return limits
+
+
 def reserve(db, work, request, image):
     spec = work["spec"]
     snap = spec["snapshot"]
@@ -61,17 +69,16 @@ def reserve(db, work, request, image):
             (work["campaign"],),
         ).fetchone():
             request["mcp"]["environment"] = True
-        if "evolution" in spec["live"] or "knowledge" in spec["live"]:
-            from .mcp import registry
+        from .mcp import registry
 
-            request["mcp"]["profile"] = registry.profile(role, spec)
+        request["mcp"]["profile"] = registry.profile(role, spec)
     key = handoff.allocate(db, identity, mounted.pack(request, attachments), part=part)
     if role != "grade":
         api.issue(db, identity, request)
     return dict(
         workspace=identity["workspace"],
         manifest=key,
-        resources=spec["live"].get("resources"),
+        resources=job_limits(spec),
     )
 
 
@@ -197,12 +204,9 @@ def poll(leader, runtime, request, body, resources=None, *, recovered=None, obse
                             ws.require(incidents.cancel_unsubmitted(db, work, role, withdraw=True))
                             live.defer_unissued(db, work, owner)
                             return
-                    if {"evolution", "knowledge"} & owner["spec"].get(
-                        "live", {}
-                    ).keys():
-                        from .evolution import current
+                    from .evolution import current
 
-                        ws.require(current(owner, owner["spec"]))
+                    ws.require(current(owner, owner["spec"]))
                 handoff.record(db, row["workspace"], "dispatching")
         if not intent:
             uid = runtime.dispatch(body)

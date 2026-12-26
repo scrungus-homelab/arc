@@ -21,7 +21,7 @@ def request(name, **args):
 
 class Bridge(unittest.TestCase):
     def test_research_in_one_session(self):
-        for role in registry.BOTH:
+        for role in registry.RESEARCH:
             messages = [
                 dict(
                     id=0, method="initialize", params=dict(protocolVersion="2025-06-18")

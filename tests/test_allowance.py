@@ -85,7 +85,9 @@ class Allowance(unittest.TestCase):
                 "demo",
                 self.db.execute("SELECT report FROM arc_campaign").fetchone()["report"],
             )
-            c["config"] = dict(objective="test",model="demo")
+            c["config"] = dict(objective="test", model="demo")
+            self.assertFalse(live.ready(dict(c, blockers=[])))
+            c["config"]["checks"] = [dict(path="output", test="equals", value="ok")]
             with patch.object(live, "policy", return_value=dict(reserve=10)):
                 self.assertTrue(live.ready(dict(c, blockers=[])))
                 self.assertFalse(live.ready(dict(c, blockers=[], unknowns=2)))

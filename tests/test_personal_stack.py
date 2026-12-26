@@ -154,6 +154,7 @@ class Dispatch(unittest.TestCase):
         with patch.dict(os.environ, dict(ARC_GIT_STACK=STACK, ARC_GIT_CA="ca",
                 ARC_UPSTREAM="a"*32, ARC_GIT_PROJECTS=json.dumps({"demo":project}),
                 ARC_REPOSITORIES='{"demo":"demo/product"}', ARC_TRANSFER_IMAGE=PIN.format("transfer"),
+                ARC_CHECKS_IMAGE=PIN.format("evaluator"),
                 ARC_SUBSCRIPTION_IMAGE=PIN.format("subscription")), clear=True):
             self.assertFalse(live.ready(row))
             row["evaluator_grant"] = dict(grant, package=EMPTY_BASE, repository_id="77", resources={})

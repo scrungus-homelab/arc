@@ -28,7 +28,7 @@ For unknown usage, compare the original operation, role, Job UID, workspace jour
 
 ## Rollback
 
-Disable alert pulls and stop the host timer. Pause and drain personal work before downgrading. Retain the database and all holds. Never run a controller predating the attempt marker against unresolved publication intents. Keep dispatch off while inspecting outstanding effects. The schema migration is additive. Rehearse with disposable data and verify the balances, queued starts, unknown receipts and prior writer before resuming.
+Disable alert pulls and stop the host timer. Pause and drain personal work before downgrading. Retain the database and all holds. Never run a controller predating the attempt marker against unresolved publication intents. Keep dispatch off while inspecting outstanding effects. Follow the [campaign upgrade checklist](campaign-standard.md) when permissions change. Rehearse with disposable data and verify the balances, queued starts, unknown receipts and prior writer before resuming.
 
 ## Rehearse the offline grant import
 

@@ -1,24 +1,24 @@
 ---
 title: "Can agents improve the tests?"
 sidebarTitle: "Experimental evaluations"
-description: "See how ARC tests a new way of measuring search quality in the bundled lookup experiment."
+description: "See how agents test an idea on a saved change, check the evidence and decide whether to reuse the test."
 ---
 
-<Note>
-  This experiment is specific to the synthetic mounted CPU lookup evaluator. It doesn't let agents replace your project's approved evaluator.
-</Note>
+Suppose a worker changes a report generator's sample output. The approved evaluator checks that the file exists. You also want to know whether the new file still contains the expected JSON.
 
-A search can pass every example when the inputs happen to be sorted. What happens if a worker shuffles the lists?
+Every campaign can investigate questions like this. You can ask about a result in [Chat](/conversation). The Mastermind decides which investigations to assign.
 
-## Follow the experiment
+## Follow a check
 
-1. A worker or the Analist requests a diagnostic measurement for a retained implementation. They describe the idea and what result would disprove it.
-2. The test compares ordered and shuffled inputs. A counterexample can prompt an independent review or another worker's replication.
-3. ARC checks the test itself. It must catch a known broken implementation, accept known correct ones and reproduce its results on controls.
-4. The Analist and Mastermind review the same version and evidence. Both must agree before the test can advance. Failed controls suspend it.
+1. A worker saves a candidate change. In a later turn, a worker or the Analist proposes a check and explains what would disprove the idea.
+2. ARC compares the original and changed files. It also tries examples that should pass and fail. For example, a check expecting `{"total":3}` should accept the same JSON with different spacing and reject `{"total":4}`.
+3. ARC records the outcome in the [exploration graph](/exploration). A counterexample can prompt the Analist to investigate. If the controls fail, ARC suspends that test version.
+4. The Analist can propose reusing the test as a validated method. The Analist and Mastermind must both approve the same version and evidence.
 
-## Can the new test accept a change?
+The built-in checks compare text or JSON in a changed file. They cannot tell you whether running the generator on a different input would produce the right answer. For that, your project needs a [reviewed evaluator](/projects) that supports the workload.
 
-The extra measurement can reveal a flaw or guide which candidate deserves a full evaluation. It stays advisory. Only the human-approved primary evaluator can supply the passing grade needed for research acceptance.
+## Who decides what gets accepted?
 
-Compare this with the [worked example](/walkthrough), where you can run the original grader yourself.
+An experimental result can guide the next investigation. The Mastermind can send a saved experiment for a separate primary evaluation. Ordinary implementation tasks normally go straight to primary evaluation. Only a passing grade from your human-approved evaluator can lead to research acceptance.
+
+Agent reviews and replications use the [campaign token budget](/budgets). Tests use [evaluator resources](/resources). Open **Research settings** to check any additional limits on measurements and reviews.

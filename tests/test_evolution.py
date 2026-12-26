@@ -22,7 +22,7 @@ class Tools(unittest.TestCase):
             falsifier="All shuffled answers match",
         )
         tool = "measurements.propose"
-        self.assertTrue(registry.check("research_worker", tool, args))
+        self.assertTrue(registry.check("worker", tool, args))
         for override in (
             dict(verdict="passed"),
             dict(verified=True),
@@ -34,26 +34,27 @@ class Tools(unittest.TestCase):
             dict(runner="foreign"),
         ):
             with self.assertRaises(ValueError):
-                registry.check("research_worker", tool, args | override)
-        for role in ("mastermind", "worker", "research_mastermind"):
+                registry.check("worker", tool, args | override)
+        for role in ("mastermind", "unassigned"):
             with self.assertRaises(ValueError):
                 registry.check(role, tool, args)
 
     def test_controller_assigns_profiles(self):
         policy = dict(live=dict(evolution={}), methodology="analist")
         self.assertEqual(registry.profile("worker", policy), "analist")
-        self.assertEqual(registry.profile("mastermind", policy), "research_mastermind")
+        self.assertEqual(registry.profile("mastermind", policy), "mastermind")
         self.assertEqual(registry.profile("worker", {}), "worker")
-        self.assertNotEqual(registry.contract(), registry.contract(True))
-        for role in registry.BOTH + registry.RESEARCH:
+        self.assertEqual(
+            registry.profile("worker", policy),
+            registry.profile("worker", dict(methodology="analist")),
+        )
+        for role in registry.RESEARCH:
             tools = {t["name"] for t in registry.catalog(role)}
             self.assertEqual(
-                "evaluators.vote" in tools, role in ("analist", "research_mastermind")
+                "evaluators.vote" in tools, role in ("analist", "mastermind")
             )
             self.assertEqual("evaluators.propose" in tools, role == "analist")
-            self.assertEqual(
-                "evaluations.request_final" in tools, role == "research_mastermind"
-            )
+            self.assertEqual("evaluations.request_final" in tools, role == "mastermind")
             args = dict(
                 request_id="v", proposal_id=5, decision="approve", reason="replicated"
             )
@@ -97,7 +98,7 @@ class Synthetic(unittest.TestCase):
                 self.assertEqual(result["verdict"], "measured")
                 e = result["evidence"]
                 self.assertEqual(e["baseline_errors"], 0)
-                self.assertEqual(e["ordered_errors"], 0)
+                self.assertEqual(e["reference_errors"], 0)
                 self.assertEqual(e["candidate_errors"] > 0, kind == "sorted-only")
                 self.assertEqual(e["samples"], size + 2)
                 data = encode(result)
@@ -132,35 +133,70 @@ class Authority(unittest.TestCase):
     def test_policy(self):
         from arc_lab.controller import evolution
 
-        evolution.validate({})
+        p = dict(knowledge=dict(methodology_turns=2))
+        self.assertGreater(evolution.standard(p)["measurements"], 0)
         settings = dict(
-            family=evolution.FAMILY,
-            measurements=1,
-            methodology_turns=2,
-            nomination=True,
+            family="fixture.v1", measurements=1, methodology_turns=2, nomination=True
         )
-        p = dict(
-            transport="mounted-v1", paths=["lookup.txt"], turns=3, evolution=settings
-        )
-        evolution.validate(p)
+        self.assertEqual(evolution.standard(dict(p, evolution=settings)), settings)
         for invalid in (
-            dict(transport="inline"),
-            dict(resources=dict(gpu_count=1)),
-            dict(seed_batches={}),
-            dict(overlap_evaluation=True),
-            *(
-                dict(evolution=settings | x)
-                for x in [
-                    dict(family="other"),
-                    dict(measurements=True),
-                    dict(nomination=1),
-                    dict(methodology_turns=-1),
-                    dict(image="foreign"),
-                ]
-            ),
+            dict(family="bad/name"),
+            dict(measurements=True),
+            dict(nomination=1),
+            dict(measurements=-1),
+            dict(image="foreign"),
+            dict(family="repository.check.v1"),
         ):
             with self.assertRaises(ValueError):
-                evolution.validate(p | invalid)
+                evolution.standard(dict(p, evolution=settings | invalid))
+
+    def test_portable_probe_evidence_and_controls(self):
+        from arc_lab.controller import checks, live
+
+        check = dict(
+            path="result.txt",
+            test="contains",
+            value="ready",
+            positive="ready",
+            negative="pending",
+        )
+        req = dict(
+            operation="demo",
+            role="grade",
+            files={"result.txt": "pending"},
+            paths=["**"],
+            base="b" * 40,
+            changes={"result.txt": "ready"},
+        )
+        subject = dict(base=req["base"], changes=req["changes"])
+        req["measurement"] = dict(
+            check=check,
+            family=checks.FAMILY,
+            implementation_digest=digest(encode(subject)),
+        )
+        result = checks.grade(req)
+        self.assertEqual(result["verdict"], "measured")
+        self.assertTrue(checks.valid_evidence(result["evidence"]))
+        self.assertEqual(result["evidence"]["baseline_errors"], 1)
+        live.require_matching_probe(req, result)
+        for invalid in (
+            dict(verdict="passed"),
+            dict(evidence=dict(result["evidence"], candidate_errors=False)),
+        ):
+            with self.assertRaises(ValueError):
+                live.require_matching_probe(req, result | invalid)
+        check["negative"] = "also ready"
+        self.assertFalse(checks.valid_evidence(checks.grade(req)["evidence"]))
+        for invalid in (
+            dict(command="run"),
+            dict(path="unrelated.txt"),
+            dict(path="../private"),
+        ):
+            with self.assertRaises(ValueError):
+                checks.validate_probe(check | invalid, req["changes"])
+        req["changes"]["result.txt"] = "different"
+        with self.assertRaises(ValueError):
+            checks.grade(req)
 
     def test_forgery(self):
         from arc_lab.controller import evolution, graph
@@ -317,7 +353,7 @@ class Authority(unittest.TestCase):
         w = dict(spec=c, campaign="demo", operation="id")
         db = Mock()
         db.execute.return_value.fetchone.return_value = {"n": 0}
-        with patch.object(evolution, "retained", return_value=({}, request())):
+        with patch.object(evolution, "retained", return_value=({}, request(), {})):
             for spec in (c, dict(c, implementation=1), dict(c, integration="merge")):
                 with self.assertRaises(ValueError):
                     evolution.reserve(
@@ -329,20 +365,19 @@ class Authority(unittest.TestCase):
         from arc_lab.controller import evolution
 
         result = grade(encode(request()), mounted=True)
-        params = dict(
-            measurement=1, method=2, recipe_digest=digest(encode(dict(size=32)))
-        )
+        method = dict(size=32, max_cpu_ns=1_500_000_000)
+        params = dict(measurement=1, method=2, recipe_digest=digest(encode(method)))
         with (
             patch.object(evolution.graph, "artifact", return_value=result),
-            patch.object(
-                evolution.graph, "lookup", return_value=dict(metadata=dict(size=32))
-            ),
+            patch.object(evolution.graph, "lookup", return_value=dict(metadata=method)),
         ):
             self.assertTrue(evolution.qualified(None, "demo", params))
             with self.assertRaises(ValueError):
                 evolution.qualified(
                     None, "demo", params | dict(recipe_digest="changed")
                 )
+            with patch.dict(result["evidence"], cpu_ns=1_500_000_000):
+                self.assertTrue(evolution.qualified(None, "demo", params))
             for k, value in [
                 ("good_errors", 1),
                 ("broken_errors", 0),

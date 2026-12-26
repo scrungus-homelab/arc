@@ -59,9 +59,7 @@ def ready(config):
                 body["environment"] = True
             reply = post(config, body)
             if reply.get("ready") is True:
-                if reply.get("contract") != registry.contract(
-                    "profile" in config, config.get("profile") in registry.KNOWLEDGE
-                ):
+                if reply.get("contract") != registry.contract():
                     raise RuntimeError("incompatible ARC tool contract")
                 if config.get("environment"):
                     if not reply.get("environment"):

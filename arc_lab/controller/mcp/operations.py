@@ -158,8 +158,7 @@ def mutate(db, t, name, a):
     if name == "campaign.update_briefing":
         from .. import briefing
 
-        profile = registry.profile(role, t["spec"])
-        author = "analist" if profile in registry.KNOWLEDGE_ANALISTS else role
+        author = registry.profile(role, t["spec"])
         briefing.validate(db, c, author, a)
         require(
             not db.execute(
@@ -247,12 +246,7 @@ def mutate(db, t, name, a):
             a.setdefault("links", []).append(
                 dict(target=t["investigation"], relation="follows_up")
             )
-    author = (
-        "analist"
-        if registry.profile(role, t.get("spec", {}))
-        in ("analist", *registry.KNOWLEDGE_ANALISTS)
-        else role
-    )
+    author = registry.profile(role, t.get("spec", {}))
     if kind == "finding" and "escalation" in a:
         return coordination.escalate(db, t, a, author)
     if kind == "investigation":

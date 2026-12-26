@@ -185,13 +185,17 @@
               <p class="warning">
                 {issue}
                 {#if /receipt/i.test(issue)}Ask an administrator to reconcile the usage.
-                {:else if /model|objective|evaluator|resources/i.test(issue) && !issue.includes('Configure')}Check
-                  the settings in Configure.
-                {:else if /repository access/i.test(issue)}Restore access to the repository.
-                {:else if /operation|in progress/i.test(issue)}Wait for completion before starting.
-                {:else if /allowance|budget/i.test(issue)}
-                  {#if !missing}Use Configure → Budget to update the limit.{/if}
-                {:else if !issue.includes('Configure')}Ask an administrator to review the campaign.
+                {:else if !c.admission?.issues.includes(issue)}
+                  {#if /model|objective|evaluator|resources/i.test(issue) && !issue.includes('Configure')}Check
+                    the settings in Configure.
+                  {:else if /repository access/i.test(issue)}Restore access to the repository.
+                  {:else if /operation|in progress/i.test(issue)}Wait for completion before
+                    starting.
+                  {:else if /allowance|budget/i.test(issue)}
+                    {#if !missing}Use Configure → Budget to update the limit.{/if}
+                  {:else if !issue.includes('Configure')}Ask an administrator to review the
+                    campaign.
+                  {/if}
                 {/if}
               </p>
             {/if}
@@ -414,32 +418,49 @@
             <h3>Repository access</h3>
             {#if c.github_project || c.key_registered}
               <span>GitHub App · {c.repository}</span>
-              {#if policy}
-                <details>
-                  <summary>Automatic execution policy</summary>
-                  <div>Publish to {policy.branch}</div>
-                  <div>
-                    Editable files · {policy.paths[0] === '**'
-                      ? 'Selected automatically per task'
-                      : policy.paths.join(', ')}
-                  </div>
-                  {#each Object.entries(policy.agent_models ?? {}) as [role, profile]}
-                    <div>
-                      {role[0].toUpperCase() + role.slice(1)} · {profile.model || 'Model unset'} · {profile.effort}
-                      reasoning
-                    </div>
-                  {/each}
-                  <div>Turn timeout · {policy.timeout}s</div>
-                  <div>
-                    Evaluator limits · {policy.resources.cpu_milli / 1000} CPU / {policy.resources
-                      .memory_mib} MiB / {policy.resources.deadline}s
-                  </div>
-                </details>
-              {/if}
             {:else}
               <span class="warning">Verify GitHub App access to {c.repository}.</span>
             {/if}
           </section>
+          {#if policy}
+            <details>
+              <summary>Research settings · v{policy.policy_version}</summary>
+              <div>Research branch · {policy.branch}</div>
+              <div>
+                Concurrent turns · {policy.concurrency === 'auto' ? 'Auto' : policy.concurrency}
+              </div>
+              <div>Independent tasks can run while a candidate is graded.</div>
+              <div>
+                Experimental checks are advisory. Promotion requires both the Analist and
+                Mastermind.
+              </div>
+              {#if policy.measurements < Number.MAX_SAFE_INTEGER}
+                <div>Measurements per approval · {fmt(policy.measurements)}</div>
+              {/if}
+              {#if policy.methodology_turns < Number.MAX_SAFE_INTEGER}
+                <div>Methodology turns per approval · {fmt(policy.methodology_turns)}</div>
+              {/if}
+              {#if policy.require_nomination}
+                <div>The Mastermind must nominate candidates for primary grading.</div>
+              {/if}
+              <div>
+                Editable files · {policy.paths[0] === '**'
+                  ? 'Selected automatically per task'
+                  : policy.paths.join(', ')}
+              </div>
+              {#each Object.entries(policy.agent_models ?? {}) as [role, profile]}
+                <div>
+                  {role[0].toUpperCase() + role.slice(1)} · {profile.model || 'Model unset'} · {profile.effort}
+                  reasoning
+                </div>
+              {/each}
+              <div>Turn timeout · {policy.timeout}s</div>
+              <div>
+                Evaluator limits · {policy.resources.cpu_milli / 1000} CPU / {policy.resources
+                  .memory_mib} MiB / {policy.resources.deadline}s
+              </div>
+            </details>
+          {/if}
         {/if}
       </div>
 

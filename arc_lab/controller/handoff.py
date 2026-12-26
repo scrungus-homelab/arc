@@ -90,10 +90,7 @@ def allocate(db, identity, files, *, part=0):
             ).fetchone()
             expected = {"worker": "mastermind", "grade": "worker"}[m["role"]]
             if "nomination" in work["spec"]:
-                require(
-                    m["role"] == "grade"
-                    and work["spec"]["live"]["evolution"]["nomination"]
-                )
+                require(m["role"] == "grade" and work["spec"].get("implementation"))
                 expected = "mastermind"
             require(
                 parent

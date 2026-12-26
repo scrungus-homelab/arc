@@ -63,6 +63,11 @@ export interface Campaign {
   synthetic?: boolean
   checks_editable?: boolean
   execution_policy?: {
+    policy_version: number
+    concurrency: number | 'auto'
+    measurements: number
+    methodology_turns: number
+    require_nomination: boolean
     branch: string
     effort: string
     worker_effort: string

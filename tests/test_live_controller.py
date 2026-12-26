@@ -73,25 +73,19 @@ class Research(unittest.TestCase):
 
         base.Controller.setUp(self)
         from arc_lab.controller import execution
-        generate = execution.generate
 
         def synthetic(row):
             return json.loads(os.getenv("TEST_GRANTS", "{}")).get(row["name"])
 
-        def inputs(row):
-            policy = generate(row)
-            grant = synthetic(row)
-            if grant:
-                if "resources" not in grant:
-                    policy.pop("resources")
-                if not {"agent_models", "effort"}.intersection(row["config"]):
-                    policy["worker_effort"] = grant.get(
-                        "worker_effort", grant["effort"]
-                    )
-            return policy
-
         self.enterContext(patch.object(execution, "grant_for", synthetic))
-        self.enterContext(patch.object(execution, "generate", inputs))
+        self.enterContext(
+            patch(
+                "arc_lab.controller.resources.read_quota",
+                return_value={
+                    "hard": {"pods": "2", "limits.cpu": "8", "limits.memory": "16Gi"}
+                },
+            )
+        )
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         repo = temp.name
@@ -173,6 +167,7 @@ class Research(unittest.TestCase):
                 os.environ,
                 ARC_SUBSCRIPTION_IMAGE="registry.lab/arc/subscription@sha256:"
                 + "a" * 64,
+                ARC_CHECKS_IMAGE=self.p["evaluator"],
                 TEST_GRANTS=json.dumps({"demo": self.p}),
             ),
         ]:
@@ -432,7 +427,7 @@ class Research(unittest.TestCase):
         self.assertTrue(rows[1]["investigation"])
         self.p["worker_effort"] = "light"
         os.environ["TEST_GRANTS"] = json.dumps({"demo": self.p})
-        with self.assertRaisesRegex(ValueError, "invalid role"):
+        with self.assertRaisesRegex(ValueError, "reasoning level"):
             live.policy(self.db.execute("SELECT * FROM arc_campaign").fetchone())
 
     def test_restart(self):
@@ -944,7 +939,7 @@ class Research(unittest.TestCase):
         self.assertEqual(row["desired"], "paused")
 
     def overlapping(self, budget, turns):
-        self.p.update(overlap_evaluation=True, budget=budget, turns=turns)
+        self.p.update(budget=budget, turns=turns)
         os.environ["TEST_GRANTS"] = json.dumps({"demo": self.p})
         self.change("pause", revision=2)
         self.change(
