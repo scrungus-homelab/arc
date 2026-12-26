@@ -10,6 +10,7 @@ import uuid
 from importlib.util import find_spec
 from unittest.mock import patch
 
+from app_fixture import HANDSHAKE
 from arc_lab.controller import session, mounted, workspace
 
 
@@ -103,15 +104,12 @@ class SubscriptionJob(unittest.TestCase):
             cli.write_text("""
 from pathlib import Path
 import json,sys
-sys.stdin.read()
+""" + HANDSHAKE + """
 assert Path("source").read_text()=="x"*100000
 Path("source").write_text("y"*100000)
-for event in [
-    dict(type="thread.started",thread_id="private"),
-    dict(type="turn.started"),
-    dict(type="item.completed",item=dict(type="agent_message",text="Revised.")),
-    dict(type="turn.completed",usage=dict(input_tokens=90,output_tokens=15))]:
-    print(json.dumps(event))
+emit("item/completed",item=dict(type="agentMessage",text="Revised."))
+emit("thread/tokenUsage/updated",tokenUsage=dict(total=dict(inputTokens=90,outputTokens=15,cachedInputTokens=4,reasoningOutputTokens=1)))
+emit("turn/completed",turn=dict(id="turn",status="completed"))
 """)
             script = Path(__file__).resolve().parents[1] / "runner/native/turn.py"
             args = self.pod["spec"]["containers"][0]["args"]
@@ -120,6 +118,8 @@ for event in [
                 patch.object(session, "PROFILE", root / "private"),
                 patch.object(session, "BASE", [sys.executable, str(cli)]),
                 patch.object(session, "preflight"),
+                patch("arc_lab.controller.renew.sample_weekly",return_value=None),
+                patch("arc_lab.controller.codex_server._grant",return_value=dict(chatgptAccountId="acct",accessToken="fixture")),
                 patch.dict(session.ENV),
                 patch.object(sys, "argv", [str(script), *args]),
                 patch.object(sys, "path", sys.path.copy()),

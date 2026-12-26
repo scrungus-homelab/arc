@@ -9,10 +9,13 @@ import subprocess
 import tempfile
 import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
-from test_codex_exec_usage import ResponsesFixture
+from test_app_usage import ResponsesFixture
+
+from arc_lab.app_turn import run
 from arc_lab.token_usage import exec_receipt
 
 
@@ -36,25 +39,30 @@ class HeldResponses(ResponsesFixture):
 
 @unittest.skipUnless(shutil.which("codex"), "Codex CLI unavailable")
 class Overlap(unittest.TestCase):
-    def launch(self, home, *args):
+    def launch(self, home, *, research=False):
         home.mkdir(exist_ok=True)
+        args = [
+            "codex",
+            "-c",
+            'model_provider="fixture"',
+            "-c",
+            'model_providers.fixture.name="fixture"',
+            "-c",
+            f'model_providers.fixture.base_url="http://127.0.0.1:{self.server.server_port}/v1"',
+            "-c",
+            'model_providers.fixture.wire_api="responses"',
+        ]
+        env = dict(PATH=os.environ["PATH"], HOME=str(home), CODEX_HOME=str(home))
+        if research:
+            pool = self.enterContext(ThreadPoolExecutor(max_workers=1))
+            self.addCleanup(self.server.release.set)
+            return pool.submit(run, args, "hold-research-009", 75, cwd=home, env=env)
         proc = self.enterContext(
             subprocess.Popen(
-                [
-                    "codex",
-                    "-c",
-                    'model_provider="fixture"',
-                    "-c",
-                    'model_providers.fixture.name="fixture"',
-                    "-c",
-                    f'model_providers.fixture.base_url="http://127.0.0.1:{self.server.server_port}/v1"',
-                    "-c",
-                    'model_providers.fixture.wire_api="responses"',
-                    *args,
-                ],
+                args + ["app-server"],
                 cwd=home,
-                env=dict(PATH=os.environ["PATH"], HOME=str(home), CODEX_HOME=str(home)),
-                stdin=subprocess.PIPE if "app-server" in args else subprocess.DEVNULL,
+                env=env,
+                stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,
             )
@@ -84,16 +92,9 @@ class Overlap(unittest.TestCase):
 
     def overlap(self, shared):
         home = self.root / "research"
-        research = self.launch(
-            home,
-            "exec",
-            "--ephemeral",
-            "--skip-git-repo-check",
-            "--json",
-            "hold-research-009",
-        )
+        research = self.launch(home, research=True)
         self.assertTrue(self.server.research.wait(25))
-        chat = self.launch(home if shared else self.root / "chat", "app-server")
+        chat = self.launch(home if shared else self.root / "chat")
         events = queue.Queue()
 
         def reader():
@@ -145,16 +146,16 @@ class Overlap(unittest.TestCase):
             self.assertEqual(done["threadId"], tid)
             self.assertEqual(done["turn"]["id"], turn)
             self.assertEqual(done["turn"]["status"], "completed")
-            self.assertIsNone(research.poll())
+            self.assertFalse(research.done())
         self.assertTrue(self.server.chat.wait(20))
         chat.kill()
         chat.wait(timeout=5)
         thread.join(timeout=5)
-        self.assertIsNone(research.poll())
+        self.assertFalse(research.done())
         self.server.release.set()
-        raw, _ = research.communicate(timeout=12)
-        self.assertEqual(research.returncode, 0)
-        receipt = exec_receipt([json.loads(line) for line in raw.splitlines()])
+        events, code = research.result(timeout=12)
+        self.assertEqual(code, 0)
+        receipt = exec_receipt(events)
         self.assertNotEqual(receipt["thread"], tid)
         self.assertEqual(receipt["usage"]["input_tokens"], 37)
         self.assertEqual(receipt["usage"]["output_tokens"], 11)

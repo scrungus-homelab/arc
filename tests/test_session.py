@@ -1,4 +1,3 @@
-import io
 import json
 import os
 import sys
@@ -8,9 +7,10 @@ import uuid
 from pathlib import Path
 from unittest.mock import patch
 
-from arc_lab.controller import session
+from app_fixture import HANDSHAKE
+from arc_lab.controller import codex_server, session
 
-REAL_INVOKE = session.invoke
+REAL_INVOKE = codex_server.research
 REAL_PREFLIGHT = session.preflight
 
 
@@ -65,7 +65,7 @@ class Session(unittest.TestCase):
         self.enterContext(patch("arc_lab.controller.mounted.attachments", return_value={}))
         self.ready = self.enterContext(patch.object(session, "preflight"))
         self.launch = self.enterContext(
-            patch.object(session, "invoke", return_value=(self.events, 0))
+            patch.object(codex_server, "research", return_value=(self.events, 0))
         )
 
     def test_mounted_receipt_lookup_is_offline(self):
@@ -228,24 +228,24 @@ print(json.dumps(dict(id=2,result=dict(rateLimits=dict(
         cli.write_text("""
 import sys, json, subprocess
 from pathlib import Path
-def emit(**event):
-    print(json.dumps(event))
-assert "--json" in sys.argv
-prompt = sys.stdin.read()
+""" + HANDSHAKE + """
 assert "earlier measurement" in prompt and "v=1" not in prompt
-emit(type="thread.started",thread_id="synthetic")
-emit(type="turn.started")
 assert Path("lib/a.py").read_text()=="v=1\\n"
 Path("lib/a.py").write_text("v=2\\n")
 Path("test.py").write_text("from lib.a import v\\nassert v==2\\n")
 subprocess.run([sys.executable, "test.py"],check=True)
 Path("remove.me").unlink()
 Path(".arc-actions.json").write_text('[{"kind":"investigate"}]')
+for i in range(8200):
+    emit("item/agentMessage/delta",delta="progress")
 for i in range(100):
-    emit(type="item.completed",item=dict(type="command_execution",exit_code=0,aggregated_output="x"*8000))
-emit(type="item.completed",item=dict(type="agent_message",text="Test passed. Needs replication."))
-emit(type="turn.completed",usage=dict(input_tokens=31,output_tokens=7))
+    emit("item/completed",item=dict(type="commandExecution",exitCode=0,aggregatedOutput="x"*8000))
+emit("item/completed",item=dict(type="agentMessage",text="Test passed. Needs replication."))
+emit("thread/tokenUsage/updated",tokenUsage=dict(total=dict(inputTokens=31,outputTokens=7,cachedInputTokens=4,reasoningOutputTokens=1)))
+emit("turn/completed",turn=dict(id="turn",status="completed"))
 """)
+        self.enterContext(patch("arc_lab.controller.renew.sample_weekly",return_value=None))
+        self.enterContext(patch.object(codex_server, "_grant", return_value=dict(chatgptAccountId="acct",accessToken="fixture")))
         with patch.object(session, "BASE", [sys.executable, str(cli)]):
             self.launch.side_effect = REAL_INVOKE
             result = session.execute(self.spec, mounted_key="f"*64)
@@ -307,14 +307,11 @@ emit(type="turn.completed",usage=dict(input_tokens=31,output_tokens=7))
             dict(
                 type="item.completed",
                 item=dict(
-                    type="command_execution", exit_code=1, aggregated_output="failed"
+                    type="command_execution", exit_code=1, output="failed"
                 ),
             ),
         )
-        parsed = session.read_events(
-            io.BytesIO(b"".join(session.encode(e) + b"\n" for e in self.events))
-        )
-        failed = session.result(parsed, 1, {})
+        failed = session.result(self.events, 1, {})
         self.assertEqual(failed["state"], "failed")
         self.assertEqual(failed["log"][0]["output"], "failed")
         self.assertEqual(failed["input_tokens"], 30)
@@ -329,14 +326,12 @@ emit(type="turn.completed",usage=dict(input_tokens=31,output_tokens=7))
         self.events[2]["item"] = dict(
             type="command_execution", exit_code=1, aggregated_output="failure\x00"
         )
-        raw = b"".join(session.encode(e) + b"\n" for e in self.events)
-        result = session.result(session.read_events(io.BytesIO(raw)), 0, {})
+        self.events[2]["item"]["output"] = session.excerpt(self.events[2]["item"]["aggregated_output"], 512)
+        result = session.result(self.events, 0, {})
         self.assertEqual(result["state"], "failed")
         self.assertNotIn("\x00", result["log"][0]["output"])
         self.assertEqual(result["output_tokens"], 4)
-        self.assertFalse(
-            session.read_events(io.BytesIO(raw + session.encode(self.events[2])))
-        )
+        self.assertEqual(session.result(self.events + [self.events[2]], 0, {})["state"], "unknown")
 
     def test_partial_workspace_is_only_failed_evidence(self):
         def fail(spec):
@@ -352,8 +347,6 @@ emit(type="turn.completed",usage=dict(input_tokens=31,output_tokens=7))
         self.assertEqual(result["input_tokens"], 30)
 
     def test_both_slots_preserve_tool_usage_failure_and_interrupted_turns(self):
-        from arc_lab.controller import codex_server
-
         self.enterContext(patch.object(session, "scratch_git"))
         self.enterContext(
             patch("arc_lab.controller.renew.sample_weekly", return_value=None)
@@ -376,24 +369,20 @@ emit(type="turn.completed",usage=dict(input_tokens=31,output_tokens=7))
                     spec["operation"] = str(uuid.uuid4())
                     self.launch.reset_mock()
                     self.launch.return_value = (events, code)
-                    with patch.object(
-                        codex_server, "research", return_value=(events, code)
-                    ) as second:
-                        result = session.execute(spec, mounted_key="f" * 64)
-                        self.assertEqual(result["state"], expected)
-                        self.assertEqual(result["log"], [tool["item"]])
-                        if expected == "unknown":
-                            with self.assertRaisesRegex(RuntimeError, "unresolved"):
-                                session.execute(spec, mounted_key="f" * 64)
-                        else:
-                            self.assertEqual(
-                                result["input_tokens"] + result["output_tokens"], 34
-                            )
-                            self.assertEqual(
-                                session.execute(spec, mounted_key="f" * 64), result
-                            )
-                        self.assertEqual(self.launch.call_count, int(slot == 1))
-                        self.assertEqual(second.call_count, int(slot == 2))
+                    result = session.execute(spec, mounted_key="f" * 64)
+                    self.assertEqual(result["state"], expected)
+                    self.assertEqual(result["log"], [tool["item"]])
+                    if expected == "unknown":
+                        with self.assertRaisesRegex(RuntimeError, "unresolved"):
+                            session.execute(spec, mounted_key="f" * 64)
+                    else:
+                        self.assertEqual(
+                            result["input_tokens"] + result["output_tokens"], 34
+                        )
+                        self.assertEqual(
+                            session.execute(spec, mounted_key="f" * 64), result
+                        )
+                    self.launch.assert_called_once_with(spec)
 
     def test_independent_research_journals(self):
         from arc_lab.controller import codex_server, renew
@@ -428,7 +417,21 @@ emit(type="turn.completed",usage=dict(input_tokens=31,output_tokens=7))
         with self.assertRaises(ValueError):
             session.execute(dict(second, session_slot=3), mounted_key="f"*64)
 
+    def test_interrupted_app_server_preserves_redacted_failure(self):
+        self.launch.side_effect = REAL_INVOKE
+        self.enterContext(patch("arc_lab.controller.renew.sample_weekly",return_value=None))
+        with patch.object(codex_server.Server,"start"), patch.object(codex_server.Server,"_rpc", return_value={"turn":{"id":"t"}}), patch.object(codex_server.Server,"_receive",side_effect=[
+            dict(method="error",params=dict(threadId=None,turnId="t",error={"message":"429 private detail"})),
+            ValueError("eof"),
+        ]):
+            result = session.execute(self.spec,mounted_key="f"*64)
+        self.assertEqual(result["state"],"unknown")
+        self.assertEqual(result["provider_status"],"rate_limited")
+        self.assertTrue(result["started"])
+        self.assertNotIn("private detail",str(result))
+
     def test_timeout_keeps_pending(self):
+        self.enterContext(patch("arc_lab.controller.renew.sample_weekly",return_value=None))
         self.spec["timeout"] = 1
         with patch.object(
             session, "BASE", [sys.executable, "-c", "import time; time.sleep(60)"]

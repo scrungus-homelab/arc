@@ -19,7 +19,7 @@ from arc_lab.controller import (
     session,
     subscription,
 )
-from test_codex_exec_usage import ResponsesFixture
+from test_app_usage import ResponsesFixture
 
 
 def uid():
@@ -35,6 +35,7 @@ class Chat(unittest.TestCase):
         self.scope = uid()
         self.runtime = self.enterContext(chat.Conversation(self.scope))
         self.runtime.process = object()
+        self.runtime.managed = True
         self.runtime.thread = "fake"
         self.runtime.account = "fixture"
         self.write("A")
@@ -158,7 +159,7 @@ class Chat(unittest.TestCase):
             patch.object(session, "BASE", session.BASE.copy()),
             patch("arc_lab.controller.mcp.client.ready"),
             patch("arc_lab.controller.mounted.attachments", return_value={}),
-            patch.object(session, "invoke", return_value=([], 1)),
+            patch.object(codex_server, "research", return_value=([], 1)),
             patch("arc_lab.controller.renew.sample_weekly", return_value=None),
             patch.object(session, "result", return_value=dict(state="finished")),
         ):

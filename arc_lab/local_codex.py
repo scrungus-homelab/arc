@@ -2,7 +2,6 @@
 
 import json
 import os
-from pathlib import Path
 import re
 import selectors
 import shutil
@@ -10,11 +9,12 @@ import signal
 import subprocess
 import tempfile
 import time
+from pathlib import Path
 from uuid import uuid4
 
+from .app_turn import run
+from .sessions import SCHEMA, parse_events
 from .token_usage import exec_receipt
-
-from .sessions import command, parse_events, SCHEMA
 
 
 def bounded(argv, cwd, env, timeout, prompt=b"", include_stderr=False):
@@ -61,18 +61,7 @@ def check_cli(binary, cwd, env):
         r"\s*Logged in (?:using|with) ChatGPT\s*", login, re.IGNORECASE
     ):
         raise PermissionError("authorized ChatGPT subscription login is required")
-    help_text = bounded([binary, "exec", "--help"], cwd, env, 5)
-    required = (
-        "--ephemeral",
-        "--ignore-user-config",
-        "--ignore-rules",
-        "--output-schema",
-        "--json",
-        "--sandbox",
-        "--skip-git-repo-check",
-    )
-    if not all(flag in help_text for flag in required):
-        raise PermissionError("CLI lacks required session controls")
+    help_text = bounded([binary, "app-server", "--help"], cwd, env, 5)
     # Feature-specific disables are not a complete no-tools guarantee.
     if not re.search(r"^\s*--no-tools(?:\s|$)", help_text, re.M):
         raise PermissionError(
@@ -124,24 +113,22 @@ def run_local(lab, c, binary=None):
             operation = str(uuid4())
             lab.event(c, "planner_reserved", {**settings, "operation": operation})
         try:
-            schema = Path(tmp) / "answer.schema.json"
             scoped_schema = json.loads(json.dumps(SCHEMA))
             scoped_schema["properties"]["candidate"]["enum"] = list(m["hypotheses"])
-            schema.write_text(json.dumps(scoped_schema))
-            argv = command(settings["model"], settings["effort"], schema)
-            argv[0:2] = [
+            argv = [
                 executable,
                 "-a",
                 "never",
-                "exec",
-                "--ignore-user-config",
-                "--ignore-rules",
-                "--skip-git-repo-check",
-                "--no-tools",
+                "--sandbox",
+                "read-only",
                 "-c",
                 'forced_login_method="chatgpt"',
                 "-c",
                 'model_provider="openai"',
+                "-c",
+                "project_doc_max_bytes=0",
+                "-c",
+                "model_reasoning_effort=" + json.dumps(settings["effort"]),
             ]
             prompt = json.dumps(
                 {
@@ -149,15 +136,35 @@ def run_local(lab, c, binary=None):
                     "untrusted_brief_title": m["question"][:250],
                     "choices": m["hypotheses"],
                 }
-            ).encode()
+            )
             start = time.monotonic()
-            output = bounded(argv, tmp, env, settings["seconds"], prompt)
-            receipt = exec_receipt([json.loads(line) for line in output.splitlines()])
+            events, code = run(
+                argv,
+                prompt,
+                settings["seconds"],
+                model=settings["model"],
+                schema=scoped_schema,
+                cwd=tmp,
+                env=env,
+                no_tools=True,
+            )
+            receipt = exec_receipt(events)
             with lab.tx():
-                lab.event(c, "planner_usage", dict(operation=operation,
-                          role="mastermind", requested_model=settings["model"], requested_effort=settings["effort"],
-                          thread=receipt.get("thread"), reported_usage=receipt.get("usage")))
-            result = parse_events(output)
+                lab.event(
+                    c,
+                    "planner_usage",
+                    dict(
+                        operation=operation,
+                        role="mastermind",
+                        requested_model=settings["model"],
+                        requested_effort=settings["effort"],
+                        thread=receipt.get("thread"),
+                        reported_usage=receipt.get("usage"),
+                    ),
+                )
+            if code:
+                raise ValueError("planner turn failed")
+            result = parse_events("\n".join(map(json.dumps, events)))
             if result["proposal"]["candidate"] not in m["hypotheses"]:
                 raise ValueError(
                     "planner proposed a candidate outside the approved contract"
@@ -174,7 +181,7 @@ def run_local(lab, c, binary=None):
                     },
                 )
             return result
-        except (ValueError, OSError, subprocess.SubprocessError) as exc:
+        except (ValueError, RuntimeError, OSError, subprocess.SubprocessError) as exc:
             with lab.tx():
                 lab.event(c, "planner_blocked", {"reason": type(exc).__name__})
             raise

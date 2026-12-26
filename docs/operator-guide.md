@@ -120,6 +120,21 @@ The GPU request reserves one schedulable slot. On time-sliced hardware it does
 not guarantee exclusive VRAM or uncontended timing. Research network acquisition
 and arbitrary workloads are unavailable on this adapter.
 
+### Codex inference
+
+ARC uses Codex App Server over private standard input and output. Each research
+turn starts an ephemeral thread, including both mounted research slots, the
+Podman planner and snapshot workers. The slots have separate pending journals.
+Campaign chat can keep its own scoped thread warm across messages. A new
+research turn does not inherit chat or another agent’s thread.
+
+A terminal response with verified usage settles the reservation, including
+failed work. Preserve the original journal when usage is unknown. Never rerun
+the request to reconstruct a missing charge. Historical receipts keep their
+existing event format. The credential-free, digest-pinned checkout rehearsal
+under `runner/checkout-fixture` preserves its original supervisor protocol and
+cannot run subscription work.
+
 The launcher prefers its checksum-pinned Codex 0.173.0 standalone release over
 the auto-updated `~/.local/bin/codex` symlink. If that symlink points to the
 exact approved binary, it can also supply the release. Run

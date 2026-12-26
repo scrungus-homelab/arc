@@ -10,10 +10,7 @@ import resource
 import signal
 import stat
 import subprocess
-import tempfile
-import threading
 import time
-from collections import deque
 from pathlib import Path
 from uuid import UUID
 
@@ -290,65 +287,6 @@ def excerpt(value, limit):
     return str(value)[-limit:].replace("\x00", "�").encode(errors="replace").decode()
 
 
-def read_events(stream):
-    """Keep receipt ordering intact, reducing only the unbounded item stream."""
-    events = []
-    activity = deque(maxlen=64)
-    last = None
-    limit = MAX_RESULT + 65536
-    completed = False
-    while line := stream.readline(limit):
-        if len(line) == limit and not line.endswith(b"\n"):
-            return []  # Cannot establish a coherent receipt.
-        if not line.strip():
-            continue
-        event = json.loads(line)
-        kind = event["type"]
-        if (not events and kind != "thread.started") or (
-            completed and kind != "turn.completed"
-        ):
-            return []
-        if kind == "item.completed":
-            item = event["item"]
-            if item.get("type") == "agent_message":
-                last = event
-            elif item.get("type") in ("command_execution", "file_change"):
-                status = item.get("exit_code")
-                activity.append(
-                    dict(
-                        type=kind,
-                        item=dict(
-                            type=item["type"],
-                            status=excerpt(item.get("status", ""), 40),
-                            exit_code=(
-                                status
-                                if type(status) is int and -256 <= status <= 255
-                                else None
-                            ),
-                            output=excerpt(item.get("aggregated_output", ""), 512),
-                        ),
-                    )
-                )
-        elif kind in (
-            "thread.started",
-            "turn.started",
-            "error",
-            "turn.failed",
-            "turn.completed",
-        ):
-            if len(events) >= 256 or len(line) > 65536:
-                return []
-            if kind == "turn.completed" and not completed:
-                completed = True
-                events.extend(activity)
-                if last is not None:
-                    events.append(last)
-            events.append(event)
-    if not completed:
-        events.extend(activity)
-    return events
-
-
 def stop_group(pid):
     try:
         os.killpg(pid, signal.SIGKILL)
@@ -365,57 +303,6 @@ def tool_args(spec):
         return []
     fields = ",".join(key + "=" + json.dumps(value) for key, value in settings.items())
     return ["-c", "shell_environment_policy.set={" + fields + "}"]
-
-
-def invoke(spec, values=None, hosts=None):
-    model = (
-        [] if spec["model"] == "subscription-default" else ["--model", spec["model"]]
-    )
-    from .mcp.registry import launcher
-
-    args = (
-        BASE
-        + environment_args(values, hosts)
-        + tool_args(spec)
-        + launcher(spec.get("mcp", {}).get("profile", spec["role"]))
-        + [
-            "-c",
-            "model_reasoning_effort=" + json.dumps(spec["effort"]),
-            "exec",
-            *model,
-            "--ephemeral",
-            "--json",
-            "--ignore-rules",
-            "--ignore-user-config",
-            "--skip-git-repo-check",
-            "-",
-        ]
-    )
-    with tempfile.TemporaryFile() as request:
-        request.write(prompt(spec, values,hosts))
-        request.seek(0)
-        with subprocess.Popen(
-            args,
-            stdin=request,
-            cwd=WORK,
-            env=dict(ENV, **values) if values else ENV,
-            start_new_session=True,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-        ) as process:
-            timer = threading.Timer(spec["timeout"], stop_group, (process.pid,))
-            timer.start()
-            try:
-                events = read_events(process.stdout)
-                if events:
-                    return events, process.wait()
-                return [], -1
-            except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
-                return [], -1
-            finally:
-                timer.cancel()
-                timer.join()
-                stop_group(process.pid)
 
 
 def provider_status(message):
@@ -460,6 +347,8 @@ def telemetry(events, start, end):
             )
             for e in errors
         )
+        if events[0].get("type") == "thread.started" and "errors" in events[0]:
+            stats.update(error_events=events[0]["errors"], reconnects=events[0]["reconnects"])
         models = {
             e["model"]
             for e in events
@@ -518,12 +407,17 @@ def result(events, code, files):
             "stream",
             "blocked",
         )
+        status = provider_status(messages)
+        if events and events[-1].get("provider_status") in (
+            "expired_session", "login_required", "rate_limited", "provider_unavailable"
+        ):
+            status = events[-1]["provider_status"]
         return {
             "state": "unknown",
             "log": log,
             "exit": code,
             "diagnostic": [h for h in hints if h in messages],
-            "provider_status": provider_status(messages),
+            "provider_status": status,
             "started": any(e.get("type") == "turn.started" for e in events),
         }
     record = dict(
@@ -712,12 +606,9 @@ def execute(spec, *, mounted_key):
         save(pending, key)
         start = time.monotonic_ns()
         before = resource.getrusage(resource.RUSAGE_CHILDREN)
-        if auxiliary:
-            from .codex_server import research
+        from .codex_server import research
 
-            events, code = research(spec, values, hosts) if values else research(spec)
-        else:
-            events, code = invoke(spec, values, hosts) if values else invoke(spec)
+        events, code = research(spec, values, hosts) if values else research(spec)
         elapsed = time.monotonic_ns() - start
         record = dict(
             operation=op, role=spec["role"], binding=key, **result(events, code, files)
@@ -774,8 +665,8 @@ def execute(spec, *, mounted_key):
                 spec["role"] == "worker"
                 and record["state"] == "finished"
             ):
-                from .mounted import attachments
                 from .mcp.client import upload
+                from .mounted import attachments
 
                 try:
                     outputs = attachments(Path("/artifacts-out"))

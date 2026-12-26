@@ -13,16 +13,28 @@ import json,os,sys
 if sys.argv[1:]==['login','status']:
     print('Logged in using ChatGPT', file=sys.stderr)
 elif '--help' in sys.argv:
-    print('--ephemeral --ignore-user-config --ignore-rules --output-schema --json --sandbox --skip-git-repo-check')
+    assert sys.argv[1]=='app-server'
     print(SAFETY)
 else:
     assert not any(k in os.environ for k in ('OPENAI_API_KEY','GITHUB_TOKEN','KUBECONFIG','SSH_AUTH_SOCK'))
-    assert '--no-tools' in sys.argv and 'read-only' in sys.argv and '--output-schema' in sys.argv
-    assert len(os.listdir('.'))==1 and os.listdir('.')[0]=='answer.schema.json'
-    assert 'choices' in json.load(sys.stdin)
-    print(json.dumps({'type':'thread.started','thread_id':'fixture'}))
-    print(json.dumps({'type':'item.completed','item':{'type':'agent_message','text':json.dumps({'candidate':'index','rationale':'Test preprocessing.'})}}))
-    print(json.dumps({'type':'turn.completed','usage':{'input_tokens':2,'output_tokens':3}}))
+    assert sys.argv[-2:]==['app-server','--no-tools'] and 'read-only' in sys.argv
+    def rpc(method,result):
+        r=json.loads(input())
+        assert r["method"]==method
+        print(json.dumps(dict(id=r["id"],result=result)),flush=True)
+        return r["params"]
+    rpc("initialize",{})
+    assert json.loads(input())["method"]=="initialized"
+    t=rpc("thread/start",dict(thread=dict(id="fixture")))
+    assert t["model"]=="fixture" and t["ephemeral"]
+    params=rpc("turn/start",dict(turn=dict(id="turn")))
+    assert "choices" in json.loads(params["input"][0]["text"])
+    assert "index" in params["outputSchema"]["properties"]["candidate"]["enum"]
+    def emit(method,**params):
+        print(json.dumps(dict(method=method,params=dict(threadId="fixture",turnId="turn",**params))),flush=True)
+    emit("item/completed",item=dict(type="agentMessage",text=json.dumps(dict(candidate="index",rationale="Test preprocessing."))))
+    emit("thread/tokenUsage/updated",tokenUsage=dict(total=dict(inputTokens=2,outputTokens=3,cachedInputTokens=0,reasoningOutputTokens=0)))
+    emit("turn/completed",turn=dict(id="turn",status="completed"))
 """
 
 

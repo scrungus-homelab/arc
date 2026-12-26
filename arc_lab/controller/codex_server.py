@@ -10,8 +10,8 @@ import tempfile
 import time
 from collections import deque
 
-from . import session
 from ..token_usage import counts
+from . import session
 
 
 class RenewalRequired(RuntimeError):
@@ -64,6 +64,13 @@ class Server:
 
     def __init__(self):
         self.delta = None
+        self.managed = False
+        self.observe = None
+        self.status = "unknown"
+        self.started = False
+        self.errors = 0
+        self.reconnects = 0
+        self.model = None
         self.activity = deque(maxlen=64)
         self.refreshed = False
         self.access_hash = None
@@ -90,14 +97,23 @@ class Server:
         env = dict(session.ENV, CODEX_HOME=home, **(values or {}))
         if cwd is None:
             env.update(HOME=home, TMPDIR=home)
+        self.managed = True
+        self.connect(args, cwd=cwd or home, env=env)
+        self._login()
+        self.start_thread(**options)
+        if cwd is not None and self.cwd != str(cwd):
+            raise ValueError("unexpected research working directory")
+
+    def connect(self, args, *, cwd=None, env=None, stderr=subprocess.DEVNULL):
+        """Open a private stdio connection, including through a container launcher."""
         self.process = self.resources.enter_context(
             subprocess.Popen(
                 args,
-                cwd=cwd or home,
+                cwd=cwd,
                 env=env,
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL,
+                stderr=stderr,
                 start_new_session=True,
             )
         )
@@ -109,15 +125,16 @@ class Server:
             capabilities=dict(experimentalApi=True),
         )
         self._send(dict(method="initialized"))
-        self._login()
+
+    def start_thread(self, **options):
         result = self._rpc(
             "thread/start",
             ephemeral=True,
             approvalPolicy="never",
             **options,
         )
-        if cwd is not None and result["thread"]["cwd"] != str(cwd):
-            raise ValueError("unexpected research working directory")
+        self.model = result.get("model")
+        self.cwd = result["thread"].get("cwd")
         self.thread = result["thread"]["id"]
         if not self.thread:
             raise ValueError("missing Codex thread")
@@ -169,7 +186,10 @@ class Server:
             event = json.loads(line)
             if "id" not in event or "method" not in event:
                 return event
-            if event["method"] != "account/chatgptAuthTokens/refresh":
+            if (
+                not self.managed
+                or event["method"] != "account/chatgptAuthTokens/refresh"
+            ):
                 raise ValueError("unsupported Codex request")
             grant = _grant()
             if (
@@ -189,23 +209,29 @@ class Server:
         for _ in range(256):
             event = self._receive()
             if "id" in event:
+                if event["id"] == self.seq and "error" in event:
+                    self.status = session.provider_status(str(event["error"]).lower())
                 if event["id"] != self.seq or "error" in event:
                     raise RuntimeError("Codex request failed")
                 return event["result"]
         raise ValueError("too many Codex notifications")
 
-    def _reply(self, message):
+    def _reply(self, message, *, schema=None):
         started = self._rpc(
-            "turn/start", threadId=self.thread, input=[dict(type="text", text=message)]
+            "turn/start",
+            threadId=self.thread,
+            input=[dict(type="text", text=message)],
+            **({"outputSchema": schema} if schema is not None else {}),
         )
         turn = started["turn"]["id"]
+        self.started = True
         total = None
         text = ""
         if self.monitor:
             self.monitor(turn, "turn/started")
-        notifications = 0
-        while self.monitor or notifications < 8192:
-            notifications += 1
+        while True:
+            if time.monotonic() >= self.deadline:
+                raise TimeoutError("Codex response timed out")
             event = self._receive()
             if self.monitor:
                 self.monitor()
@@ -214,6 +240,10 @@ class Server:
                 continue
             method = event.get("method")
             if method == "turn/completed" and params["turn"]["id"] == turn:
+                if params["turn"].get("error"):
+                    self.status = session.provider_status(
+                        str(params["turn"]["error"]).lower()
+                    )
                 if total is None:
                     raise ValueError("missing Codex receipt")
                 usage = _charge(self.previous, total)
@@ -228,6 +258,14 @@ class Server:
                 )
             if params.get("turnId") != turn:
                 continue
+            if method == "error":
+                self.errors += 1
+                self.reconnects += int(params.get("willRetry") is True)
+                self.status = session.provider_status(
+                    str(params.get("error", "")).lower()
+                )
+            if self.observe and method in ("item/started", "item/completed"):
+                self.observe(method, params["item"])
             if self.monitor:
                 self.monitor(turn, method, params)
             if method == "item/agentMessage/delta" and self.delta:
@@ -261,7 +299,6 @@ class Server:
                             ),
                         )
                     )
-        raise ValueError("Codex event limit")
 
 
 def research(spec, values=None, hosts=None):
@@ -282,8 +319,9 @@ def research(spec, values=None, hosts=None):
     options = (
         {} if spec["model"] == "subscription-default" else {"model": spec["model"]}
     )
+    server = Server()
     try:
-        with Server() as server:
+        with server:
             server.deadline = time.monotonic() + spec["timeout"]
             server.start(
                 args,
@@ -293,7 +331,9 @@ def research(spec, values=None, hosts=None):
             )
             reply = server._reply(session.prompt(spec, values, hosts).decode())
     except RenewalRequired:
-        return [dict(type="error", message="token expired")], -1
+        server.status = "expired_session"
+    except TimeoutError:
+        server.status = "provider_unavailable"
     except (
         OSError,
         RuntimeError,
@@ -303,13 +343,29 @@ def research(spec, values=None, hosts=None):
         AttributeError,
         RecursionError,
     ):
-        return [], -1
+        pass
+    else:
+        events, code = terminal_events(reply, server.activity)
+        events[0].update(
+            model=server.model, errors=server.errors, reconnects=server.reconnects
+        )
+        return events, code
+    # Keep bounded evidence after interruption without claiming a usage receipt.
+    events = [dict(type="turn.started")] if server.started else []
+    return [
+        *events,
+        *server.activity,
+        dict(type="error", provider_status=server.status),
+    ], -1
+
+
+def terminal_events(reply, activity):
     # Feed the ordinary workspace collector and receipt verifier exactly one
     # terminal event. Never synthesize usage from a partial stream.
     events = [
         dict(type="thread.started", thread_id=reply["thread"]),
         dict(type="turn.started"),
-        *server.activity,
+        *activity,
         dict(
             type="item.completed", item=dict(type="agent_message", text=reply["text"])
         ),

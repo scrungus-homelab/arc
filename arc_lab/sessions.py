@@ -24,21 +24,7 @@ def command(model, effort, schema):
         "high",
     ):
         raise ValueError("invalid session settings")
-    return [
-        "codex",
-        "exec",
-        "--ephemeral",
-        "--json",
-        "--sandbox",
-        "read-only",
-        "--model",
-        model,
-        "-c",
-        f'model_reasoning_effort="{effort}"',
-        "--output-schema",
-        str(schema),
-        "-",
-    ]
+    return dict(model=model, effort=effort, output_schema=schema)
 
 
 def parse_events(lines):

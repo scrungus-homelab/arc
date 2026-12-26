@@ -1,4 +1,4 @@
-"""Codex exec JSON accounting for an ARC usage ledger. Never reads session logs."""
+"""Codex turn accounting for an ARC usage ledger. Never reads session logs."""
 
 import json
 from . import receipt_waiver, waiver_amendment
@@ -147,7 +147,7 @@ def observe(db, operation, thread, usage):
 
 
 def exec_receipt(events, *, successful_exit=False):
-    """One exec invocation runs one turn. Accept duplicate identical JSONL records."""
+    """Verify one normalized turn, including historical exec JSONL receipts."""
     if not events or not all(isinstance(e, dict) for e in events):
         return {}
     kinds = [e.get("type") for e in events]

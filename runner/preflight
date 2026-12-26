@@ -58,21 +58,29 @@ if [[ "$mode" = plan && "${2:-}" = --snapshot-v1 ]]; then
  snapshot_id "${3:-}" || exit 2
  snapshot=$3; shift 3; set -- plan "$@"
 fi
-schema_args=()
+schema=
+model=
 if [[ "$mode" = plan && "${2:-}" = --source-edits-v1 ]]; then
  shift 2
  set -- plan "$@"
- schema_args=(--output-schema /etc/arc-source-edits.json)
+ schema="$(dirname "$0")/source-edits.schema.json"
 fi
 if [ "$#" -gt 1 ]; then
-  # Only these two exec settings may cross the wrapper boundary.
+  # Only these two inference settings may cross the wrapper boundary.
   [[ "$mode" == plan && "$#" == 5 && "$2" == --model && "$3" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ && "$4" == -c ]] || exit 2
   effort_pattern='^model_reasoning_effort="(none|minimal|low|medium|high|xhigh|max|ultra)"$'
   [[ "$5" =~ $effort_pattern ]] || exit 2
+  model=$3
+  set -- plan -c "$5"
 fi
 case "$mode" in check-launcher|launcher-path|probe|device-login|smoke|plan) ;; *) exit 2 ;; esac
 umask 077
 src=$(cd "$(dirname "$0")" && pwd)
+app_turn() {
+ local deadline=$1
+ shift
+ PYTHONPATH="$src/.." python3 -P -m arc_lab.app_turn "$deadline" "$schema" "$model" "$@" -c project_doc_max_bytes=0
+}
 pin=fd23df981d9e8453e0ce40dd40017ea0d171bc46d78e47dde3ce793ee31d9d63
 # The unversioned Codex symlink may advance while the approved release stays installed.
 release="$HOME/.codex/packages/standalone/releases/0.173.0-x86_64-unknown-linux-musl/bin/codex"
@@ -261,10 +269,10 @@ if [ "$mode" != probe ]; then
        mkfifo "$stage/worker-stderr"
        PYTHONPATH="$src/.." python3 -m arc_lab.snapshot_diagnostics <"$stage/worker-stderr" >"$stage/patch-error-count" &
        counter=$!
-       timeout 90 "${writer[@]}" -i "localhost/$name-cli" "${restrictions[@]}" \
+       app_turn 90 "${writer[@]}" --timeout 90 -i "localhost/$name-cli" "${restrictions[@]}" \
           -c 'permissions.arc.filesystem={"/profile"="deny","/work/snapshot"="write"}' \
           -c 'default_permissions="arc"' -c 'forced_login_method="chatgpt"' -c 'model_provider="openai"' \
-          exec "${@:2}" --json --ephemeral --ignore-rules --ignore-user-config --skip-git-repo-check - >"$stage/events" 2>"$stage/worker-stderr" || rc=$?
+          "${@:2}" >"$stage/events" 2>"$stage/worker-stderr" || rc=$?
        wait "$counter" || rm -f "$stage/patch-error-count"
        PYTHONPATH="$src/.." python3 -c 'from pathlib import Path; from arc_lab.snapshot_run import record_exit; import sys; record_exit(Path(sys.argv[1]),Path(sys.argv[2]),int(sys.argv[3]))' "$root" "$stage/events" "$rc"
        [[ $rc = 0 ]] || exit "$rc"
@@ -280,13 +288,12 @@ if [ "$mode" != probe ]; then
        mv -T "$root/artifact.partial" "$root/artifact"
        exit
      fi
-     timeout 90 "${auth[@]}" -i "localhost/$name-cli" "${restrictions[@]}" -c 'default_permissions="arc"' -c 'forced_login_method="chatgpt"' -c 'model_provider="openai"' exec "${@:2}" "${schema_args[@]}" --json --ephemeral --ignore-rules --ignore-user-config --skip-git-repo-check -
+     app_turn 90 "${auth[@]}" --timeout 90 -i "localhost/$name-cli" "${restrictions[@]}" -c 'default_permissions="arc"' -c 'forced_login_method="chatgpt"' -c 'model_provider="openai"' "${@:2}"
      exit
    fi
-   timeout 60 "${auth[@]}" "localhost/$name-cli" "${restrictions[@]}" -c 'default_permissions="arc"' \
-     -c 'forced_login_method="chatgpt"' -c 'model_provider="openai"' exec --ephemeral \
-     --ignore-rules --ignore-user-config --skip-git-repo-check 'Reply only with ARC_OK.' >"$stage/receipt"
-   grep -qx 'ARC_OK' "$stage/receipt" || { echo 'unexpected smoke output'; exit 1; }
+   app_turn 60 "${auth[@]}" --timeout 60 -i "localhost/$name-cli" "${restrictions[@]}" -c 'default_permissions="arc"' \
+     -c 'forced_login_method="chatgpt"' -c 'model_provider="openai"' <<< 'Reply only with ARC_OK.' >"$stage/receipt"
+   python3 -c 'import json,sys; events=list(map(json.loads,sys.stdin)); sys.exit(events[-2]["item"]["text"].strip()!="ARC_OK")' <"$stage/receipt" || { echo 'unexpected smoke output'; exit 1; }
    echo 'fixed subscription smoke verified'
  fi
 fi

@@ -79,7 +79,7 @@ def probe(lab):
         return proc.stdout.decode()
 
     version = run(["--version"]).strip()
-    help_text = run(["exec", "--help"])
+    help_text = run(["app-server", "--help"])
     return {
         "version": version,
         "offline_namespace": "passed",
