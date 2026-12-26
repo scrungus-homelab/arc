@@ -325,13 +325,25 @@ define(
 )
 define(
     "investigations.create",
-    "Queue asynchronous work or propose a worker follow-up. Do not wait for completion. Set wake_policy.batch to group completion reviews. Early escalations require explicit permission.",
+    "Queue asynchronous work or propose a worker follow-up. Do not wait for completion. For expected_output=experiment supply experiment question, inputs, protocol and novelty. Set wake_policy.batch to group completion reviews. Early escalations require explicit permission.",
     dict(
         title=NAME,
         body=TEXT,
         reason=TEXT,
         priority=PRIORITY,
         targets=TARGETS,
+        experiment=dict(
+            type="object",
+            properties=dict(
+                question=NAME,
+                inputs=NAME,
+                protocol=NAME,
+                novelty=NAME,
+                method=ID,
+            ),
+            required=["question", "inputs", "protocol", "novelty"],
+            additionalProperties=False,
+        ),
         depends_on=IDS,
         environment_requirements=REQUIREMENTS,
         wake_policy=WAKE,
@@ -382,7 +394,21 @@ define(
         decision=NAME,
         novelty=NAME,
         cost=NAME,
-        options=dict(anyOf=[TEXT, dict(type="array", items=NAME, minItems=1, maxItems=8)]),
+        options=dict(
+            anyOf=[TEXT, dict(type="array", items=NAME, minItems=1, maxItems=8)]
+        ),
+        assessment=dict(
+            type="object",
+            properties=dict(
+                source=dict(NAME, enum=["primary", "validated"]),
+                method=ID,
+                criterion=NAME,
+            ),
+            required=["source", "criterion"],
+            additionalProperties=False,
+        ),
+        missing_evaluator=NAME,
+        next_method=dict(anyOf=[dict(NAME, enum=["primary"]), ID]),
         next_goal=ID,
         backlog=dict(
             type="array",
@@ -390,7 +416,11 @@ define(
             items=dict(
                 type="object",
                 properties=dict(
-                    question=NAME, criterion=NAME, decision=NAME, novelty=NAME, cost=NAME
+                    question=NAME,
+                    criterion=NAME,
+                    decision=NAME,
+                    novelty=NAME,
+                    cost=NAME,
                 ),
                 required=["question", "criterion", "decision", "novelty", "cost"],
                 additionalProperties=False,
@@ -429,9 +459,10 @@ def profile(role, spec):
 
 define(
     "measurements.propose",
-    "Measure a retained implementation on a report-only turn. Supply a check with passing and failing file contents, or size for a registered workload.",
+    "Measure a retained implementation on a report-only turn. Reuse a validated method ID, supply a check with controls, or give a registered workload size.",
     dict(
         implementation=ID,
+        method=ID,
         size=dict(ID, minimum=8, maximum=256),
         check=dict(
             type="object",
@@ -725,6 +756,7 @@ def catalog(role):
                 fields = spec["inputSchema"]["properties"]
                 for field in (
                     "priority",
+                    "experiment",
                     "artifact_ids",
                     "combine",
                     "reason",
@@ -837,13 +869,17 @@ def check(role, name, args):
         raise ValueError("tool unavailable")
     _, write, spec = TOOLS[name]
     validate(spec["inputSchema"], args)
-    if name == "measurements.propose" and ("check" in args) == ("size" in args):
-        raise ValueError("Supply one check or one registered workload size.")
+    if (
+        name == "measurements.propose"
+        and len(args.keys() & {"check", "size", "method"}) != 1
+    ):
+        raise ValueError("Supply exactly one check, workload size or validated method.")
     if (
         role in WORKER
         and name == "investigations.create"
         and args.keys()
         & {
+            "experiment",
             "artifact_ids",
             "priority",
             "combine",

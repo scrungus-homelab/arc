@@ -115,7 +115,13 @@ class Cluster:
                     first = None
                 else:
                     first = call("investigations.create", **args)
-                    assert first["status"] == "committed"
+                    if "experiment" in args and hasattr(self, "first_experiment"):
+                        assert first["status"] == "existing completed"
+                        assert first["id"] == self.first_experiment
+                    else:
+                        assert first["status"] == "committed"
+                        if "experiment" in args:
+                            self.first_experiment = first["id"]
                     assert first == call("investigations.create", **args)
                     assert "error" in call(
                         "investigations.create", **dict(args, title="different")
@@ -1749,7 +1755,14 @@ class Mounted(unittest.TestCase):
         )
         self.runtime.lost = False
         self.runtime.assignment = dict(
-            expected_output="experiment", targets=["result.json"]
+            expected_output="experiment",
+            targets=["result.json"],
+            experiment=dict(
+                question="Is the result valid?",
+                inputs="fixture",
+                protocol="json",
+                novelty="first run",
+            ),
         )
 
         def act(request, record, call):

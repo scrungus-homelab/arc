@@ -451,6 +451,28 @@ export function edit(action, c = {}) {
     el.parentElement.hidden = el.disabled
     el.value = values[el.name] ?? ''
   }
+  const review = byId('mission-review')
+  review.hidden = action !== 'configure' || !c.agenda?.legacy
+  if (!review.hidden) {
+    const project = c.repository.split('/').pop().replace(/[-_]+/g, ' ')
+    const task = values.objective.trim()
+    const text = `Improve the reliability and performance of ${project} over time. Preserve existing behaviour and verify each improvement against a baseline.`
+    const example = ` Initial focus — ${task}`
+    const suggestion = text.length + example.length <= 2000 ? text + example : text
+    byId('mission-draft').textContent = suggestion
+    byId('use-mission').onclick = () => {
+      const field = form.elements.objective
+      if (
+        field.value !== values.objective &&
+        field.value !== suggestion &&
+        !confirm('Replace your unsaved mission?\n\n' + field.value + '\n\nWith\n\n' + suggestion)
+      )
+        return
+      field.value = suggestion
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+      field.focus()
+    }
+  }
   if (action === 'create') {
     if (!overview.fixtures) form.elements.mode.parentElement.hidden = true
     if (!form.elements.model.disabled) modelOptions(values.mode)

@@ -165,10 +165,12 @@ def build(db, t, m):
         ).fetchall()
         from . import agenda
 
-        plan = agenda.pin(db, name)
+        plan = agenda.read(db, name)
         if plan:
             context["agenda"] = dict(
-                plan,
+                revision=plan["revision"],
+                focus=plan["focus"],
+                waiting=plan["waiting"],
                 goals=[
                     {k: g[k] for k in ("id", "title", "status", "revision")}
                     for g in plan["goals"][:6]

@@ -5,7 +5,7 @@ import re
 from psycopg.types.json import Jsonb
 
 from .storage import approval_digest
-from . import checks, graph
+from . import assessment, checks, graph
 from .mcp import registry
 from .repository import validate_changes
 from .storage import digest, encode, store
@@ -116,6 +116,21 @@ def stage(db, t, name, args):
         _, record, _ = retained(db, c, spec, args["implementation"])
         if name == "measurements.propose":
             require(t["investigation"] == spec["plan"]["id"] and limits["measurements"])
+            selected = (
+                spec["plan"].get("metadata", {}).get("experiment", {}).get("method")
+            )
+            if selected and selected != args.get("method"):
+                raise ValueError("Use the approved method selected for this experiment")
+            if "method" in args:
+                choice = assessment.recipe(db, c, spec["live"], args["method"])
+                args = dict(
+                    args,
+                    **{
+                        k: choice["metadata"][k]
+                        for k in ("size", "check")
+                        if k in choice["metadata"]
+                    },
+                )
             measurement(spec["live"], args, record)
         else:
             require(not spec["snapshot"].get("pending"))
@@ -211,6 +226,8 @@ def reserve(db, w, item, report):
             resources["cpu_milli"] * resources["deadline"] * 1_000_000
         )
     key = digest(encode(recipe))
+    if "method" in item:
+        require(assessment.recipe(db, c, p, item["method"])["digest"] == key)
     method = db.execute(
         "SELECT id,tier FROM arc_method WHERE campaign=%s AND digest=%s", (c, key)
     ).fetchone()

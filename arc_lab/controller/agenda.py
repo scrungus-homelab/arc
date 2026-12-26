@@ -1,8 +1,8 @@
 """Campaign goals. Writers hold the campaign lock before the agenda lock."""
 
-import re
-
 from psycopg.types.json import Jsonb
+
+from . import assessment
 
 
 def migrate(db):
@@ -196,7 +196,7 @@ def create(db, name, version, key, item, actor, request, *, rank=0):
             priority=-rank,
             criterion=item["criterion"],
             constraints="",
-            method=None,
+            method=item.get("next_method"),
             evidence=[],
             reason=item["reason"],
             **{k: item[k] for k in ("decision", "novelty", "cost") if k in item},
@@ -230,12 +230,20 @@ def review(db, name, op, item):
     outcome = item["outcome"]
     version = a["revision"] + 1
     disposition = item["disposition"]
+    if item.get("next_method"):
+        if disposition != "continue" or (focus and outcome == "retain"):
+            raise ValueError("Choose a successor before selecting its evaluator")
+        policy = db.execute(
+            "SELECT spec FROM arc_work WHERE campaign=%s AND operation=%s", (name, op)
+        ).fetchone()["spec"]["live"]
+        selected = assessment.select(db, name, policy, item["next_method"])
+        item = dict(item, next_method=selected)
     backlog = item.get("backlog", [])
     if backlog and disposition != "continue":
         raise ValueError("backlog requires a continuing review")
 
     def question_key(text):
-        return tuple(re.findall(r"\w+", text.casefold()))
+        return tuple(assessment.terms(text))
 
     seen = {question_key(g["question"]) for g in goals.values()}
     for proposal in backlog:
@@ -244,8 +252,10 @@ def review(db, name, op, item):
             raise ValueError("duplicate or empty question")
         seen.add(key)
     evidence = list(dict.fromkeys(item.get("evidence", [])))
+    nodes = []
     for key in evidence:
         node = graph.lookup(db, name, key)
+        nodes.append(node)
         if node["operation"]:
             source = db.execute(
                 "SELECT spec FROM arc_work WHERE campaign=%s AND operation=%s",
@@ -265,6 +275,14 @@ def review(db, name, op, item):
             raise ValueError("failed or incomparable grade")
         if node["kind"] not in ("evaluation", "report", "finding", "measurement"):
             raise ValueError("cite campaign evidence")
+    method = assessment.verify(db, name, op, item, nodes)
+    if focus and goals[focus]["method"] and outcome in ("achieved", "disproved"):
+        if method != goals[focus]["method"]:
+            raise ValueError("Cite the evaluator selected for this goal")
+    if item.get("missing_evaluator") and (
+        disposition != "needs_direction" or outcome != "retain"
+    ):
+        raise ValueError("Keep the goal open while awaiting an evaluator")
     if outcome in ("achieved", "disproved") and not evidence:
         raise ValueError("cite evidence for a resolved goal")
     if outcome in ("deferred", "exhausted") and not item.get("revisit"):
@@ -306,6 +324,10 @@ def review(db, name, op, item):
             goals[focus],
             "mastermind",
             str(op),
+            method=method,
+            criterion=item.get("assessment", {}).get(
+                "criterion", goals[focus]["criterion"]
+            ),
             status=outcome,
             evidence=evidence,
             reason=item["reason"],
@@ -328,7 +350,14 @@ def review(db, name, op, item):
         if isinstance(options, list):
             options = " · ".join(options)
         waiting = dict(
-            question=item["question"], options=options, reason=item["reason"]
+            question=item["question"],
+            options=options,
+            reason=item["reason"],
+            **(
+                {"missing_evaluator": item["missing_evaluator"]}
+                if item.get("missing_evaluator")
+                else {}
+            ),
         )
     elif disposition == "await_result":
         if not outstanding or outcome != "retain":
@@ -346,6 +375,7 @@ def review(db, name, op, item):
                     goals[focus],
                     "mastermind",
                     str(op),
+                    method=item.get("next_method"),
                     status="active",
                 )
             else:
@@ -385,7 +415,11 @@ def review(db, name, op, item):
         author="mastermind",
         operation=op,
         metadata=dict(
-            goal=a["focus"], focus=focus, revision=version, disposition=disposition
+            goal=a["focus"],
+            focus=focus,
+            revision=version,
+            disposition=disposition,
+            assessment=item.get("assessment"),
         ),
     )
     for ref in evidence:
@@ -489,6 +523,7 @@ def apply(db, name, data, request):
                 "operator",
                 request,
                 status="active",
+                method=None,
                 reason=text,
             )
         else:

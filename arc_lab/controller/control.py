@@ -9,6 +9,7 @@ from psycopg.types.json import Jsonb
 from .storage import approval_digest
 from . import (
     agenda,
+    assessment,
     checks,
     environments,
     execution,
@@ -661,6 +662,7 @@ class Coordinator:
                 spec.pop("executor")
                 spec["live"] = policy
                 spec["agenda"] = agenda.pin(self.db, row["name"])
+                spec["evaluators"] = assessment.catalog(self.db, row["name"], policy)
                 spec["environment"] = environments.pin(
                     self.db, row["name"], policy["image"], lane
                 )

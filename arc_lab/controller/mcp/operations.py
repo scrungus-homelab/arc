@@ -16,6 +16,8 @@ def research(db, t, name, a):
         )
         fields = (
             "base",
+            "goal",
+            "approval",
             "evaluator",
             "package",
             "framework",
@@ -259,6 +261,9 @@ def mutate(db, t, name, a):
     if kind == "finding" and "escalation" in a:
         return coordination.escalate(db, t, a, author)
     if kind == "investigation":
+        from .. import assessment
+
+        experiment = assessment.experiment(db, t, a)
         hypotheses = [
             link["target"]
             for link in a.get("links", [])
@@ -267,19 +272,38 @@ def mutate(db, t, name, a):
         hints = coordination.overlap(db, c, dict(a, hypothesis_ids=hypotheses))[
             "matches"
         ]
-    if kind == "investigation" and a.get("environment_requirements"):
-        build = environments.submit(
-            db,
-            c,
-            environments.active(db, c)["epoch"],
-            a["environment_requirements"],
-            author,
-            a["title"],
-            t["spec"]["live"]["image"],
-        )
-    node = graph.add(db, c, dict(a, kind=kind), author, op)
+    node = graph.add(
+        db,
+        c,
+        dict(a, kind=kind),
+        author,
+        op,
+        experiment=experiment if kind == "investigation" else None,
+    )
     if kind == "investigation":
+        if experiment:
+            previous = db.execute(
+                """SELECT f.status FROM arc_frontier f JOIN arc_node n USING(campaign,id)
+                   WHERE f.campaign=%s AND f.id=%s AND n.operation IS DISTINCT FROM %s""",
+                (c, node, op),
+            ).fetchone()
+            if previous:
+                return (
+                    dict(
+                        id=node, status="existing " + previous["status"], overlaps=hints
+                    ),
+                    None,
+                )
         if a.get("environment_requirements"):
+            build = environments.submit(
+                db,
+                c,
+                environments.active(db, c)["epoch"],
+                a["environment_requirements"],
+                author,
+                a["title"],
+                t["spec"]["live"]["image"],
+            )
             db.execute(
                 "UPDATE arc_frontier SET environment_build=%s WHERE campaign=%s AND id=%s",
                 (build, c, node),

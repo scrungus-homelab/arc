@@ -27,6 +27,8 @@ defer, withdraw or reopen) and optionally goal (existing numeric ID). Omit goal 
 new focus. Cite supporting user quotes with their message ordinals and relevant
 evidence node IDs in why. Prefer later corrections. Ask if excerpts are truncated
 or contradictory and the latest intent is unclear. Respect rejected suggestions.
+When agenda.waiting.missing_evaluator is present, help the user design that check.
+Keep all protected checks. Never offer a superficial substitute for a missing benchmark.
 A mission or evaluator is a draft. Never claim a suggestion has been applied.
 """
 

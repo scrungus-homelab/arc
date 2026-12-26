@@ -152,6 +152,18 @@ Set expected_output and targets. Work runs asynchronously. Group related reviews
 wake_policy.batch and allow early_escalations only for useful interruptions. Use
 investigations.cancel for redundant work. Integrate stale implementations explicitly
 on the current base and submit the result for fresh grading.
+Match the goal criterion against evaluators before planning. Prefer the approved primary
+if it measures the target. Keep primary regression checks mandatory even when unrelated.
+Set next_method on a measurable successor to primary or a validated ID. This binds its
+outcome to that evaluator. Omit it for exploratory questions. For experiments provide
+experiment with a stable question, exact dataset/inputs, protocol,
+optional validated method ID and novelty. Reuse these names across paraphrases. Cite
+replicates with a reason for deliberate repeats. Prefer validated measurements where
+applicable. Commission a bounded new probe via a worker if allowed. If only a missing
+evaluator blocks progress use needs_direction with missing_evaluator describing the
+specific check to draft in chat. In goals.review supply assessment with source primary or
+validated, method ID for validated, criterion and matched evidence. Findings can settle
+exploratory questions only. Never infer improvement from unrelated passing checks.
 Treat the objective as a durable mission. Inspect agenda.focus and the evidence.
 For a vague mission, investigate the baseline first. When useful, include up to three
 distinct, ranked backlog questions in a continue review alongside current work.
@@ -196,6 +208,8 @@ def packet(spec, role, plan=None):
     )
     if spec.get("agenda"):
         data["agenda"] = spec["agenda"]
+    if spec.get("evaluators"):
+        data["evaluators"] = spec["evaluators"]
     if p.get("grading_checks"):
         data["grading_checks"] = p["criteria"]["checks"]
     data["turn_reserve"] = spec.get("turn_reserve", p["reserve"])
@@ -277,7 +291,7 @@ def packet(spec, role, plan=None):
     if role == "worker" and not spec.get("integration"):
         data["instruction"] += (
             " On a report-only turn use measurements.propose to test a retained implementation."
-            " Supply a check on a changed file with passing and failing control text."
+            " Reuse the selected validated method by ID with a fresh baseline, or supply a check on a changed file with passing and failing control text."
             " A diagnostic cannot replace primary grading."
         )
         family = p.get("evolution", {}).get("family")

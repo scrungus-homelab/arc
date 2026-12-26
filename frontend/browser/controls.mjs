@@ -1101,3 +1101,33 @@ test('campaign models and effort can be shared, split, restored and shared again
   assert.equal(await page.locator('#worker-effort').inputValue(), 'medium')
   assert.deepEqual(errors, [])
 })
+
+test('a migrated mission stays unchanged until its owner chooses a draft and saves', async (t) => {
+  const fixture = await serve()
+  t.after(fixture.close)
+  const c = fixture.state.api.campaigns[0]
+  Object.assign(c, {
+    desired: 'paused',
+    activity: 'paused',
+    agenda: { legacy: 'mission', goals: [], history: [] },
+  })
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } })
+  page.setDefaultTimeout(5000)
+  await page.goto(fixture.url)
+  await page.getByRole('button', { name: 'Review mission' }).click()
+  const field = page.locator('[name="objective"]')
+  assert.equal(await field.inputValue(), c.config.objective)
+  await page.locator('#use-mission').click()
+  assert.match(await field.inputValue(), /over time/)
+  assert.ok((await field.inputValue()).includes(c.config.objective))
+  await field.fill('My own draft')
+  page.once('dialog', (d) => d.dismiss())
+  await page.locator('#use-mission').click()
+  assert.equal(await field.inputValue(), 'My own draft')
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Review mission' }).click()
+  assert.equal(await field.inputValue(), c.config.objective)
+  assert.deepEqual(fixture.state.writes, [])
+})

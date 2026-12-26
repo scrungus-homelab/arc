@@ -63,7 +63,9 @@ def lookup(db, campaign, key):
     return item
 
 
-def add(db, campaign, item, author, op=None, parent=None, *, signal=None):
+def add(
+    db, campaign, item, author, op=None, parent=None, *, signal=None, experiment=None
+):
     """Only proposals enter here. Reserved assertions have separate trusted paths."""
     kind = item["kind"]
     if not re.fullmatch("[a-z][a-z_]{0,47}", kind) or kind in (
@@ -107,6 +109,7 @@ def add(db, campaign, item, author, op=None, parent=None, *, signal=None):
         for field in (
             "targets",
             "expected_output",
+            "experiment",
             "wake_policy",
             "depends_on",
             "environment_requirements",
@@ -159,6 +162,10 @@ def add(db, campaign, item, author, op=None, parent=None, *, signal=None):
                 ]
             )
         )
+        if experiment:
+            meta["experiment_digest"] = experiment
+            if not meta.get("replicates"):
+                fingerprint = experiment
         # Preserve historical fingerprints for the imported first goal.
         owner = db.execute(
             "SELECT focus FROM arc_agenda WHERE campaign=%s", (campaign,)
@@ -221,6 +228,8 @@ def add(db, campaign, item, author, op=None, parent=None, *, signal=None):
             continue
         if field in (
             "artifact_ids",
+            "experiment",
+            "experiment_digest",
             "targets",
             "expected_output",
             "wake_policy",
@@ -914,6 +923,8 @@ def complete(db, w, report):
             confidence="verified" if verdict == "passed" else "measured",
             metadata=dict(
                 verdict=verdict,
+                goal=(w["spec"].get("agenda") or {}).get("focus"),
+                approval=w["spec"].get("revision"),
                 head=report["head"],
                 base=w["spec"]["snapshot"]["base"],
                 evaluator=w["spec"]["live"].get("evaluator"),

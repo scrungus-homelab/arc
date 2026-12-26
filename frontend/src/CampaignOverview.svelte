@@ -82,10 +82,15 @@
   <p class="goal">{c.config.objective || 'Mission pending review'}</p>
   {#if c.agenda}
     {#if c.agenda.waiting && c.desired === 'running'}
-      <h2>Choose the next step</h2>
+      <h2>{c.agenda.waiting.missing_evaluator ? 'Evaluator needed' : 'Choose the next step'}</h2>
+      {#if c.agenda.waiting.missing_evaluator}
+        <p>{c.agenda.waiting.missing_evaluator}</p>
+      {/if}
       <p>{c.agenda.waiting.reason}</p>
       <p>{c.agenda.waiting.question} {c.agenda.waiting.options}</p>
-      <button class="primary direction" onclick={chat}>Discuss in chat</button>
+      <button class="primary direction" onclick={chat}>
+        {c.agenda.waiting.missing_evaluator ? 'Plan evaluator in chat' : 'Discuss in chat'}
+      </button>
     {/if}
     {#if c.agenda.legacy && paused}
       {#if c.agenda.conclusion}
