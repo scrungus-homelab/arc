@@ -4,7 +4,9 @@ sidebarTitle: "Run a CPU campaign"
 description: "Run one local CPU job and inspect the result in your browser."
 ---
 
-This tutorial compares fixed methods on synthetic inputs. The prompt records your question. The evaluator selects what to measure. For an example that changes code between attempts, see the [research walkthrough](/walkthrough).
+Can you save work by building an index once and reusing it for many searches? Run a local experiment to compare the cost of building the index with the cost of scanning the same rows repeatedly.
+
+The prompt records your question. The bundled evaluator compares fixed methods on synthetic inputs. For an example that changes code between attempts, see the [research walkthrough](/walkthrough).
 
 Use Linux with Git, Python 3.11 or later and `libseccomp.so.2`. On macOS, run these commands inside a Linux VM. You can leave external providers and credentials unconfigured.
 
@@ -35,6 +37,8 @@ Read the campaign report. Compare the index with the scan, then look at the cons
 ```
 
 Open [the local dashboard](http://127.0.0.1:8765/) on the machine running ARC. Stop the dashboard with Ctrl+C. Your campaign remains in `$ARC_HOME`.
+
+For finer control over trial limits and candidate selection, [run one trial at a time](/local).
 
 ## If the job fails
 

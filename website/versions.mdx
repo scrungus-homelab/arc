@@ -1,0 +1,33 @@
+---
+title: "Change the inputs to a CPU experiment"
+sidebarTitle: "CPU evaluator versions"
+description: "Try new development seeds while keeping the correctness checks and private confirmation inputs under ARC's control."
+---
+
+A random seed selects a reproducible set of synthetic inputs. If you want to test a counting method on different inputs, give the new workload its own version so earlier results still make sense.
+
+## Describe the new version
+
+With a [local CPU profile](/quickstart) and an unused job allowance, prepare a file named `count-v2.json` in your experiment worktree.
+
+```json
+{"version":"count@2","parent":"count@1","seeds":[11,29,53]}
+```
+
+Choose an unused version in the same family. Supply two to eight distinct nonnegative integer seeds below 2,147,483,648. This format only changes the development seeds. For different scoring rules, [write a project evaluator](/projects).
+
+## Review and compare
+
+The operator reviews the exact file. With `REVIEWED_DIGEST` set to the SHA-256 digest of that reviewed file, the operator can register the version in the same ARC home.
+
+```bash
+./arc approve-evaluator count-v2.json "$REVIEWED_DIGEST"
+```
+
+Once approved, submit the new workload.
+
+```bash
+./arc job "Compare counting methods on fresh inputs" cpu count@2
+```
+
+ARC reruns the baseline and the candidates on the new inputs. Compare the methods within this run. A lower count than last time could simply mean the new inputs were easier.

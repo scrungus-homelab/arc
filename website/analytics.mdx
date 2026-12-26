@@ -1,0 +1,27 @@
+---
+title: "Compare model performance"
+sidebarTitle: "Model analytics"
+description: "Compare how much work different settings take to produce an independently passing investigation."
+---
+
+Open **Research → Activity → Usage and model performance**. Expand **Model analytics** when settled subscription attempts are available. Start by checking the number of tasks and how many received an evaluation.
+
+## Which number answers my question?
+
+| Metric | What it tells you |
+| --- | --- |
+| Attempts per task | How often work takes more than one attempt. |
+| Tokens per task | Average token use across tasks, including unsuccessful work. |
+| Passed / evaluated | How many evaluated investigations earned an independent pass. |
+| Tokens per pass | Worker tokens across all attempts divided by distinct investigations with a pass. |
+| With planning per pass | The same comparison with the associated Mastermind turns included. |
+
+## Can a more expensive turn cost less overall?
+
+Imagine one setting takes two 700-token attempts to pass, while another takes one 1,100-token attempt. The second uses 300 fewer worker tokens for the same outcome. These are illustrative numbers. Check planning costs and compare similar tasks before [changing a model](/models).
+
+## Why are some values missing?
+
+A finished turn can produce a report without a grade. Ungraded work and measurement-only results don't count as failed evaluations. Missing usage records can hide cost ratios.
+
+**Weekly Δ (pp)** shows changes in shared account usage in percentage points. Other clients and rounding can affect that number. Use the [budget bar](/budgets) for the campaign's remaining allowance.

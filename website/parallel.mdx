@@ -1,0 +1,25 @@
+---
+title: "Run investigations in parallel"
+sidebarTitle: "Parallel research"
+description: "Let agents work on separate questions at the same time and see how ARC handles competing changes."
+---
+
+One worker could check whether product lists arrive sorted while another measures the cost of building an index. The Mastermind can assign both investigations and review new evidence while work continues.
+
+## Choose a limit
+
+In **New campaign** or **Configure**, open **Model and concurrency** and set **Maximum concurrent research turns**.
+
+| Setting | What happens |
+| --- | --- |
+| Auto | ARC follows the capacity available to your subscription. |
+| 1 | One research agent takes a turn at a time. |
+| 2 | Up to two turns can run together when capacity and budget allow. |
+
+The Mastermind, Analist and workers share these slots. Evaluation runs separately and has its own [resource limits](/resources). A second slot doesn't double the token budget. If work waits, check which agents are active and how much usage is reserved.
+
+## What if two changes pass?
+
+Imagine two workers both improve the same version of search. Only one change can advance the research branch from that version. ARC keeps the other result with its original starting point.
+
+To combine the ideas, a worker can apply the second change to the current version. The combined code needs a fresh evaluation. You can [trace both attempts](/exploration) even if only one reached Git.

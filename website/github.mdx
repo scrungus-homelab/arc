@@ -1,0 +1,28 @@
+---
+title: "Connect a GitHub repository"
+sidebarTitle: "Connect GitHub"
+description: "Give ARC access to a project and check which repository your campaign will use."
+---
+
+Open **New campaign** in your ARC dashboard. If the project already appears in **Connected repository**, select it and check the owner and repository name. Two forks can have the same name.
+
+## Add a project
+
+1. Choose **Grant GitHub access**. On GitHub, select the owner and grant the ARC app access to the repositories you want to use.
+2. Return to ARC. The list refreshes automatically. Select your project and wait for verification.
+3. Choose how much [repository history](/history) to include. Check the access summary before saving the campaign.
+
+If you need a new repository, **Create on GitHub** opens GitHub's creation form. Make sure the repository has a commit ARC can read and include it in the app's access.
+
+## Why is my repository missing?
+
+| What ARC shows | What to check |
+| --- | --- |
+| No GitHub username | Check the account linked to your workspace. Previously enrolled repositories can still be available. |
+| No connected projects | Check the app installation under the account or organization that owns the repository. |
+| Restricted access | Check whether the owner suspended the installation. |
+| Repository list unavailable | Keep the form open while ARC retries. |
+
+## Will ARC change my default branch?
+
+Connecting a project lets you prepare a campaign. You still need to [start research](/campaigns). Accepted changes go to [`arc/research`](/sync). Your team decides what to merge into `main`.

@@ -1,0 +1,25 @@
+---
+title: "Explore the history of an idea"
+sidebarTitle: "Exploration graph"
+description: "See how experiments branch, revisit a rejected change and trace the evidence behind a result."
+---
+
+Open **Exploration graph** on the dashboard. A branch can continue from a failed experiment even when the accepted code stays unchanged. A sequence of related implementations is called a **lineage**.
+
+## Why keep an unsuccessful change?
+
+In the [worked example](/walkthrough), binary search gives the right answers, but sorting each list first costs too much. Another investigation shows the sample lists already arrive sorted.
+
+| Starting point | What happened next |
+| --- | --- |
+| Original linear scan | A worker tried sorting before every search. All answers matched, but comparisons rose from 1,416 to 1,883. |
+| Original input lists | Another investigation found that every sample list was sorted. |
+| Rejected search code and the new observation | Skipping the sort brought the count down to 125 with all 30 answers correct. |
+
+The final attempt builds on both earlier results. The failed attempt explains where the extra work came from. The observation explains why skipping it was safe for those inputs.
+
+## Replay the campaign
+
+Use **Pause drift** if you want to study a stationary graph. **Fullscreen** gives the branches more space. Once there are at least two nodes, select **Play from scratch** to watch branches grow. Independent groups can start separately. Playback compresses time, so use **Research → Activity** for the event history. **Skip to live** returns to the latest graph. Playback leaves the campaign running or paused as it was.
+
+For a specific conclusion, [follow its evidence](/knowledge). To rerun measurements from a local CPU campaign, use an [exported replay bundle](/evidence).

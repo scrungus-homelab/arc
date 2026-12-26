@@ -1,0 +1,46 @@
+---
+title: "Run a local campaign one trial at a time"
+sidebarTitle: "Local campaign controls"
+description: "Choose candidate methods, inspect a trial before running it and return to a saved campaign."
+---
+
+Use this route when you want more control than the [one-job tutorial](/quickstart). It uses the bundled Linux CPU evaluator and a fixed list of methods. No subscription is needed.
+
+## Prepare a comparison
+
+From a clean ARC checkout on Linux with Git, Python 3.11 or later and `libseccomp.so.2`, run the following in one shell. Keep the printed directory so you can find the results again.
+
+```bash
+export ARC_HOME="$(mktemp -d)"
+echo "$ARC_HOME"
+./arc doctor
+./arc init
+campaign=$(./arc import examples/lookup.md)
+echo "$campaign"
+./arc configure "$campaign" --task lookup --trials 2 --candidate index --candidate memoize
+```
+
+Review the proposed methods and the two-trial ceiling. The index pays for preprocessing. Memoization saves previous answers as queries arrive.
+
+## Approve and run one trial
+
+If the settings match your intent, validate and approve that version. Changing the configuration invalidates its approval.
+
+```bash
+digest=$(./arc validate "$campaign")
+./arc approve "$campaign" "$digest"
+./arc check "$campaign" index
+./arc run "$campaign" --once
+./arc status "$campaign"
+```
+
+`check` previews a trial without reserving it. `run --once` advances one trial. Failed and cancelled attempts still count toward the allowance.
+
+## Finish and compare
+
+```bash
+./arc run "$campaign"
+./arc report "$campaign" --markdown
+```
+
+Check answer errors first, then compare inspection counts. [Export the evidence](/evidence) to replay the measurements. For background work, see the [scheduler commands](/cli#manage-a-local-campaign).

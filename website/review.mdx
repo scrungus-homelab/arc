@@ -4,7 +4,9 @@ sidebarTitle: "Review and promotion"
 description: "Decide whether a candidate is useful beyond the experiment that produced it."
 ---
 
-A passing result applies to one candidate under one set of criteria. Before proposing it for production, check that those criteria cover the behavior people rely on.
+Suppose ARC finds a way to search your catalog with fewer comparisons. It passes every test. Should you ship it?
+
+Open the result in [Research](/research) and check which catalogs the experiment covered. If the new search relies on sorted lists, a single supplier sending products out of order could change your decision.
 
 ## Inspect the evidence
 
@@ -13,10 +15,10 @@ A passing result applies to one candidate under one set of criteria. Before prop
 3. **Separate measured results from explanations.** A lower comparison count supports a claim about comparisons. To claim a latency improvement, measure latency under representative conditions.
 4. **Read the failed attempts.** A previous regression or a discarded workaround may explain a constraint that the final diff hides.
 
-## Follow a change into Git
+## Does a passing result change my product?
 
-In a connected campaign the controller can advance the accepted research branch, `arc/research`, after independent evaluation and a check that the branch still points where expected. Workers operate on snapshots. The product's `main` branch stays unchanged.
+In a [connected campaign](/sync) the controller can advance the accepted research branch, `arc/research`, after independent evaluation and a check that the branch still points where expected. Workers operate on snapshots. The product's `main` branch stays unchanged.
 
 To propose a production change, the operator pauses the campaign, checks the current branch tips and runs the approved promotion benchmark. The review ties the outcome to those revisions and the reviewed policy. If the baseline or candidate changes, recheck the comparison before proceeding.
 
-An authorized proposal creates a draft pull request from a fixed snapshot. A human reviewer decides whether to merge. A local CPU campaign ends with its own [report and replay bundle](/evidence), without a production pull request.
+In the local proposal workflow, an authorized proposal creates a draft pull request from a fixed snapshot. Publishing a draft from Kubernetes requires separate authorization and repository access. A human reviewer decides whether to merge. A local CPU campaign ends with its own [report and replay bundle](/evidence), without a production pull request.

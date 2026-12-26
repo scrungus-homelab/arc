@@ -1,0 +1,21 @@
+---
+title: "Choose your first experiment"
+sidebarTitle: "Where to start"
+description: "Pick a path based on what you want to learn and what you have installed."
+---
+
+You can follow an investigation without installing anything. To see how ARC checks a change, run an example locally. To have agents investigate your own repository, use a managed workspace.
+
+## What do I need?
+
+- **A browser.** [Follow an investigation](/walkthrough) to see why ARC keeps failed attempts.
+- **Git and Python 3.11 or later.** [Run your first evaluation](/first-evaluation) to compare a passing change and a failing one.
+- **Linux with Git, Python 3.11 or later and `libseccomp.so.2`.** [Run a CPU campaign](/quickstart) to compare search methods and replay results.
+- **A managed ARC workspace.** [Connect GitHub](/github) and [sign in to Codex](/subscription) to let agents work on your code.
+- **A benchmark of your own.** Use the [project API](/projects) to register a reviewed evaluator from your repository.
+
+## Which dashboard am I looking at?
+
+The local `./arc dashboard` shows the experiments stored in your chosen `ARC_HOME`. Use it to inspect local jobs and their results.
+
+The managed dashboard has **New campaign**, **Workspace** and the research views. Use it to [set a goal](/objectives), [authorize work](/campaigns) and [follow agent decisions](/research). Running the local CLI doesn't create a managed workspace or connect a subscription.

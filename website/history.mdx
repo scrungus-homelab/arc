@@ -1,0 +1,25 @@
+---
+title: "Bring earlier work into a campaign"
+sidebarTitle: "Repository history"
+description: "Choose which documents and commits agents can use as starting points."
+---
+
+Suppose a previous engineer tried caching product searches. Their notes might explain why the cache failed. Give agents that history so they can check whether the same conditions still apply.
+
+## Choose your starting point
+
+| Option | What agents receive |
+| --- | --- |
+| Automatic discovery | An index of directories and documentation paths plus up to 20 recent commit subjects at the recorded revision. |
+| Review and import existing work | Excerpts from selected documents and the recent commit subjects you preview. |
+| Start without historical leads | No initial history import. Agents can still inspect permitted project files. |
+
+## Preview an import
+
+In **New campaign**, select **Review and import existing work**. Enter up to four exact document paths, one per line, using `.md`, `.rst` or `.txt`. Choose how many commit subjects to include.
+
+Select **Preview history**. Remove any private material from your selection and preview again. Confirm the displayed leads for a one-time import when you create the paused campaign. For an existing paused campaign without an import, look for **Discover repository**.
+
+## How much does it cost?
+
+The preview and import use no model tokens. Later agent reviews use your campaign budget. Open **Research → Findings & evidence → Browse repository sources** to inspect imported material. A commit message is a lead. An agent still needs [evidence](/knowledge) to support the claim.

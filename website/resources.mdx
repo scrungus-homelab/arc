@@ -1,0 +1,27 @@
+---
+title: "Set evaluator resource limits"
+sidebarTitle: "Compute limits"
+description: "Control how much compute an evaluation can use within the limits approved for your project."
+---
+
+If a check runs out of time, find out whether it spent that time preparing the workload or running the candidate. Increasing the campaign's token budget won't extend an evaluator deadline.
+
+## Choose a limit
+
+When **Evaluator resource limits** is available in the campaign form, expand it to see which settings your evaluator supports. Leave a field blank to use its reviewed default.
+
+| Field | What it limits |
+| --- | --- |
+| CPU | Processing capacity in millicores. 1,000 millicores corresponds to one CPU. |
+| Memory | Working memory in MiB. |
+| Scratch space | Temporary storage in MiB. |
+| Time limit | How many seconds the job can run. |
+| Priority | Scheduling preference for eligible GPU work, up to the approved priority. |
+
+The form limits choices to the project's approved ceiling. If a field is missing, check the registered evaluator's capabilities.
+
+## What if I need more capacity?
+
+Check the last evaluation record for the resource that ran out. A smaller workload may help diagnose the problem, but compare both revisions again if the workload changes. Ask the project owner to review changes beyond the approved limits.
+
+For agent slots see [parallel research](/parallel). For independent accelerator measurements see [GPU workloads](/gpu).

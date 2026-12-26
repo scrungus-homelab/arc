@@ -1,0 +1,21 @@
+---
+title: "Run GPU measurements"
+sidebarTitle: "GPU workloads"
+description: "Understand when a project can use a GPU and how to interpret an independent batch of results."
+---
+
+GPU evaluation requires a project with a qualified GPU evaluator and approved compute capacity. Selecting a different research model doesn't give a job a GPU.
+
+## When do separate batches help?
+
+Suppose you want to see whether a result holds across three random seeds. A reviewed evaluator can divide the work into independent jobs. For example, the first job might measure seeds 7 and 42 and the next might measure seed 97.
+
+ARC records each batch separately, checks the returned seeds and saves the result before moving on. The batches can't carry training state from one job to the next.
+
+## What happens if I pause?
+
+A pause prevents the next batch from starting after the current measurement. ARC checks the saved results before continuing. An uncertain result requires review. Independent seed batches produce measurements only. They can't publish a research commit.
+
+## Can I try this locally?
+
+The optional local GPU adapter runs a fixed CUDA memory diagnostic on a provisioned Linux host. The cluster diagnostic runs a fixed integer calculation. Neither accepts arbitrary training code. For a laptop walkthrough without GPU setup, [run a CPU experiment](/quickstart).
