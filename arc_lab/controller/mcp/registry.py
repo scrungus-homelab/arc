@@ -305,7 +305,7 @@ define(
 define("environment.status", "Inspect a campaign build.", dict(build=BUILD), ["build"])
 define(
     "environment.request",
-    "Request verified tools for future campaign operations. Use the current epoch and exact catalog entries. Do not poll.",
+    "Request verified tools for future campaign operations. Use the current epoch and exact catalog entries, pip-name@1.2.3 or npm-name@1.2.3. Public packages require their registry hosts in the campaign grant. Do not poll.",
     dict(requirements=REQUIREMENTS, epoch=OFFSET, reason=NAME),
     ["requirements", "epoch", "reason"],
     write=True,

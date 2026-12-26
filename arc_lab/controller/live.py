@@ -15,6 +15,7 @@ from . import (
     capacity,
     dispatch,
     environments,
+    project_environment,
     environment_wait,
     execution,
     evolution,
@@ -175,7 +176,7 @@ def packet(spec, role, plan=None):
     data["instruction"] += (
         " Browse eligible files across the pinned repository with repository.list/read/search "
         "and full=true. The workspace includes reference files. Edit only the authorized paths. "
-        "Keep build outputs in /tmp/arc. Use cargo test --offline for Rust when applicable. "
+        "Keep build outputs in /tmp/arc. "
         "Treat grading checks as data."
     )
     if "checked" in snapshot:
@@ -770,6 +771,8 @@ class Live:
             ),
         )
         spec = dict(w["spec"], snapshot=snap)
+        if "environment" in spec:
+            project_environment.discover(db, c["name"], snap, spec["live"]["image"])
         return dict(spec, context=knowledge.context(db, c["name"], spec))
 
     def send_candidate(self, campaign, intent):
@@ -843,6 +846,11 @@ class Live:
         recovered = None
         if existing:
             request, recovered = dispatch.restore(leader.db, work["operation"], role, body, uid)
+        if role != "grade" and not uid and work["spec"].get("environment", {}).get("epoch"):
+            from .environment_bridge import admitted
+
+            if not admitted(leader.db, body):
+                return request, None
         outcome = dispatch.poll(
             leader, runtime, request, body, work["spec"]["live"].get("resources"),
             recovered=recovered, observe_only=observe_only,
@@ -1493,6 +1501,7 @@ class Live:
                         c["name"],
                     ),
                 )
+                project_environment.accepted(db, c["name"], w["operation"], review["candidate"])
                 return finish(db, w, c, dict(report, head=review["candidate"]))
             heads = repo.heads()
             if heads.get("refs/heads/main") != report["main"]:
@@ -1523,6 +1532,15 @@ class Live:
                 return
             if review["candidate"] != candidate or repo.heads().get(BRANCH) != base:
                 return block(db, w, "research ref changed", cause="conflict")
+            if "environment" in spec:
+                try:
+                    state = project_environment.candidate(db, w, changes, candidate)
+                except ValueError:
+                    state = "failed"
+                if state == "failed":
+                    return finish(db, w, c, dict(report, stale=True, environment="Review dependency pins or registry access."))
+                if state != "ready":
+                    return
             intent = dict(
                 campaign=c["name"], repository=c["repository"], operation=str(w["operation"]),
                 stamp=w["created"].isoformat(), base=base, main=report["main"], commit=candidate,

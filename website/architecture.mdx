@@ -66,14 +66,26 @@ On a managed dashboard, only the administrator sees **Admin**. It lists active w
 
 ## Campaign tools
 
-The campaign environment prototype lets an agent request approved tools
+A research agent can request approved tools
 and see which investigations need them. For example, a worker can keep
 analysing existing results while another investigation waits for Go.
 Waiting for a tool uses no research slot or model tokens.
 
 Open **Campaign tools** in the campaign details to see installed versions,
 recent build results and how many investigations are waiting. A failed
-build leaves the last verified environment in place.
+build leaves the last verified environment in place. Use **Retry build** for
+temporary failures or restore a previously verified generation on the same
+ARC release. Restoring tools leaves your campaign's run state unchanged.
+
+For a Python package, ask the agent for an exact version such as
+`pip-requests@2.32.5`. For npm, use a name such as `npm-is-odd@3.0.1`.
+Package resolution needs [access to the registry](network). Python uses
+`pypi.org` and `files.pythonhosted.org`. Node uses `registry.npmjs.org`.
+Adding a host also grants your research agents HTTPS access to it.
+These installations support Python wheels and unscoped npm packages
+without lifecycle scripts. ARC checks root manifests for compatible pins.
+If your project needs a private registry, a custom install hook or a
+different workspace layout, review the build with your administrator.
 
 Running agents keep their original tools. Each new independent turn uses
 the latest verified environment. A worker blocked mid-task can save its

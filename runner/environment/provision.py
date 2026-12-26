@@ -42,8 +42,10 @@ def verify(image, tool):
         probe(
             image,
             [
-                "/opt/environment/node/bin/node",
-                "/opt/environment/node/lib/node_modules/npm/bin/npm-cli.js",
+                "sh",
+                "-ec",
+                'export PATH=/opt/environment/node/bin:$PATH; exec npm "$@"',
+                "verify",
                 "ls",
                 "--prefix=/opt/environment/node-deps",
                 "--offline",
@@ -52,7 +54,22 @@ def verify(image, tool):
             ],
         )
         return
-    binary = "/opt/environment/" + tool.name + "/bin/" + tool.name
+    if tool.name == "cargo-deps":
+        probe(
+            image,
+            [
+                "sh",
+                "-ec",
+                "test -s /opt/environment/cargo-deps/config.toml && test -d /opt/environment/cargo-deps/vendor",
+            ],
+        )
+        return
+    binary = (
+        "/opt/environment/"
+        + tool.name
+        + "/bin/"
+        + ("rustc" if tool.name == "rust" else tool.name)
+    )
     option = "version" if tool.name == "go" else "--version"
     output = probe(image, [binary, option]).strip()
     if not re.search(r"(?<![0-9.])" + re.escape(tool.version) + r"(?![0-9.])", output):

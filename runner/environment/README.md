@@ -1,4 +1,4 @@
-# Isolated environment rehearsal
+# Campaign environments
 
 Run on Linux amd64 with rootless Podman. Supply the locally available, digest-pinned ARC sandbox base with Python 3.11, UID 65532 and no project tools. The base is a trusted operator input. Keep credentials out of the build context.
 
@@ -70,12 +70,47 @@ The builder accepts no caller-provided build commands. A failed generation
 leaves the active one in place. A controller restart can re-evaluate a
 queued investigation from its requirements and the durable activation log.
 
-The test publisher keeps its image in local storage. A production publisher
-must independently bind the verified image to the approved registry,
-repository and manifest digest. Admission must enforce the exact workspace,
-role and operation binding before any live activation. The existing admission
-policy still pins the shared subscription image. Keep this policy in place
-until a trusted publisher and admission path can be rehearsed together.
+The test publisher keeps its image in local storage. The trusted host service
+uses rootless Podman, checks the returned registry manifest and compares its
+config digest with the image ID that passed the probes. It stores receipts
+under the namespace and campaign. The grant loop compares those receipts
+with reserved operations, then records short-lived acknowledgements only
+after updating the inference namespace. Job and Pod admission check the
+launcher, exact image, operation, role, mounted input and output claims and
+manifest. Ordinary jobs, chat, login, transfer and grading retain their pins.
+
+## Host service
+
+Install from trusted main with `runner/environment/install-service.sh` as the
+homelab release operator. The two user services require rootless Podman,
+Skopeo, an existing Kubernetes operator context, the release validation venv,
+and user lingering. Keep the host checkout and store private. Build containers
+have no access to the host kubeconfig, credentials or package network.
+
+Prepare `~/.local/share/arc-environments/store/catalog.json` with a
+`public` array of verified Tool descriptors, an optional `private` mapping
+of controller namespace to descriptors and an optional `seeds` mapping of
+namespace to campaign, repository and requirements records. Place verified
+archives in `store/inputs/<sha256>`. Use only shareable content in layers.
+Seeds apply only at epoch zero. Public Python and npm selectors require
+explicit campaign host grants. The resolver uses a fixed registry GET
+broker, disables install scripts and saves locked artifacts for reuse.
+The resolver key includes its ABI. Bump it when changing compatible inputs.
+Keep the receipt and lock directories across service updates.
+
+Inspect `systemctl --user status arc-environments@{build,grants}.service`.
+Use the journal for a failed stage. To stop new work, pause campaigns first,
+allow in-flight operations to settle, then stop both services. Keep verified
+images referenced by active or historical generations. Restore a previous
+compatible generation from Campaign tools. A base upgrade automatically
+queues verification before another reservation. No migration starts a
+campaign or changes its allowance.
+
+For the registry rehearsal, supply a disposable database and the test
+catalog to `tests/environments/publication.py STORE BASE TOOL...`. Pass the
+rendered matching stack and JSON result to `tests/environments/admission.py`.
+This creates temporary policies bound only to a new test namespace. It uses
+server-side dry runs for Jobs and Pods and deletes the test resources.
 
 ## Browser readiness
 

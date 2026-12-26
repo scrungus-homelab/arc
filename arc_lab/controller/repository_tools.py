@@ -306,7 +306,7 @@ def development_files(repo, snap):
     blobs = inventory(repo, base)
     parents = {p.rpartition("/")[0] for p in snap["files"]}
     manifests = {"Cargo.toml", "Cargo.lock", "go.mod", "go.sum", "pyproject.toml",
-                 "requirements.txt", "package.json", "tsconfig.json", "Makefile"}
+                 "requirements.txt", "package.json", "package-lock.json", "tsconfig.json", "Makefile"}
     selected = []
     for path in blobs.keys() - snap["files"].keys():
         try:

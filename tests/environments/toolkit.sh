@@ -8,9 +8,7 @@ tag=localhost/arc-toolkit-$(basename "$tmp" | tr A-Z a-z)
 trap 'podman image rm --ignore "$tag" >/dev/null; rm -rf "$tmp"' EXIT
 mkdir "$tmp/inputs"
 cp "$FIXTURES"/inputs/{*.deb,*.whl,SHA256SUMS} "$FIXTURES"/{node-npm.tar.gz,uv-*.whl} "$tmp/inputs/"
-cp -r arc_lab "$tmp/"
-find "$tmp/arc_lab" -name __pycache__ -type d -prune -exec rm -rf {} +
-cp runner/native/{turn.py,mcp_stdio.py,diagnostics.py,hashes} "$tmp/"
+cp runner/native/hashes "$tmp/"
 cp tests/environments/Containerfile.toolkit "$tmp/Containerfile"
 (
   cd "$tmp/inputs"
@@ -28,7 +26,6 @@ for tool in bash ls find grep sed awk git diff patch rg fd jq yq sqlite3 curl wg
 done
 echo "foo: bar" | yq -r .foo |grep -qx bar
 python3 -m venv /tmp/test
-python3 -I -B -c "import sys; sys.path.insert(0,\"/opt/arc\"); import arc_lab.controller.session"
 node --version && npm --version && uv --version && /opt/tools/codex --version
 echo "int main(void){return 0;}" | gcc -x c - -o /tmp/test-c
 ! command -v rustc && ! command -v go

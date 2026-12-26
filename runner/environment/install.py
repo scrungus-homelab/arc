@@ -10,6 +10,9 @@ import sys
 ROOT = Path("/opt/environment")
 NODE = ROOT / "node/bin/node"
 NPM = ROOT / "node/lib/node_modules/npm/bin/npm-cli.js"
+if not NODE.exists():
+    NODE = Path("/usr/local/bin/node")
+    NPM = Path("/usr/local/lib/node_modules/npm/bin/npm-cli.js")
 
 
 def install_python(source, dest):

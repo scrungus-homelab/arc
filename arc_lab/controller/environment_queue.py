@@ -13,7 +13,7 @@ from . import environments as env
 from .storage import encode, store
 
 
-def claim(db, campaign, base):
+def claim(db, campaign, base, *, maintenance=False):
     """Serialize builds per campaign, merging independent queued additions."""
     with db.transaction():
         env.lock(db, campaign)
@@ -23,20 +23,23 @@ def claim(db, campaign, base):
                  AND updated < now()-interval '15 minutes'""",
             (campaign,),
         )
-        if not db.execute(
-            """SELECT 1 FROM arc_campaign WHERE name=%s AND desired='running'
+        if (
+            not maintenance
+            and not db.execute(
+                """SELECT 1 FROM arc_campaign WHERE name=%s AND desired='running'
                AND run_intent='running' AND approved IS NOT NULL AND NOT identity_hold""",
-            (campaign,),
-        ).fetchone():
+                (campaign,),
+            ).fetchone()
+        ):
             return None
         job = db.execute(
-            """SELECT e.build,e.parent_epoch,p.base,p.requirements,p.inputs
+            """SELECT e.build,e.parent_epoch,p.base,p.requirements,p.inputs,p.candidate
                FROM arc_environment e JOIN arc_environment_plan p USING(campaign,build)
-               WHERE e.campaign=%s AND e.state='requested' AND NOT EXISTS
+               WHERE e.campaign=%s AND e.state='requested' AND (NOT %s OR p.author='controller') AND NOT EXISTS
                (SELECT FROM arc_environment WHERE campaign=%s
                 AND state IN ('resolving','building','verifying'))
                ORDER BY p.created,e.build LIMIT 1""",
-            (campaign, campaign),
+            (campaign, maintenance, campaign),
         ).fetchone()
         if not job:
             return None
@@ -44,6 +47,8 @@ def claim(db, campaign, base):
         try:
             if base != job["base"]:
                 raise ValueError("wrong launcher")
+            if job["candidate"] and active["epoch"] != job["parent_epoch"]:
+                raise ValueError("stale candidate")
             if active["epoch"] != job["parent_epoch"]:
                 # Never reintroduce a tool deliberately removed by rollback or
                 # overwrite a different version accepted by a concurrent job.
@@ -167,5 +172,9 @@ def transition(db, job, expected, *, failure=None, manifest=None, checks=None):
             expected,
             evidence=dict(recipe=job["recipe"], userspace=manifest, proof=proof),
         )
-        env.activate(db, c, job["epoch"], build)
+        if not db.execute(
+            "SELECT 1 FROM arc_environment_plan WHERE campaign=%s AND build=%s AND candidate IS NOT NULL",
+            (c, build),
+        ).fetchone():
+            env.activate(db, c, job["epoch"], build)
         return "ready"

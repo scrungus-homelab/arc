@@ -3,6 +3,46 @@
   import PackageReview from './PackageReview.svelte'
   import { status as campaignStatus, usage, utc } from './metrics'
   import './inspector.css'
+  import { request } from './session'
+
+  let pendingTool = $state('')
+  let toolFeedback = $state('')
+  async function updateTools(build: string, previous?: number) {
+    if (!toolkit || pendingTool) return
+    if (
+      previous &&
+      !window.confirm(
+        'Use generation ' + previous + ' for future jobs? Running jobs keep their current tools.',
+      )
+    )
+      return
+    pendingTool = build
+    const campaign = c.name
+    toolFeedback = ''
+    try {
+      const response = await request('/api', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-ARC-Control': '1' },
+        body: JSON.stringify({
+          name: c.name,
+          revision: c.revision,
+          request: crypto.randomUUID(),
+          epoch: toolkit.epoch,
+          action: previous ? 'rollback-environment' : 'retry-environment',
+          build,
+        }),
+        signal: AbortSignal.timeout(15000),
+      })
+      if (!response.ok) throw Error((await response.json()).error || 'Could not update tools.')
+      if (c.name === campaign)
+        toolFeedback = previous ? 'Restored tools for future jobs.' : 'Retry queued.'
+    } catch (error) {
+      if (c.name === campaign)
+        toolFeedback = error instanceof Error ? error.message : 'Check the latest build status.'
+    } finally {
+      pendingTool = ''
+    }
+  }
 
   let {
     campaign: c,
@@ -319,8 +359,17 @@
                   <strong class={{ warning: build.state === 'failed' }}>{build.state}</strong>
                   · {build.requirements.join(', ')}
                   {#if build.remedy}<p>{build.remedy}</p>{/if}
+                  {#if build.id && (build.retry || build.previous) && !fixtures && c.desired !== 'stopped'}
+                    <button
+                      disabled={!!pendingTool}
+                      onclick={() => updateTools(build.id!, build.previous)}
+                    >
+                      {build.previous ? 'Restore generation ' + build.previous : 'Retry build'}
+                    </button>
+                  {/if}
                 </div>
               {/each}
+              {#if toolFeedback}<p role="status">{toolFeedback}</p>{/if}
               {#if toolkit.waiting}
                 <p>
                   Waiting work uses no research slots or tokens. Other investigations can continue.

@@ -272,6 +272,7 @@ def research(spec, values=None, hosts=None):
     args = (
         session.BASE
         + session.environment_args(values, hosts)
+        + session.tool_args(spec)
         + launcher(role)
         + [
             "-c",

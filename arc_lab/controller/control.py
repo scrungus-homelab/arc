@@ -290,6 +290,12 @@ def change(db, data, source, fixtures=False, *, project=None):
             queued = False
             if row["activity"] == "queued" and action not in ("pause", "stop"):
                 raise ValueError("Cancel the queued start before editing.")
+            if action in ("retry-environment", "rollback-environment"):
+                if fixtures or row["mode"] != "subscription" or set(data) != {"action","revision","request","name","epoch","build"}:
+                    raise ValueError("Invalid environment control")
+                result = environments.operator(db,name,data,os.getenv("ARC_SUBSCRIPTION_IMAGE"))
+                audit(db,request,name,action,source,"",{"request_digest":fingerprint,"result":result})
+                return result
             if action == "discover":
                 if (
                     not row["github_project"]

@@ -38,7 +38,7 @@ def unpack(stream, target, name, limit=1 << 30):
                 shutil.copyfileobj(src, dst)
             out.chmod(0o555 if item.mode & 0o111 else 0o444)
     if (
-        name not in ("python-deps", "node-deps")
+        name not in ("python-deps", "node-deps", "cargo-deps")
         and not (target / name / "bin").is_dir()
     ):
         raise ValueError("missing tool bin directory")

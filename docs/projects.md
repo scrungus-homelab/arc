@@ -393,8 +393,15 @@ and detected credentials. Use the repository tools for other eligible files.
 The extra files provide local context only. The original task grant still
 controls the patch and the grader receives its own reviewed inputs.
 
-The Linux subscription image includes Rust and Cargo 1.94.1. Run
-`cargo test --offline` for self-contained crates. Cargo builds under
-`/tmp/arc/target` in the Job's 256 MiB temporary volume. Registry packages
-are unavailable unless included in the environment. Every research turn
-checks the tool binaries inside the sandbox before contacting the provider.
+The shared subscription image contains the common development toolkit.
+Research agents can inspect their generation with `environment.inspect`.
+Use `environment.search` for approved tool versions and
+`environment.request` for persistent additions. Supply exact package pins.
+The controller checks the campaign registry grants before queuing a build.
+The sandbox exposes installations only to research commands. Evaluators
+continue to run from their separately approved, digest-pinned images.
+
+The default Cargo target directory for a campaign with the Rust toolchain is
+`/tmp/arc/target`. A verified vendor bundle supplies offline crate sources.
+Build outputs in the Job's 256 MiB temporary volume are disposable. See
+[environment operations](../runner/environment/README.md).

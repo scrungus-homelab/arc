@@ -1,0 +1,20 @@
+[Unit]
+Description=ARC environment %i worker
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/.local/share/arc-environments/current
+ExecStart=%h/.local/share/arc-release/validation/bin/python -B -m runner.environment.service %h/.local/share/arc-environments/store %i
+Environment=PYTHONUNBUFFERED=1
+UMask=0077
+Restart=always
+RestartSec=15
+TimeoutStopSec=30
+MemoryMax=3G
+CPUQuota=200%
+TasksMax=512
+Delegate=yes
+
+[Install]
+WantedBy=default.target

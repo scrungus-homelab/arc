@@ -79,7 +79,14 @@ export interface Campaign {
     epoch: number
     inventory: string[]
     waiting: number
-    builds: { state: string; requirements: string[]; remedy?: string }[]
+    builds: {
+      id?: string
+      previous?: number
+      retry?: boolean
+      state: string
+      requirements: string[]
+      remedy?: string
+    }[]
   }
   capacity_status?: {
     chat_reserved?: number

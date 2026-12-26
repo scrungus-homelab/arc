@@ -67,11 +67,6 @@ ENV = dict(
     CODEX_HOME=str(PROFILE),
     PATH="/usr/local/bin:/usr/bin:/bin",
     PYTHONDONTWRITEBYTECODE="1",
-    CARGO_HOME="/tmp/arc/cargo",
-    CARGO_TARGET_DIR="/tmp/arc/target",
-    CARGO_NET_OFFLINE="true",
-    CARGO_PROFILE_TEST_DEBUG="0",
-    CARGO_INCREMENTAL="0",
 )
 
 
@@ -97,9 +92,6 @@ test ! -x /profile/turns
 test ! -w /dev/termination-log
 test -w /work
 test -w /tmp/arc
-rustc --version >/dev/null
-cargo --version >/dev/null
-rustdoc --version >/dev/null
 python3 -c 'import socket
 interfaces = {line.split(":")[0].strip() for line in open("/proc/net/dev") if ":" in line}
 if interfaces != {"lo"}: raise SystemExit(1)

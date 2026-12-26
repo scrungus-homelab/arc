@@ -1,4 +1,4 @@
-# Rehearsal only. The native base supplies ARC's hash-checked static executables.
+# Shared toolkit. The native base supplies ARC's hash-checked static executables.
 ARG BASE
 FROM ${BASE} AS native
 FROM docker.io/library/python@sha256:42cf2422587a3dac0e0a3674a4d86f01570d5d7260588f3845f51e6176d8134b
@@ -15,8 +15,6 @@ RUN --mount=type=bind,source=inputs,target=/inputs,ro \
     ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx && \
     ln -s /usr/bin/fdfind /usr/local/bin/fd && \
     rm -rf /usr/share/doc/* /usr/share/man/* /usr/share/locale/* /var/log/* /var/cache/apt/*
-COPY arc_lab /opt/arc/arc_lab
-COPY turn.py diagnostics.py mcp_stdio.py /opt/arc/
 WORKDIR /work
 USER 65532:65532
 ENTRYPOINT ["python3","-I","-B","/opt/arc/turn.py"]
