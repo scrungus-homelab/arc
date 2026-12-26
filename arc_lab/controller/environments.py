@@ -7,7 +7,16 @@ from psycopg.types.json import Jsonb
 
 
 NEXT = {"requested": "resolving", "resolving": "building", "building": "verifying", "verifying": "ready"}
-FAILURES = {"fetch", "timeout", "integrity", "denied", "unsupported", "verification"}
+FAILURES = {
+    "loopback",
+    "superseded",
+    "fetch",
+    "timeout",
+    "integrity",
+    "denied",
+    "unsupported",
+    "verification",
+}
 
 
 def active(db, campaign):
@@ -108,3 +117,364 @@ def activate(db, campaign, epoch, build, *, rollback=False):
         db.execute("INSERT INTO arc_environment_activation(campaign,epoch,build) VALUES (%s,%s,%s)",
                    (campaign, epoch + 1, build))
         return active(db, campaign)
+
+
+def migrate(db):
+    # Catalog inputs come only from trusted provisioning, never agent-supplied URLs.
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS arc_environment_tool (
+            tool text PRIMARY KEY, descriptor jsonb NOT NULL, enabled boolean NOT NULL DEFAULT true
+        );
+        CREATE TABLE IF NOT EXISTS arc_environment_plan (
+            campaign text NOT NULL, build uuid NOT NULL, base text NOT NULL,
+            inputs jsonb NOT NULL, requirements jsonb NOT NULL, inventory jsonb NOT NULL,
+            author text NOT NULL, reason text NOT NULL, lease uuid, replacement uuid, created timestamptz NOT NULL DEFAULT now(),
+            PRIMARY KEY (campaign,build),
+            FOREIGN KEY (campaign,build) REFERENCES arc_environment
+        );
+        CREATE OR REPLACE VIEW arc_environment_current AS
+            SELECT DISTINCT ON (a.campaign) a.campaign,a.epoch,a.build,p.inventory,p.base,
+                e.result->>'userspace' AS userspace,p.author,p.reason,p.inputs
+            FROM arc_environment_activation a JOIN arc_environment e USING(campaign,build)
+            LEFT JOIN arc_environment_plan p USING(campaign,build)
+            ORDER BY a.campaign,a.epoch DESC;
+        ALTER TABLE arc_frontier ADD COLUMN IF NOT EXISTS environment_requirements jsonb NOT NULL DEFAULT '[]';
+        ALTER TABLE arc_frontier ADD COLUMN IF NOT EXISTS environment_checkpoint text REFERENCES arc_artifact;
+        ALTER TABLE arc_frontier ADD COLUMN IF NOT EXISTS environment_build uuid;
+        CREATE INDEX IF NOT EXISTS arc_environment_pending ON arc_environment(campaign, updated)
+            WHERE state NOT IN ('ready','failed');
+    """)
+
+
+def register(db, base, tool):
+    """Only register a verified archive from the operator's content store."""
+    from dataclasses import asdict
+    from ..environment_recipe import recipe
+
+    recipe(base, [tool])
+    key = tool.name + "@" + tool.version
+    if not db.execute(
+        """INSERT INTO arc_environment_tool VALUES (%s,%s,true)
+           ON CONFLICT(tool) DO UPDATE SET enabled=true
+           WHERE arc_environment_tool.descriptor=excluded.descriptor RETURNING tool""",
+        (key, Jsonb(asdict(tool))),
+    ).fetchone():
+        raise ValueError("tool version already bound to different bytes")
+    return key
+
+
+def current(db, campaign):
+    row = db.execute(
+        "SELECT * FROM arc_environment_current WHERE campaign=%s", (campaign,)
+    ).fetchone()
+    if row:
+        from ..environment_recipe import Tool, recipe
+        from .storage import digest, encode
+
+        if not row["base"] or inventory(row["inputs"]) != row["inventory"]:
+            raise ValueError("missing verified campaign environment plan")
+        identity = recipe(row["base"], [Tool(**tool) for tool in row["inputs"]])
+        proof = encode(
+            dict(recipe=identity, userspace=row["userspace"], checks=row["inventory"])
+        )
+        if not db.execute(
+            """SELECT 1 FROM arc_environment e JOIN arc_artifact a
+             ON a.digest=e.result->>'proof' WHERE e.campaign=%s AND e.build=%s
+             AND e.state='ready' AND e.recipe=%s AND a.digest=%s AND a.data=%s""",
+            (campaign, row["build"], identity, digest(proof), proof),
+        ).fetchone():
+            raise ValueError("environment verification failed")
+    return row or dict(epoch=0, inventory=[], inputs=[], build=None)
+
+
+def inventory(tools):
+    return sorted(t["name"] + "@" + t["version"] for t in tools)
+
+
+def resolve(db, active_inputs, requirements):
+    if not requirements or len(requirements) > 8:
+        raise ValueError("expected 1 to 8 catalog entries")
+    rows = db.execute(
+        "SELECT descriptor FROM arc_environment_tool WHERE enabled AND tool=ANY(%s)",
+        (requirements,),
+    ).fetchall()
+    added = {r["descriptor"]["name"]: r["descriptor"] for r in rows}
+    if len(added) != len(requirements):
+        raise ValueError("unavailable or duplicate tool, use environment.search")
+    merged = {t["name"]: t for t in active_inputs}
+    merged.update(added)
+    tools = [merged[k] for k in sorted(merged)]
+    if len(tools) > 8 or db.execute(
+        "SELECT count(*) AS n FROM arc_environment_tool WHERE enabled AND tool=ANY(%s)",
+        (inventory(tools),),
+    ).fetchone()["n"] != len(tools):
+        raise ValueError("unsupported or disabled environment")
+    return tools
+
+
+def submit(db, campaign, epoch, requirements, author, reason, base):
+    """Caller holds the campaign lock. A request never changes the active pointer."""
+    from ..environment_recipe import Tool, recipe
+
+    with db.transaction():
+        lock(db, campaign)
+        prior = current(db, campaign)
+        if prior["epoch"] != epoch:
+            raise ValueError("stale environment generation")
+        tools = resolve(db, prior["inputs"], requirements)
+        names = {t["name"] for t in tools}
+        if "node-deps" in names and "node" not in names:
+            raise ValueError("node-deps requires a catalog Node runtime")
+        key = recipe(base, [Tool(**item) for item in tools])
+        if prior.get("base") == base and prior["inputs"] == tools:
+            return prior["build"]
+        if (
+            db.execute(
+                """SELECT count(*) AS n FROM arc_environment WHERE campaign=%s
+               AND recipe=%s AND parent_epoch=%s AND state='failed'
+               AND updated > now()-interval '1 hour'""",
+                (campaign, key, epoch),
+            ).fetchone()["n"]
+            >= 3
+        ):
+            raise ValueError("retry limit reached for this recipe")
+        if (
+            db.execute(
+                """SELECT count(*) AS n FROM arc_environment WHERE campaign=%s
+               AND state NOT IN ('failed','ready') AND recipe<>%s""",
+                (campaign, key),
+            ).fetchone()["n"]
+            >= 8
+        ):
+            raise ValueError("too many pending builds")
+        build = request(db, campaign, uuid4(), epoch, key)
+        db.execute(
+            """INSERT INTO arc_environment_plan
+               (campaign,build,base,inputs,requirements,inventory,author,reason)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING""",
+            (
+                campaign,
+                build,
+                base,
+                Jsonb(tools),
+                Jsonb(sorted(requirements)),
+                Jsonb(inventory(tools)),
+                author,
+                reason[:300],
+            ),
+        )
+        return build
+
+
+REMEDIES = {
+    "loopback": "The Codex sandbox blocks local previews. Use offline checks until loopback is available.",
+    "fetch": "Restore the approved input and retry.",
+    "timeout": "Retry when build capacity is available.",
+    "integrity": "Check the approved archive digest and format.",
+    "denied": "Inspect the current generation and resolve conflicting requirements.",
+    "unsupported": "Choose tools available for the current platform.",
+    "verification": "Correct the failed tool or lock before requesting another build.",
+    "superseded": "Follow the replacement build.",
+}
+
+
+def status(db, campaign, build):
+    if not re.fullmatch("[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}", str(build)):
+        raise ValueError("invalid build")
+    row = db.execute(
+        """SELECT e.build::text,e.state,e.failure,e.parent_epoch,p.requirements,
+                  p.author,p.reason,p.replacement::text,coalesce(c.build=e.build,false) AS active
+           FROM arc_environment e JOIN arc_environment_plan p USING(campaign,build)
+           LEFT JOIN arc_environment_current c ON c.campaign=e.campaign
+           WHERE e.campaign=%s AND e.build=%s""",
+        (campaign, build),
+    ).fetchone()
+    if not row:
+        raise ValueError("unknown build")
+    if row["failure"]:
+        row["remedy"] = REMEDIES[row["failure"]]
+    return row
+
+
+def read(db, campaign, name, args):
+    if name == "environment.search":
+        sources = db.execute(
+            """SELECT tool,descriptor->>'sha256' AS sha256,descriptor->'size' AS bytes
+               FROM arc_environment_tool WHERE enabled AND
+               strpos(lower(tool),lower(%s))>0 ORDER BY tool LIMIT 32""",
+            (args.get("query", ""),),
+        ).fetchall()
+        return dict(tools=[row["tool"] for row in sources], sources=sources)
+    if name == "environment.status":
+        return status(db, campaign, args["build"])
+    generation = current(db, campaign)
+    rows = db.execute(
+        """SELECT build::text,state,failure,requirements
+           FROM arc_environment JOIN arc_environment_plan USING(campaign,build)
+           WHERE campaign=%s ORDER BY updated DESC LIMIT 8""",
+        (campaign,),
+    ).fetchall()
+    return dict(
+        epoch=generation["epoch"],
+        inventory=generation["inventory"],
+        userspace=generation.get("userspace"),
+        builds=rows,
+    )
+
+
+def discover(db, campaign, profile, args):
+    from .mcp import registry
+
+    if profile == "chat_draft":
+        return registry.discover(profile, args)
+    installed = set(current(db, campaign)["inventory"])
+    packages = []
+    for name in read(db, campaign, "environment.search", args)["tools"]:
+        if name in installed:
+            availability, action = (
+                "installed",
+                "Available to the next research operation.",
+            )
+        elif profile.startswith("chat"):
+            availability, action = (
+                "restricted",
+                "A research agent can request this package.",
+            )
+        else:
+            availability, action = (
+                "provisionable",
+                "Use environment.request with this exact entry.",
+            )
+        packages.append(dict(name=name, availability=availability, action=action))
+    return registry.discover(profile, args, packages)
+
+
+def write(db, turn, name, args):
+    c = turn["campaign"]
+    if name == "environment.retry":
+        failed = status(db, c, args["build"])
+        if failed["failure"] not in ("fetch", "timeout"):
+            raise ValueError("correct the inputs before resubmitting")
+        tools = failed["requirements"]
+    else:
+        tools = args["requirements"]
+    spec = turn["spec"]
+    author = "analist" if spec.get("methodology") == "analist" else turn["role"]
+    build = submit(
+        db, c, args["epoch"], tools, author, args["reason"], spec["live"]["image"]
+    )
+    return status(db, c, build)
+
+
+def ensure_base(db, campaign, base):
+    """Hold admission across launcher changes. Enqueue one rebuild per parent."""
+    try:
+        previous = current(db, campaign)
+        if not previous["epoch"] or previous["base"] == base:
+            return True
+        if not db.execute(
+            """SELECT 1 FROM arc_environment e JOIN arc_environment_plan p USING(campaign,build)
+               WHERE e.campaign=%s AND e.parent_epoch=%s AND p.base=%s
+               AND p.inputs=%s""",
+            (campaign, previous["epoch"], base, Jsonb(previous["inputs"])),
+        ).fetchone():
+            submit(
+                db,
+                campaign,
+                previous["epoch"],
+                previous["inventory"],
+                "controller",
+                "Verify installed tools on the current ARC release",
+                base,
+            )
+    except ValueError:
+        # A disabled input or missing plan must never fall back to the default
+        # image, or prevent other campaigns from being scheduled.
+        return False
+    return False
+
+
+def pin(db, campaign, base, lane):
+    """Called under the reservation lock. Keep the approved launcher separate."""
+    generation = current(db, campaign)
+    prior = db.execute(
+        """SELECT spec->'environment' AS previous FROM arc_work
+           WHERE campaign=%s AND spec->'environment'->>'role'=%s AND spec ? 'environment'
+           AND EXISTS (SELECT FROM arc_turn t WHERE t.operation=arc_work.operation AND t.state='finished')
+           ORDER BY created DESC LIMIT 1""",
+        (campaign, lane),
+    ).fetchone()
+    before = prior["previous"]["inventory"] if prior else []
+    if not generation["epoch"]:
+        return dict(epoch=0, inventory=[], role=lane)
+    if generation["base"] != base:
+        raise ValueError("environment requires a rebuild for this ARC release")
+    tools = generation["inventory"]
+    rolled_back = db.execute(
+        """SELECT 1 FROM arc_environment_activation WHERE campaign=%s
+                          AND build=%s AND epoch<%s""",
+        (campaign, generation["build"], generation["epoch"]),
+    ).fetchone()
+    return dict(
+        role=lane,
+        verified=True,
+        rollback=bool(rolled_back),
+        epoch=generation["epoch"],
+        build=str(generation["build"]),
+        userspace=generation["userspace"],
+        inventory=tools,
+        author=generation["author"],
+        reason=generation["reason"],
+        added=sorted(set(tools) - set(before)),
+        removed=sorted(set(before) - set(tools)),
+    )
+
+
+def image_for(spec):
+    """Look up the sealed reservation, never the latest active pointer at dispatch."""
+    base = spec["live"]["image"]
+    env = spec.get("environment", {})
+    if not env.get("epoch"):
+        return base
+    if not re.fullmatch("[a-f0-9]{64}", env["userspace"]):
+        raise ValueError("unverified environment digest")
+    return base.split("@")[0] + "@sha256:" + env["userspace"]
+
+
+def dashboard(db):
+    """Bounded per-campaign summary. Never return inputs, secrets or full receipts."""
+    from .scheduling import ENV_READY
+
+    rows = db.execute(f"""
+        WITH recent AS (
+            SELECT campaign,e.state,e.failure,p.requirements,
+                   row_number() OVER(PARTITION BY campaign ORDER BY
+                        e.state IN ('failed','ready'),e.updated DESC,e.build) AS position
+            FROM arc_environment e JOIN arc_environment_plan p USING(campaign,build)
+            WHERE e.failure IS DISTINCT FROM 'superseded'
+        ), waiting AS (
+            SELECT f.campaign,count(*) AS total FROM arc_frontier f
+            WHERE f.status='queued' AND NOT {ENV_READY} GROUP BY f.campaign
+        )
+        SELECT r.campaign,coalesce(c.epoch,0) AS epoch,coalesce(c.inventory,'[]') AS inventory,
+               coalesce(w.total,0) AS waiting,r.state,r.requirements,r.failure
+        FROM recent r LEFT JOIN arc_environment_current c USING(campaign)
+        LEFT JOIN waiting w USING(campaign)
+        WHERE r.position<=8 ORDER BY r.campaign,r.position
+    """)
+    summaries = {}
+    for row in rows:
+        entry = summaries.setdefault(
+            row["campaign"],
+            dict(
+                epoch=row["epoch"],
+                inventory=row["inventory"],
+                waiting=row["waiting"],
+                builds=[],
+            ),
+        )
+        build = dict(state=row["state"], requirements=row["requirements"])
+        if row["failure"]:
+            build["remedy"] = REMEDIES.get(row["failure"], "Review the failed build.")
+        entry["builds"].append(build)
+    return summaries

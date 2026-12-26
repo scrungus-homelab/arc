@@ -37,10 +37,15 @@ def unpack(stream, target, name, limit=1 << 30):
             with out.open("xb") as dst, archive.extractfile(item) as src:
                 shutil.copyfileobj(src, dst)
             out.chmod(0o555 if item.mode & 0o111 else 0o444)
-    if not (target / name / "bin").is_dir():
+    if (
+        name not in ("python-deps", "node-deps")
+        and not (target / name / "bin").is_dir()
+    ):
         raise ValueError("missing tool bin directory")
 
 
 if __name__ == "__main__":
     with Path("/input").open("rb") as source:
-        unpack(source, Path("/opt/environment"), sys.argv[1])
+        name = sys.argv[1]
+        target = "/tmp" if name in ("python-deps", "node-deps") else "/opt/environment"
+        unpack(source, Path(target), name)

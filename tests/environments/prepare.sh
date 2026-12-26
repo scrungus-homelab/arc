@@ -12,3 +12,9 @@ podman run --rm --network=none --read-only --cap-drop=all --user 65532:65532 \
     tar --format=ustar --mtime=@0 --owner=0 --group=0 --numeric-owner -C /usr/local \
     --transform='s,^,node/,' -cf - bin/node | gzip -n -1 >node.tar.gz
 echo 'daae0238998d913e832f779fdd864a972fc0aac2499ebe1dad55282fa5062ede  node.tar.gz' |sha256sum -c -
+podman run --rm --network=none --read-only --cap-drop=all --user 65532:65532 \
+    docker.io/library/node@sha256:7cc56ef285a8568121537d17b05e72128f01b89c54607b51acf084a50ef483f3 \
+    tar --format=gnu --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -C /usr/local \
+    --transform='s,^,node/,' --dereference --hard-dereference -cf - bin/node lib/node_modules/npm \
+    | gzip -n -1 >node-npm.tar.gz
+echo 'f82128a0ae7ca44a61c513192ea7f741a8c3743c6deb9f29d9c70d3b4d153359  node-npm.tar.gz' |sha256sum -c -

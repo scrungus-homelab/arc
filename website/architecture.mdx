@@ -62,6 +62,23 @@ In **Exploration graph**, choose **Play from scratch** to watch branches grow fr
 
 On a managed dashboard, only the administrator sees **Admin**. It lists active workspaces. **Open workspace** opens a live deployment in a new tab. Changes there affect that user's campaigns and settings. Signing out of the administrator's dashboard ends that access.
 
+## Campaign tools
+
+The campaign environment prototype lets an agent request approved tools
+and see which investigations need them. For example, a worker can keep
+analysing existing results while another investigation waits for Go.
+Waiting for a tool uses no research slot or model tokens.
+
+Open **Campaign tools** in the campaign details to see installed versions,
+recent build results and how many investigations are waiting. A failed
+build leaves the last verified environment in place.
+
+Running agents keep their original tools. Each new independent turn uses
+the latest verified environment. A worker blocked mid-task can save its
+edits and finish the turn. ARC checks that the source and permitted files
+still match before restoring those edits. The resumed turn uses the normal
+campaign budget.
+
 ## Campaign upgrades
 
 The managed fleet tracks validated ARC releases. All workspaces get the same

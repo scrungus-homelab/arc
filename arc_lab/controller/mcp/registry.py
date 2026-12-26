@@ -39,6 +39,28 @@ def output_schema(name, write):
             text="string",
             line="integer",
         )
+    elif name == "tools.search":
+        fields = dict(capabilities="array", next_offset=["integer", "null"])
+    elif name.startswith("environment."):
+        fields = dict(
+            sources="array",
+            remedy="string",
+            status="string",
+            epoch="integer",
+            inventory="array",
+            tools="array",
+            builds="array",
+            build="string",
+            replacement=["string", "null"],
+            userspace=["string", "null"],
+            parent_epoch="integer",
+            active="boolean",
+            requirements="array",
+            state="string",
+            failure=["string", "null"],
+            author="string",
+            reason="string",
+        )
     elif name == "agents.list":
         fields = dict(agents="array", inference="object")
     elif name == "campaign.capacity":
@@ -267,6 +289,47 @@ for kind in (
         DIRECTOR if kind == "summary" else BOTH,
         True,
     )
+REQUIREMENTS = dict(type="array", items=dict(NAME, maxLength=129), maxItems=8)
+BUILD = dict(NAME, maxLength=36)
+define(
+    "tools.search",
+    "Discover available tools, restrictions and next actions. Select an exact tool name for its input schema.",
+    dict(query=NAME, offset=OFFSET),
+)
+define(
+    "environment.inspect", "List active campaign tools, epoch and recent builds.", {}
+)
+define(
+    "environment.search", "Find approved exact tool@version entries.", dict(query=NAME)
+)
+define("environment.status", "Inspect a campaign build.", dict(build=BUILD), ["build"])
+define(
+    "environment.request",
+    "Request verified tools for future campaign operations. Use the current epoch and exact catalog entries. Do not poll.",
+    dict(requirements=REQUIREMENTS, epoch=OFFSET, reason=NAME),
+    ["requirements", "epoch", "reason"],
+    write=True,
+)
+define(
+    "environment.yield_for_environment",
+    "Finish the current investigation turn and resume after this build. Only when all external effects are settled. Record completed steps and instructions without secrets, then end the turn.",
+    dict(
+        build=BUILD,
+        completed=dict(TEXT, maxLength=2000),
+        resume=dict(TEXT, maxLength=2000),
+        effects=dict(NAME, enum=["settled"]),
+    ),
+    ["build", "completed", "resume", "effects"],
+    WORKER,
+    True,
+)
+define(
+    "environment.retry",
+    "Retry a transient fetch or timeout failure.",
+    dict(build=BUILD, epoch=OFFSET, reason=NAME),
+    ["build", "epoch", "reason"],
+    write=True,
+)
 define(
     "investigations.create",
     "Queue asynchronous work or propose a worker follow-up. Do not wait for completion. Set wake_policy.batch to group completion reviews. Early escalations require explicit permission.",
@@ -277,6 +340,7 @@ define(
         priority=PRIORITY,
         targets=TARGETS,
         depends_on=IDS,
+        environment_requirements=REQUIREMENTS,
         wake_policy=WAKE,
         expected_output=dict(
             NAME,
@@ -616,6 +680,7 @@ define(
 REPO_READS = frozenset(n for n in TOOLS if n.startswith("repository."))
 CHAT_READS = REPO_READS | frozenset(
     {
+        "tools.search",
         "research.search",
         "research.get_node",
         "research.get_related",
@@ -638,8 +703,13 @@ CHAT_KNOWLEDGE = frozenset(
 
 def chat_allowed(role, name):
     if role == "chat_draft":
-        return name in REPO_READS
-    return name in CHAT_READS or role == "chat_knowledge" and name in CHAT_KNOWLEDGE
+        return name in REPO_READS or name == "tools.search"
+    return (
+        name in CHAT_READS
+        or name in ("environment.search", "environment.inspect", "environment.status")
+        or role == "chat_knowledge"
+        and name in CHAT_KNOWLEDGE
+    )
 
 
 def catalog(role):
@@ -664,11 +734,48 @@ def catalog(role):
                     "reason",
                     "wake_policy",
                     "depends_on",
+                    "environment_requirements",
                     "targets",
                     "expected_output",
                 ):
                     fields.pop(field)
     return tools
+
+
+def discover(role, args, packages=()):
+    query = args.get("query", "").casefold()
+    start = args.get("offset", 0)
+    rows = list(packages)
+    for tool in catalog(role):
+        name = tool["name"]
+        if query in (name + " " + tool["description"]).casefold():
+            entry = dict(
+                name=name, availability="remote", action=tool["description"][:240]
+            )
+            if query == name:
+                entry["schema"] = tool["inputSchema"]
+            rows.append(entry)
+    if role != "chat_draft":
+        for name, service in (
+            ("context7", "public documentation"),
+            ("web.search", "public web"),
+            ("papers.search", "research papers"),
+            ("github.review", "issues, pull requests and CI"),
+            ("grm.batch", "GPU batch submission and monitoring"),
+        ):
+            if query in (name + " " + service).casefold():
+                rows.append(
+                    dict(
+                        name=name,
+                        availability="restricted",
+                        action="Requires an authorised " + service + " integration.",
+                    )
+                )
+    rows.sort(key=lambda row: (row["name"] != query, row["name"]))
+    return dict(
+        capabilities=rows[start : start + 12],
+        next_offset=start + 12 if start + 12 < len(rows) else None,
+    )
 
 
 def contract(adaptive=False, knowledge=False):
@@ -743,6 +850,7 @@ def check(role, name, args):
             "reason",
             "wake_policy",
             "depends_on",
+            "environment_requirements",
             "targets",
             "expected_output",
         }

@@ -75,6 +75,12 @@ export interface Campaign {
   key_registered?: boolean
   history_counts?: Record<string, number>
   source_digest?: string
+  toolkit?: {
+    epoch: number
+    inventory: string[]
+    waiting: number
+    builds: { state: string; requirements: string[]; remedy?: string }[]
+  }
   capacity_status?: {
     chat_reserved?: number
     research_reserved?: number

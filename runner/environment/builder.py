@@ -1,23 +1,17 @@
 """Private rootless build worker. No controller, registry login or model session."""
 
 import hashlib
-import json
 import re
 import subprocess
 import tempfile
 import uuid
 from contextlib import contextmanager
-from dataclasses import asdict, dataclass
 from pathlib import Path
 
+from arc_lab.environment_recipe import Tool, recipe
 
-@dataclass(frozen=True)
-class Archive:
-    name: str
-    version: str
-    size: int
-    sha256: str
 
+class Archive(Tool):
     def stage(self, source, dest):
         if not 0 < self.size <= 256 << 20:
             raise ValueError("invalid artifact size")
@@ -35,21 +29,6 @@ class Archive:
         dest.chmod(0o444)
 
 
-def recipe(base, archives):
-    if not re.fullmatch(r"[a-z0-9][a-z0-9./:_-]+@sha256:[a-f0-9]{64}", base):
-        raise ValueError("pin the trusted sandbox base")
-    if not 1 <= len(archives) <= 8 or len({a.name for a in archives}) != len(archives):
-        raise ValueError("expected distinct tool requirements")
-    for a in archives:
-        if not re.fullmatch("[a-z][a-z0-9_-]{0,47}", a.name) or not re.fullmatch(
-            "[a-zA-Z0-9._+-]{1,80}", a.version
-        ) or not re.fullmatch("[a-f0-9]{64}", a.sha256):
-            raise ValueError("invalid tool identity")
-    payload = dict(builder=1, platform="linux/amd64", base=base,
-                   inputs=[asdict(a) for a in sorted(archives, key=lambda a: a.name)])
-    return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
-
-
 @contextmanager
 def compose(base, inputs):
     key = recipe(base, [a for a, _ in inputs])
@@ -57,13 +36,33 @@ def compose(base, inputs):
         root = Path(path)
         (root / "empty").mkdir()
         (root / "unpack.py").write_bytes(Path(__file__).with_name("unpack.py").read_bytes())
-        instructions = [f"FROM {base} AS builder", "USER 0",
-                        "COPY --chown=65532:65532 empty/ /opt/environment/",
-                        "COPY --chmod=0444 unpack.py /unpack.py", "USER 65532:65532"]
+        (root / "install.py").write_bytes(
+            Path(__file__).with_name("install.py").read_bytes()
+        )
+        instructions = [
+            f"FROM {base} AS builder",
+            "USER 0",
+            "COPY --chown=65532:65532 empty/ /opt/environment/",
+            "COPY --chmod=0444 unpack.py install.py /",
+            "USER 65532:65532",
+        ]
         for archive, source in sorted(inputs, key=lambda pair: pair[0].name):
             archive.stage(source, root / ("input-" + archive.name))
             instructions.append(f"RUN --mount=type=bind,source=input-{archive.name},target=/input,ro "
                                 f"/usr/local/bin/python3 -I -B /unpack.py {archive.name}")
+            if archive.name == "node":
+                # Upstream npm launchers are links. Reconstruct only these
+                # known relative paths after the link-free archive is checked.
+                instructions.append(
+                    "RUN cd /opt/environment/node/bin && "
+                    "for tool in npm npx; do "
+                    "target=../lib/node_modules/npm/bin/$tool-cli.js; "
+                    "if test -f $target; then ln -s $target $tool || exit 1; fi; done"
+                )
+            if archive.name in ("python-deps", "node-deps"):
+                instructions.append(
+                    f"RUN /usr/local/bin/python3 -I -B /install.py {archive.name}"
+                )
         instructions.extend([f"FROM {base}", "COPY --from=builder /opt/environment/ /opt/environment/",
                              f"LABEL arc.environment.recipe={key}", "USER 65532:65532"])
         (root / "Containerfile").write_text("\n".join(instructions) + "\n")

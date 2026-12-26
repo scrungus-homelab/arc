@@ -104,7 +104,13 @@ def add(db, campaign, item, author, op=None, parent=None, *, signal=None):
     if kind == "investigation":
         from .mcp import registry
 
-        for field in ("targets", "expected_output", "wake_policy", "depends_on"):
+        for field in (
+            "targets",
+            "expected_output",
+            "wake_policy",
+            "depends_on",
+            "environment_requirements",
+        ):
             if field in item:
                 if author != "mastermind":
                     raise ValueError("director only")
@@ -186,14 +192,15 @@ def add(db, campaign, item, author, op=None, parent=None, *, signal=None):
     )
     if kind == "investigation":
         db.execute(
-            """INSERT INTO arc_frontier(campaign,id,status,priority,reason,fingerprint)
-                   VALUES (%s,%s,'queued',%s,%s,%s)""",
+            """INSERT INTO arc_frontier(campaign,id,status,priority,reason,fingerprint,environment_requirements)
+                   VALUES (%s,%s,'queued',%s,%s,%s,%s)""",
             (
                 campaign,
                 key,
                 priority,
                 str(item.get("reason") or body)[:4000],
                 fingerprint,
+                Jsonb(meta.get("environment_requirements", [])),
             ),
         )
     if parent:
@@ -203,7 +210,13 @@ def add(db, campaign, item, author, op=None, parent=None, *, signal=None):
             for dependency in target:
                 edge(db, campaign, key, dependency, "depends_on")
             continue
-        if field in ("artifact_ids", "targets", "expected_output", "wake_policy"):
+        if field in (
+            "artifact_ids",
+            "targets",
+            "expected_output",
+            "wake_policy",
+            "environment_requirements",
+        ):
             continue
         if field == "combine":
             for implementation in target:
@@ -684,7 +697,7 @@ def capture(db, w, role, result):
     writes = pending(db, op, role)
     for item in sorted(writes, key=lambda record: record.get("kind") == "briefing"):
         # Adaptive actions require the subsequent usage and reservation checks.
-        if item.get("kind") in ("adaptive", "knowledge"):
+        if item.get("kind") in ("adaptive", "knowledge", "yield_for_environment"):
             continue
         try:
             with db.transaction():
@@ -763,10 +776,12 @@ def capture(db, w, role, result):
 
 
 def select(db, campaign, operation, target=None):
+    from .scheduling import ENV_READY
+
     row = db.execute(
-        """SELECT f.id,n.title,n.body,n.metadata,f.reason,f.priority
+        f"""SELECT f.id,n.title,n.body,n.metadata,f.reason,f.priority
         FROM arc_frontier f JOIN arc_node n USING(campaign,id)
-        WHERE f.campaign=%s AND f.id=coalesce(%s,f.id) AND f.status='queued' AND NOT EXISTS (
+        WHERE f.campaign=%s AND f.id=coalesce(%s,f.id) AND f.status='queued' AND {ENV_READY} AND NOT EXISTS (
             SELECT 1 FROM arc_edge e JOIN arc_frontier d ON d.id=e.target
             WHERE e.source=f.id AND e.relation='depends_on' AND d.status<>'completed')
         ORDER BY f.priority DESC,f.id LIMIT 1 FOR UPDATE OF f""",
@@ -862,6 +877,8 @@ def complete(db, w, report):
                 head=report["head"],
                 base=w["spec"]["snapshot"]["base"],
                 evaluator=w["spec"]["live"].get("evaluator"),
+                agent_image=w["spec"].get("environment", {}).get("userspace")
+                or w["spec"]["live"].get("image"),
                 package=w["spec"]["live"].get("package"),
                 framework=w["spec"].get("framework"),
                 resources=w["spec"]["live"].get("resources"),

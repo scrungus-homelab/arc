@@ -64,7 +64,13 @@ def chat_call(db, token, body, active):
         ).fetchone()
         profile, policy = chat_profile(row) if row else ("chat_draft", {})
         require(not registry.check(profile, body["name"], body["arguments"]))
-        if body["name"] in registry.REPO_READS:
+        if body["name"] == "tools.search":
+            from .. import environments
+
+            result = environments.discover(
+                db, active["campaign"], profile, body["arguments"]
+            )
+        elif body["name"] in registry.REPO_READS:
             from ..repository_tools import chat_read
 
             result = chat_read(

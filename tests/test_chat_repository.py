@@ -73,7 +73,8 @@ class Context(unittest.TestCase):
         from arc_lab.controller.mcp import registry
 
         self.assertEqual(
-            {t["name"] for t in registry.catalog("chat_draft")}, registry.REPO_READS
+            {t["name"] for t in registry.catalog("chat_draft")},
+            registry.REPO_READS | {"tools.search"},
         )
         view = context.tools.View(
             "a" * 40, {f"notes/{n:03d}.md": "a\nmatch" for n in range(19)}, []

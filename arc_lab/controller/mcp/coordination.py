@@ -14,6 +14,10 @@ def frontier(db, c, a):
     rows = db.execute(
         """SELECT f.id,n.title,left(n.body,300) AS question,f.status,f.priority,f.revision,
         f.operation::text AS owner, f.cancellation, w.lane AS role,
+        f.environment_requirements, f.environment_build::text,
+        (f.status='queued' AND NOT ("""
+        + scheduling.ENV_READY
+        + """)) AS waiting_for_environment,
         w.spec#>>'{snapshot,base}' AS base,n.metadata->'targets' AS targets,
         n.metadata->>'expected_output' AS expected_output,
         w.lane='grade' AND f.status='active' AS awaiting_grade,

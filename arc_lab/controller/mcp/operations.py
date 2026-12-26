@@ -1,7 +1,7 @@
 """Controller-only handlers. All identity and scope come from locked database rows."""
 
 from psycopg.types.json import Jsonb
-from .. import graph, recall, scheduling
+from .. import environments, graph, recall, scheduling
 from ..storage import encode, digest
 from ..workspace import require
 from . import artifacts, registry, coordination
@@ -14,7 +14,14 @@ def research(db, t, name, a):
         require(
             all(r["kind"] == "evaluation" and r["author"] == "evaluator" for r in rows)
         )
-        fields = ("base", "evaluator", "package", "framework", "resources")
+        fields = (
+            "base",
+            "evaluator",
+            "package",
+            "framework",
+            "resources",
+            "agent_image",
+        )
         mismatch = [
             k
             for k in fields
@@ -65,17 +72,23 @@ def research(db, t, name, a):
         if record["kind"] == "evaluation":
             result["provenance"] = {
                 k: record["metadata"].get(k)
-                for k in ("base", "package", "framework", "stale")
+                for k in ("base", "package", "framework", "stale", "agent_image")
             }
     return result
 
 
 def invoke(db, t, name, args):
     write = registry.check(registry.profile(t["role"], t.get("spec", {})), name, args)
+    if name == "tools.search":
+        return environments.discover(
+            db, t["campaign"], registry.profile(t["role"], t["spec"]), args
+        )
     if name in registry.REPO_READS:
         from ..repository_tools import research_read
         return research_read(t,name,args)
     c = t["campaign"]
+    if not write and name.startswith("environment."):
+        return environments.read(db, c, name, args)
     if name == "artifacts.list":
         return artifacts.page(db, c, args)
     if name == "artifacts.read":
@@ -116,6 +129,16 @@ def invoke(db, t, name, args):
         return old["outcome"]
     if t.get("cancel_reason"):
         return {"error": "investigation cancelled"}
+    # Allow idempotent replays but never stage another effect after yielding.
+    if (
+        t["role"] == "worker"
+        and db.execute(
+            """SELECT 1 FROM arc_mcp_write WHERE attempt=%s AND pending IS NOT NULL
+                      AND (%s OR pending->>'kind'='yield_for_environment')""",
+            (t["attempt"], name == "environment.yield_for_environment"),
+        ).fetchone()
+    ):
+        raise ValueError("yield must be the only pending outcome")
     outcome, pending = mutate(db, t, name, a)
     db.execute(
         "INSERT INTO arc_mcp_write VALUES (%s,%s,%s,%s,%s)",
@@ -126,6 +149,12 @@ def invoke(db, t, name, args):
 
 def mutate(db, t, name, a):
     c, op, role = t["campaign"], t["operation"], t["role"]
+    if name == "environment.yield_for_environment":
+        from .. import environment_wait
+
+        return environment_wait.stage(db, t, a)
+    if name in ("environment.request", "environment.retry"):
+        return environments.write(db, t, name, a), None
     if name == "campaign.update_briefing":
         from .. import briefing
 
@@ -235,8 +264,23 @@ def mutate(db, t, name, a):
         hints = coordination.overlap(db, c, dict(a, hypothesis_ids=hypotheses))[
             "matches"
         ]
+    if kind == "investigation" and a.get("environment_requirements"):
+        build = environments.submit(
+            db,
+            c,
+            environments.active(db, c)["epoch"],
+            a["environment_requirements"],
+            author,
+            a["title"],
+            t["spec"]["live"]["image"],
+        )
     node = graph.add(db, c, dict(a, kind=kind), author, op)
     if kind == "investigation":
+        if a.get("environment_requirements"):
+            db.execute(
+                "UPDATE arc_frontier SET environment_build=%s WHERE campaign=%s AND id=%s",
+                (build, c, node),
+            )
         return dict(id=node, status="committed", overlaps=hints), None
     return (
         dict(id=node, status="proposed" if kind == "follow_up" else "committed"),

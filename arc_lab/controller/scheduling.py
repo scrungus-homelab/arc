@@ -96,7 +96,12 @@ def capacity_status(c, p, active, shared, waiting_on_dependencies):
     )
 
 
-READY = """
+ENV_READY = """(f.environment_requirements='[]' OR EXISTS (
+    SELECT FROM arc_environment_current env WHERE env.campaign=f.campaign
+    AND env.inventory @> f.environment_requirements))"""
+
+READY = f"""
+        {ENV_READY} AND
         (t.purpose IS DISTINCT FROM 'analist' OR NOT EXISTS (
           SELECT FROM arc_work w WHERE w.campaign=f.campaign AND w.lane='analist'
           AND w.state NOT IN ('finished','failed')))
@@ -165,7 +170,7 @@ def signals(db, c, seen, idle):
              UNION SELECT e.target FROM arc_edge e JOIN relevant r ON e.source=r.id WHERE e.relation='depends_on')
            SELECT FROM relevant r JOIN arc_edge e ON e.source=r.id WHERE e.target::text=n.metadata->>'challenge'))
          OR n.kind IN ('diagnostic','constraint','measurement','method_decision','batch_complete') AND n.author IN ('controller','evaluator')
-         OR n.kind IN ('report','evaluation') AND n.author IN ('worker','analist','evaluator') AND (
+         OR n.kind IN ('report','evaluation') AND NOT n.metadata ? 'yielded' AND n.author IN ('worker','analist','evaluator') AND (
            %s OR (w.spec#>>'{plan,metadata,wake_policy,batch}' IS NULL AND
            coalesce(w.spec#>>'{plan,metadata,wake_policy,on_completion}','true')='true')))
        ORDER BY n.author='operator' DESC,n.id DESC LIMIT 1""",

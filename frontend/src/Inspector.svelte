@@ -74,6 +74,8 @@
   let jobs = $derived(gpu.filter((job) => job.campaign === c.name))
   let history = $derived(Object.entries(c.history_counts ?? {}))
   let capacity = $derived(c.capacity_status)
+  let toolkit = $derived(c.toolkit)
+  let latestBuild = $derived(toolkit?.builds[0])
   let resources = $derived(Object.entries(c.capacity?.effective ?? {}))
   let upstream = $derived(c.upstream)
   let draft = $derived(c.proposal)
@@ -288,6 +290,44 @@
             {@render github('Research branch', 'tree/arc/research')}
             {@render github('Open drafts in repository', 'pulls?q=is%3Apr+is%3Aopen+draft%3Atrue')}
           </details>
+
+          {#if toolkit}
+            <details class="toolkit">
+              <summary>
+                Campaign tools
+                <span class:warning={toolkit.waiting > 0 || latestBuild?.state === 'failed'}>
+                  {#if toolkit.waiting}
+                    {countLabel(toolkit.waiting, 'investigation')} waiting
+                  {:else if latestBuild && latestBuild.state !== 'ready'}
+                    Build · {latestBuild.state}
+                  {:else}
+                    {countLabel(toolkit.inventory.length, 'tool')} installed
+                  {/if}
+                </span>
+              </summary>
+              <div>
+                {#if toolkit.epoch}
+                  <strong class="ok">Generation {toolkit.epoch}</strong> · {toolkit.inventory.join(
+                    ', ',
+                  )}
+                {:else}
+                  Shared tools only
+                {/if}
+              </div>
+              {#each toolkit.builds as build}
+                <div>
+                  <strong class:warning={build.state === 'failed'}>{build.state}</strong>
+                  · {build.requirements.join(', ')}
+                  {#if build.remedy}<p>{build.remedy}</p>{/if}
+                </div>
+              {/each}
+              {#if toolkit.waiting}
+                <p>
+                  Waiting work uses no research slots or tokens. Other investigations can continue.
+                </p>
+              {/if}
+            </details>
+          {/if}
 
           {#if resources.length || jobs.length}
             <details>

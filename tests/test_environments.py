@@ -74,3 +74,26 @@ class Environment(unittest.TestCase):
         self.assertEqual(path.stat().st_mode & 0o777, 0o555)
         with self.assertRaises(FileExistsError):
             unpack(self.archive(item), self.root, "tool")
+
+
+class AgentCommands(unittest.TestCase):
+    def test_shell_only(self):
+        from arc_lab.controller import session
+
+        config = session.tool_args(
+            dict(
+                packet=dict(
+                    environment=dict(inventory=["go@1", "python-deps@2", "node-deps@3"])
+                )
+            )
+        )
+        self.assertIn("shell_environment_policy.set=", config[1])
+        self.assertIn("/opt/environment/go/bin", config[1])
+        self.assertIn("VIRTUAL_ENV", config[1])
+        self.assertIn("NODE_PATH", config[1])
+        self.assertNotIn("/opt/environment", session.ENV["PATH"])
+        self.assertEqual(session.tool_args(dict(packet={})), [])
+        with self.assertRaises(ValueError):
+            session.tool_args(
+                dict(packet=dict(environment=dict(inventory=["../bad@1"])))
+            )

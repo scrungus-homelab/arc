@@ -1,0 +1,22 @@
+# Rehearsal only. The native base supplies ARC's hash-checked static executables.
+ARG BASE
+FROM ${BASE} AS native
+FROM docker.io/library/python@sha256:42cf2422587a3dac0e0a3674a4d86f01570d5d7260588f3845f51e6176d8134b
+COPY --from=native /opt/tools/ /opt/tools/
+COPY --from=native /usr/bin/bwrap /usr/bin/bwrap
+COPY hashes /opt/tools/hashes
+RUN cd /opt/tools && sha256sum -c hashes
+RUN --mount=type=bind,source=inputs,target=/inputs,ro \
+    cd /inputs && sha256sum --quiet -c SHA256SUMS && \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ./*.deb && \
+    python3 -I -m pip install --disable-pip-version-check --no-index --no-deps --no-cache-dir ./*.whl && \
+    tar -xzf node-npm.tar.gz -C /usr/local --strip-components=1 && \
+    ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm && \
+    ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx && \
+    ln -s /usr/bin/fdfind /usr/local/bin/fd && \
+    rm -rf /usr/share/doc/* /usr/share/man/* /usr/share/locale/* /var/log/* /var/cache/apt/*
+COPY arc_lab /opt/arc/arc_lab
+COPY turn.py diagnostics.py mcp_stdio.py /opt/arc/
+WORKDIR /work
+USER 65532:65532
+ENTRYPOINT ["python3","-I","-B","/opt/arc/turn.py"]

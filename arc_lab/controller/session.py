@@ -356,6 +356,17 @@ def stop_group(pid):
         pass
 
 
+def tool_args(spec):
+    from ..environment_recipe import shell_environment
+
+    inventory = spec["packet"].get("environment", {}).get("inventory", [])
+    settings = shell_environment(inventory)
+    if not settings:
+        return []
+    fields = ",".join(key + "=" + json.dumps(value) for key, value in settings.items())
+    return ["-c", "shell_environment_policy.set={" + fields + "}"]
+
+
 def invoke(spec, values=None, hosts=None):
     model = (
         [] if spec["model"] == "subscription-default" else ["--model", spec["model"]]
@@ -364,7 +375,8 @@ def invoke(spec, values=None, hosts=None):
 
     args = (
         BASE
-        + environment_args(values,hosts)
+        + environment_args(values, hosts)
+        + tool_args(spec)
         + launcher(spec.get("mcp", {}).get("profile", spec["role"]))
         + [
             "-c",

@@ -7,7 +7,16 @@ import uuid
 from psycopg.types.json import Jsonb
 
 from .storage import approval_digest
-from . import checks, execution, graph, incidents, live, resources, scheduling
+from . import (
+    checks,
+    environments,
+    execution,
+    graph,
+    incidents,
+    live,
+    resources,
+    scheduling,
+)
 from .storage import audit, digest, encode, store, lock_owner
 
 LEADER = 12401655
@@ -37,6 +46,7 @@ def campaigns(db):
     }
     shared = scheduling.fleet(db)
     waiting = scheduling.waiting_for_dependencies(db)
+    toolkits = environments.dashboard(db)
     work = scheduling.dashboard_work(db)
     proposals = by_campaign(
         db,
@@ -68,6 +78,13 @@ def campaigns(db):
             row["capacity_status"] = scheduling.capacity_status(
                 row, policy or {}, work[name], shared, name in waiting
             )
+            if name in toolkits:
+                row["toolkit"] = toolkits[name]
+                if (
+                    toolkits[name]["waiting"]
+                    and row["capacity_status"]["waiting"] == "Waiting for dependencies"
+                ):
+                    row["capacity_status"]["waiting"] = "Waiting for environment"
             row["agents"] = [
                 {k: v for k, v in item.items() if k not in ("lane", "evaluating")}
                 for item in work[name][:24]
@@ -580,6 +597,9 @@ class Coordinator:
                     and row["run_subject"] != self.paired_subject
                 ):
                     continue
+                if not environments.ensure_base(self.db, row["name"], policy["image"]):
+                    # Never start an old launcher after the fleet has moved on.
+                    continue
                 choice = scheduling.choose(self.db, row, policy)
                 if not choice:
                     continue
@@ -625,6 +645,9 @@ class Coordinator:
                 spec.pop("cost")
                 spec.pop("executor")
                 spec["live"] = policy
+                spec["environment"] = environments.pin(
+                    self.db, row["name"], policy["image"], lane
+                )
                 if target:
                     spec.update(
                         planner=str(origin["operation"]), snapshot=origin["snapshot"]

@@ -147,6 +147,18 @@ test('reviewed limit, start checks and package comparison', async (t) => {
   const p = await browser.newPage()
   p.setDefaultTimeout(6000)
   const c = fixture.state.api.campaigns[3]
+  c.toolkit = {
+    epoch: 3,
+    inventory: ['go@1.27.5'],
+    waiting: 2,
+    builds: [
+      {
+        state: 'failed',
+        requirements: ['node@22.22.0'],
+        remedy: 'Retry when build capacity is available.',
+      },
+    ],
+  }
   c.capacity_status = {
     inference: { configured: 2, effective: 2, occupied: 1 },
     evaluations: { running: 1, queued: 0 },
@@ -194,6 +206,12 @@ test('reviewed limit, start checks and package comparison', async (t) => {
   assert.match(await p.locator('.meter').innerText(), /5,000 available/)
   assert.doesNotMatch(text, /required for two turns/)
   assert.match(text, /5,000 reserved/)
+  const toolkit = details.locator('.toolkit')
+  assert.match(await toolkit.innerText(), /2 investigations waiting/i)
+  await toolkit.locator('summary').click()
+  assert.match(await toolkit.innerText(), /Generation 3 · go@1.27.5/)
+  assert.match(await toolkit.innerText(), /Retry when build capacity is available/)
+  await toolkit.locator('summary').click()
   assert.match(text, /Waiting for dependencies/)
   assert.match(text, /Draining/)
   assert.match(text, /#42 Review inputs/)

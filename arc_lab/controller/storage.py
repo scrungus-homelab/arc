@@ -42,7 +42,20 @@ def model_efforts(db):
     db.execute("ALTER TABLE arc_catalog ADD COLUMN IF NOT EXISTS efforts jsonb")
 
 
-MIGRATIONS = (baseline, chat_receipts, chat_failures, campaign_briefings, model_efforts)
+def campaign_environments(db):
+    from . import environments
+
+    environments.migrate(db)
+
+
+MIGRATIONS = (
+    baseline,
+    chat_receipts,
+    chat_failures,
+    campaign_briefings,
+    model_efforts,
+    campaign_environments,
+)
 
 
 def migrate(db):
