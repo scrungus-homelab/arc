@@ -1,6 +1,14 @@
 # 0016 — Persistent missions and evolving research goals
 
-**Status** Proposed · **Date** 2026-12-26 · **Baseline** [ARC 1955452](https://github.com/scrungus-homelab/arc/tree/1955452c9c222053dda3941feb5f3abab381732d)
+**Status** Done · **Recorded** 2026-12-26 · **Proposed** 2026-12-26 · **Baseline** [ARC 1955452](https://github.com/scrungus-homelab/arc/tree/1955452c9c222053dda3941feb5f3abab381732d)
+
+## Completion record
+
+[ARC b0bab38](https://github.com/scrungus-homelab/arc/commit/b0bab38df09dc4838ddbe4fe73715da45d529d6c) introduced missions, versioned goals, inline chat decisions and a durable wait for direction. [ARC 35a4dec](https://github.com/scrungus-homelab/arc/commit/35a4decc6237cbec43a9dfe6eb0677c0f5a966f2) added evaluator selection, comparison of structured experiments and a suggested mission for imported campaigns. The [fleet rollout](https://github.com/scrungus-homelab/config/actions/runs/51989783798) verified the active controllers and the desired images for suspended deployments.
+
+The director judges whether a measurement answers the question. ARC checks the selected method and evidence against the approved policy. Primary grading still controls publication. Experiment matching compares normalised questions, protocols, inputs, baseline and method within a goal. It can miss paraphrases with different terminology. Intentional replication requires a reference and rationale. Broader mission wording is an editable draft.
+
+## Original proposal
 
 **Decision requested** Adopt one continuous research lifecycle for managed campaigns. Let the director finish goals and select the next useful question within the user's mission. Reserve permanent stopping for the user.
 
