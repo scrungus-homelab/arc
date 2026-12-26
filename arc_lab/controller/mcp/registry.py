@@ -382,7 +382,7 @@ define(
         decision=NAME,
         novelty=NAME,
         cost=NAME,
-        options=TEXT,
+        options=dict(anyOf=[TEXT, dict(type="array", items=NAME, minItems=1, maxItems=8)]),
         next_goal=ID,
         backlog=dict(
             type="array",
@@ -784,6 +784,13 @@ def contract():
 
 
 def validate(schema, value):
+    if "anyOf" in schema:
+        for choice in schema["anyOf"]:
+            try:
+                return validate(choice, value)
+            except ValueError:
+                continue
+        raise ValueError("invalid alternative")
     kind = schema["type"]
     if kind == "object":
         fields = schema["properties"]
@@ -796,7 +803,7 @@ def validate(schema, value):
         for k, v in value.items():
             validate(fields[k], v)
     elif kind == "array":
-        if type(value) is not list or len(value) > schema["maxItems"]:
+        if type(value) is not list or not schema.get("minItems", 0) <= len(value) <= schema["maxItems"]:
             raise ValueError("invalid array")
         for v in value:
             validate(schema["items"], v)

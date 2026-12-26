@@ -56,6 +56,17 @@ class Bridge(unittest.TestCase):
             )
             self.assertIn("passed", replies[4]["content"][0]["text"])
 
+    def test_review_options(self):
+        args = dict(
+            revision=1, outcome="retain", disposition="needs_direction",
+            question="Which dataset?", reason="No new data", request_id="review",
+        )
+        for options in ("Choose a dataset", ["Dataset A", "Dataset B"]):
+            registry.check("mastermind", "goals.review", dict(args, options=options))
+        for options in ([], [False], [""], ["dataset"] * 9):
+            with self.assertRaises(ValueError):
+                registry.check("mastermind", "goals.review", dict(args, options=options))
+
     def test_discovery_and_direct_calls(self):
         worker = {t["name"]: t for t in registry.catalog("worker")}
         self.assertNotIn("goals.review", worker)

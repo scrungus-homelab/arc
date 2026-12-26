@@ -324,8 +324,11 @@ def review(db, name, op, item):
             raise ValueError(
                 "explain the remaining alternatives after pending work settles"
             )
+        options = item["options"]
+        if isinstance(options, list):
+            options = " · ".join(options)
         waiting = dict(
-            question=item["question"], options=item["options"], reason=item["reason"]
+            question=item["question"], options=options, reason=item["reason"]
         )
     elif disposition == "await_result":
         if not outstanding or outcome != "retain":

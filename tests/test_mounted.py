@@ -1397,7 +1397,7 @@ class Mounted(unittest.TestCase):
                     reason="Missing input",
                     disposition="needs_direction",
                     question="Which updates matter?",
-                    options="Choose append or delete",
+                    options=["Choose append", "Choose delete"],
                     request_id="wait",
                 )
             self.assertIn("status", result)
@@ -1408,6 +1408,9 @@ class Mounted(unittest.TestCase):
         self.assertEqual(seen, [1, 2])
         self.assertEqual(
             agenda.read(self.db, "demo")["waiting"]["question"], "Which updates matter?"
+        )
+        self.assertEqual(
+            agenda.read(self.db, "demo")["waiting"]["options"], "Choose append · Choose delete"
         )
         self.leader = control.Coordinator(self.db, "restarted", self.jobs)
         for _ in range(8):
