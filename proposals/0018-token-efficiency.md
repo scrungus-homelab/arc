@@ -1,6 +1,18 @@
 # 0018 — Token efficiency and research outcomes
 
-**Status** Baseline measured · architecture decision pending · **Date** 2026-12-26
+**Status** Proposed · four-pair baseline measured · **Date** 2026-12-26
+
+**Decision requested** Review a smaller role for model-driven administration, starting with a single structured Mastermind decision for a bounded assignment. Test worker continuity separately on Codex app-server. Keep independent grading and current authority boundaries.
+
+## Executive summary
+
+ARC used 2.49× the raw tokens of standalone Codex on B+C. It took 131 model steps against 62, with 18% more tokens per step. The Mastermind alone used 628,244 tokens. Hotter caches can reduce weighted cost, but every extra step still processes its context. Even perfect caching on the recorded ARC inputs would leave weighted usage above the CLI baseline.
+
+Let the Mastermind decide **what merits investigation** and the worker decide **how to investigate**. Have the controller validate and queue the decision, report routine status, link evidence and schedule already authorised work. A changed goal, conflicting evidence or a new permission still needs the appropriate decision. The main risk is losing useful investigation by treating it as overhead. One worker found a memory issue beyond the primary grading workload.
+
+Read the [step reconciliation](#where-the-extra-tokens-went), [proposed workflow](#reducing-administration), [cache investigation](#codex-app-server-investigation) and [first test](#first-independently-testable-slice). This proposal leaves the release gate advisory and live 0017 work on hold.
+
+## Research question
 
 How much independently verified research progress does ARC deliver per percentage point of subscription allowance compared with an ordinary Codex CLI session? Compare both the cost of reaching the same quality and the quality reached at the same cost. Measure where delegation, independent assessment and retained knowledge earn back their cost.
 
@@ -16,7 +28,7 @@ The [0017 live run](0017-end-to-end-cleanup.md#live-baseline-on-aede432) consume
 | Agent lifecycles | Compare cold starts, safe session reuse and parallel work. Track repeated setup, stale work and cancellation costs. Keep the analist independent and sessions isolated by identity and campaign. |
 | Knowledge reuse | Repeat a related investigation with retained evidence available. Measure avoided experiments and the cost of capture, retrieval, review and revalidation. Check that stale or disputed claims cannot silently replace verification. |
 
-Scale coordination to the task. Test whether the Mastermind can handle a straightforward fix directly under the same edit and grading constraints. Any change to its write authority requires separate review. Avoid mandatory delegation and repeated planning when they add no evidence. The controller stays deterministic. Agents decide how to investigate. Preserve repository permissions, approval boundaries, independent grading, receipt reconciliation and full token accounting throughout.
+The original design asked whether the Mastermind should implement straightforward fixes directly. Defer that alternative for separate review of write authority. First reduce the cost of delegation while preserving repository permissions, approval boundaries, independent grading, receipt reconciliation and full token accounting. The controller stays deterministic. Agents decide how to investigate.
 
 ## Benchmark repository
 
@@ -121,10 +133,173 @@ The first submission is the common stopping point for this series. Compare pass 
 
 ## Four-pair baseline
 
-The 0018 implementation branch contains the protocol, measurements and analysis in `runner/efficiency/RESULTS.md`. Both systems passed all twelve primary submissions. ARC spent 2.19× as many raw tokens on A, 1.97× on B and 3.03× on C. Combined B+C averaged 565,568 tokens for ARC and 227,338 for Codex. The four paired ratios ranged from 1.79× to 3.61×. The aggregate weighted ratio was 2.91×. None of the cost targets held.
+The [trial report](https://github.com/scrungus-homelab/arc/blob/2d41bc3dca350d847e464ada51357488557365d9/runner/efficiency/RESULTS.md) and [redacted measurements](https://github.com/scrungus-homelab/arc/blob/2d41bc3dca350d847e464ada51357488557365d9/runner/efficiency/results.json) record the protocol and outcomes. Both systems passed all twelve primary submissions. ARC spent 2.19× as many raw tokens on A, 1.97× on B and 3.03× on C. Combined B+C averaged 565,568 tokens for ARC and 227,338 for Codex. The four paired ratios ranged from 1.79× to 3.61×. The aggregate weighted ratio was 2.91×. None of the cost targets held.
 
 ARC produced faster implementations in most comparisons. Pair 12’s advantage shrank substantially on sparse keys. Standalone reached all four B+C passes below 300,000 tokens per sequence. ARC reached none at that retrospective checkpoint. The four-pair stopping decision and single synthetic repository limit generalisation. This measures first submissions, leaving best quality at matched post-pass spending unresolved.
 
-Keep the release gate advisory. Planning accounted for 28% of ARC B+C tokens. Workers alone spent 1.80× standalone, and follow-up workers received no curated knowledge claims. Test safe worker continuation first with fresh authorization and verified inputs. Compare it with fresh workers before changing other factors. Review a one-turn implementation path separately, preserving approval boundaries and external grading. No expansion of Mastermind authority was approved. Keep the live part of 0017 on hold pending the architecture decision.
+The initial recommendation was to test worker continuation first. The step analysis below adds a separate priority for reducing raw usage. Retain the fresh-worker comparison to isolate cache effects. No expansion of Mastermind authority was approved.
 
 The series stopped at 6,684,157 subscription tokens, including 4,429,700 matched, 2,030,429 setup and pilot, and 224,028 for an unpaired fifth ARC A already in flight. The shared weekly meter moved from 11% to 13% used. Actual benchmark attribution remains unresolved.
+
+## Where the extra tokens went
+
+Across A, B and C the 282 recorded steps reconcile to the terminal receipts and published totals. ARC used 3,125,434 tokens in 189 steps. Codex used 1,304,266 in 93 steps. No double charge appeared. A model step is one increase in cumulative input inside a turn. A tool result can prompt another model step, and a single step can issue multiple calls.
+
+| Four pairs | CLI steps | ARC steps | CLI raw tokens per step | ARC raw tokens per step | Raw ratio | Weighted ratio |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| A | 31 | 58 | 12,739 | 14,882 | 2.19× | 2.33× |
+| B | 36 | 61 | 12,968 | 15,075 | 1.97× | 1.93× |
+| C | 26 | 70 | 17,019 | 19,181 | 3.03× | 4.55× |
+| B+C | 62 | 131 | 14,667 | 17,269 | 2.49× | 2.91× |
+
+C accounts for the apparent tripling. ARC took 2.69× as many steps and used 1.13× as many tokens per step. On B+C those factors were 2.11× and 1.18×. Every step includes the input processed again, even when most of it is cached.
+
+### Reconciliation of the B+C difference
+
+| Component | Steps above CLI | Extra raw tokens | Share of gap |
+| --- | ---: | ---: | ---: |
+| Mastermind | 41 | 628,244 | 46.4% |
+| Worker steps dedicated to tool discovery or recording findings | 8 | 150,550 | 11.1% |
+| Other worker steps in pair 11 less its CLI steps | 17 | 417,487 | 30.9% |
+| Other worker steps in pairs 10, 12 and 13 less their CLI steps | 3 | 156,641 | 11.6% |
+| **ARC less CLI** | **69** | **1,352,922** | **100%** |
+
+The Mastermind used 147,475 tokens in ten discovery steps, 353,659 in 23 steps attempting coordination actions and 127,110 in eight final replies. Its total was 28% of ARC usage and 69% of the entire CLI spend. Workers used 30,534 tokens in two dedicated discovery steps and 120,016 in six finding writes. All worker steps together cost 1,634,029 tokens, 1.80× standalone. B alone had exactly 36 remaining worker steps and 36 CLI steps after separating the five dedicated reporting and discovery steps.
+
+To reproduce the accounting, match each invocation to its terminal receipt, verify the CLI B and C thread IDs match and subtract B's cumulative counters once for C. Sum each distinct step's last input and output and check input, cached input, output and reasoning separately against the deltas. Attribute the whole generating step to its action. Count a planner step that both looks up and invokes a tool under actions. Leave worker discovery mixed with local work under other worker steps. Count failed attempts too. The published totals support the role breakdown. The action split also required private execution traces. Preserve only sanitised step categories and counters for future replication.
+
+These allocations describe where the model spent tokens. Deleting a tool call can move its work into another step. In particular, the first discovery step also paid for opening the session. The table gives no guaranteed saving from deleting that call.
+
+If all eight B+C assignments qualify, one decision each replaces 41 planner steps with eight. Folding the eight dedicated worker administration steps into normal reports would bring the 131 steps down to 90 with all other steps held fixed. That still exceeds the CLI's 62. Measure qualification rate, exceptions and any extra work shifted to the worker. Never cap useful research at 90 steps to hit this illustration.
+
+### What a smaller process must preserve
+
+On C in pair 11 the worker used 492,349 tokens over 22 steps against 134,839 over eight for CLI. A stress test adding 400,000 keys reached 271 MiB. The worker tried several partitions, found concentrated inserts could still exceed the limit, separated new keys and repeated correctness and throughput checks. The CLI passed independently with a different test strategy. The primary grader did not require this exact stress test. Removing pair 11 from both arms lowers B+C to 2.09× and C to 2.49×. Retain it in the primary results.
+
+The initial A pilot also illustrates avoidable work. Six irrelevant preview operations disappeared after conditional preview guidance, clearer delegation and less repeated context. Usage fell from 389,410 to 245,973 in that single comparison. Several changes moved together. Across the matched trials there were no knowledge searches or supplied knowledge claims. The trials cannot price the benefits of curation, parallel research or independent analist review.
+
+## Reducing administration
+
+The measured controller was [570fe7f](https://github.com/scrungus-homelab/arc/tree/570fe7fc8e7783c9c2a5857ce87e8e3638f8651e/arc_lab/controller). The implementation references below use the later [app-server controller at 79f8bb3](https://github.com/scrungus-homelab/arc/tree/79f8bb3b9c72951ac4a51bb02a442a172d4521e2/arc_lab/controller). Re-establish the baseline there. The transport, instructions and evaluator logic changed. The following interfaces are proposed.
+
+### One decision for a bounded assignment
+
+Today the planner often discovers tools, checks overlap, creates an investigation, updates a briefing and then describes those actions. For one clear goal with one implementation, target one model step from the Mastermind. Preserve the real planning receipt and the separate worker. Do not ask a second model to translate prose into actions.
+
+1. In `live.packet`, supply the active goal and criterion, eligible evaluators, allowed targets, current base, relevant frontier and recent evidence IDs, capacity and unresolved decisions. Include the revision of that snapshot and whether each source is empty, unavailable or truncated. Keep full records accessible. Carry forward the benchmark's conditional preview guidance and removal of duplicate objective, plan and graph text in `session.prompt`.
+2. Offer a bounded final decision through `codex_server.Server._reply(message, schema=…)`, which sets `outputSchema` on `turn/start`. The research caller must pass the schema, parse and validate the result and bind it to the receipt. Require either one assignment or a request for deliberation identifying the missing decision. Preserve normal investigation tools for genuinely open research. Never retry a malformed or ambiguous decision as a fresh paid request automatically.
+3. Let the model choose scope within the approved paths, the research question, necessary checks, evidence and rationale. The controller supplies identity, operation, request ID, approval, goal revision, environment, budget and Git bindings from its locked records. Reject unknown fields and invented references. A model cannot grant itself a new evaluator or broader scope.
+
+Illustrative final decision for the synthetic C assignment, after C has been authorised and B accepted. The numbers stand for existing evidence IDs.
+
+```json
+{
+  "decision": "assign",
+  "title": "Support mixed updates on the accepted read index",
+  "targets": ["index.py"],
+  "expected_output": "implementation",
+  "body": "Preserve exact lookup semantics. Check all three update mixes, read retention and peak memory against the active criterion.",
+  "sources": [7, 12],
+  "rationale": "The accepted read implementation supplies the baseline. No update result covers the new goal."
+}
+```
+
+4. In `Live.settle`, retain and charge the verified receipt even if the decision is rejected. Apply a valid decision once in `Live.apply_finished` after the existing success, reservation, cancellation and revision checks. Under the campaign lock, recheck intent, approval, goal, upstream, base, dependencies and active work. Reject a conflicting immediate MCP mutation for the same decision. Bind a unique decision record to campaign, operation and role with the payload digest. Return the previous disposition on identical replay and reject a different payload for that key.
+5. Extract the shared investigation logic from `mcp/operations.py`. Reuse registry validation, target and evidence checks, `assessment.experiment`, overlap lookup and `graph.add` with the verified director's authorship. Exact duplicate work resolves to the existing ID. Show a completed result for reuse or explicit replication with a reason. Return material but ambiguous overlap to the Mastermind. A fuzzy match alone cannot discard a hypothesis. Preserve the existing immediate MCP write semantics for other operations.
+6. Commit the decision, investigation, links and disposition together. Expose the resulting ID and state directly to the operator and worker. A separate confirmation call or prose recap adds no information. Use the existing frontier, worker reservation and mounted workspace handoff. An unfunded queued plan stays queued. Never count a planned action as executed.
+
+### Which work still needs a model?
+
+| Trigger | Controller action | Decision reserved for an agent or operator |
+| --- | --- | --- |
+| Normal assignment | Provide current capacity, frontier and tool availability once. Run overlap and deduplication during creation. Return IDs and committed, pending or rejected status. | Ask the Mastermind to resolve competing work, deliberate replication, unclear targets or missing evidence. |
+| Progress, waiting or completion | Derive a read-only status from frontier, job, receipt, evaluation and acceptance records. Show source IDs, revision, pending work and blockers alongside the last assessment. | Use `campaign.update_briefing` for changed judgement, limitations or a stop decision. Never fabricate an assessment or clear the analist's review queue. |
+| Routine worker result | Extend the final report with bounded fields for method, checks, result, limitations, evidence IDs and optional finding. Use `graph.capture` for the report and link it to the plan. Publish a validated optional finding once at successful settlement. | Keep immediate `research.record_finding` for useful mid-turn discoveries or permitted escalation. Reuse an existing finding ID. Never turn a local report into a verified claim or an independent grade. |
+| Repeated tool discovery | Provide a stable, role-specific list of common actions with required fields and return dispositions. Batch independent reads. Load uncommon schemas on demand and only refresh stale or missing data. | Keep scoped repository and evidence tools available. A failed read remains unknown. Authorisation stays server-side for every call. |
+| Worker or grade finishes | Coalesce related signals through `scheduling.signals`, the cursor and `graph.batch_review`. Wait for required grades and emit one review event for the batch. Record the reason and evidence watermark for every model wake-up. | Interrupt promptly for operator direction, cancellation, relevant challenges, blockers or invalidated assumptions. Preserve the funded idle repair and required goal reviews. |
+
+The baseline advertised 46 Mastermind and 37 worker tools, occupying 39,636 and 30,580 compact JSON bytes. These are catalogue sizes. Measure actual input and discovery steps before attributing savings to fewer tools. Reuse the existing role filters, grouped wake policies and receipt-backed `briefing.py` projections.
+
+For example, when a worker supplies a new finding in its final report, validate its sources within the campaign and derive the author from the active role. In the settlement transaction, store it once against the report ID with a `derived_from` edge. If the worker already wrote it, validate that ID against the same operation and reuse the link. A failed or superseded turn retains its receipt and report without publishing a new finding. Preserve negative results and independent review. A routine status line such as “Implementation submitted, grading pending” comes directly from the work record.
+
+### When to skip a planning turn
+
+Use `scheduling.ready`, `choose` and `parent` to dispatch a previously approved, ready investigation without another planning turn when its exact director provenance, active goal, approval, research base, observed main, evaluator, environment, dependencies and scope still match. Honour operator signals, unresolved usage, cancellation, capacity and spending limits first. Atomically claim the frontier row and reserve the worker in `control.py`. Revalidate before dispatch. If blocked only on resources, wait for a state change. Avoid polling with a model.
+
+A B→C change of goal and accepted revision needs a fresh decision under the present contract. Reusing a worker's conversation does not carry authority forward. [Scheduling](https://github.com/scrungus-homelab/arc/blob/79f8bb3b9c72951ac4a51bb02a442a172d4521e2/arc_lab/controller/scheduling.py#L144-L158) requires a settled director. [Dispatch](https://github.com/scrungus-homelab/arc/blob/79f8bb3b9c72951ac4a51bb02a442a172d4521e2/arc_lab/controller/dispatch.py#L21-L45) and [handoff](https://github.com/scrungus-homelab/arc/blob/79f8bb3b9c72951ac4a51bb02a442a172d4521e2/arc_lab/controller/handoff.py#L68-L117) verify its workspace and parent manifest. Keep those checks. A future direct assignment from an operator would need a separately reviewed, authenticated source of authority and a new handoff contract. Never synthesise a planning receipt, give the Mastermind edit access or promote a worker follow-up automatically.
+
+For C the intended sequence is one current director decision, one independently reserved worker turn with as many useful implementation steps as needed, then an external grade. Keep the controller as the only publisher. After grading, distinguish an accepted revision from a resolved research goal. A successor, disputed interpretation, changed evaluator, upstream integration or expansion of scope goes through the usual review.
+
+## Codex app-server investigation
+
+### How much caching can save
+
+| B+C across four pairs | Input | Cached input | Uncached input | Uncached at opening | Output | Weighted credits |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| CLI | 897,873 | 826,400 | 71,473 | 51,537 | 11,478 | 34.04 |
+| Mastermind | 622,617 | 527,802 | 94,815 | 80,980 | 5,627 | 29.87 |
+| Worker | 1,611,589 | 1,451,187 | 160,402 | 117,696 | 22,440 | 69.03 |
+| ARC total | 2,234,206 | 1,978,989 | 255,217 | 198,676 | 28,067 | 98.90 |
+
+The CLI cached 92.0% of input and ARC cached 88.6%. Sum `first_input - first_cached` once per invocation. Opening misses account for 147,139 of 183,744 extra **uncached input** tokens (80%). All eight B+C worker openings had zero cached input. On C alone opening misses were 5,746 for resumed CLI, 45,429 for planning and 64,467 for workers. Total uncached C input was 14,513 for CLI and 143,827 for ARC. The main opportunity is carrying useful state across related assignments.
+
+At the baseline weights, converting a miss to a hit saves 190 credits per million tokens and leaves raw usage unchanged. Nineteen additional cached tokens consume the saving from converting one miss. Holding the recorded requests fixed, caching all 109,896 missed C opening tokens would reduce ARC B+C from 98.90 to 78.02 credits. Caching **all** ARC input would still cost 50.41 against 34.04 for CLI. These are arithmetic bounds. Continuation can change both the work performed and the length of each subsequent input.
+
+### Protocol results on Codex CLI 0.180.0
+
+The separate loopback test used a disposable Codex home, a synthetic Responses provider returning 100 input and two output tokens per call, and `experimentalApi: true`. Inspect the outbound `prompt_cache_key` body field and `session-id` header for each request. Start a persisted parent, make two turns, sample and fork separately from the same idle parent, then restart app-server with the same store and resume the original parent. Each row below reports the observed values. The test measures request construction and counter semantics only. Actual service hits, eviction and subscription charging remain unverified.
+
+| Operation | Body key and session header | Reported input tokens |
+| --- | --- | ---: |
+| `thread/start` with `promptCacheKey` and `config.prompt_cache_key`, then first turn | Root ID | 100 |
+| Second `turn/start` | Root ID | 200 |
+| `thread/sample` with `expectedTurnId` | Root ID | 100 on sample reply |
+| Prediction-mode ephemeral fork, first turn | Root ID | 300 |
+| Ordinary persistent fork, first turn | Child ID | 300 |
+| Ordinary ephemeral fork, first turn | Root ID | 300 |
+| `thread/resume` with `promptCacheKey` in a fresh process, then next turn | Root ID | 300 |
+
+The generated experimental start and resume schemas omit `promptCacheKey`. The server accepted the extra fields and ignored the supplied values. The [Codex client](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/core/src/client.rs#L859-L889) has an internal custom policy and also uses the session header for ChatGPT cache affinity. Do not depend on an injected key or a body-rewriting proxy. [Ephemeral fork handling](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/core/src/session/session.rs#L2095-L2100) explains the ordinary ephemeral result. Repeat the probe when upgrading Codex.
+
+This request succeeded with a loaded, persisted parent. Omitting `excludeTurns` returned `-32600` with default paginated history.
+
+```json
+{
+  "id": 1,
+  "method": "thread/fork",
+  "params": {
+    "threadId": "parent-thread-id",
+    "ephemeral": true,
+    "excludeTurns": true,
+    "experimentalPredictionMode": true
+  }
+}
+```
+
+[Prediction mode](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/app-server/src/request_processors/thread_processor.rs#L5663-L5767) inherits effective settings, tools, environment and history, restricts overrides and disables automatic compaction. Consider it only for short, separately budgeted alternatives with identical authority and isolated workspaces. A fork neither copies a checkout nor revokes a tool grant. Never fork the planner into a worker or use shared history for independent assessment. Test experimental `thread/sample` only for a short advisory answer over existing evidence, with a pinned turn, separately reserved usage and a final receipt. Defer it if ARC cannot reconcile its usage.
+
+### Safe continuation and accounting
+
+At [79f8bb3](https://github.com/scrungus-homelab/arc/blob/79f8bb3b9c72951ac4a51bb02a442a172d4521e2/arc_lab/controller/codex_server.py) the research server starts an ephemeral thread in a temporary profile. The [single-turn adapter](https://github.com/scrungus-homelab/arc/blob/79f8bb3b9c72951ac4a51bb02a442a172d4521e2/arc_lab/app_turn.py) also closes its process. Standardising transport alone leaves cold starts in place.
+
+1. Give each worker lineage a private thread and the Mastermind its own. Start B persisted. Use another `turn/start` only while the same server and permissions are valid. Across jobs restore the minimal trusted Codex state into a new isolated profile and call `thread/resume`. Keep that state outside worker mounts, source control and shared artifacts. Never copy login state or accept a worker-supplied profile. Borrow operation locking and recovery from [chat sessions](https://github.com/scrungus-homelab/arc/blob/79f8bb3b9c72951ac4a51bb02a442a172d4521e2/arc_lab/controller/chat_session.py#L71-L135).
+2. Bind the store to tenant, provider account, project, campaign, role, worker identity, approved scope and assignment lineage. Allow one writer. Rebuild C from the verified accepted B tree, check its lineage and new assignment, revoke old grants and issue fresh credentials and MCP leases. Reject stale or unapproved state. Start clean on incompatible model, tool, policy, identity, environment or history changes once prior usage is settled. Expire stored histories and delete them on revocation.
+3. Keep instructions, tool definitions, order and sandbox paths stable where safe. Append the new objective, current limits, authorised paths, verified revision, relevant changes, results and unresolved questions. Preserve full signed packets and audit history outside the model projection. Detect gaps and stale references before sending a delta. Use a fresh bounded handoff when history growth costs more than it saves. [Prompt caching guidance](https://developers.openai.com/api/docs/guides/prompt-caching) explains why changes early in a rendered prefix reduce reuse.
+4. Journal the verified checkpoint and its cumulative input, cached input, output and reasoning before dispatch. Bind it to operation, role, attempt, thread, parent and turn lineage. Initialise `Server.previous` and live budget monitoring from the same baseline. In the probe every child and the resumed parent owed **300 − 200 = 100** input tokens. A new thread ID can inherit counters even when its routing key changes. Pin each sibling's baseline independently. Do not subtract a later parent total or charge the inherited history twice.
+5. On completion validate monotone deltas and their subsets, then settle one terminal charge per invocation under the existing ledger identity. Include failed work with known usage. Duplicate notifications and reconnects cannot add charges. Missing, reset or conflicting counters, an unknown dispatch or an unverifiable baseline require reconciliation. Keep the reservation and block replay until resolved. A fresh process alone never proves zero prior usage.
+
+## Delivery and evaluation
+
+1. Reproduce the app-server control with the same CLI arm, model, effort, tools, stopping rule and independent grader. Preserve a separate record of every prompt or evaluator change since 570fe7f. Test the administration change with fresh threads. Independently compare a resumed worker against that same control with unchanged planning. Then measure planner continuity, incremental context and the combination separately. Use pinned experimental revisions and apply accepted behaviour consistently across existing and new campaigns.
+2. Use fresh paired hidden seeds, varied key spacing, update growth and matched CPU limits. Alternate order. Retain all pairs and predeclare repeats, noise, limits and checks for regression. Separate immediate from delayed resumes. Report first-pass cost and quality at common budgets. Compare the extra memory stress case on both saved candidates before deciding whether the additional work helped.
+3. Record per-step role, action category, opening misses, context size, input, cached input, output, tool round trips, failed lookups, wake reason, elapsed gap, compaction, retries and terminal disposition. Use opaque identifiers and counts. Compare raw tokens and weighted credits per independently verified success, actual attributable allowance where resolvable, latency, retained throughput, peak memory and failure rate. Reject any permission leak, double charge, loss of evidence or weaker grading.
+4. On upgrade preserve in-flight manifests and receipts. Existing campaigns without a verified checkpoint start fresh on their next authorised job. Never invent history or reissue pending work. On rollback drain or reconcile issued attempts, preserve the ledger and graph and invalidate incompatible checkpoints. No new live trial, deployment or spending increase follows from this proposal.
+
+## First independently testable slice
+
+Start in `arc_lab/controller/live.py`, `codex_server.py` and `mcp/operations.py` at the app-server revision. Use a synthetic bounded goal, disposable Git and PostgreSQL, a scripted local provider and the mounted controller fixture. Extend `tests/test_live_controller.py`, `test_turn_mcp.py`, `test_scheduling.py` and `test_session.py`. No live inference is needed.
+
+- Return the example decision in one planner response. Assert one charged planning step, one queued investigation, one worker reservation when funded, zero separate discovery, overlap, briefing or confirmation steps and one independent grade. Compare targets, evidence links, permissions and evaluator inputs with the ordinary creation path.
+- Replay the terminal event, restart after settlement and race a duplicate proposal. Require one disposition, one charge per actual invocation and no duplicate work. Reject a stale goal, invalid target, changed base, cancelled request or malformed decision while retaining known spend. Missing usage must block dispatch.
+- Give the scheduler a valid queued sibling and assert zero extra planner turns. Change the approved base or add an operator intervention and assert the old assignment cannot dispatch. Check one batch review after grading and prompt escalation for a real blocker.
+- In a separate protocol fixture reproduce the counter table, including siblings and restart. Test lost final events, counter reset, changed account, stale lease and crossed campaign IDs. Require the correct delta or an unresolved hold. Review both fixtures before proposing a live comparison.
