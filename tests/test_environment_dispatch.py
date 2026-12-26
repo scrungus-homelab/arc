@@ -471,3 +471,33 @@ class Dispatch(unittest.TestCase):
         self.assertIsNone(self.q.claim(db, "first", self.base))
         db.execute("UPDATE arc_campaign SET desired='running' WHERE name='first'")
         self.assertIsNotNone(self.q.claim(db, "first", self.base))
+
+    def test_upgrade_from_model_profiles(self):
+        from unittest.mock import patch
+        from arc_lab.controller import storage
+
+        db = self.db
+        with db.transaction():
+            schema = "prior_" + uuid4().hex
+            db.execute("CREATE SCHEMA " + schema)
+            db.execute("SET LOCAL search_path TO " + schema)
+            with patch.object(storage, "MIGRATIONS", storage.MIGRATIONS[:-1]):
+                storage.migrate(db)
+            db.execute("""INSERT INTO arc_campaign(name,repository,package,mode,desired,activity,config,budget,spent)
+                          VALUES ('existing','demo/old','','subscription','paused','paused','{}',100,42)""")
+            db.execute(
+                """INSERT INTO arc_catalog(image, operation, efforts)
+                   VALUES ('fixture',%s,'{"fixture":["medium"]}')""",
+                (uuid4(),),
+            )
+            before = db.execute("SELECT * FROM arc_campaign").fetchone()
+            storage.migrate(db)
+            storage.migrate(db)
+            self.assertEqual(db.execute("SELECT * FROM arc_campaign").fetchone(), before)
+            self.assertEqual(self.env.current(db, "existing")["epoch"], 0)
+            self.assertEqual(
+                db.execute("SELECT efforts FROM arc_catalog").fetchone()["efforts"],
+                {"fixture": ["medium"]},
+            )
+            self.assertEqual(self.env.dashboard(db), {})
+            db.execute("DROP SCHEMA " + schema + " CASCADE")

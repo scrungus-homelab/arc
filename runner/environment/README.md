@@ -32,8 +32,9 @@ The provisioning rehearsal uses the real MCP handlers, a synthetic turn and
 a disposable schema. It imports an approved Go archive, queues a dependent
 investigation, builds without networking, checks the version, verifies the
 local image label and digest, activates the generation and runs a local HTTP
-test. Fresh role probes use the same digest. This exercises local image
-selection only. It neither submits Kubernetes Jobs nor starts inference.
+test. Fresh role probes and the empty-workspace Go test run under the
+Codex research sandbox policy with the same digest. This exercises local
+image selection only. It neither submits Kubernetes Jobs nor starts inference.
 
 The reuse rehearsal builds a Python virtual environment from hashed wheels
 and an npm development tree from local tarballs and a version 3 lock. Two

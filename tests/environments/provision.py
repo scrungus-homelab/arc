@@ -1,4 +1,4 @@
-"""Offline real MCP -> build -> verify -> activation -> job admission rehearsal."""
+"""Offline MCP request, local activation and a sandboxed role probe."""
 
 import os
 from pathlib import Path
@@ -6,6 +6,8 @@ import subprocess
 import tempfile
 from uuid import uuid4
 
+from arc_lab.controller.session import BASE as CODEX
+from arc_lab.environment_recipe import shell_environment
 from runner.environment import provision
 from runner.environment.builder import Archive, probe
 from test_environment_dispatch import Dispatch
@@ -60,17 +62,29 @@ def rehearse():
                 assert pin["inventory"] == [name]
                 image = tag + "@sha256:" + pin["userspace"]
                 assert probe(
-                    image, ["/opt/environment/go/bin/go", "version"]
+                    image, [*CODEX, "sandbox", "-P", "arc", "--", "/opt/environment/go/bin/go", "version"]
                 ).startswith("go version go1.27.5 ")
                 print(role, pin["userspace"], "verified")
             assert "PASS" in probe(
                 image,
                 [
+                    "/bin/sh",
+                    "-ec",
+                    'test -z "$(ls -A)" && mkdir -p /tmp/arc && exec "$@"',
+                    "fixture",
+                    *CODEX,
+                    "sandbox",
+                    "-P",
+                    "arc",
+                    "--",
+                    "/usr/bin/env",
+                    "PATH=" + shell_environment(pin["inventory"])["PATH"],
+                    "HOME=/tmp/arc",
+                    "TMPDIR=/tmp/arc",
                     "sh",
                     "-ec",
                     """
-test -z "$(ls -A)"
-export PATH=/opt/environment/go/bin:/usr/bin:/bin GOMAXPROCS=2 GOTOOLCHAIN=local GOPROXY=off
+export GOMAXPROCS=2 GOTOOLCHAIN=local GOPROXY=off
 go mod init example.invalid/cold
 echo 'package cold
 import ("testing"; "net/http"; "net/http/httptest")

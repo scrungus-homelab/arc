@@ -295,7 +295,7 @@
             <details class="toolkit">
               <summary>
                 Campaign tools
-                <span class:warning={toolkit.waiting > 0 || latestBuild?.state === 'failed'}>
+                <span class={{ warning: toolkit.waiting > 0 || latestBuild?.state === 'failed' }}>
                   {#if toolkit.waiting}
                     {countLabel(toolkit.waiting, 'investigation')} waiting
                   {:else if latestBuild && latestBuild.state !== 'ready'}
@@ -316,7 +316,7 @@
               </div>
               {#each toolkit.builds as build}
                 <div>
-                  <strong class:warning={build.state === 'failed'}>{build.state}</strong>
+                  <strong class={{ warning: build.state === 'failed' }}>{build.state}</strong>
                   · {build.requirements.join(', ')}
                   {#if build.remedy}<p>{build.remedy}</p>{/if}
                 </div>
