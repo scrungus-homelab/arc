@@ -1,6 +1,7 @@
 <script lang="ts">
   import { request as fetch } from './session'
   import { onMount } from 'svelte'
+  import { growth } from './graphics/growth'
   import { createRenderer } from './graphics/renderer'
   import type { Graph, Layout } from './layout'
   import { fmt } from './metrics'
@@ -20,10 +21,10 @@
   let partial = $state(false)
   let latest = $state.raw<Layout>()
   let replay = $state(0)
-  let timer: number | undefined
+  let frame = 0
 
   function stopReplay() {
-    clearInterval(timer)
+    cancelAnimationFrame(frame)
     replay = 0
     renderer?.pause(paused)
     if (latest) renderer?.update(latest)
@@ -32,21 +33,17 @@
   function play() {
     const snapshot = latest
     if (!snapshot || snapshot.nodes.length < 2) return
-    const size = snapshot.nodes.length
-    // Layout is sorted by node ID. Batch large histories into a short replay.
-    const steps = Math.min(size - 1, 80)
-    const duration = Math.min(8000, 1000 + steps * 240)
+    const animation = growth(snapshot)
     const start = performance.now()
     renderer?.pause(true)
-    replay = 1
-    renderer?.update(snapshot, 1)
-    timer = window.setInterval(() => {
-      const step = Math.floor(((performance.now() - start) * steps) / duration)
-      if (step >= steps) return stopReplay()
-      const count = 1 + Math.floor(((size - 1) * step) / steps)
-      renderer?.update(snapshot, count)
-      replay = count
-    }, duration / steps)
+    function advance(now: number) {
+      const elapsed = Math.max(0, now - start)
+      if (elapsed >= animation.duration) return stopReplay()
+      replay = animation.count(elapsed)
+      renderer?.reveal(animation.at(elapsed))
+      frame = requestAnimationFrame(advance)
+    }
+    advance(start)
   }
 
   function toggle() {
@@ -207,7 +204,7 @@
     document.addEventListener('visibilitychange', read)
     return () => {
       stopped = true
-      clearInterval(timer)
+      cancelAnimationFrame(frame)
       renderer?.pause(paused)
       request?.abort()
       worker?.terminate()

@@ -1,3 +1,4 @@
+import { growth } from './growth'
 import { expect, it } from 'vitest'
 import { Camera, geometry, unchanged } from './geometry'
 import type { Layout } from '../layout'
@@ -98,4 +99,35 @@ it('lights only the shaft near an active endpoint', () => {
   g.nodes[1].active = false
   const idle = geometry(single)
   expect(idle.filter((x, i) => i % 8 === 7 && x < 0)).toHaveLength(0)
+})
+
+it('extends a curved shoot from the old node even for a backwards link', () => {
+  const { nodes } = graph()
+  for (const [source, target] of [
+    [17, 32],
+    [32, 17],
+  ]) {
+    const layout = { nodes: nodes.slice(0, 2), edges: [{ source, target, relation: 'tests' }] }
+    const replay = growth(layout)
+    const seed = replay.at(0)
+    expect(seed.length).toBe(8)
+    const radius = seed[6]
+    expect(replay.at(250)[6]).toBeGreaterThan(radius)
+    const shoot = replay.at(825)
+    expect(shoot.length).toBe(13 * 8)
+    expect(Array.from(shoot.slice(0, 3))).toEqual([-2, 1, 0])
+    const x = shoot[11 * 8 + 3]
+    expect(x).toBeGreaterThan(-2)
+    expect(x).toBeLessThan(-1)
+    expect(shoot[11 * 8 + 7]).toBeLessThan(0)
+    expect(replay.count(825)).toBe(1)
+    expect(replay.at(826)[12 * 8 + 3]).not.toBe(x)
+    expect(replay.at(replay.duration)).toEqual(geometry(layout))
+  }
+})
+
+it('sprouts separate seeds without inventing a connection', () => {
+  const replay = growth({ nodes: graph().nodes.slice(0, 2), edges: [] })
+  expect(replay.at(450)).toHaveLength(16)
+  expect(replay.at(450)[14]).toBeLessThan(replay.at(900)[14])
 })

@@ -8,7 +8,7 @@ export function createRenderer(canvas: HTMLCanvasElement, onMode?: (mode: string
   const events = new AbortController(),
     options = { signal: events.signal }
   let graph: Layout = { nodes: [], edges: [] }
-  let limit: number | undefined
+  let replaying = false
   let samples: Float32Array = new Float32Array()
   let painter: Painter | undefined
   let overlay: HTMLCanvasElement | undefined
@@ -258,19 +258,23 @@ export function createRenderer(canvas: HTMLCanvasElement, onMode?: (mode: string
     get mode() {
       return mode
     },
-    update(layout: Layout, visibleNodes?: number) {
-      if (disposed || (limit === visibleNodes && unchanged(graph, layout))) return
-      limit = visibleNodes
+    reveal(partial: Float32Array) {
+      if (disposed) return
+      replaying = true
+      samples = partial
+      painter?.upload(samples)
+      invalidate()
+    },
+    update(layout: Layout) {
+      if (disposed || (!replaying && unchanged(graph, layout))) return
+      replaying = false
       graph = layout
       if (!graph.nodes.length) {
         drift = 0
         hold = 0
         camera.reset()
       }
-      // Keep the camera framed on the entire layout while revealing its oldest nodes.
-      samples = geometry(
-        limit === undefined ? graph : { nodes: graph.nodes.slice(0, limit), edges: graph.edges },
-      )
+      samples = geometry(graph)
       painter?.upload(samples)
       invalidate()
     },

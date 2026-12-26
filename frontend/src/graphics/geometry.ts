@@ -27,7 +27,10 @@ export function unchanged(a: Layout, b: Layout) {
 
 // Each instance carries two endpoints, a tapered radius in cell units and a
 // semantic marker. Reduce curve subdivisions before sacrificing any links.
-export function geometry({ nodes, edges }: Layout) {
+export function geometry(
+  { nodes, edges }: Layout,
+  strandStart?: (offset: number, steps: number, source: number, target: number) => void,
+) {
   const byId = new Map(nodes.map((n) => [n.id, n]))
   const steps = edges.length < 150 ? 24 : edges.length < 750 ? 6 : edges.length < 2500 ? 2 : 1
   const strands = steps === 24 ? 5 : 1
@@ -74,6 +77,7 @@ export function geometry({ nodes, edges }: Layout) {
     const span = Math.min(length, 2.6)
     const width = steps === 24 ? 1.03 + 0.36 * Math.log2(1 + Math.max(a.degree, b.degree)) : 0.36
     for (let strand = 0; strand < (fine ? 1 : strands); strand++) {
+      strandStart?.(i, steps, a.id, b.id)
       let x = a.x,
         y = a.y,
         z = a.z
