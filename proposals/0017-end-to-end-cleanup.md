@@ -29,3 +29,30 @@ Start with a small repository whose sample report has a wrong total. Pin a prima
 2. Rehearse expiry, missing delivery, stale writes and failed rollout with fixtures before live tests. Add regression coverage for each defect and rerun the affected path. Treat unavailable live evidence as pending.
 3. Stop on unexpected spend, identity mismatch, uncertain publication or changed scope. Reconcile before retrying. Withdraw test access and verify the original workspace is unchanged.
 4. Close each source proposal against its row, link evidence and archive it once verified. Close this effort when all rows have a recorded outcome and any deferred scope has an explicit decision. Framework improvement, replay and mission design remain independent.
+
+## Efficiency and verification record
+
+The primary comparison is total tokens to the same independently verified result against an ordinary Codex CLI session. Treat the deliberately forced two-worker workload as a coordination stress test. It cannot establish whether ARC is more efficient on research.
+
+### Live baseline on aede432
+
+A regular user signed in and selected the authorized empty repository. The synthetic objective required a single JSON file, a separate arithmetic report and primary evaluation. The Mastermind queued both investigations. A concurrent question about the gate and acceptance returned in 35.4 seconds during the same planning operation. The answer correctly reported no accepted result but lacked the configured comparison rule.
+
+| Receipt | Uncached input | Cached input | Output | Total |
+| --- | ---: | ---: | ---: | ---: |
+| Planning | 23,242 | 122,412 | 1,321 | 146,975 |
+| Chat | 11,889 | 44,476 | 210 | 56,575 |
+| Combined | 35,131 | 166,888 | 1,531 | 203,550 |
+
+The planner issued 20 MCP calls with 4,626 recorded response bytes. Four reads failed, three at the full-repository boundary for the empty revision and one for a missing file. The ledger settled both receipts without a hold. The campaign exceeded its initial 180,000 reservation budget by 23,550 and paused before a worker started. Zero grades and zero publications. There is no time to a verified pass. Evidence is in the isolated campaign's first arc_turn, arc_mcp_call, arc_message and arc_work records. Cached input is part of input. No per-tool token attribution is available.
+
+### Matched comparison before further expansion
+
+1. Use a clean copy of the same fixture and identical human goal, model, effort, permitted commands, evaluator and stop condition. Give both arms the same starting information. Let each decide how to solve the task without prescribing workers. Start cold, alternate order and report warm follow-ups separately.
+2. Compare a trivial control to isolate fixed overhead and a representative multi-step investigation with reusable evidence. Include failed runs and attempts to recover. Grade both with identical protected positive and negative controls. Stop on a pass or the authorized limit. Record runs with no pass separately.
+3. Collect input (including its cached subset), output (including reasoning), elapsed time, first verified pass, attempted and duplicate work, and accepted outcomes. Sum turn deltas once across all roles. Separately report chat and a matched no-chat control. Keep approval and usage accounting unchanged. Require comparable quality and fewer total tokens to claim efficiency. Do not treat a smaller request, fewer calls, or a faster response alone as proof.
+4. Require an explicit aggregate allowance and headroom for active turns before live comparison. Neither a direct CLI session nor a budget increase is authorized by this record.
+
+### Offline evidence
+
+The mounted one-slot and two-slot batch controls plus the two-slot chat variant use the same synthetic tasks. The controller accepts one implementation and records one finding. Chat settles while both workers are submitted. Reapplying its receipt leaves both research turns unchanged and charges once. These fixtures measure state transitions only. Live worker overlap, renewal, steering, publication, suspension, restoration and withdrawal remain open.
