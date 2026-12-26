@@ -2,15 +2,15 @@
 
 **Status** Proposed · four-pair baseline measured · **Date** 2026-12-26
 
-**Decision requested** Review a smaller role for model-driven administration, starting with a single structured Mastermind decision for a bounded assignment. Test worker continuity separately on Codex app-server. Keep independent grading and current authority boundaries.
+**Decision requested** Let the Mastermind investigate as deeply as the evidence requires within its existing permissions and budget. Move routine administration into the controller and test thread reuse independently. Preserve independent grading and review.
 
 ## Executive summary
 
 ARC used 2.49× the raw tokens of standalone Codex on B+C. It took 131 model steps against 62, with 18% more tokens per step. The Mastermind alone used 628,244 tokens. Hotter caches can reduce weighted cost, but every extra step still processes its context. Even perfect caching on the recorded ARC inputs would leave weighted usage above the CLI baseline.
 
-Let the Mastermind decide **what merits investigation** and the worker decide **how to investigate**. Have the controller validate and queue the decision, report routine status, link evidence and schedule already authorised work. A changed goal, conflicting evidence or a new permission still needs the appropriate decision. The main risk is losing useful investigation by treating it as overhead. One worker found a memory issue beyond the primary grading workload.
+The Mastermind can inspect implementations, challenge evidence, compare strategies and choose how to allocate research effort. Workers design and run experiments. Once the Mastermind has sufficient evidence, it can submit several related actions together. The controller validates the actions, updates records and schedules authorised work. **A consolidated decision can take many model steps.** The main risk is losing useful investigation by treating it as overhead. One worker found a memory issue beyond the primary grading workload.
 
-Read the [step reconciliation](#where-the-extra-tokens-went), [proposed workflow](#reducing-administration), [cache investigation](#codex-app-server-investigation) and [first test](#first-independently-testable-slice). This proposal leaves the release gate advisory and live 0017 work on hold.
+Read the [efficiency experiments](#efficiency-experiments), [step reconciliation](#where-the-extra-tokens-went), [proposed workflow](#reducing-administration), [cache investigation](#codex-app-server-investigation) and [first tests](#first-independently-testable-slice). This proposal leaves the release gate advisory and live 0017 work on hold.
 
 ## Research question
 
@@ -18,15 +18,24 @@ How much independently verified research progress does ARC deliver per percentag
 
 The [0017 live run](0017-end-to-end-cleanup.md#live-baseline-on-aede432) consumed 203,550 tokens before either worker started. The objective explicitly required two investigations and included a concurrent chat question. That run exposed planning overhead but provides no comparison against ordinary Codex. Keep the original receipts and lifecycle checks in 0017.
 
-## Architectural review
+## Efficiency experiments
 
-| Area | What to measure and test |
-| --- | --- |
-| Orchestration | Track planning, delegation, reviews and wake-ups per verified result. Let the Mastermind choose the smallest useful set of investigations. Identify decisions that repeat without new evidence. |
-| Context management | Measure repeated instructions, snapshots, history and tool results. Compare a compact current-state summary with on-demand retrieval. Distinguish empty sources from unavailable ones. |
-| MCP | Measure advertised schema bytes, call counts, failed lookups and repeated reads after writes. Test on-demand discovery while preserving authorized direct access. Treat bytes as diagnostic data only. |
-| Agent lifecycles | Compare cold starts, safe session reuse and parallel work. Track repeated setup, stale work and cancellation costs. Keep the analist independent and sessions isolated by identity and campaign. |
-| Knowledge reuse | Repeat a related investigation with retained evidence available. Measure avoided experiments and the cost of capture, retrieval, review and revalidation. Check that stale or disputed claims cannot silently replace verification. |
+The baseline identifies where ARC spent tokens. Each row below is a hypothesis to test separately. Record raw usage, weighted usage and verified outcomes for every comparison. A cache hit can lower weighted usage without removing any raw tokens. A shorter conversation can lose context that prevents a costly mistake.
+
+| Area | Change to compare with the control | What would show whether it helped |
+| --- | --- | --- |
+| Mastermind administration | Replace sequential assignment, overlap, status and confirmation calls with a validated decision containing one or more actions. Keep investigative reads available throughout. | Administrative steps and tokens per research decision, conflicts surfaced and quality of chosen work. |
+| Worker reporting | Capture routine findings, citations and limitations in the final report. Keep useful mid-turn escalation. Generate operational status from records. | Duplicate writes and recaps avoided, output tokens, evidence completeness and time to notice a blocker. |
+| Scheduling | Dispatch ready work under a valid prior decision, group related completion events, grade automatically and wait on resource changes without polling a model. | Unnecessary planning turns, missed interventions, time to grade and cost of stale or cancelled work. |
+| Context and instructions | Compare full packets, a compact briefing with retrieval, and verified changes since the last turn. Deduplicate repeated objectives and snapshots. Supply preview or environment instructions only when relevant. | Input per step, repeated setup, retrieval cost, missed commitments and irrelevant actions. |
+| MCP and tool results | Compare stable common schemas plus on-demand discovery with the existing catalogue. Batch independent reads, skip known-empty sources and return bounded summaries with links to full results. | Discovery steps, failed or repeated reads, round trips, actual rendered input and recovery of omitted evidence. |
+| Worker and planner continuity | Test worker resume first, planner resume separately, then both. Compare a continuing server, restart with protected state and a fresh handoff. Keep roles separate. | Opening misses, repeated repository exploration, setup and experiment cost, including the cost of longer histories. |
+| Cache reuse | Keep stable instructions, tool ordering and workspace paths ahead of changing evidence. Test early and delayed follow-ups, compaction and handoff at different history lengths. | Cached and uncached input by step, total weighted usage and loss of relevant context. |
+| Knowledge and experiment reuse | Compare related assignments with and without applicable, reviewed evidence. Check existing protocols and negative results before repeating work. Require an explicit reason for replication. | Cost of avoided experiments less capture, retrieval, review and revalidation costs. Test stale, disputed and misleading evidence too. |
+| Research scope and concurrency | Compare one worker with independent parallel alternatives on tasks where competing hypotheses matter. Measure the incremental value of independent critique where optional. Cancel redundant work safely. | Quality at equal spend, latency, duplicated experiments, robustness gains and all in-flight costs. Preserve mandatory review. |
+| Branches and short advisory questions | Compare isolated ordinary and prediction forks with fresh workers for equivalent alternatives. Evaluate a sample only for a bounded advisory question. | Actual prefix reuse, extra history, independent workspace isolation, attributable charges and quality. These are experimental. |
+
+The [protocol investigation](#protocol-results-on-codex-cli-01800) found no working start or resume override for `promptCacheKey` on 0.180.0. Keep that result as a version-specific constraint. The mock provider established routing behaviour. None of the proposed savings has been established by a matched live comparison.
 
 The original design asked whether the Mastermind should implement straightforward fixes directly. Defer that alternative for separate review of write authority. First reduce the cost of delegation while preserving repository permissions, approval boundaries, independent grading, receipt reconciliation and full token accounting. The controller stays deterministic. Agents decide how to investigate.
 
@@ -170,7 +179,7 @@ To reproduce the accounting, match each invocation to its terminal receipt, veri
 
 These allocations describe where the model spent tokens. Deleting a tool call can move its work into another step. In particular, the first discovery step also paid for opening the session. The table gives no guaranteed saving from deleting that call.
 
-If all eight B+C assignments qualify, one decision each replaces 41 planner steps with eight. Folding the eight dedicated worker administration steps into normal reports would bring the 131 steps down to 90 with all other steps held fixed. That still exceeds the CLI's 62. Measure qualification rate, exceptions and any extra work shifted to the worker. Never cap useful research at 90 steps to hit this illustration.
+**Decision revision, 2026-12-26.** The earlier 131 → 90 illustration assumed all eight B+C assignments could be decided in their opening step and all eight dedicated worker discovery and reporting steps could be folded into other work. The traces cannot establish either assumption. Keep 90 as a historical illustration only. The 41 planner steps include research judgement, and even an overlap check can change the strategy. Measure [administration per decision](#measuring-administration-per-decision) directly.
 
 ### What a smaller process must preserve
 
@@ -182,31 +191,42 @@ The initial A pilot also illustrates avoidable work. Six irrelevant preview oper
 
 The measured controller was [570fe7f](https://github.com/scrungus-homelab/arc/tree/570fe7fc8e7783c9c2a5857ce87e8e3638f8651e/arc_lab/controller). The implementation references below use the later [app-server controller at 79f8bb3](https://github.com/scrungus-homelab/arc/tree/79f8bb3b9c72951ac4a51bb02a442a172d4521e2/arc_lab/controller). Re-establish the baseline there. The transport, instructions and evaluator logic changed. The following interfaces are proposed.
 
-### One decision for a bounded assignment
+### Prepare the evidence and leave the investigation open
 
-Today the planner often discovers tools, checks overlap, creates an investigation, updates a briefing and then describes those actions. For one clear goal with one implementation, target one model step from the Mastermind. Preserve the real planning receipt and the separate worker. Do not ask a second model to translate prose into actions.
+1. **Prepare a briefing without a model call.** In `live.packet`, assemble the mission, active goal and criterion, best verified results, recent changes, unsuccessful approaches, relevant claims and contradictions, open work, dependencies, capacity and remaining budget. Include the accepted base, allowed targets, eligible evaluators and unresolved decisions. Label provisional and stale evidence. Include source IDs, revisions and explicit empty, unavailable or truncated states. On continuation show what changed since the last reviewed checkpoint. Keep the underlying records accessible.
+2. **Let the Mastermind decide what else to examine.** Keep scoped search, repository reads, tool discovery, implementation comparison, overlap inspection and measurement history available in the same turn. A clear assignment may need no further reads. Uncertain evidence can require many. Never require a separate paid classification turn or a request for permission to deliberate within existing authority. Existing time, spending, access and cancellation limits apply.
+3. **Preserve decisions between actions.** Batch only independent work. If a result could change the next action, let the Mastermind inspect it first. For example, a new result may contradict an earlier speedup. The Mastermind can inspect both datasets, discover different key densities, commission a replication and defer adoption until the grade arrives. The controller must never infer that the cheaper implementation wins or suppress the replication as a duplicate.
 
-1. In `live.packet`, supply the active goal and criterion, eligible evaluators, allowed targets, current base, relevant frontier and recent evidence IDs, capacity and unresolved decisions. Include the revision of that snapshot and whether each source is empty, unavailable or truncated. Keep full records accessible. Carry forward the benchmark's conditional preview guidance and removal of duplicate objective, plan and graph text in `session.prompt`.
-2. Offer a bounded final decision through `codex_server.Server._reply(message, schema=…)`, which sets `outputSchema` on `turn/start`. The research caller must pass the schema, parse and validate the result and bind it to the receipt. Require either one assignment or a request for deliberation identifying the missing decision. Preserve normal investigation tools for genuinely open research. Never retry a malformed or ambiguous decision as a fresh paid request automatically.
-3. Let the model choose scope within the approved paths, the research question, necessary checks, evidence and rationale. The controller supplies identity, operation, request ID, approval, goal revision, environment, budget and Git bindings from its locked records. Reject unknown fields and invented references. A model cannot grant itself a new evaluator or broader scope.
+### Submit related actions together
 
-Illustrative final decision for the synthetic C assignment, after C has been authorised and B accepted. The numbers stand for existing evidence IDs.
+Use `codex_server.Server._reply(message, schema=…)` to set `outputSchema` on the final response. Preserve tool access during investigation. Validate the response and bind it to the real planning receipt. A single response may express a ranked set of assignments, an assessment with supporting sources, a reason to wait for outstanding evidence or a specific question requiring operator direction. Preserve the existing rules for goal reviews, cancellations, independent assessments and changes in authority. A decision to stop or wait need not create work.
+
+For the initial implementation, support assignment bundles and leave other strategic actions on their existing authorised paths. Allow a final assessment without any assignments so the schema never forces a delegation. Each assignment carries its own targets, rationale, evidence and checks. The controller supplies identity, operation, request IDs, approval, goal revision, environment, budget and Git bindings from locked records. Reject unknown fields and invented references. Never retry malformed or ambiguous output automatically as a fresh paid request.
+
+Illustrative final decision for the synthetic C assignment after C has been authorised and B accepted. The numbers stand for existing evidence IDs.
 
 ```json
 {
   "decision": "assign",
-  "title": "Support mixed updates on the accepted read index",
-  "targets": ["index.py"],
-  "expected_output": "implementation",
-  "body": "Preserve exact lookup semantics. Check all three update mixes, read retention and peak memory against the active criterion.",
-  "sources": [7, 12],
-  "rationale": "The accepted read implementation supplies the baseline. No update result covers the new goal."
+  "assignments": [
+    {
+      "title": "Support mixed updates on the accepted read index",
+      "targets": ["index.py"],
+      "expected_output": "implementation",
+      "body": "Preserve exact lookup semantics. Check all three update mixes, read retention and peak memory against the active criterion.",
+      "sources": [7, 12],
+      "rationale": "The accepted read implementation supplies the baseline. No update result covers the new goal."
+    }
+  ]
 }
 ```
 
-4. In `Live.settle`, retain and charge the verified receipt even if the decision is rejected. Apply a valid decision once in `Live.apply_finished` after the existing success, reservation, cancellation and revision checks. Under the campaign lock, recheck intent, approval, goal, upstream, base, dependencies and active work. Reject a conflicting immediate MCP mutation for the same decision. Bind a unique decision record to campaign, operation and role with the payload digest. Return the previous disposition on identical replay and reject a different payload for that key.
-5. Extract the shared investigation logic from `mcp/operations.py`. Reuse registry validation, target and evidence checks, `assessment.experiment`, overlap lookup and `graph.add` with the verified director's authorship. Exact duplicate work resolves to the existing ID. Show a completed result for reuse or explicit replication with a reason. Return material but ambiguous overlap to the Mastermind. A fuzzy match alone cannot discard a hypothesis. Preserve the existing immediate MCP write semantics for other operations.
-6. Commit the decision, investigation, links and disposition together. Expose the resulting ID and state directly to the operator and worker. A separate confirmation call or prose recap adds no information. Use the existing frontier, worker reservation and mounted workspace handoff. An unfunded queued plan stays queued. Never count a planned action as executed.
+### Validate once and surface new decisions
+
+1. In `Live.settle`, retain and charge the verified receipt even if the decision is rejected. Apply a valid decision once in `Live.apply_finished` after the existing success, reservation, cancellation and revision checks. Under the campaign lock, recheck intent, approval, goal, upstream, base, dependencies and active work. Reject a conflicting immediate MCP mutation for the same decision. Bind a unique decision record to campaign, operation and role with the payload digest. Return the previous disposition on identical replay and reject a different payload for that key.
+2. Extract the shared investigation logic from `mcp/operations.py`. Reuse registry validation, target and evidence checks, `assessment.experiment`, overlap lookup and `graph.add` with the verified director's authorship. Check each item against the queue and the other assignments. Exact duplicate work resolves to the existing ID. Show a completed result for reuse or explicit replication with a reason. A fuzzy match alone cannot discard a hypothesis. Preserve existing immediate MCP write semantics.
+3. If new evidence, ambiguous overlap or a stale binding changes the premise of the bundle, hold the whole proposed bundle. Save the blocking facts and affected IDs once. Route a material research choice back to the Mastermind with the changed evidence. Route permission changes to the operator. Do not wake a model repeatedly for the same unresolved condition.
+4. Commit the validated decision, investigations, links and per-item dispositions together. Expose the resulting IDs and states directly to the operator and workers. A separate confirmation call or prose recap adds no information. Use the existing frontier, worker reservations and mounted workspace handoff. Each worker needs its own admission. Unfunded plans stay queued. Never count a planned action as executed.
 
 ### Which work still needs a model?
 
@@ -288,10 +308,27 @@ At [79f8bb3](https://github.com/scrungus-homelab/arc/blob/79f8bb3b9c72951ac4a51b
 4. Journal the verified checkpoint and its cumulative input, cached input, output and reasoning before dispatch. Bind it to operation, role, attempt, thread, parent and turn lineage. Initialise `Server.previous` and live budget monitoring from the same baseline. In the probe every child and the resumed parent owed **300 − 200 = 100** input tokens. A new thread ID can inherit counters even when its routing key changes. Pin each sibling's baseline independently. Do not subtract a later parent total or charge the inherited history twice.
 5. On completion validate monotone deltas and their subsets, then settle one terminal charge per invocation under the existing ledger identity. Include failed work with known usage. Duplicate notifications and reconnects cannot add charges. Missing, reset or conflicting counters, an unknown dispatch or an unverifiable baseline require reconciliation. Keep the reservation and block replay until resolved. A fresh process alone never proves zero prior usage.
 
+## Measuring administration per decision
+
+Record the observable purpose of each model step using tool events, final dispositions and receipt deltas. Do not collect private reasoning. The same tool can serve different purposes.
+
+| Category | Example |
+| --- | --- |
+| Evidence gathering | Inspect an earlier implementation, compare measurements, examine a possible duplicate or retrieve a disputed claim. |
+| Research judgement | Select a hypothesis, explain a trade-off, commission a replication, interpret a grade or decide to wait. |
+| Administration only | Re-list capacity already supplied and current, copy a decided assignment into a queue, confirm a successful write or repeat status from the ledger. |
+| Mixed or uncertain | A step combines evidence and housekeeping, or the trace cannot establish why a read was necessary. Keep it separate. |
+
+Count one settled strategic choice per decision record, including a justified stop, wait or request for direction. A bundle of five assignments counts once. Replayed receipts, status changes and rejected submissions add no decisions. Count their actual inference cost, including retries, once. Group comparable work by campaign phase and role. For the CLI comparison keep verified results as the common denominator.
+
+- Report administration-only steps and their raw tokens and weighted usage divided by settled decisions. Show absolute totals and the mixed or uncertain share alongside them. If there are no decisions, report the spend and leave the ratio undefined.
+- Report evidence gathering and judgement separately. Review a sample of classifications against the underlying actions. A discovery call that uncovers a relevant evaluator can change a decision. Never classify every tool call, final reply or planner step as removable.
+- Compare total cost per verified result, missed contradictions, inappropriate duplicates, useful replications and decisions overturned by omitted evidence. Include work shifted to workers, later reviews and recovery. Reject a cheaper workflow that loses material evidence or weakens outcomes.
+
 ## Delivery and evaluation
 
 1. Reproduce the app-server control with the same CLI arm, model, effort, tools, stopping rule and independent grader. Preserve a separate record of every prompt or evaluator change since 570fe7f. Test the administration change with fresh threads. Independently compare a resumed worker against that same control with unchanged planning. Then measure planner continuity, incremental context and the combination separately. Use pinned experimental revisions and apply accepted behaviour consistently across existing and new campaigns.
-2. Use fresh paired hidden seeds, varied key spacing, update growth and matched CPU limits. Alternate order. Retain all pairs and predeclare repeats, noise, limits and checks for regression. Separate immediate from delayed resumes. Report first-pass cost and quality at common budgets. Compare the extra memory stress case on both saved candidates before deciding whether the additional work helped.
+2. Use fresh paired hidden seeds, varied key spacing, update growth and matched CPU limits. Alternate order. Retain all pairs and predeclare repeats, noise, limits and checks for regression. Separate immediate from delayed resumes. Report first-pass cost and quality at common budgets. Compare the extra memory stress case on both saved candidates before deciding whether the additional work helped. Add a longer campaign with competing hypotheses, misleading prior evidence and a justified replication. Score whether the Mastermind finds the conflict, requests the right check and revises its plan when results arrive.
 3. Record per-step role, action category, opening misses, context size, input, cached input, output, tool round trips, failed lookups, wake reason, elapsed gap, compaction, retries and terminal disposition. Use opaque identifiers and counts. Compare raw tokens and weighted credits per independently verified success, actual attributable allowance where resolvable, latency, retained throughput, peak memory and failure rate. Reject any permission leak, double charge, loss of evidence or weaker grading.
 4. On upgrade preserve in-flight manifests and receipts. Existing campaigns without a verified checkpoint start fresh on their next authorised job. Never invent history or reissue pending work. On rollback drain or reconcile issued attempts, preserve the ledger and graph and invalidate incompatible checkpoints. No new live trial, deployment or spending increase follows from this proposal.
 
@@ -299,7 +336,9 @@ At [79f8bb3](https://github.com/scrungus-homelab/arc/blob/79f8bb3b9c72951ac4a51b
 
 Start in `arc_lab/controller/live.py`, `codex_server.py` and `mcp/operations.py` at the app-server revision. Use a synthetic bounded goal, disposable Git and PostgreSQL, a scripted local provider and the mounted controller fixture. Extend `tests/test_live_controller.py`, `test_turn_mcp.py`, `test_scheduling.py` and `test_session.py`. No live inference is needed.
 
-- Return the example decision in one planner response. Assert one charged planning step, one queued investigation, one worker reservation when funded, zero separate discovery, overlap, briefing or confirmation steps and one independent grade. Compare targets, evidence links, permissions and evaluator inputs with the ordinary creation path.
+- **Sufficient evidence.** Script the example decision in the opening response. Verify that ARC adds no model calls for discovery, overlap, briefing or confirmation. Expect one queued investigation, one worker reservation when funded and one independent grade. Compare targets, evidence links, permissions and evaluator inputs with the ordinary creation path.
+- **Missing evidence.** Script several reads of prior results, a failed lookup, a scoped repository inspection and an ambiguous overlap check before the final response. Verify the Mastermind can continue investigating, distinguish failed from empty reads and choose a justified replication. Charge all steps. No fixed step limit or mandatory assignment may end the investigation.
+- **Several assignments in one decision.** Submit two independent assignments with one rationale per item. Verify one planning receipt, two dispositions and separate worker admissions. Introduce a conflicting result between reading and settlement. Expect no partial dispatch, one request for reconsideration with the changed evidence and no repeat wake-up without a new event.
 - Replay the terminal event, restart after settlement and race a duplicate proposal. Require one disposition, one charge per actual invocation and no duplicate work. Reject a stale goal, invalid target, changed base, cancelled request or malformed decision while retaining known spend. Missing usage must block dispatch.
 - Give the scheduler a valid queued sibling and assert zero extra planner turns. Change the approved base or add an operator intervention and assert the old assignment cannot dispatch. Check one batch review after grading and prompt escalation for a real blocker.
 - In a separate protocol fixture reproduce the counter table, including siblings and restart. Test lost final events, counter reset, changed account, stale lease and crossed campaign IDs. Require the correct delta or an unresolved hold. Review both fixtures before proposing a live comparison.
