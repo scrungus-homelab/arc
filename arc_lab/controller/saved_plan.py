@@ -4,7 +4,7 @@ import argparse
 import os
 from uuid import UUID
 
-from arc_lab.controller import dispatch, enrollment, live, mounted, storage
+from arc_lab.controller import agenda, dispatch, enrollment, live, mounted, storage
 
 
 def require(condition):
@@ -87,6 +87,7 @@ def resume(db, args):
             c["revision"] == args.revision
             and c["desired"] == "paused"
             and c["activity"] == "blocked"
+            and agenda.current(db, c["name"], spec)
             and c["approved"] == spec["revision"]
             and c["unknowns"] == c["waived_unknowns"]
             and c["blockers"] == [op + " " + role + " failed or exceeded reservation"]
@@ -94,9 +95,7 @@ def resume(db, args):
             and spec["config"] == c["config"]
             and spec["framework"] == os.environ["ARC_RELEASE"]
             and p["transport"] == "mounted-v1"
-            and c["approval_binding"]
-            == storage.approval_digest(p)
-            == args.policy
+            and c["approval_binding"] == storage.approval_digest(p) == args.policy
             and ("plan" in spec) == grading
             and "implementation" not in spec
             and refs["repository"] == c["repository"]
@@ -263,7 +262,13 @@ def reconcile_conclusions(db):
                AND NOT concluded RETURNING campaign""", (name, c["approved"])
         ).fetchone():
             continue
-        live.finish(db, w, c, dict(head=w["spec"]["snapshot"]["base"], idle=True))
+        live.finish(
+            db,
+            w,
+            c,
+            dict(head=w["spec"]["snapshot"]["base"], idle=True),
+            historical=True,
+        )
         db.execute("UPDATE arc_campaign SET blockers='[]',run_intent='paused' WHERE name=%s", (name,))
         storage.audit(db, "conclusion/" + op, name, "reconcile-conclusion", "migration",
                       "Verified settled planner conclusion", dict(operation=op, tokens=tokens))

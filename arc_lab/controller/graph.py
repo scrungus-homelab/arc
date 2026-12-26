@@ -159,6 +159,14 @@ def add(db, campaign, item, author, op=None, parent=None, *, signal=None):
                 ]
             )
         )
+        # Preserve historical fingerprints for the imported first goal.
+        owner = db.execute(
+            "SELECT focus FROM arc_agenda WHERE campaign=%s", (campaign,)
+        ).fetchone()
+        if owner and not owner["focus"]:
+            raise ValueError("select a goal before queueing work")
+        if owner and owner["focus"] != 1:
+            fingerprint = digest(encode([owner["focus"], fingerprint]))
         existing = db.execute(
             "SELECT id FROM arc_frontier WHERE campaign=%s AND fingerprint=%s",
             (campaign, fingerprint),
@@ -192,8 +200,8 @@ def add(db, campaign, item, author, op=None, parent=None, *, signal=None):
     )
     if kind == "investigation":
         db.execute(
-            """INSERT INTO arc_frontier(campaign,id,status,priority,reason,fingerprint,environment_requirements)
-                   VALUES (%s,%s,'queued',%s,%s,%s,%s)""",
+            """INSERT INTO arc_frontier(campaign,id,status,priority,reason,fingerprint,environment_requirements,goal)
+                   VALUES (%s,%s,'queued',%s,%s,%s,%s,%s)""",
             (
                 campaign,
                 key,
@@ -201,6 +209,7 @@ def add(db, campaign, item, author, op=None, parent=None, *, signal=None):
                 str(item.get("reason") or body)[:4000],
                 fingerprint,
                 Jsonb(meta.get("environment_requirements", [])),
+                owner["focus"] if owner else None,
             ),
         )
     if parent:
@@ -266,6 +275,28 @@ def command(db, data, source):
         if action in ("guidance", "hypothesis", "investigation") and not reason:
             raise ValueError("details required")
         changes = {}
+        if action == "goals.apply":
+            from . import agenda
+
+            row = db.execute(
+                "SELECT revision,desired FROM arc_campaign WHERE name=%s", (campaign,)
+            ).fetchone()
+            if (
+                row["revision"] != data["campaign_revision"]
+                or row["desired"] == "stopped"
+            ):
+                raise ValueError("Campaign changed. Review the goal edit.")
+            result = agenda.apply(db, campaign, data, request)
+            audit(
+                db,
+                request,
+                campaign,
+                action,
+                source,
+                reason,
+                dict(input=data, result=result),
+            )
+            return result
         if action in ("knowledge.propose_update", "knowledge.challenge"):
             from . import knowledge
 
@@ -373,6 +404,7 @@ def view(
     ).fetchall()
     frontier = db.execute(
         """SELECT f.id,n.title,n.body,f.status,f.priority,f.reason,f.operation,f.revision,
+        f.goal,(SELECT g.title FROM arc_goal g WHERE g.campaign=f.campaign AND g.id=f.goal) AS goal_title,
         n.author, t.purpose AS assignment,
         (SELECT jsonb_build_object('id',r.id,'kind',r.kind,'title',r.title,'status',r.status)
          FROM arc_node r WHERE r.operation=f.operation AND r.campaign=f.campaign
@@ -693,11 +725,19 @@ def capture(db, w, role, result):
                 "UPDATE arc_node SET metadata=metadata || %s WHERE id=%s",
                 (Jsonb(dict(output_error=result["output_status"]["error"])), key),
             )
-    # The explicit assessment takes precedence over a conclusion in the same turn.
+    from . import agenda
+
+    if not agenda.current(db, campaign, w["spec"]):
+        return key
     writes = pending(db, op, role)
     for item in sorted(writes, key=lambda record: record.get("kind") == "briefing"):
         # Adaptive actions require the subsequent usage and reservation checks.
-        if item.get("kind") in ("adaptive", "knowledge", "yield_for_environment"):
+        if item.get("kind") in (
+            "adaptive",
+            "knowledge",
+            "yield_for_environment",
+            "goals.review",
+        ):
             continue
         try:
             with db.transaction():
@@ -776,12 +816,12 @@ def capture(db, w, role, result):
 
 
 def select(db, campaign, operation, target=None):
-    from .scheduling import ENV_READY
+    from .scheduling import ENV_READY, GOAL_READY
 
     row = db.execute(
         f"""SELECT f.id,n.title,n.body,n.metadata,f.reason,f.priority
         FROM arc_frontier f JOIN arc_node n USING(campaign,id)
-        WHERE f.campaign=%s AND f.id=coalesce(%s,f.id) AND f.status='queued' AND {ENV_READY} AND NOT EXISTS (
+        WHERE f.campaign=%s AND f.id=coalesce(%s,f.id) AND f.status='queued' AND {GOAL_READY} AND {ENV_READY} AND NOT EXISTS (
             SELECT 1 FROM arc_edge e JOIN arc_frontier d ON d.id=e.target
             WHERE e.source=f.id AND e.relation='depends_on' AND d.status<>'completed')
         ORDER BY f.priority DESC,f.id LIMIT 1 FOR UPDATE OF f""",

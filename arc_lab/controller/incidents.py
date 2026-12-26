@@ -21,6 +21,11 @@ CAUSES = {
         "Another campaign holds this repository. Waiting for its writer to finish.",
     ),
     "capacity": ("arc", "Waiting for an available worker or evaluator."),
+    "direction": ("owner", "Open campaign chat to choose the next research goal."),
+    "review_failed": (
+        "owner",
+        "The director returned no actionable plan. Review the last turn and give guidance in chat.",
+    ),
     "evidence": ("arc", "Waiting for new evidence or a research direction."),
     "backoff": (
         "arc",
@@ -72,6 +77,8 @@ CAUSES = {
     ),
 }
 PASSIVE = {
+    "direction",
+    "review_failed",
     "grading",
     "identity",
     "queue",
@@ -300,8 +307,31 @@ def watch(leader, session, now=None, *, subject=None):
                     and row["retry_at"] > now
                 ):
                     causes["backoff"] = row["retry_at"]
-                if row["asleep"] and not work and row["desired"] == "running":
-                    causes["evidence"] = None
+                if not work and row["desired"] == "running":
+                    status = db.execute(
+                        """SELECT waiting,review_operation FROM arc_agenda
+                        WHERE campaign=%s""",
+                        (name,),
+                    ).fetchone()
+                    if status and status["waiting"]:
+                        causes["direction"] = None
+                    elif row["asleep"]:
+                        if (
+                            status
+                            and status["review_operation"]
+                            and not db.execute(
+                                """SELECT 1 FROM arc_frontier f JOIN arc_agenda a USING(campaign)
+                            WHERE f.campaign=%s AND f.status='queued' AND f.goal=a.focus""",
+                                (name,),
+                            ).fetchone()
+                            and not db.execute(
+                                "SELECT 1 FROM arc_upstream WHERE campaign=%s AND action='defer'",
+                                (name,),
+                            ).fetchone()
+                        ):
+                            causes["review_failed"] = None
+                        else:
+                            causes["evidence"] = None
                 if row["identity_hold"]:
                     causes["identity"] = None
                 elif row["activity"] == "blocked" and not row["blockers"]:

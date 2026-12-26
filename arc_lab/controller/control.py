@@ -8,6 +8,7 @@ from psycopg.types.json import Jsonb
 
 from .storage import approval_digest
 from . import (
+    agenda,
     checks,
     environments,
     execution,
@@ -46,6 +47,7 @@ def campaigns(db):
     }
     shared = scheduling.fleet(db)
     waiting = scheduling.waiting_for_dependencies(db)
+    agendas = agenda.dashboard(db)
     toolkits = environments.dashboard(db)
     work = scheduling.dashboard_work(db)
     proposals = by_campaign(
@@ -74,6 +76,7 @@ def campaigns(db):
         name = row["name"]
         row["synthetic"] = row["name"] in demos
         if row["mode"] == "subscription":
+            row["agenda"] = agendas.get(name)
             policy, checks = live.admission(row)
             row["capacity_status"] = scheduling.capacity_status(
                 row, policy or {}, work[name], shared, name in waiting
@@ -451,6 +454,12 @@ def change(db, data, source, fixtures=False, *, project=None):
                     ),
                 )
                 incidents.command(db, name, "running" if queued else desired)
+        if action == "configure" and row["mode"] == "subscription":
+            agenda.mission_change(
+                db, name, prior.get("objective"), row["config"]["objective"], request
+            )
+        if action in ("create", "configure"):
+            agenda.seed(db, name)
         new = db.execute(
             f"SELECT {VISIBLE} FROM arc_campaign WHERE name=%s", (name,)
         ).fetchone()
@@ -626,7 +635,7 @@ class Coordinator:
                 if lane == "mastermind":
                     graph.wake(self.db, row)
                     self.db.execute(
-                        "UPDATE arc_cursor SET concluded=false,prefer_worker=true WHERE campaign=%s",
+                        "UPDATE arc_cursor SET prefer_worker=true WHERE campaign=%s",
                         (row["name"],),
                     )
                 else:
@@ -651,6 +660,7 @@ class Coordinator:
                 spec.pop("cost")
                 spec.pop("executor")
                 spec["live"] = policy
+                spec["agenda"] = agenda.pin(self.db, row["name"])
                 spec["environment"] = environments.pin(
                     self.db, row["name"], policy["image"], lane
                 )
@@ -678,6 +688,15 @@ class Coordinator:
                              VALUES (%s,%s,%s,%s,'reserved',%s,%s)""",
                 (operation, row["name"], self.generation, Jsonb(spec), lane, amount),
             )
+            if row["mode"] == "subscription" and lane == "mastermind":
+                self.db.execute(
+                    """UPDATE arc_agenda SET waiting=NULL,
+                    review_operation=CASE WHEN material_signal>=0
+                      THEN %s ELSE NULL END, material_signal=cursor.seen
+                    FROM arc_cursor cursor WHERE arc_agenda.campaign=cursor.campaign
+                    AND arc_agenda.campaign=%s""",
+                    (operation, row["name"]),
+                )
             if target:
                 work = dict(operation=operation, campaign=row["name"], spec=spec)
                 live.assign(self.db, work, row, target)

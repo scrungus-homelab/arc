@@ -58,15 +58,15 @@ class Bridge(unittest.TestCase):
 
     def test_discovery_and_direct_calls(self):
         worker = {t["name"]: t for t in registry.catalog("worker")}
-        self.assertNotIn("campaign.conclude", worker)
+        self.assertNotIn("goals.review", worker)
         self.assertNotIn(
             "artifact_ids", worker["investigations.create"]["inputSchema"]["properties"]
         )
-        self.assertIn("campaign.conclude", str(registry.launcher("mastermind")))
-        self.assertNotIn("campaign.conclude", str(registry.launcher("worker")))
+        self.assertIn("goals.review", str(registry.launcher("mastermind")))
+        self.assertNotIn("goals.review", str(registry.launcher("worker")))
         call = Mock()
         for msg in [
-            request("campaign.conclude", body="stop", request_id="a"),
+            request("goals.review", body="stop", request_id="a"),
             request(
                 "investigations.create",
                 title="x",
@@ -156,9 +156,7 @@ class Controller(unittest.TestCase):
         db = Mock()
         db.transaction.side_effect = nullcontext
         db.execute.return_value.fetchone.return_value = None
-        body = dict(
-            name="campaign.conclude", arguments=dict(body="stop", request_id="stop")
-        )
+        body = dict(name="goals.review", arguments=dict(body="stop", request_id="stop"))
         self.assertEqual(api.call(db, "a" * 64, body), {"error": "turn inactive"})
         # This synthetic token belongs to a research worker. Do not let
         # the generic row mock fabricate a second, read-only chat grant.

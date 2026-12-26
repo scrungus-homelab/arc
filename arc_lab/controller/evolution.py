@@ -81,6 +81,9 @@ def retained(db, campaign, spec, key):
     ).fetchone()
     require(source and source["spec"].get("implementation") == key)
     prior = source["spec"]
+    from .agenda import binding
+
+    require(binding(prior) == binding(spec))
     snap = spec["snapshot"]
     require(
         not prior.get("integration")
@@ -408,7 +411,9 @@ def inspect(db, c, args):
 
 
 def decision_binding(spec):
-    return digest(encode([spec["revision"], spec["live"]]))
+    from .agenda import binding
+
+    return digest(encode([spec["revision"], spec["live"], binding(spec)]))
 
 
 def propose(db, w, a):
@@ -420,7 +425,7 @@ def propose(db, w, a):
         WHERE m.campaign=%s AND m.result=%s AND w.state='finished'""",
         (c, a["measurement"]),
     ).fetchone()
-    require(row and row["spec"]["live"] == w["spec"]["live"])
+    require(row and decision_binding(row["spec"]) == decision_binding(w["spec"]))
     require(
         not db.execute(
             """SELECT 1 FROM arc_method_decision

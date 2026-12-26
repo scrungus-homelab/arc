@@ -11,6 +11,8 @@
     edit: (action: string, c: Campaign) => void
     chat: () => void
   } = $props()
+  let focus = $derived(c.agenda?.goals.find((g) => g.status === 'active'))
+  let queued = $derived(c.agenda?.goals.filter((g) => g.status === 'queued') ?? [])
   let live = $derived(c.mode === 'subscription')
   let paused = $derived(c.desired === 'paused' && c.activity !== 'queued')
   let active = $derived(c.agents ?? [])
@@ -76,13 +78,58 @@
 
 <section class="progress" aria-label="Campaign overview">
   <div class="heading"><strong>{c.name}</strong><span>{status(c)}</span></div>
-  <p class="goal">{c.config.objective || 'Objective pending review'}</p>
+  <h2>Mission</h2>
+  <p class="goal">{c.config.objective || 'Mission pending review'}</p>
+  {#if c.agenda}
+    {#if c.agenda.waiting && c.desired === 'running'}
+      <h2>Choose the next step</h2>
+      <p>{c.agenda.waiting.reason}</p>
+      <p>{c.agenda.waiting.question} {c.agenda.waiting.options}</p>
+      <button class="primary direction" onclick={chat}>Discuss in chat</button>
+    {/if}
+    {#if c.agenda.legacy && paused}
+      {#if c.agenda.conclusion}
+        <button class="link" onclick={() => openResearch(c, { record: c.agenda?.conclusion })}>
+          Previous recommendation ↗
+        </button>
+      {:else if c.agenda.legacy === 'ambiguous'}
+        <p>Review the previous outcome before starting more work.</p>
+      {/if}
+      <button onclick={() => edit('configure', c)}>Review mission</button>
+    {/if}
+    {#if focus && focus.title !== c.config.objective}
+      <h2>Working toward</h2>
+      <p>{focus.title}</p>
+      {#if focus.criterion}<p>{focus.criterion}</p>{/if}
+      {#if c.agenda.history[0]?.goal === focus.id && c.agenda.history[0].decision}
+        <p>Next decision · {c.agenda.history[0].decision}</p>
+      {/if}
+    {/if}
+    {#if queued.length}
+      <h2>Up next</h2>
+      {#each queued as g (g.id)}<p>{g.title}</p>{/each}
+    {/if}
+    {#if c.agenda.history.length > 1}
+      <details>
+        <summary>Goal history</summary>
+        {#each c.agenda.history as h (h.id)}
+          <p>{h.status} · {h.title}</p>
+          {#if h.reason}<small>{h.reason}</small>{/if}
+          {#each h.evidence ?? [] as id}
+            <button class="link" onclick={() => openResearch(c, { record: id })}>
+              Evidence #{id} ↗
+            </button>
+          {/each}
+        {/each}
+      </details>
+    {/if}
+  {/if}
   {#if setup}
     <h2>
       {needsBudget
         ? 'Review the budget'
         : !c.config.objective
-          ? 'Define the objective'
+          ? 'Define the mission'
           : missingChecks
             ? 'Set up your evaluator'
             : discovery === 'pending'
@@ -105,19 +152,19 @@
       </p>
       <button class="primary" onclick={chat}>Open setup chat</button>
       <button onclick={() => edit('configure', c)}>
-        {!c.config.objective ? 'Edit objective' : 'Add checks'}
+        {!c.config.objective ? 'Edit mission' : 'Add checks'}
       </button>
     {:else}
       <p>
         {c.eligible
-          ? 'Check the objective and limits, then select Start.'
+          ? 'Check the mission and limits, then select Start.'
           : (attention ?? 'Review the requirements before starting.')}
       </p>
       <button onclick={chat}>Discuss setup</button>
     {/if}
     <ul class="steps">
       <li class={{ done: !!c.config.objective }}>
-        Objective <span>{c.config.objective ? 'Saved' : 'Needed'}</span>
+        Mission <span>{c.config.objective ? 'Saved' : 'Needed'}</span>
       </li>
       <li class={{ done: !missingChecks }}>
         Evaluator <span>
@@ -250,6 +297,12 @@
 </section>
 
 <style>
+  .direction {
+    margin-bottom: 1rem;
+  }
+  .progress h2 {
+    margin-top: 0.5rem;
+  }
   .heading,
   .roles,
   .result,

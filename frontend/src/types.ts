@@ -15,6 +15,21 @@ export interface ResearchRecord {
   }
 }
 export interface Campaign {
+  agenda?: {
+    legacy?: string
+    conclusion?: number
+    waiting?: { question: string; reason: string; options: string }
+    goals: { id: number; title: string; status: string; criterion: string; evidence: number[] }[]
+    history: {
+      id: number
+      goal: number
+      title: string
+      status: string
+      evidence?: number[]
+      reason?: string
+      decision?: string
+    }[]
+  }
   briefing?: {
     mastermind?: ResearchRecord
     analist?: ResearchRecord

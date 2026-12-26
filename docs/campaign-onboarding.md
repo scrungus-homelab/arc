@@ -182,3 +182,13 @@ Enable agentSecrets only with matching controller and subscription images and
 the mounted turn API. Run schema migration before use. To roll back, pause and
 drain affected campaigns and remove grants before reverting the runtime.
 Preserve the keys and database together.
+
+## Missions and goal recovery
+
+The managed campaign stores its mission in the existing objective field. The mission stays in the approval digest. A goal change uses the campaign lock, agenda revision and goal event ledger. Check both the work snapshot and the current goal version before interpreting an older measurement.
+
+On upgrade, run the normal migration twice against a disposable restored database. Verify the ledger is contiguous, every configured subscription has an agenda and each imported investigation retains its ID. Compare approval bindings, queue IDs, intent, balances, work counts and receipt counts with the original. Drafts without a mission have no agenda. Review legacy conclusions and ambiguous completion separately from budget exhaustion. Keep paused and suspended workspaces idle until the owner explicitly starts them.
+
+If work appears idle, inspect the current goal, outstanding work, dependencies, coverage and incident cause. A direction wait requires an answer from the owner. A review failure needs a look at the last director receipt and any rejected proposal. Preserve the original charge. New guidance can wake an eligible campaign. Avoid deleting cursor or agenda records to force a retry.
+
+If migration or dispatch verification fails, stop dispatch, retain the database and jobs, reconcile outstanding receipts once and fix forward. Never run a previous scheduler against the newer agenda or restore a database over later charges.

@@ -1,7 +1,7 @@
 """Controller-only handlers. All identity and scope come from locked database rows."""
 
 from psycopg.types.json import Jsonb
-from .. import environments, graph, recall, scheduling
+from .. import agenda, environments, graph, recall, scheduling
 from ..storage import encode, digest
 from ..workspace import require
 from . import artifacts, registry, coordination
@@ -139,6 +139,8 @@ def invoke(db, t, name, args):
         ).fetchone()
     ):
         raise ValueError("yield must be the only pending outcome")
+    if not agenda.current(db, c, t.get("spec", {})):
+        raise ValueError("goal changed")
     outcome, pending = mutate(db, t, name, a)
     db.execute(
         "INSERT INTO arc_mcp_write VALUES (%s,%s,%s,%s,%s)",
@@ -214,7 +216,7 @@ def mutate(db, t, name, a):
             "exhausts" if name.endswith("exhaust") else "reprioritises",
         )
         return dict(id=a["id"], revision=row["revision"], status="committed"), None
-    if name in ("campaign.conclude", "artifacts.cite_input", "upstream.recommend"):
+    if name in ("goals.review", "artifacts.cite_input", "upstream.recommend"):
         if name == "artifacts.cite_input":
             require(
                 "/" not in a["name"]
@@ -225,8 +227,15 @@ def mutate(db, t, name, a):
                 ).fetchone()
             )
             a["kind"] = "cite_artifact"
-        elif name == "campaign.conclude":
-            a["kind"] = "conclude"
+        elif name == "goals.review":
+            require(a["revision"] == t["spec"]["agenda"]["revision"])
+            require(
+                not db.execute(
+                    "SELECT 1 FROM arc_mcp_write WHERE attempt=%s AND pending->>'kind'='goals.review'",
+                    (t["attempt"],),
+                ).fetchone()
+            )
+            a["kind"] = name
         else:
             a["kind"] = "upstream:" + a.pop("choice")
             graph.check_upstream(t["spec"]["snapshot"], a)

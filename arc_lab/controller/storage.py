@@ -64,6 +64,12 @@ def standard_policy(db):
     )
 
 
+def campaign_goals(db):
+    from . import agenda
+
+    agenda.migrate(db)
+
+
 MIGRATIONS = (
     baseline,
     chat_receipts,
@@ -72,6 +78,7 @@ MIGRATIONS = (
     model_efforts,
     campaign_environments,
     standard_policy,
+    campaign_goals,
 )
 
 

@@ -36,7 +36,7 @@ class Permissions(unittest.TestCase):
                     "evaluators.vote" in names,
                     task == "analist" or role == "mastermind",
                 )
-                self.assertEqual("campaign.conclude" in names, role == "mastermind")
+                self.assertEqual("goals.review" in names, role == "mastermind")
         for role in registry.RESEARCH:
             self.assertTrue(
                 any(t["name"].startswith("knowledge.") for t in registry.catalog(role))

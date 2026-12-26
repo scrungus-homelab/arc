@@ -371,10 +371,38 @@ define(
     True,
 )
 define(
-    "campaign.conclude",
-    "Recommend stopping on successful completion.",
-    dict(body=TEXT),
-    ["body"],
+    "goals.review",
+    "Review the current goal once per turn. Cite evidence for outcomes. For a new goal give question, criterion, decision, novelty and cost. For needs_direction give a question and options.",
+    dict(
+        revision=ID,
+        reason=TEXT,
+        evidence=IDS,
+        question=NAME,
+        criterion=NAME,
+        decision=NAME,
+        novelty=NAME,
+        cost=NAME,
+        options=TEXT,
+        next_goal=ID,
+        backlog=dict(
+            type="array",
+            maxItems=3,
+            items=dict(
+                type="object",
+                properties=dict(
+                    question=NAME, criterion=NAME, decision=NAME, novelty=NAME, cost=NAME
+                ),
+                required=["question", "criterion", "decision", "novelty", "cost"],
+                additionalProperties=False,
+            ),
+        ),
+        revisit=NAME,
+        outcome=dict(
+            NAME, enum=["retain", "achieved", "disproved", "exhausted", "deferred"]
+        ),
+        disposition=dict(NAME, enum=["continue", "await_result", "needs_direction"]),
+    ),
+    ["revision", "reason", "outcome", "disposition"],
     DIRECTOR,
     True,
 )

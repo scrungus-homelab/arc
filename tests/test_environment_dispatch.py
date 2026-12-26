@@ -336,7 +336,7 @@ class Dispatch(unittest.TestCase):
             registry.discover("chat", dict(query="environment.request"))["capabilities"]
         )
         self.assertFalse(
-            registry.discover("worker", dict(query="campaign.conclude"))["capabilities"]
+            registry.discover("worker", dict(query="goals.review"))["capabilities"]
         )
         self.queue("Build", self.register("go"))
         pending = self.call("investigations.list")["items"][0]

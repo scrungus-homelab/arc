@@ -10,6 +10,7 @@ export const rehearsal = (c: Campaign) => c.mode === 'fixture' && finished(c)
 export const status = (c: Campaign) => {
   if (finished(c))
     return c.desired === 'stopped' && c.activity !== 'completed' ? 'stopped' : 'completed'
+  if (c.agenda?.waiting && c.desired === 'running' && !c.blockers.length) return 'needs direction'
   if (c.recovery) return c.recovery.state
   return c.blockers.length ? 'blocked' : c.activity || c.desired
 }

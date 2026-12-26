@@ -57,8 +57,8 @@ test('review and annotate an objective without submitting, then ask about resear
   const click = (name) => page.getByRole('button', { name, exact: true }).click()
   await click('Chat about this')
   await page.getByLabel('Message', { exact: true }).fill('Focus on query latency')
-  await click('Generate objective')
-  const field = page.getByLabel('Objective preview')
+  await click('Generate mission')
+  const field = page.getByLabel('Mission preview')
   await field.waitFor()
   assert.equal(sent[0].body, 'Focus on query latency')
   assert.equal(await field.inputValue(), 'Time 100 lookups.')
@@ -80,7 +80,7 @@ test('review and annotate an objective without submitting, then ask about resear
   assert.equal(await page.locator('[name=objective]').inputValue(), 'Time 500 correct lookups.')
   assert.equal(await page.locator('[name=budget]').inputValue(), '50000')
   await click('Chat about this')
-  await click('Generate objective')
+  await click('Generate mission')
   await click('Reject')
   await page.locator('#draft-chat .chat-review').waitFor({ state: 'hidden' })
   await click('Close')
@@ -179,8 +179,7 @@ test('lost send acknowledgements reconcile without replay and keep the composer 
   await input.waitFor({ state: 'detached' })
   await toggle.click()
   assert.equal(await input.inputValue(), 'Next question')
-  await p.getByLabel('Use draft as').selectOption('guidance')
-  assert.equal(await p.locator('#proposal [name=body]').inputValue(), 'Next question')
+  assert.equal(await p.getByLabel('Use draft as').count(), 0)
   assert.equal(sends, 1)
 })
 
@@ -296,7 +295,7 @@ test('an indexed repository has leads, a completed campaign retains its stopping
     return { nodes: [], edges: [], frontier: [], usage: { tokens: 0, budget: 100000 } }
   }
   await page.goto(fixture.url)
-  await page.getByText('Define the objective', { exact: true }).waitFor()
+  await page.getByText('Define the mission', { exact: true }).waitFor()
   await page.getByText(/38 unverified leads/).waitFor()
   await page.locator('[data-research]').click()
   await page.getByText('Repository indexed', { exact: true }).waitFor()
@@ -335,7 +334,57 @@ test('exhausted chat keeps the warning and leaves budget changes to Configure', 
   await page.getByText('No tokens available for new replies. History is still available.').waitFor()
   assert.equal(await page.getByRole('button', { name: 'Review budget' }).count(), 0)
   assert.ok(await page.locator('.chat-send').isDisabled())
-  assert.ok(await page.getByLabel('Use draft as').isVisible())
+  assert.equal(await page.getByLabel('Use draft as').count(), 0)
   await page.getByRole('button', { name: 'Configure', exact: true }).click()
   await page.locator('#controls input[name=budget]').waitFor()
+})
+
+test('inline goal changes need explicit acceptance after editing', async (t) => {
+  const fixture = await serve()
+  t.after(fixture.close)
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const message = {
+    request: 'goal',
+    created: new Date().toISOString(),
+    state: 'answered',
+    kind: 'question',
+    body: 'Prioritise short queries',
+    answer: 'We could start with a held-out set.',
+    suggestion: {
+      payload: {
+        kind: 'goal',
+        change: 'focus',
+        body: 'Evaluate short queries',
+        why: 'You prioritised short queries.',
+      },
+      version: 1,
+      impact: { active: 1, queued: 2 },
+    },
+  }
+  const writes = []
+  fixture.state.chat = (data) => {
+    if (data.verb !== 'read') writes.push(data.verb)
+    if (data.verb === 'edit') {
+      message.suggestion.version++
+      message.suggestion.payload.body = data.body
+    }
+    if (data.verb === 'accept') message.review = 'accepted'
+    return { thread: 'thread', spent: 3, messages: [message] }
+  }
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } })
+  page.setDefaultTimeout(6000)
+  await page.goto(fixture.url + '/?campaign=jev&view=chat')
+  const card = page.locator('.suggestion')
+  await card.getByText('Evaluate short queries').waitFor()
+  assert.equal(await page.getByLabel('Use draft as').count(), 0)
+  await card.getByText('Edit', { exact: true }).click()
+  assert.equal(await page.getByLabel('Edit suggestion').inputValue(), 'Evaluate short queries')
+  await page.getByLabel('Edit suggestion').fill('Compare two-word queries')
+  await card.getByText('Preview changes').click()
+  await card.getByText('Compare two-word queries').waitFor()
+  assert.deepEqual(writes, ['edit'])
+  await card.getByText('Accept', { exact: true }).click()
+  await page.getByText(/Mastermind · accepted/).waitFor()
+  assert.deepEqual(writes, ['edit', 'accept'])
 })

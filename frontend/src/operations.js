@@ -773,7 +773,7 @@ export function openResearch(c, { tab, record } = {}, navigate = true) {
   byId('research').hidden = false
   byId('back').focus()
   show('campaign', c.name)
-  show('objective', c.config.objective || 'Objective pending review')
+  show('objective', c.config.objective || 'Mission pending review')
   const imported = byId('imported')
   imported.replaceChildren()
   imported.hidden = !c.history_counts
@@ -941,6 +941,7 @@ function renderFrontier(start = 0) {
     const card = add(byId('frontier'), 'article')
     add(card, 'small', item.status + ' · Priority ' + (item.priority ?? 'unset'))
     add(card, 'b', item.title)
+    if (item.goal_title) add(card, 'small', 'Goal · ' + item.goal_title)
     if (item.author)
       add(
         card,

@@ -111,15 +111,18 @@ class Cluster:
                     request_id="queue",
                     **getattr(self, "assignment", {}),
                 )
-                first = call("investigations.create", **args)
-                assert first["status"] == "committed"
-                assert first == call("investigations.create", **args)
-                assert "error" in call(
-                    "investigations.create", **dict(args, title="different")
-                )
+                if getattr(self, "skip_queue", False):
+                    first = None
+                else:
+                    first = call("investigations.create", **args)
+                    assert first["status"] == "committed"
+                    assert first == call("investigations.create", **args)
+                    assert "error" in call(
+                        "investigations.create", **dict(args, title="different")
+                    )
             else:
                 assert "error" in call(
-                    "campaign.conclude", body="stop", request_id="forbidden"
+                    "goals.review", body="stop", request_id="forbidden"
                 )
                 assert "error" in call(
                     "artifacts.cite_input", name="missing.bin", request_id="missing"
@@ -589,6 +592,7 @@ class Mounted(unittest.TestCase):
         self.change("budget", revision=5, budget=60)
         self.change("approve", revision=6)
         self.runtime.lost = False
+        self.runtime.skip_queue = True
         plans = []
 
         def act(request, record, call):
@@ -618,7 +622,16 @@ class Mounted(unittest.TestCase):
                                 reason="covered",
                             )
                             self.assertEqual(result["status"], "draining")
-                    call("campaign.conclude", body="done", request_id="done")
+                    call(
+                        "goals.review",
+                        revision=1,
+                        outcome="retain",
+                        disposition="needs_direction",
+                        reason="No further comparisons",
+                        question="Which dataset next?",
+                        options="Supply a holdout or a new workload",
+                        request_id="done",
+                    )
             elif request["role"] == "worker":
                 plan = request["packet"]["plan"]
                 if plan["title"] == "audit":
@@ -677,12 +690,19 @@ class Mounted(unittest.TestCase):
                 ),
             ),
         )
-        self.runtime.observe = lambda body, uid: held[
-            body["metadata"]["annotations"]["arc.io/spec"]
-        ]
-        for _ in range(12):
+        def release(body, uid):
+            key = body["metadata"]["annotations"]["arc.io/spec"]
+            return held[key] if key in held else observed(body, uid)
+
+        self.runtime.observe = release
+        for _ in range(20):
             self.leader.tick()
-        self.assertEqual(len(plans), 2)
+        # A review during draining cannot declare exhaustion. Reassess once
+        # after the final receipt and wait without buying more turns.
+        self.assertEqual(len(plans), 3)
+        self.assertIsNotNone(
+            self.db.execute("SELECT waiting FROM arc_agenda").fetchone()["waiting"]
+        )
         self.assertEqual(
             self.db.execute(
                 "SELECT status FROM arc_frontier WHERE cancellation IS NOT NULL"
@@ -695,7 +715,7 @@ class Mounted(unittest.TestCase):
             ).fetchone()
         )
         campaign = self.db.execute("SELECT * FROM arc_campaign").fetchone()
-        self.assertEqual(campaign["desired"], "paused")
+        self.assertEqual(campaign["desired"], "running")
         turn = self.db.execute(
             "SELECT * FROM arc_turn WHERE operation=%s AND role='worker'",
             (row["operation"],),
@@ -757,7 +777,16 @@ class Mounted(unittest.TestCase):
                     ]
                     self.assertEqual(results[0]["id"], results[1]["id"])
                 else:
-                    call("campaign.conclude", body="batch complete", request_id="done")
+                    call(
+                        "goals.review",
+                        revision=1,
+                        outcome="retain",
+                        disposition="needs_direction",
+                        reason="No further comparisons",
+                        question="Which dataset next?",
+                        options="Supply a holdout or a new workload",
+                        request_id="done",
+                    )
             elif (
                 request["role"] == "worker"
                 and request["packet"]["plan"]["title"] == "index"
@@ -931,7 +960,16 @@ class Mounted(unittest.TestCase):
                         ),
                     )
                 else:
-                    call("campaign.conclude", body="done", request_id="done")
+                    call(
+                        "goals.review",
+                        revision=1,
+                        outcome="retain",
+                        disposition="needs_direction",
+                        reason="No further comparisons",
+                        question="Which dataset next?",
+                        options="Supply a holdout or a new workload",
+                        request_id="done",
+                    )
             elif role == "worker":
                 title = request["packet"]["plan"]["title"]
                 calls.append(title)
@@ -1286,6 +1324,123 @@ class Mounted(unittest.TestCase):
         self.assertIsNone(result["receipt"])
         self.assertEqual(self.git("show", "arc/research:lookup.txt"), "linear")
 
+    def test_successor_and_durable_wait(self):
+        self.successor(False)
+
+    def test_personal_successor_and_durable_wait(self):
+        self.successor(True)
+
+    def test_upgraded_owner_successor(self):
+        self.successor(False, imported=True)
+
+    def test_upgraded_personal_successor(self):
+        self.successor(True, imported=True)
+
+    def successor(self, personal, imported=False):
+        from arc_lab.controller import agenda, control, graph, incidents
+
+        if personal:
+            self.personal_recovery()
+        else:
+            self.change("pause", revision=4)
+            self.p["budget"] = 100
+            os.environ["TEST_GRANTS"] = json.dumps({"demo": self.p})
+            self.change("budget", revision=5, budget=100)
+            self.change("approve", revision=6)
+        if imported:
+            # Rebuild the projection from the existing, approved campaign before
+            # dispatch. test_controller separately covers the old physical schema.
+            with self.db.transaction():
+                self.db.execute("DELETE FROM arc_goal WHERE campaign='demo'")
+                self.db.execute("DELETE FROM arc_goal_event WHERE campaign='demo'")
+                self.db.execute("DELETE FROM arc_agenda WHERE campaign='demo'")
+                agenda.migrate(self.db)
+                agenda.migrate(self.db)
+            self.assertEqual(agenda.read(self.db, "demo")["legacy"], "mission")
+            self.assertFalse(self.runtime.sent)
+        self.runtime.skip_queue = True
+        self.runtime.lost = False
+        before = self.db.execute(
+            "SELECT approved,approval_binding FROM arc_campaign"
+        ).fetchone()
+        seen = []
+
+        def act(req, record, call):
+            state = req["packet"]["agenda"]
+            seen.append(state["focus"])
+            if len(seen) == 1:
+                ref = call(
+                    "research.record_finding",
+                    title="Baseline",
+                    body="Input case reproduced",
+                    request_id="finding",
+                )
+                result = call(
+                    "goals.review",
+                    revision=state["revision"],
+                    outcome="achieved",
+                    evidence=[ref["id"]],
+                    reason="Reproduced the input",
+                    disposition="continue",
+                    question="Do updates preserve order?",
+                    criterion="Check adjacent keys",
+                    decision="Choose when to sort",
+                    novelty="Untested updates",
+                    cost="one worker",
+                    request_id="next",
+                )
+            else:
+                result = call(
+                    "goals.review",
+                    revision=state["revision"],
+                    outcome="retain",
+                    reason="Missing input",
+                    disposition="needs_direction",
+                    question="Which updates matter?",
+                    options="Choose append or delete",
+                    request_id="wait",
+                )
+            self.assertIn("status", result)
+
+        self.runtime.adaptive = act
+        for _ in range(24):
+            self.leader.tick()
+        self.assertEqual(seen, [1, 2])
+        self.assertEqual(
+            agenda.read(self.db, "demo")["waiting"]["question"], "Which updates matter?"
+        )
+        self.leader = control.Coordinator(self.db, "restarted", self.jobs)
+        for _ in range(8):
+            self.leader.tick()
+            incidents.watch(self.leader, "connected")
+        self.assertEqual(len(self.runtime.sent), 2)
+        self.assertEqual(
+            self.db.execute(
+                "SELECT count(*) n FROM arc_incident WHERE cause='direction'"
+            ).fetchone()["n"],
+            1,
+        )
+        self.assertEqual(
+            self.db.execute(
+                "SELECT approved,approval_binding FROM arc_campaign"
+            ).fetchone(),
+            before,
+        )
+        graph.command(
+            self.db,
+            dict(
+                campaign="demo",
+                action="guidance",
+                request=uid(),
+                title="Focus",
+                body="Study appends",
+            ),
+            "test",
+        )
+        for _ in range(10):
+            self.leader.tick()
+        self.assertEqual(seen, [1, 2, 2])
+
     def test_finished_planner_over_estimate(self):
         self.check_conclusion(300000)
 
@@ -1308,18 +1463,37 @@ class Mounted(unittest.TestCase):
         def conclude(req, record, call):
             self.assertEqual(req["role"], "mastermind")
             record.update(input_tokens=147000, cached_input_tokens=130000, output_tokens=1000)
-            call("campaign.conclude", body="done", request_id="done")
+            call(
+                "goals.review",
+                revision=1,
+                outcome="retain",
+                disposition="needs_direction",
+                reason="No further comparisons",
+                question="Which dataset next?",
+                options="Supply a holdout or a new workload",
+                request_id="done",
+            )
 
+        self.runtime.skip_queue = True
         self.runtime.adaptive = conclude
         for _ in range(12):
             self.leader.tick()
         w = self.work()
         c = self.db.execute("SELECT * FROM arc_campaign").fetchone()
-        self.assertEqual((c["spent"], c["desired"], c["activity"], c["blockers"]),
-                         (prior + 148000, "paused", "completed", []))
+        self.assertEqual(
+            (c["spent"], c["desired"], c["activity"], c["blockers"]),
+            (
+                prior + 148000,
+                "paused" if budget < 148000 else "running",
+                "completed" if budget < 148000 else "running",
+                [],
+            ),
+        )
         self.assertEqual((w["state"], w["reserved_tokens"]), ("finished", 0))
         self.assertTrue(w["evidence"])
-        self.assertTrue(self.db.execute("SELECT concluded FROM arc_cursor").fetchone()["concluded"])
+        self.assertFalse(
+            self.db.execute("SELECT concluded FROM arc_cursor").fetchone()["concluded"]
+        )
         self.assertEqual(len(self.runtime.sent), 1)
         turn = self.db.execute("SELECT * FROM arc_turn").fetchone()
         # A replacement controller sees only durable state.
@@ -1341,14 +1515,25 @@ class Mounted(unittest.TestCase):
             self.assertEqual(req["role"], "mastermind")
             self.assertEqual(req["packet"]["turn_reserve"], 16000)
             record.update(input_tokens=18000, output_tokens=1000)
-            call("campaign.conclude", body="done", request_id="done")
+            call(
+                "goals.review",
+                revision=1,
+                outcome="retain",
+                disposition="needs_direction",
+                reason="No further comparisons",
+                question="Which dataset next?",
+                options="Supply a holdout or a new workload",
+                request_id="done",
+            )
 
+        self.runtime.skip_queue = True
         self.runtime.adaptive = conclude
         for _ in range(12):
             self.leader.tick()
         row = self.control.campaigns(self.db)[0]
-        self.assertEqual((row["spent"], row["activity"], row["blockers"]),
-                         (19000, "completed", []))
+        self.assertEqual(
+            (row["spent"], row["activity"], row["blockers"]), (19000, "running", [])
+        )
         self.assertEqual(self.work()["reserved_tokens"], 0)
         self.assertEqual(len(self.runtime.sent), 1)
 
@@ -1399,9 +1584,19 @@ class Mounted(unittest.TestCase):
         from arc_lab.controller import storage
 
         self.runtime.lost = False
-        self.runtime.adaptive = lambda req, record, call: call(
-            "campaign.conclude", body="done", request_id="done")
+        self.runtime.adaptive = lambda req, record, call: None
         self.historical_block("mastermind")
+        from arc_lab.controller import graph
+
+        graph.node(
+            self.db,
+            "demo",
+            "conclusion",
+            "Legacy recommendation",
+            "done",
+            author="mastermind",
+            operation=self.work()["operation"],
+        )
         self.assertEqual(self.work()["state"], "failed")
         ledger = self.db.execute("SELECT * FROM arc_usage").fetchall()
         # Recreate the pre-ledger deployment used by this upgrade fixture.

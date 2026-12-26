@@ -299,7 +299,7 @@
                 {c.repository} · {c.package?.slice(0, 10) ||
                   (c.github_project ? 'Empty start' : 'Unbound')}
               </span>
-              <span class="objective">{c.config.objective || 'Objective pending review'}</span>
+              <span class="objective">{c.config.objective || 'Mission pending review'}</span>
               <span class={{ amount: true, over: b.excess > 0, near: (b.ratio ?? 0) >= 0.9 }}>
                 <span>{b.warning}</span><span>
                   {fmt(c.spent)} / {fmt(b.limit)}

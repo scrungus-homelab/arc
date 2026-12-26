@@ -268,6 +268,10 @@ def _command(db, data, project):
         key = thread["id"]
         if data["verb"] == "send":
             enqueue(db, thread, row, data)
+        elif data["verb"] in ("edit", "accept", "dismiss"):
+            from . import suggestions
+
+            suggestions.decide(db, thread, row, data)
         elif data["verb"] == "check_receipt":
             db.execute(
                 """UPDATE arc_message SET receipt_checked_at=NULL
@@ -315,7 +319,7 @@ def _command(db, data, project):
         if tracking:
             tracking = uuid.UUID(tracking)
         messages = db.execute(
-            """SELECT request,kind,body,state,answer,review,guidance,failure,selected,
+            """SELECT request,kind,body,state,answer,review,suggestion,guidance,failure,selected,
                     state='unknown' AND receipt_checked_at IS NULL AS checking,
                     sources || coalesce(reads.items,'[]'::jsonb) AS sources,parent,tokens,
                     created,objective,tool_calls+reads.total AS tool_calls,stop_reason,

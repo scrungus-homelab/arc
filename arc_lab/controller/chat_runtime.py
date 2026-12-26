@@ -96,7 +96,7 @@ def finish(db, key, result=None, error=None, reason=None, failure=None):
 
 def settle(db, key, result, error, reason, failure=None):
     with db.transaction():
-        _, t, m = locked(db, key)
+        campaign, t, m = locked(db, key)
         if not m or (
             m["state"] not in chat.PENDING and not (m["state"] == "unknown" and result)
         ):
@@ -162,6 +162,15 @@ def settle(db, key, result, error, reason, failure=None):
                         else None
                     )
                     or "The reply was incomplete. Usage was recorded."
+                )
+        if state == "answered" and m["kind"] == "question":
+            from . import suggestions
+
+            text, card = suggestions.extract(db, campaign, m, text)
+            if card:
+                db.execute(
+                    "UPDATE arc_message SET suggestion=%s WHERE request=%s",
+                    (Jsonb(card), key),
                 )
         if t["campaign"]:
             db.execute(

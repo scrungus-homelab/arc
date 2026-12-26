@@ -102,6 +102,86 @@ class Controller(unittest.TestCase):
         self.change("create", name, turns=2)
         self.change("approve", name, revision=1)
 
+    def test_mission_upgrade_preserves_authority_and_queue(self):
+        from unittest.mock import patch
+        from psycopg.types.json import Jsonb
+        from arc_lab.controller import agenda, graph, storage
+
+        db = self.db
+        with db.transaction():
+            schema = "old_" + uuid.uuid4().hex
+            db.execute("CREATE SCHEMA " + schema)
+            db.execute("SET LOCAL search_path TO " + schema)
+            with patch.object(storage, "MIGRATIONS", storage.MIGRATIONS[:7]):
+                storage.migrate(db)
+            mission = "  Fix blank input.\nRetain whitespace. "
+            config = dict(objective=mission, model="fixture")
+            for name, desired, activity, spent in (
+                ("draft", "paused", "paused", 0),
+                ("fixed", "paused", "completed", 4),
+                ("uncertain", "paused", "completed", 2),
+                ("empty", "paused", "completed", 100),
+                ("running", "running", "queued", 20),
+                ("paused", "paused", "paused", 11),
+                ("stopped", "stopped", "stopped", 3),
+            ):
+                db.execute(
+                    """INSERT INTO arc_campaign(name,repository,package,mode,config,
+                       desired,activity,run_intent,approved,approval_binding,budget,spent)
+                       VALUES (%s,%s,'','subscription',%s,%s,%s,%s,1,%s,100,%s)""",
+                    (
+                        name,
+                        "demo/" + name,
+                        Jsonb({} if name == "draft" else config),
+                        desired,
+                        activity,
+                        desired,
+                        storage.approval_digest(config),
+                        spent,
+                    ),
+                )
+            db.execute(
+                "INSERT INTO arc_cursor(campaign,approval,concluded) VALUES ('fixed',1,true)"
+            )
+            conclusion = graph.node(
+                db, "fixed", "conclusion", "Done", "Fixed", author="mastermind"
+            )
+            task = graph.node(
+                db, "running", "investigation", "Example", "Test", author="operator"
+            )
+            db.execute(
+                """INSERT INTO arc_frontier(campaign,id,status,priority,reason,fingerprint)
+                       VALUES ('running',%s,'queued',1,'example','test')""",
+                (task,),
+            )
+            before = db.execute("SELECT * FROM arc_campaign ORDER BY name").fetchall()
+            storage.migrate(db)
+            storage.migrate(db)
+            self.assertEqual(
+                db.execute("SELECT * FROM arc_campaign ORDER BY name").fetchall(),
+                before,
+            )
+            self.assertEqual(db.execute("SELECT * FROM arc_work").fetchall(), [])
+            self.assertIsNone(agenda.read(db, "draft"))
+            for name, legacy in (
+                ("fixed", "conclusion"),
+                ("uncertain", "ambiguous"),
+                ("empty", "budget"),
+                ("running", "mission"),
+                ("paused", "mission"),
+                ("stopped", "mission"),
+            ):
+                result = agenda.read(db, name)
+                self.assertEqual(result["legacy"], legacy)
+                self.assertEqual([g["title"] for g in result["goals"]], [mission])
+                self.assertEqual([h["actor"] for h in result["history"]], ["migration"])
+            self.assertEqual(agenda.read(db, "fixed")["conclusion"], conclusion)
+            self.assertEqual(
+                db.execute("SELECT id,status,goal FROM arc_frontier").fetchall(),
+                [dict(id=task, status="queued", goal=1)],
+            )
+            db.execute("DROP SCHEMA " + schema + " CASCADE")
+
     def test_offline_grant_import(self):
         from tools.import_campaign_grants import migrate
         from arc_lab.controller.storage import digest, encode
@@ -170,7 +250,7 @@ class Controller(unittest.TestCase):
             resources=snapshot["resources"],
             overlap_evaluation=False,
         )
-        self.db.execute("DELETE FROM arc_schema_migration WHERE version=7")
+        self.db.execute("DELETE FROM arc_schema_migration WHERE version>=7")
         self.db.execute(
             """INSERT INTO arc_campaign
             (name,repository,package,mode,config,budget,spent,github_project,evaluator_grant,approved)

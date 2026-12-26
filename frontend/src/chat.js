@@ -111,29 +111,8 @@ export function chat(
     )
   const draftChecks = () =>
     send('evaluator', input.value.trim() ? input.value : 'Help me set up my first evaluator.')
-  const generate = form || applyObjective ? button(actions, 'Generate objective', objective) : null
+  const generate = form || applyObjective ? button(actions, 'Generate mission', objective) : null
   const evaluator = button(actions, 'Draft evaluator', draftChecks)
-  const menu = item(actions, 'select')
-  menu.hidden = true
-  menu.setAttribute('aria-label', 'Use draft as')
-  menu.add(new Option('Use as…', ''))
-  if (guide) {
-    for (const [key, label] of [
-      ['guidance', 'Guidance'],
-      ['hypothesis', 'Hypothesis'],
-      ['investigation', 'Investigation'],
-    ])
-      menu.add(new Option(label, key))
-  }
-  if (applyObjective) menu.add(new Option('Draft objective', 'objective'))
-  if (applyChecks) menu.add(new Option('Draft evaluator', 'evaluator'))
-  menu.hidden = menu.options.length < 2
-  menu.onchange = () => {
-    if (menu.value === 'objective') objective()
-    else if (menu.value === 'evaluator') draftChecks()
-    else if (menu.value) guide(input.value, menu.value)
-    menu.value = ''
-  }
   const submit = button(actions, 'Send', () => send('question', input.value), 'chat-send')
   const meter = item(box, 'small', 'Chat counts towards the campaign token budget.')
   if (form) {
@@ -152,6 +131,16 @@ export function chat(
   const retryRead = button(box, 'Refresh chat', () => call({ verb: 'read' }))
   retryRead.hidden = true
   const signal = new AbortController()
+  // Only invalidate the view. Never share card contents between tabs.
+  const invalidations =
+    typeof BroadcastChannel === 'function' ? new BroadcastChannel('arc-suggestions') : null
+  let refreshCards = false
+  if (invalidations)
+    invalidations.onmessage = ({ data }) => {
+      if (!thread || data !== thread || signal.signal.aborted) return
+      if (busy || pending) refreshCards = true
+      else call({ verb: 'read' })
+    }
   let timer,
     thread,
     pending = false,
@@ -159,16 +148,6 @@ export function chat(
   let blocked = false
   function lock(value) {
     busy = value
-    for (const option of menu.options) {
-      if (['objective', 'evaluator'].includes(option.value))
-        option.disabled =
-          value ||
-          blocked ||
-          pending ||
-          !!composer.uncertain ||
-          !retryRead.hidden ||
-          campaign?.desired !== 'paused'
-    }
     for (const b of root.querySelectorAll(
       '.chat-actions button,.chat-review button,.retry-message',
     ))
@@ -178,6 +157,113 @@ export function chat(
         pending ||
         !!composer.uncertain ||
         !retryRead.hidden
+  }
+  function suggestion(parent, m) {
+    const { payload: card, version, impact } = m.suggestion
+    const area = item(parent, 'section', undefined, 'chat-review suggestion')
+    const titles = {
+      goal: 'Change goals',
+      mission: 'Draft mission',
+      evaluator: 'Draft evaluator',
+      guidance: 'Give guidance',
+      hypothesis: 'Save hypothesis',
+      investigation: 'Queue investigation',
+    }
+    const title =
+      card.kind === 'goal'
+        ? {
+            focus: 'Focus on',
+            add: 'Add to backlog',
+            defer: 'Defer goal',
+            withdraw: 'Withdraw goal',
+            reopen: 'Reopen goal',
+          }[card.change]
+        : titles[card.kind]
+    item(area, 'strong', title)
+    if (impact.target) item(area, 'p', impact.target)
+    const text = item(area, 'p', card.body)
+    item(area, 'small', 'Why · ' + card.why)
+    if (impact.queued || impact.active)
+      item(
+        area,
+        'p',
+        [
+          impact.queued &&
+            impact.queued + ' queued task' + (impact.queued === 1 ? '' : 's') + ' will wait.',
+          impact.active &&
+            impact.active +
+              ' active task' +
+              (impact.active === 1 ? '' : 's') +
+              ' will finish without applying changes.',
+        ]
+          .filter(Boolean)
+          .join(' '),
+      )
+    if (impact.paused) item(area, 'small', 'The campaign will stay paused.')
+    if (impact.wakes) item(area, 'small', 'This may resume funded research.')
+    if (impact.draft)
+      item(area, 'small', 'Review in the form before saving. This will not start research.')
+    const actions = item(area, 'div', undefined, 'chat-actions')
+    const sendCard = (verb, extra = {}) => call({ verb, request: m.request, version, ...extra })
+    function useDraft() {
+      if (card.kind === 'evaluator') return applyChecks(JSON.parse(card.body))
+      if (!form) return applyObjective(card.body)
+      const field = form.elements.objective
+      field.value = card.body
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+      close()
+      field.focus()
+    }
+    function confirmDraft() {
+      if (card.kind === 'evaluator')
+        return (
+          !hasChecks?.() ||
+          confirm('Replace the evaluator checks in the form with the displayed draft?')
+        )
+      const old = form?.elements.objective.value ?? dataObjective
+      return (
+        !old ||
+        old === card.body ||
+        confirm('Replace this mission draft?\\n\\n' + old + '\\n\\nWith\\n\\n' + card.body)
+      )
+    }
+    const canUse = card.kind === 'mission' ? form || applyObjective : checksEditable && applyChecks
+    if (m.review) {
+      if (impact.draft && m.review === 'accepted' && canUse)
+        button(actions, 'Review in form', () => {
+          if (confirmDraft()) useDraft()
+        })
+      return
+    }
+    if (impact.draft && !canUse)
+      item(area, 'small', 'Pause and reopen chat to review this draft in Configure.')
+    else
+      button(
+        actions,
+        impact.draft ? 'Accept into draft' : 'Accept',
+        async () => {
+          if (impact.draft && !confirmDraft()) return
+          if ((await sendCard('accept')) && impact.draft && !signal.signal.aborted) useDraft()
+        },
+        'chat-send',
+      )
+    button(actions, 'Edit', () => {
+      const field = document.createElement('textarea')
+      field.setAttribute('aria-label', 'Edit suggestion')
+      field.value = card.body
+      field.rows = 5
+      field.maxLength = card.kind === 'evaluator' ? 4000 : 2000
+      text.replaceWith(field)
+      const prior = Array.from(actions.childNodes)
+      actions.replaceChildren()
+      button(actions, 'Preview changes', () => sendCard('edit', { body: field.value }))
+      button(actions, 'Cancel', () => {
+        field.replaceWith(text)
+        actions.replaceChildren(...prior)
+      })
+      field.focus()
+    })
+    button(actions, 'Dismiss', () => sendCard('dismiss'))
   }
   function preview(parent, m, messages) {
     const review = item(parent, 'div', undefined, 'chat-review')
@@ -207,7 +293,7 @@ export function chat(
     field.readOnly = true
     field.value = text
     field.rows = Math.min(15, Math.max(4, text.split('\n').length + Math.ceil(text.length / 65)))
-    field.setAttribute('aria-label', objective ? 'Objective preview' : 'Evaluator preview')
+    field.setAttribute('aria-label', objective ? 'Mission preview' : 'Evaluator preview')
     const feedback = notes.get(m.request) || { items: [], draft: '' }
     notes.set(m.request, feedback)
     const list = item(review, 'div')
@@ -246,7 +332,7 @@ export function chat(
       send(m.kind, feedback.items.join('\n'), m.request)
     })
     const stale = !objective && m.objective !== (form?.elements.objective.value ?? dataObjective)
-    if (stale) item(review, 'small', 'Objective changed. Revise this evaluator before accepting.')
+    if (stale) item(review, 'small', 'Mission changed. Revise this evaluator before accepting.')
     if (!objective) {
       button(row, 'Download', () => download(text))
       if (m.checks && applyChecks && checksEditable)
@@ -319,10 +405,6 @@ export function chat(
     evaluator.hidden = Boolean(
       data.evaluator_configured || hasChecks?.() || (!form && !applyChecks),
     )
-    for (const option of menu.options) {
-      if (option.value === 'objective') option.hidden = !generate?.hidden
-      if (option.value === 'evaluator') option.hidden = !evaluator.hidden
-    }
     if (composer.retry) {
       const recorded = data.messages.some((m) => m.request === composer.retry.id)
       if (recorded) {
@@ -378,7 +460,7 @@ export function chat(
         form
           ? 'Explore the selected repository, describe your goal or ask how to measure it. Review each proposal before accepting.'
           : guide
-            ? 'Questions stay in chat. Choose Use as… to review a direction, idea or investigation before saving.'
+            ? 'Ask a question or suggest a direction. Review changes here before applying them.'
             : 'Ask about previous experiments, results or evidence.',
       )
     }
@@ -405,7 +487,7 @@ export function chat(
       item(
         reply,
         'small',
-        { objective: 'Objective', evaluator: 'Evaluator', question: 'Mastermind' }[m.kind] +
+        { objective: 'Mission', evaluator: 'Evaluator', question: 'Mastermind' }[m.kind] +
           (m.review ? ' · ' + m.review : '') +
           (m.tokens ? ' · ' + m.tokens.toLocaleString() + ' tokens' : ''),
       )
@@ -462,7 +544,7 @@ export function chat(
           item(
             reply,
             'p',
-            m.answer ||
+            m.answer?.split('\n```arc-suggestion')[0] ||
               {
                 waiting: 'Waiting for capacity…',
                 starting: 'Reading context…',
@@ -488,6 +570,7 @@ export function chat(
           button(reply, 'Download evaluator', () => download(m.answer))
         }
       }
+      if (m.suggestion && m.state === 'answered' && m.review !== 'rejected') suggestion(reply, m)
       if (m.sources?.length) {
         const list = item(reply, 'details')
         list.open = !!previousRow?.node.querySelector('.chat-reply > details')?.open
@@ -553,6 +636,7 @@ export function chat(
       retryRead.hidden = true
       if (signal.signal.aborted) return false
       render(data)
+      if (['accept', 'dismiss', 'edit'].includes(payload.verb)) invalidations?.postMessage(thread)
       return true
     } catch (e) {
       if (!signal.signal.aborted) {
@@ -583,6 +667,10 @@ export function chat(
       cancelQueued = false
       if (queued && active?.request === queued && !active.stop_reason)
         call({ verb: 'cancel', request: queued })
+      else if (refreshCards && !pending && !signal.signal.aborted) {
+        refreshCards = false
+        call({ verb: 'read' })
+      }
     }
   }
   async function send(kind, body, parent, record = selected?.()) {
@@ -622,6 +710,7 @@ export function chat(
   call({ verb: 'read' })
   input.focus({ preventScroll: true })
   const dispose = () => {
+    invalidations?.close()
     signal.abort()
     clearTimeout(timer)
     root.replaceChildren()
@@ -629,10 +718,6 @@ export function chat(
   dispose.update = (c, full, record) => {
     campaign = c
     if (generate) generate.hidden = c.desired !== 'paused' || !!c.config.objective
-    for (const option of menu.options) {
-      if (['objective', 'evaluator'].includes(option.value))
-        option.disabled = blocked || busy || pending || c.desired !== 'paused'
-    }
     citation.hidden = !record
     if (record) citation.textContent = 'Including record #' + record + ' · Remove ×'
 

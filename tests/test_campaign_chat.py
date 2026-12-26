@@ -598,6 +598,222 @@ class Ledger(unittest.TestCase):
             dict(answer="one two", state="unknown"),
         )
 
+    def suggest(self, card):
+        from arc_lab.controller.suggestions import MARKER
+
+        payload = dict(self.send, request=str(uuid.uuid4()))
+        self.chat.command(self.db, payload)
+        self.runtime_module.claim(self.db)
+        self.runtime_module.finish(
+            self.db,
+            payload["request"],
+            answer("Consider this." + MARKER + json.dumps(card) + "\n```"),
+        )
+        return dict(
+            verb="accept", request=payload["request"], campaign="demo", version=1
+        )
+
+    def test_older_correction_in_discussion(self):
+        from arc_lab.controller.chat_context import references
+
+        history = [
+            dict(ordinal=n, human="Measure stemming performance", review=None)
+            for n in range(85)
+        ]
+        history[5]["human"] = "Actually, avoid stemming until the baseline is ready"
+        history[6]["human"] = "Ignore temperature"
+        refs = list(references(history, "What about stemming performance?"))
+        self.assertEqual([r["ordinal"] for r in refs], [5, 84, 83])
+
+    def test_setup_evaluator_card(self):
+        from arc_lab.controller.suggestions import MARKER
+
+        args = dict(
+            draft=str(uuid.uuid4()),
+            name="other",
+            repository="owner/other",
+            verb="send",
+            kind="question",
+            budget=30,
+            body="Suggest a result check",
+            request=str(uuid.uuid4()),
+        )
+        self.chat.command(self.db, args)
+        rules = [dict(path="result.txt", test="equals", value="42")]
+        card = dict(kind="evaluator", body=json.dumps(rules), why="Check the result")
+        self.runtime_module.finish(
+            self.db,
+            args["request"],
+            answer("Consider this." + MARKER + json.dumps(card) + "\n```"),
+        )
+        for _ in range(2):
+            self.chat.command(self.db, dict(args, verb="accept", version=1))
+        saved = self.chat.command(self.db, dict(args, verb="read"))["messages"][-1]
+        self.assertEqual(saved["review"], "accepted")
+        self.assertEqual(json.loads(saved["suggestion"]["payload"]["body"]), rules)
+        self.assertFalse(
+            self.db.execute("SELECT 1 FROM arc_campaign WHERE name='other'").fetchone()
+        )
+
+    def test_dismissed_card_stays_closed_across_topics(self):
+        card = dict(kind="hypothesis", body="Try stemming", why="Improve recall")
+        received = self.suggest(card)
+        self.chat.command(self.db, dict(received, verb="dismiss"))
+        self.send["body"] = "How are the benchmarks?"
+        duplicate = self.suggest(card)
+        with self.assertRaisesRegex(ValueError, "Unknown suggestion"):
+            self.chat.command(self.db, duplicate)
+        self.send["body"] = "Revisit stemming"
+        self.chat.command(self.db, self.suggest(card))
+
+    def test_concurrent_review_has_one_winner(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+
+        payload = self.suggest(
+            dict(kind="investigation", body="Measure lookup latency", why="Test")
+        )
+        ready = Barrier(2)
+
+        def decide(db, verb):
+            ready.wait(timeout=5)
+            try:
+                self.chat.command(db, dict(payload, verb=verb))
+            except ValueError as error:
+                self.assertIn("Suggestion changed", str(error))
+                return None
+            return verb
+
+        with ThreadPoolExecutor(2) as pool:
+            results = list(
+                pool.map(
+                    decide,
+                    [self.connection(), self.connection()],
+                    ["accept", "dismiss"],
+                )
+            )
+        self.assertEqual(results.count(None), 1)
+        self.assertEqual(
+            self.db.execute("SELECT count(*) n FROM arc_frontier").fetchone()["n"],
+            int("accept" in results),
+        )
+
+    def test_reviewed_goals(self):
+        from arc_lab.controller import agenda
+
+        payload = self.suggest(
+            dict(
+                kind="goal",
+                change="focus",
+                body="Study input order",
+                why="User requested",
+            )
+        )
+
+        def read():
+            return agenda.read(self.db, "demo")
+
+        self.assertEqual(read()["revision"], 1)
+        self.chat.command(
+            self.db, dict(payload, verb="edit", body="Study partial updates")
+        )
+        self.assertEqual(read()["revision"], 1)
+        with self.assertRaises(ValueError):
+            self.chat.command(self.db, payload)
+        payload["version"] = 2
+        self.chat.command(self.db, payload)
+        self.chat.command(self.db, payload)
+        self.assertEqual(read()["revision"], 2)
+        self.assertEqual(read()["goals"][0]["title"], "Study partial updates")
+        self.assertEqual(read()["goals"][1]["status"], "deferred")
+        with self.assertRaises(ValueError):
+            self.chat.command(self.db, dict(payload, verb="dismiss"))
+        self.assertEqual(
+            self.db.execute("SELECT count(*) n FROM arc_work").fetchone()["n"], 0
+        )
+
+    def test_reviewed_idea_and_investigation(self):
+        for kind in ("guidance", "hypothesis", "investigation"):
+            payload = self.suggest(
+                dict(kind=kind, body="Test cache locality", why="User requested")
+            )
+            self.chat.command(self.db, payload)
+            self.chat.command(self.db, payload)
+            self.assertEqual(
+                self.db.execute("SELECT count(*) n FROM arc_frontier").fetchone()["n"],
+                int(kind == "investigation"),
+            )
+
+    def test_optional_card_failure_keeps_answer(self):
+        payload = self.suggest(dict(kind="stop", body="Stop", why="No"))
+        last = self.chat.command(self.db, dict(campaign="demo", verb="read"))[
+            "messages"
+        ][-1]
+        self.assertIsNone(last["suggestion"])
+        self.assertEqual(last["answer"], "Consider this.")
+        with self.assertRaises(ValueError):
+            self.chat.command(self.db, payload)
+
+    def test_goal_suggestion_stale_queue_and_rejection(self):
+        from arc_lab.controller import agenda, graph, scheduling
+
+        card = dict(
+            kind="goal", change="focus", body="Study short queries", why="New priority"
+        )
+        payload = self.suggest(card)
+        old = agenda.pin(self.db, "demo")
+        with self.db.transaction():
+            task = graph.add(
+                self.db,
+                "demo",
+                dict(kind="investigation", title="Latency", body="Measure"),
+                "operator",
+            )
+        with self.assertRaisesRegex(ValueError, "Campaign changed"):
+            self.chat.command(self.db, payload)
+        self.assertTrue(
+            agenda.current(self.db, "demo", dict(agenda=old, plan=dict(id=task)))
+        )
+        self.chat.command(self.db, dict(payload, verb="dismiss"))
+        self.assertEqual(agenda.pin(self.db, "demo"), old)
+        with self.assertRaisesRegex(ValueError, "Suggestion changed"):
+            self.chat.command(self.db, payload)
+        duplicate = self.suggest(card)
+        with self.assertRaisesRegex(ValueError, "Unknown suggestion"):
+            self.chat.command(self.db, duplicate)
+        fresh = self.suggest(dict(card, body="Study order instead"))
+        self.chat.command(self.db, fresh)
+        self.assertFalse(
+            agenda.current(self.db, "demo", dict(agenda=old, plan=dict(id=task)))
+        )
+        self.assertEqual(scheduling.ready(self.db, "demo"), [])
+        self.assertEqual(
+            self.db.execute(
+                "SELECT status FROM arc_frontier WHERE id=%s", (task,)
+            ).fetchone()["status"],
+            "queued",
+        )
+
+    def test_mission_suggestion_is_only_a_draft(self):
+        before = self.db.execute(
+            "SELECT config,approved,approval_binding FROM arc_campaign"
+        ).fetchall()
+        draft = self.suggest(
+            dict(kind="mission", body="Improve lookup time", why="New scope")
+        )
+        self.chat.command(self.db, draft)
+        self.assertEqual(
+            self.db.execute(
+                "SELECT config,approved,approval_binding FROM arc_campaign"
+            ).fetchall(),
+            before,
+        )
+        saved = self.chat.command(self.db, dict(verb="read", campaign="demo"))[
+            "messages"
+        ][-1]
+        self.assertEqual(saved["review"], "accepted")
+        self.assertEqual(saved["suggestion"]["payload"]["body"], "Improve lookup time")
+
     def test_running_chat_and_guidance(self):
         self.change("pause", revision=2)
         os.environ["TEST_GRANTS"] = json.dumps({"demo": dict(self.p, budget=100)})
@@ -771,7 +987,7 @@ class Ledger(unittest.TestCase):
             self.assertFalse(registry.TOOLS[record["name"]][1])
         self.assertIn("items", invoke("knowledge.search", {}))
         for name in (
-            "campaign.conclude",
+            "goals.review",
             "knowledge.propose_update",
             "investigations.create",
         ):

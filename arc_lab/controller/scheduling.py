@@ -101,8 +101,11 @@ ENV_READY = """(f.environment_requirements='[]' OR EXISTS (
     SELECT FROM arc_environment_current env WHERE env.campaign=f.campaign
     AND env.inventory @> f.environment_requirements))"""
 
+GOAL_READY = """(f.goal IS NULL OR EXISTS (SELECT FROM arc_agenda a
+     WHERE a.campaign=f.campaign AND a.focus=f.goal AND a.waiting IS NULL))"""
+
 READY = f"""
-        {ENV_READY} AND
+        {GOAL_READY} AND {ENV_READY} AND
         (t.purpose IS DISTINCT FROM 'analist' OR NOT EXISTS (
           SELECT FROM arc_work w WHERE w.campaign=f.campaign AND w.lane='analist'
           AND w.state NOT IN ('finished','failed')))
@@ -194,14 +197,30 @@ def choose(db, c, p):
         "SELECT * FROM arc_cursor WHERE campaign=%s AND approval=%s",
         (name, c["approved"]),
     ).fetchone()
-    if cursor and cursor["concluded"]:
-        return
     budget = balance(c) - sum(x["reserved_tokens"] for x in active)
     queue = ready(db, name)
     planning = any(x["lane"] == "mastermind" for x in active)
     notice = (
         signals(db, c, cursor["seen"], not active and not queue) if cursor else None
     )
+    agenda = db.execute(
+        "SELECT * FROM arc_agenda WHERE campaign=%s", (name,)
+    ).fetchone()
+    if agenda and agenda["waiting"] and not notice:
+        return
+    if agenda and not active and not queue and cursor and not notice:
+        # A single funded review may repair an idle cursor. Dependency waits
+        # and unfinished pre-migration operations never buy polling turns.
+        if (
+            agenda["review_operation"]
+            or db.execute(
+                """SELECT 1 FROM arc_frontier WHERE campaign=%s AND status='queued'
+               AND (goal IS NULL OR goal=%s) LIMIT 1""",
+                (name, agenda["focus"]),
+            ).fetchone()
+        ):
+            return
+        return ("mastermind", None, None, budget)
     prefer = bool(
         queue
         and cursor

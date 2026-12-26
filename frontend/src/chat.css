@@ -303,3 +303,20 @@
   text-transform: none;
   letter-spacing: 0;
 }
+.arc-chat .suggestion {
+  display: grid;
+  gap: 0.55rem;
+  border-left: 3px solid var(--accent, #ff5c1a);
+  background: #101213;
+  overflow-wrap: anywhere;
+}
+.arc-chat .suggestion > strong {
+  color: #ff8958;
+}
+.arc-chat .suggestion > p {
+  margin: 0;
+}
+.arc-chat .suggestion textarea {
+  width: 100%;
+  min-width: 0;
+}

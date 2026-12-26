@@ -77,6 +77,83 @@ class Scheduling(unittest.TestCase):
     def signal(self, seen=0, idle=False):
         return self.s.signals(self.db, self.c, seen, idle)
 
+    def test_new_guidance_preempts_pending_goal_change(self):
+        from arc_lab.controller import agenda
+
+        self.db.execute("UPDATE arc_campaign SET mode='subscription' WHERE name='demo'")
+        agenda.seed(self.db, "demo")
+        self.g.node(
+            self.db,
+            "demo",
+            "guidance",
+            "New constraint",
+            "Keep testing",
+            author="operator",
+        )
+        with self.assertRaisesRegex(ValueError, "new direction"):
+            with self.db.transaction():
+                agenda.review(
+                    self.db,
+                    "demo",
+                    self.op,
+                    dict(revision=1, outcome="deferred", disposition="continue"),
+                )
+        self.assertEqual(agenda.read(self.db, "demo")["revision"], 1)
+
+    def test_finish_goal_continues_under_existing_approval(self):
+        from arc_lab.controller import agenda
+
+        db = self.db
+        db.execute(
+            """UPDATE arc_campaign SET mode='subscription',approved=1,desired='running',
+                      run_intent='running' WHERE name='demo'"""
+        )
+        agenda.seed(db, "demo")
+        self.g.wake(db, self.c)
+        evidence = self.g.node(
+            db, "demo", "report", "Baseline", "Verified input", author="worker"
+        )
+        self.g.wake(db, self.c)
+        approval = db.execute("SELECT * FROM arc_campaign WHERE name='demo'").fetchone()
+        with db.transaction():
+            agenda.review(
+                db,
+                "demo",
+                self.op,
+                dict(
+                    revision=1,
+                    outcome="achieved",
+                    evidence=[evidence],
+                    reason="Input passes",
+                    disposition="continue",
+                    question="Do partial updates reorder inputs?",
+                    criterion="Check sorted order after insertion",
+                    decision="Choose whether to sort",
+                    novelty="Partial updates were never tested",
+                    cost="one worker",
+                    backlog=[
+                        dict(
+                            question="Can deletes invalidate ordering?",
+                            criterion="Compare surviving rows",
+                            decision="Choose deletion strategy",
+                            novelty="Checks a different operation",
+                            cost="one worker",
+                        )
+                    ],
+                ),
+            )
+        db.execute(
+            "UPDATE arc_work SET state='finished' WHERE operation=%s", (self.op,)
+        )
+        self.assertEqual(
+            db.execute("SELECT * FROM arc_campaign WHERE name='demo'").fetchone(),
+            approval,
+        )
+        self.assertEqual(self.s.choose(db, self.c, self.p)[0], "mastermind")
+        self.assertEqual(agenda.read(db, "demo")["focus"], 2)
+        statuses = {g["id"]: g["status"] for g in agenda.read(db, "demo")["goals"]}
+        self.assertEqual(statuses, {1: "achieved", 2: "active", 3: "queued"})
+
     def test_shared_reservations_and_slot_downgrade(self):
         with patch.dict(os.environ, ARC_SUBSCRIPTION_SLOTS="2"):
             cap = self.s.capacity(self.db, self.c, self.p)
