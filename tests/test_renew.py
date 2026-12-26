@@ -38,7 +38,9 @@ for number,cursor in [(2,None),(3,"next")]:
     params=dict(includeHidden=False)
     if cursor: params.update(cursor=cursor)
     assert read()==dict(id=number,method='model/list',params=params)
-    data=[dict(model="demo",displayName="private"),dict(model="hidden",hidden=True),
+    data=[dict(model="demo",displayName="private",isDefault=True,
+             supportedReasoningEfforts=[dict(reasoningEffort="low",description="private"),
+                 dict(reasoningEffort="unsupported"),dict(reasoningEffort="high")]),dict(model="hidden",hidden=True),
           dict(model="--flag"),dict(model="extra"+str(number))]
     print(json.dumps(dict(id=number,result=dict(data=data,nextCursor=None if cursor else "next"))),flush=True)
 """
@@ -48,9 +50,30 @@ for number,cursor in [(2,None),(3,"next")]:
             stdout=subprocess.PIPE,
         ) as proc:
             self.assertEqual(
-                renew._read(proc, catalog=True), ["demo", "extra2", "extra3"]
+                renew._read(proc, catalog=True),
+                dict(
+                    models=["demo", "extra2", "extra3"],
+                    efforts={
+                        "demo": ["low", "high"],
+                        "subscription-default": ["low", "high"],
+                    },
+                ),
             )
-        for result in ["login_required", ["a" * 64] * 64]:
+        with patch.object(
+            renew,
+            "run",
+            return_value=dict(
+                models=["demo"],
+                efforts={"demo": ["low", "medium"]},
+            ),
+        ):
+            self.assertEqual(
+                json.loads(renew.model_report("key")),
+                dict(
+                    binding="key", models=["demo"], efforts={"demo": ["low", "medium"]}
+                ),
+            )
+        for result in ["login_required", dict(models=["a" * 64] * 64, efforts={})]:
             with patch.object(renew, "run", return_value=result):
                 self.assertEqual(
                     json.loads(renew.model_report("key")),

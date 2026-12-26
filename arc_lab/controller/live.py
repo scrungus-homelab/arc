@@ -10,7 +10,6 @@ from dataclasses import dataclass
 from psycopg.types.json import Jsonb
 
 from .storage import approval_digest
-from ..role_profiles import selection
 from . import (
     batches,
     capacity,
@@ -34,10 +33,6 @@ IMAGE = r"registry\.lab/arc/{}@sha256:[0-9a-f]{{64}}"
 def registration(name, repo):
     registered = json.loads(os.getenv("ARC_REPOSITORIES", "{}"))
     return registered.get(name) == repo and bool(app_id(name, repo))
-
-
-def effort(p, role):
-    return p.get("worker_effort", p["effort"]) if role == "worker" else p["effort"]
 
 
 def policy(row):
@@ -92,8 +87,7 @@ def policy(row):
     batches.validate(p)
     evolution.validate(p)
     p = knowledge.standard(p)
-    for role in ("mastermind", "worker"):
-        selection(role, p["model"], effort(p, role))
+    execution.validate_profiles(execution.profiles(p))
     return dict(p, image=image)
 
 
@@ -279,11 +273,15 @@ def packet(spec, role, plan=None):
         )
     if plan:
         data["plan"] = plan
+    agent = (
+        "analist" if role == "worker" and spec.get("methodology") == "analist" else role
+    )
+    profile = execution.profiles(p)[agent]
     return dict(
         operation=spec["operation"],
         role=role,
-        model=p["model"],
-        effort=effort(p, role),
+        model=profile["model"],
+        effort=profile["effort"],
         packet=data,
         timeout=p.get("timeout", 300),
     )

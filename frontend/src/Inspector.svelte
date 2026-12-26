@@ -334,7 +334,11 @@
                       ? 'Selected automatically per task'
                       : policy.paths.join(', ')}
                   </div>
-                  <div>Reasoning · {policy.effort} mastermind / {policy.worker_effort} worker</div>
+                  {#each Object.entries(policy.agent_models ?? {}) as [role, profile]}
+                    <div>
+                      {role[0].toUpperCase() + role.slice(1)} · {profile.model} · {profile.effort} reasoning
+                    </div>
+                  {/each}
                   <div>Turn timeout · {policy.timeout}s</div>
                   <div>
                     Evaluator limits · {policy.resources.cpu_milli / 1000} CPU / {policy.resources

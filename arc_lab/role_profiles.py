@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 
 ROLES = ("mastermind", "worker")
+EFFORTS = ("none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra")
 
 
 def selection(role, model=None, effort=None):
@@ -18,8 +19,7 @@ def selection(role, model=None, effort=None):
     if model is not None and (
         not isinstance(model, str)
         or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}", model)
-        or effort
-        not in ("none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra")
+        or effort not in EFFORTS
     ):
         raise ValueError("invalid role model or effort")
     return dict(role=role, requested_model=model, requested_effort=effort)

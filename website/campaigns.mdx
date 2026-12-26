@@ -50,9 +50,13 @@ Chat and research share the budget. Draft chat charges carry into the campaign. 
 
 Check the objective, evaluator, budget and any blockers in the overview. **Compare .arc with main** checks for incoming changes against the registered package revision. A research branch may still need to integrate product changes even when the package is current. Checking the files leaves approvals unchanged.
 
-## Choose a model
+## Choose models and reasoning levels
 
-In **New campaign** or **Configure**, open **Model and concurrency** to choose from the models Codex lists for the subscription. **Subscription default** lets Codex choose. A saved model stays selected even if the list is unavailable. Reopen the dialog to retry.
+Open **Model and concurrency** in **New campaign** or **Configure**. With **Share model between all agents** checked, choose one model and reasoning level for the Mastermind, Worker and Analist. New campaigns start with **Subscription default** and **Medium** reasoning. **Campaign defaults** preserves an existing campaign’s reasoning levels, shown below the controls.
+
+Uncheck the box to choose each role’s model and reasoning level separately. All workers, including those doing replications, share the Worker settings. Checking the box again uses the Mastermind’s settings for all three roles. These choices apply to research turns. The separate chat session and evaluator keep their own settings.
+
+ARC lists the available reasoning levels when Codex reports them. If the catalogue is unavailable, existing selections stay visible. Reopen the form to refresh the list.
 
 Changing the research configuration leaves the campaign paused and clears the previous approval. A budget-only edit can retain a matching approval. Select **Start** to authorize work with the saved objective, model and total budget. Use **Resume** after a pause when the approved settings still match.
 

@@ -66,6 +66,7 @@ export interface Campaign {
     branch: string
     effort: string
     worker_effort: string
+    agent_models: Record<string, { model: string; effort: string }>
     paths: string[]
     timeout: number
     resources: { cpu_milli: number; memory_mib: number; deadline: number }

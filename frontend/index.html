@@ -239,10 +239,32 @@
         </section>
         <details id="advanced">
           <summary>Model and concurrency</summary>
-          <label
-            >Model<select name="model" required aria-describedby="model-status"></select>
-            <small id="model-status" role="status"></small
-          ></label>
+          <label id="sharing"
+            ><input id="share-model" type="checkbox" checked />Share model between all agents</label
+          >
+          <div id="mastermind-profile" class="agent-profile">
+            <strong id="mastermind-heading">Mastermind</strong>
+            <label
+              >Model<select name="model" required aria-describedby="model-status"></select
+            ></label>
+            <label>Reasoning level<select id="mastermind-effort"></select></label>
+          </div>
+          <div id="worker-profile" class="agent-profile" hidden>
+            <strong id="worker-heading">Worker</strong>
+            <label
+              >Model<select id="worker-model" disabled aria-describedby="model-status"></select
+            ></label>
+            <label>Reasoning level<select id="worker-effort"></select></label>
+          </div>
+          <div id="analist-profile" class="agent-profile" hidden>
+            <strong id="analist-heading">Analist</strong>
+            <label
+              >Model<select id="analist-model" disabled aria-describedby="model-status"></select
+            ></label>
+            <label>Reasoning level<select id="analist-effort"></select></label>
+          </div>
+          <small id="model-note"></small>
+          <small id="model-status" role="status"></small>
           <label
             >Maximum concurrent research turns
             <select name="concurrency">

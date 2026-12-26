@@ -84,7 +84,10 @@ class Research(unittest.TestCase):
             if grant:
                 if "resources" not in grant:
                     policy.pop("resources")
-                policy["worker_effort"] = grant.get("worker_effort", grant["effort"])
+                if not {"agent_models", "effort"}.intersection(row["config"]):
+                    policy["worker_effort"] = grant.get(
+                        "worker_effort", grant["effort"]
+                    )
             return policy
 
         self.enterContext(patch.object(execution, "grant_for", synthetic))
@@ -262,6 +265,86 @@ class Research(unittest.TestCase):
         self.assertEqual((checks["required"], checks["remaining"]), (1, -2))
         for field in ("model", "objective", "receipts"):
             self.assertIn(field, " ".join(checks["issues"]))
+
+    def test_per_agent_models_are_approved_and_dispatched(self):
+        from arc_lab.controller import live, storage
+
+        self.change("pause", revision=2)
+        os.environ["TEST_GRANTS"] = json.dumps({"demo": dict(self.p, resources={})})
+        profiles = dict(
+            mastermind=dict(model="planner", effort="high"),
+            worker=dict(model="builder", effort="low"),
+            analist=dict(model="critic", effort="xhigh"),
+        )
+        for bad in (
+            {"agent_models": {}},
+            {"agent_models": dict(profiles, other=profiles["worker"])},
+            {"agent_models": dict(profiles, analist=None)},
+            {"agent_models": dict(profiles, worker=dict(model="--flag", effort="low"))},
+            {
+                "agent_models": dict(
+                    profiles, analist=dict(model="critic", effort="light")
+                )
+            },
+            {"agent_models": profiles, "effort": "medium"},
+            {"effort": "invalid"},
+            {"effort": None},
+        ):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                self.change("configure", revision=3, model="planner", **bad)
+        self.change("configure", revision=3, model="planner", agent_models=profiles)
+        row = self.control.campaigns(self.db)[0]
+        self.assertEqual(row["config"]["agent_models"], profiles)
+        self.assertEqual(row["execution_policy"]["agent_models"], profiles)
+        self.assertIsNone(row["approved"])
+        with patch("arc_lab.controller.resources.check_quota"):
+            self.change("approve", revision=4)
+            self.run_cycle()
+        packets = [body["request"] for body in self.runtime.sent[:2]]
+        self.assertEqual(
+            [(x["role"], x["model"], x["effort"]) for x in packets],
+            [("mastermind", "planner", "high"), ("worker", "builder", "low")],
+        )
+        spec = self.work()["spec"]
+        policy = spec["live"]
+        binding = storage.approval_digest(policy)
+        spec["methodology"] = "analist"
+        request = live.packet(spec, "worker")
+        self.assertEqual(
+            (request["role"], request["model"], request["effort"]),
+            ("worker", "critic", "xhigh"),
+        )
+        spec["methodology"] = "replication"
+        self.assertEqual(live.packet(spec, "worker")["model"], "builder")
+        policy["agent_models"]["analist"]["effort"] = "medium"
+        self.assertNotEqual(storage.approval_digest(policy), binding)
+
+    def test_shared_reasoning_and_catalogue_validation(self):
+        from arc_lab.controller import catalog, execution
+
+        self.change("pause", revision=2)
+        os.environ["TEST_GRANTS"] = json.dumps({"demo": dict(self.p, resources={})})
+        catalog.request(self.db)
+        self.db.execute(
+            """UPDATE arc_catalog SET models=ARRAY['demo'], efforts='{"demo":["medium","high"]}'::jsonb"""
+        )
+        with self.assertRaisesRegex(ValueError, "supported reasoning"):
+            self.change("configure", revision=3, model="demo", effort="low")
+        self.change("configure", revision=3, model="demo", effort="high")
+        row = self.control.campaigns(self.db)[0]
+        expected = {
+            role: dict(model="demo", effort="high") for role in execution.AGENTS
+        }
+        self.assertEqual(row["execution_policy"]["agent_models"], expected)
+        self.change("configure", revision=4, model="demo", objective="updated")
+        self.assertEqual(self.control.campaigns(self.db)[0]["config"]["effort"], "high")
+        self.change("configure", revision=5, model="demo", agent_models=expected)
+        self.change("configure", revision=6, model="demo", effort="medium")
+        row = self.control.campaigns(self.db)[0]
+        self.assertNotIn("agent_models", row["config"])
+        self.assertEqual(
+            row["execution_policy"]["agent_models"]["analist"]["effort"], "medium"
+        )
 
     def test_role_policy_and_analytics(self):
         from arc_lab.controller import analytics, graph
@@ -694,12 +777,27 @@ class Research(unittest.TestCase):
         agent = job["spec"]["template"]["spec"]["containers"][0]
         self.assertEqual(agent["args"], ["models-v1", key])
         self.assertNotIn("procMount", agent["securityContext"])
-        result = dict(binding=key, models=["demo", "extra"], private="discard")
+        result = dict(
+            binding=key,
+            models=["demo", "extra"],
+            private="discard",
+            efforts={
+                "demo": ["high", "low", "private"],
+                "hidden": ["medium"],
+                "subscription-default": ["low"],
+            },
+        )
         with patch.object(
             self.runtime, "observe", return_value=("completed", "uid", result)
         ):
             self.assertFalse(catalog.tick(self.leader))
-        self.assertEqual(catalog.request(self.db), dict(models=["demo", "extra"]))
+        self.assertEqual(
+            catalog.request(self.db),
+            dict(
+                models=["demo", "extra"],
+                efforts={"demo": ["low", "high"], "subscription-default": ["low"]},
+            ),
+        )
         self.assertFalse(catalog.tick(self.leader))
         self.assertIsNone(self.work())
         self.db.execute(

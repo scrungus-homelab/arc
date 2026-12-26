@@ -175,7 +175,7 @@ class Claims(unittest.TestCase):
         self.g.node(db, "demo", "finding", "Unsupported", "", author="worker")
         # Upgrade a pre-existing history twice. No new claim, task or charge.
         db.execute("DROP VIEW arc_awaiting_assessment")
-        db.execute("DELETE FROM arc_schema_migration WHERE version=4")
+        db.execute("DELETE FROM arc_schema_migration WHERE version>=4")
         storage.migrate(db)
         storage.migrate(db)
         self.assertEqual([r["id"] for r in briefing.pending(db, "demo")], [finding])
