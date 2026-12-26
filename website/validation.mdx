@@ -1,0 +1,26 @@
+---
+title: "Test whether a finding holds up"
+sidebarTitle: "Replication and validation"
+description: "Decide when one successful run is enough and when to ask for more evidence."
+---
+
+A single run can tell you what happened to one version of a search function on one set of lists. To decide whether the same approach works across suppliers, plan how to test that broader claim before collecting more results.
+
+## Choose what to vary
+
+| Question | Useful comparison |
+| --- | --- |
+| Can we reproduce the result? | Repeat the measurement under the same conditions. |
+| Did we get lucky with the inputs? | Change the random seeds or use different datasets. |
+| Does the method matter? | Compare alternative implementations against the same baseline. |
+| Will it hold on another machine? | Compare recorded resource profiles where the evaluator supports it. |
+
+## Follow a validation plan
+
+Use [an investigation](/investigations) to describe the uncertainty. The Analist can plan the required independent runs and ask workers to replicate a result. ARC checks that the evidence meets both the plan and the project's rules. Only eligible runs after the plan count toward a finding. Citing one operation twice still counts once.
+
+For example, three repetitions on the same catalog might establish repeatability. They can't satisfy a requirement for two different datasets.
+
+## What if the evidence changes?
+
+A changed starting revision or a disputed dependency can make an earlier conclusion stale. Open the [claim history](/knowledge) and inspect the conditions and evidence. **Suggest correction** lets you propose narrower wording. The existing claim remains in place while a proposal awaits review.

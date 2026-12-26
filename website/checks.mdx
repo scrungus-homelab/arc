@@ -1,0 +1,32 @@
+---
+title: "Set up file checks"
+sidebarTitle: "File checks"
+description: "Test text and JSON files without running code from the repository."
+---
+
+Use file checks when the answer is in a file. For example, if a campaign should produce a particular JSON document, you can check the document directly.
+
+## Add a check
+
+When **Evaluator checks** appears in **New campaign** or **Configure**, select **Add check**. Enter a repository-relative **File path**, choose the comparison and supply **Expected text or JSON**.
+
+| Check | What must be true |
+| --- | --- |
+| Contains | The file includes the exact text. |
+| Does not contain | The file exists and the text is absent. |
+| Matches exactly | The entire text matches, including whitespace and newlines. |
+| Matches JSON | Both sides parse as JSON and match after normalizing formatting and object key order. Array order matters. |
+
+For example, select **Matches JSON** for `result.json` and enter this expected value.
+
+```json
+{"found": true, "count": 2}
+```
+
+A file with the keys in reverse order passes. A count of 3 fails. A missing file fails every check, even **Does not contain**.
+
+## What are the limits?
+
+Define 1 to 32 checks within 8 KiB combined. Each expected value must contain nonblank text. Every check must pass.
+
+Checking a result file can't establish how a program produced it. If you need to run tests, verify behavior or measure speed, use a [project evaluator](/projects).

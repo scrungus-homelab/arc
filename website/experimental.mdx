@@ -1,0 +1,24 @@
+---
+title: "Can agents improve the tests?"
+sidebarTitle: "Experimental evaluations"
+description: "See how ARC tests a new way of measuring search quality in the bundled lookup experiment."
+---
+
+<Note>
+  This experiment is specific to the synthetic mounted CPU lookup evaluator. It doesn't let agents replace your project's approved evaluator.
+</Note>
+
+A search can pass every example when the inputs happen to be sorted. What happens if a worker shuffles the lists?
+
+## Follow the experiment
+
+1. A worker or the Analist requests a diagnostic measurement for a retained implementation. They describe the idea and what result would disprove it.
+2. The test compares ordered and shuffled inputs. A counterexample can prompt an independent review or another worker's replication.
+3. ARC checks the test itself. It must catch a known broken implementation, accept known correct ones and reproduce its results on controls.
+4. The Analist and Mastermind review the same version and evidence. Both must agree before the test can advance. Failed controls suspend it.
+
+## Can the new test accept a change?
+
+The extra measurement can reveal a flaw or guide which candidate deserves a full evaluation. It stays advisory. Only the human-approved primary evaluator can supply the passing grade needed for research acceptance.
+
+Compare this with the [worked example](/walkthrough), where you can run the original grader yourself.

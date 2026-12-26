@@ -4,6 +4,8 @@
 
 Follow the [public documentation style guide](docs/public-documentation.md) when updating `website/` alongside user-facing changes. Lead with the reader’s goal, show one realistic example and explain what ARC handles and what the reader controls. Keep operator runbooks, internal plans, credentials and deployment details outside the site. Fictional scenarios can illustrate verified behavior. Use bundled synthetic examples for commands and measurements.
 
+For every user-facing feature, include the affected public pages in the same PR. Verify controls against the current UI and describe permissions, costs, limitations and recovery where relevant. Run `python3 tools/check_public_docs.py` and check links with `mint broken-links` from `website/`. The automated audit samples entry points. Check the actual user journey too.
+
 Run `python3 tools/update_reference.py` when CPU fixtures or methods change and commit the generated `website/experiments.mdx`. Check navigation in `website/docs.json` and run `mint validate` from `website/` before publishing.
 
 Use the [production roadmap](docs/production-roadmap.md) for remaining implementation work, acceptance tests and campaign approval gates.

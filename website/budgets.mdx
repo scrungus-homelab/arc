@@ -12,9 +12,9 @@ ARC starts with the lower of your budget and any approved spending ceiling. It s
 
 For example, suppose you set a budget of 10,000 tokens and have a ceiling of 8,000. If you've spent 2,000 and another 1,000 are reserved, you have 5,000 available. Raising the budget alone won't change that ceiling.
 
-## Choose a model
+## Can I start with the remaining balance?
 
-In **New campaign** or **Configure**, open **Model and concurrency** to choose from the models Codex lists for the subscription. **Subscription default** lets Codex choose. A saved model stays selected even if the list is unavailable. Reopen the dialog to retry.
+Starting research needs room for a planning turn and a worker turn. Once running, a campaign can use a final single turn for a review or a ready worker. Check [concurrent turns](/parallel) if you see several reservations.
 
 ## When do I need to approve work again?
 
@@ -24,7 +24,7 @@ Routine ARC software upgrades preserve approval. ARC records the version used fo
 
 The research base is the commit ARC works from. The package revision identifies the registered evaluator package. They can differ as the research branch advances. You can edit file checks in **Configure** when the campaign uses them. A registered evaluator keeps its reviewed paths and grading rules.
 
-**Compare .arc with main** checks for changes to the registered evaluator package without changing approvals. Even if the package matches, your research branch might still need updates from the rest of the repository.
+When **Repository changes** appears, use **Review changes** to [inspect incoming package changes](/sync) without changing approvals. Even if the package matches, your research branch might still need updates from the rest of the repository.
 
 ## Why is my campaign waiting?
 
@@ -36,4 +36,4 @@ Check **Overview** for missing checks, approval requests and available budget.
 
 **Budget exhausted.** If you reach the budget, pause the campaign if needed and select the budget bar or **Configure** to set a new total that includes past usage. Resume when you are ready. Changing the total alone leaves a paused campaign paused.
 
-For an interrupted chat reply, [check the original usage receipt](/conversation#what-if-i-lose-the-connection) before requesting another turn.
+For other interruptions, see [campaign recovery](/recovery). For an interrupted chat reply, [check the original usage receipt](/conversation#what-if-i-lose-the-connection) before requesting another turn.

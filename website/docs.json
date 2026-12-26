@@ -13,21 +13,64 @@
         "group": "Getting started",
         "pages": [
           "index",
-          "campaigns",
-          "walkthrough"
+          "start",
+          "walkthrough",
+          "github",
+          "subscription",
+          "campaigns"
         ]
       },
       {
-        "group": "Running a campaign",
+        "group": "Campaigns",
         "pages": [
+          "objectives",
+          "history",
           "conversation",
-          "budgets"
+          "budgets",
+          "recovery"
         ]
       },
       {
-        "group": "Research and results",
+        "group": "Research agents",
         "pages": [
+          "agents",
+          "models",
+          "parallel",
+          "workspaces"
+        ]
+      },
+      {
+        "group": "Investigations and knowledge",
+        "pages": [
+          "investigations",
           "research",
+          "knowledge",
+          "validation",
+          "exploration"
+        ]
+      },
+      {
+        "group": "Evaluation",
+        "pages": [
+          "evaluation",
+          "checks",
+          "experimental",
+          "resources",
+          "gpu"
+        ]
+      },
+      {
+        "group": "Access and integrations",
+        "pages": [
+          "secrets",
+          "network",
+          "sync"
+        ]
+      },
+      {
+        "group": "Results",
+        "pages": [
+          "analytics",
           "review"
         ]
       },
@@ -36,7 +79,9 @@
         "pages": [
           "first-evaluation",
           "quickstart",
+          "local",
           "experiments",
+          "versions",
           "evidence"
         ]
       },
@@ -45,6 +90,7 @@
         "pages": [
           "projects",
           "cli",
+          "gateway",
           "architecture"
         ]
       }

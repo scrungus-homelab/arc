@@ -1,5 +1,8 @@
 name: Documentation
 on:
+  schedule:
+    - cron: '17 8 * * 1'
+  workflow_dispatch:
   pull_request:
   push:
     branches: [main]
@@ -16,5 +19,9 @@ jobs:
         run: |
           python3 tools/update_reference.py
           git diff --exit-code -- website/
+      - name: Audit navigation, CLI reference and dashboard coverage
+        run: python3 tools/check_public_docs.py
+      - name: Exercise the local CPU campaign and replay examples
+        run: python3 -m unittest discover -s tests -p test_cli.py
       - name: Enforce the common runtime contract
         run: python3 -m unittest discover -s tests -p test_personal_dashboard.py

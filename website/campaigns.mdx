@@ -6,13 +6,13 @@ description: "Choose a repository, define a successful result and review your se
 
 A **campaign** gives your agents a shared goal, a budget and a history of experiments. Start with one question you can test.
 
-You'll need an ARC dashboard with access to your GitHub repository. To try an example on your computer first, [run a local evaluation](/first-evaluation).
+You'll need an ARC dashboard with access to [your repository](/github) and a [Codex connection](/subscription) for subscription research. To try an example on your computer first, [run a local evaluation](/first-evaluation).
 
 ## Choose a repository
 
 Select **New campaign**, choose your repository and set a token budget. If you use chat to plan the campaign, those tokens count toward the [same budget as research](/budgets).
 
-When you connect a repository, ARC indexes directories, documentation paths and up to 20 recent commit subjects without using model tokens. Choose **Review and import existing work** to preview excerpts and commits. Agents can use these as leads once you authorize research.
+When you [connect a repository](/github), ARC indexes directories, documentation paths and up to 20 recent commit subjects without using model tokens. Choose [Review and import existing work](/history) to preview excerpts and commits. Agents can use these as leads once you authorize research.
 
 ## Give agents a question they can test
 
@@ -30,17 +30,17 @@ Here's how that goal translates into the [bundled search example](/walkthrough).
 | What may change? | Search code and its selector. Keep the inputs and grading code fixed. |
 | When should work stop? | At the approved resource limit, with open questions recorded. |
 
-Enter the objective directly or select **Chat about this** to [draft it with an agent](/conversation). The objective guides the agents. Your approved settings determine what they can change.
+[Write your objective](/objectives) directly or select **Chat about this** to [draft it with an agent](/conversation). The objective guides the agents. Your approved settings determine what they can change.
 
 ## Decide how to check the answer
 
 An **evaluator** tests a proposed change against your criteria. For catalog search, it needs to check the answers as well as count comparisons. A search that always says “missing” would otherwise look remarkably efficient.
 
-Use **Draft evaluator** to discuss checks. Review suggested file checks in the form or use a [reviewed project evaluator](/projects) for custom measurements. A chat suggestion still needs review before it can run.
+Use **Draft evaluator** to discuss checks. Review suggested [file checks](/checks) in the form or use a [reviewed project evaluator](/projects) for custom measurements. A chat suggestion still needs review before it can run.
 
 ## Review and start
 
-1. Review repository access, selected secrets and allowed hosts. Open **Model and concurrency** if you want to [choose a model](/budgets#choose-a-model).
+1. Review repository access, [selected secrets](/secrets) and [allowed hosts](/network). Open **Model and concurrency** if you want to [choose models and reasoning levels](/models).
 2. Select **New campaign** to save. **The campaign starts paused.**
 3. Open **Overview**. Check the objective, evaluator and budget. Resolve any setup steps shown there.
 4. Select **Start** to authorize work. If another campaign is writing to this repository, ARC queues your start. You can cancel it while it waits.

@@ -1,0 +1,29 @@
+---
+title: "How ARC evaluates a change"
+sidebarTitle: "How evaluation works"
+description: "Choose a test that distinguishes a useful improvement from a shortcut."
+---
+
+A search function that always answers “missing” does almost no work. It's also wrong whenever a product exists. Your evaluator needs to catch that shortcut before it rewards speed.
+
+## Which evaluator do I need?
+
+| Your goal | Start here |
+| --- | --- |
+| Check a document or a small JSON result | [File checks](/checks) compare saved contents. |
+| Check output against known cases or compare performance | A [project evaluator](/projects) can apply your own test to two revisions. |
+| Learn how ARC compares methods | [Bundled CPU experiments](/experiments) provide fixed inputs and a baseline. |
+| Study whether an additional test would reveal a weakness | The [experimental lookup example](/experimental) demonstrates this on synthetic data. |
+
+## Design a comparison
+
+1. Pick the current implementation as your **baseline**. The proposed change is the **candidate**.
+2. Run both against the same inputs. Include cases like duplicates and empty lists that an easy shortcut might miss.
+3. Check the answers before comparing the cost. Include setup work such as sorting and building an index.
+4. Record the inputs, revisions and metric with the verdict so someone else can inspect the decision.
+
+## What does a verdict mean?
+
+**Passed** means the candidate met the approved criteria. **Failed** means it missed at least one. **Measured** records observations without awarding a pass. An interrupted evaluation may leave no verified outcome. [Check the original job](/recovery) before repeating it.
+
+Passing can make a candidate eligible for the research branch. [Production review](/review) is a separate decision.

@@ -35,3 +35,17 @@ Use realistic fictional scenarios for explanations. Make them recognizable as il
 - Update the relevant MDX alongside the feature. Edit the generator for the experiments catalog. From the repository root run `python3 tools/update_reference.py` and check the generated diff.
 - Check `website/docs.json`, run `mint validate` and `mint broken-links` in `website/`, and try changed examples on their supported platforms. Report any checks you skipped.
 - After a release, compare Mintlify's live revision with the intended Git revision and open the changed page. A green repository check alone only confirms the checks it ran.
+
+## Coverage review
+
+Run `python3 tools/check_public_docs.py` from the ARC root. The Documentation workflow runs it on PRs, pushes to main and Mondays at 08:17 UTC. It compares top-level CLI commands with the CLI guide, checks static research tabs and disclosure headings against the site, and verifies that each MDX page appears once in navigation. The workflow also checks the generated experiments page and exercises local CPU campaigns and replay.
+
+These checks cannot tell whether a reader can complete a task. Review changed controls in `frontend/src/`, dashboard copy, CLI arguments, campaign behavior and project contracts alongside the public pages. Look for outdated instructions as well as new features. A new setting may need a sentence in an existing guide, a new workflow may need its own page. In the PR, identify the pages and examples you checked and record any unverified behavior.
+
+## Editorial backlog
+
+Keep these topics out of public navigation until their implementation and availability are verified.
+
+- **Campaign environments.** When automated provisioning ships, show a fictional research project adding a dependency, verifying a change and recovering from a failed installation. Confirm what persists across jobs and what needs approval. Today's workspace and access guides cover existing permissions.
+- **Browser tooling.** When agents can request a browser in a campaign, show the prerequisites, a local preview and what evidence the reader can inspect. Contributor browser tests alone do not establish this capability.
+- **Broader GPU jobs.** Recheck supported execution modes before extending the GPU guide beyond reviewed measurements and fixed diagnostics.

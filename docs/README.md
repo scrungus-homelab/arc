@@ -6,6 +6,8 @@ For Kubernetes research campaigns, follow the [campaign onboarding runbook](camp
 
 ## Current release
 
+- [Public documentation guide](public-documentation.md) covers writing, coverage checks and the editorial backlog.
+
 - [Quick start](../README.md) runs a local synthetic experiment.
 - [Operator guide](operator-guide.md) covers execution, approvals and evidence.
 - [Project API](projects.md) explains how to register a reviewed evaluator.
