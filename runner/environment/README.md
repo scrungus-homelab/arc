@@ -84,6 +84,12 @@ bash tests/environments/prepare-browser.sh
 python3 tests/environments/browser.py
 ```
 
+Start the preview and browser in the same shell command. Bind to
+`127.0.0.1` and set `NO_PROXY=127.0.0.1 no_proxy=127.0.0.1` for that browser
+process. Use Obscura's `--allow-private-network` option only for the local
+preview. Codex gives each command a separate loopback namespace. A second
+command cannot reuse the server from the first.
+
 The first check runs the pinned CLI and matching worker twice in one
 isolated container with only loopback. It serves a synthetic page, clicks a
 button and checks both screenshot dimensions. The second check repeats the

@@ -1,7 +1,7 @@
 """Synthetic same-job preview. Runs only in a network-isolated probe container."""
 
 import subprocess
-from arc_lab.controller.session import BASE
+from arc_lab.controller.session import BASE, environment_args
 from .builder import probe
 
 PREVIEW = [
@@ -29,7 +29,10 @@ with server as preview:
             f"http://127.0.0.1:{preview.server_port}/",
             "--eval","(()=>{let b=document.querySelector('button');b.click();return b.innerText})()",
             "--screenshot",str(png)
-        ],env=dict(os.environ,OBSCURA_SHOT_W=str(width),OBSCURA_SHOT_H="900"),timeout=45)
+        ],env=dict(
+            os.environ, NO_PROXY="127.0.0.1", no_proxy="127.0.0.1",
+            OBSCURA_SHOT_W=str(width), OBSCURA_SHOT_H="900",
+        ),timeout=45)
         assert str(json.loads(result)["evaluation"])=="123"
         assert struct.unpack(">II",png.read_bytes()[16:24]) == (width,900)
         print(width,"pixel screenshot and click in",round(time.monotonic()-start,2),"seconds")
@@ -49,6 +52,7 @@ def verify_preview(image):
         return probe(
             image,
             ["/bin/sh", "-ec", 'mkdir -p /tmp/arc && exec "$@"', "preview", *BASE]
+            + environment_args(None)
             + ["sandbox", "-P", "arc", "--", *PREVIEW],
         )
     except subprocess.CalledProcessError as exc:
