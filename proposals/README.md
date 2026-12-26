@@ -10,6 +10,7 @@ Use this directory for design decisions that need review before implementation. 
 | 0003 | [Concurrent autonomous research](0003-concurrent-research.md) | Proposed | Keep one mastermind per campaign and let independent workers and evaluators progress without waiting for a whole round. |
 | 0006 | [Multi-tenancy with independently editable ARC deployments](0006-multi-tenancy.md) | Proposed | Use Kanidm SSO at arc.lab to route each user to an independent deployment in the same cluster. |
 | 0008 | [From campaign findings to ARC improvements](0008-framework-improvement.md) | Proposed | Trial private extraction and synthetic reproduction before considering a dedicated ARC research campaign. |
+| 0016 | [Persistent missions and evolving research goals](0016-ongoing-research.md) | Proposed | Keep campaigns progressing across goals, steer priorities through chat and ask for direction only when useful work runs out. |
 
 ## Archive
 
