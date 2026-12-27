@@ -247,7 +247,11 @@ class Handler(BaseHTTPRequestHandler):
                     ).items()
                 }
                 with connect() as db:
-                    if "tool" in args:
+                    if args.get("tool", "").startswith("data."):
+                        from . import products
+
+                        data = products.dashboard(db, args)
+                    elif "tool" in args:
                         from . import knowledge
 
                         data = knowledge.dashboard(db, args)
@@ -456,7 +460,14 @@ class Handler(BaseHTTPRequestHandler):
                         return self.send(403, {})
                     result = recovery.request(db, data, self.client_address[0])
                 elif self.path == "/research":
-                    result = graph.command(db, data, self.client_address[0])
+                    if isinstance(data,dict) and data.get("tool") == "data.read":
+                        from . import products
+
+                        campaign = data.pop("campaign")
+                        data.pop("tool")
+                        result = products.read(db, campaign, "data.read", data)
+                    else:
+                        result = graph.command(db, data, self.client_address[0])
                 else:
                     project = None
                     if self.headers.get("X-ARC-Verified-Project"):
@@ -545,7 +556,9 @@ def serve():
             from . import chat_runtime
 
             if not fixtures:
-                from . import knowledge_import
+                from . import knowledge_import, product_jobs
+
+                threading.Thread(target=product_jobs.worker, args=(done,), daemon=True).start()
 
                 threading.Thread(
                     target=knowledge_import.worker, args=(done,), daemon=True

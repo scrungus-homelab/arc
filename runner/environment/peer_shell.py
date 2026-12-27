@@ -119,7 +119,7 @@ def sandbox(target, destinations):
     name = "arc-shell-" + uuid.uuid4().hex
     aliases = [
         "--add-host=" + alias + ":" + ip
-        for ip, (_, names) in destinations.items()
+        for ip, (_, names) in (destinations or {}).items()
         for alias in names
     ]
     try:
@@ -132,8 +132,8 @@ def sandbox(target, destinations):
             "--pull=missing",
             "--timeout=40",
             "--rm",
-            "--network=" + NETWORK,
-            "--dns=none",
+            "--network=none" if destinations is None else "--network=" + NETWORK,
+            *(["--dns=none"] if destinations is not None else []),
             *aliases,
             "--user=65532:65532",
             "--cap-drop=ALL",
@@ -149,6 +149,9 @@ def sandbox(target, destinations):
             "35",
             timeout=12,
         )
+        if destinations is None:
+            yield name
+            return
         pid = (
             run("podman", "inspect", "--format", "{{.State.Pid}}", name)
             .decode()
@@ -202,6 +205,14 @@ def sandbox(target, destinations):
 
 
 def execute(name, payload, alive):
+    if payload.get("purpose") == "product":
+        # Older executors receive no script or files and cannot run a product online.
+        payload = dict(
+            purpose="prepare",
+            environment={},
+            script="exec python3 -I -B producer.py",
+            files={"producer.py": payload["producer"], "input.json": payload["input"]},
+        )
     preparation = payload.get("purpose") == "prepare"
     limit = (4 << 20) if preparation else 16000
     deadline = time.monotonic() + 20

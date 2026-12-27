@@ -4,6 +4,7 @@ import { environment, attachEnvironment } from './environment.js'
 import { chat } from './chat'
 import { identity, remember, forget, switchDraft, checkRules } from './repositoryDraft'
 import { resetDiscovery, attachDiscovery } from './discovery'
+import { productPanel } from './products'
 import { knowledgePanel } from './knowledge'
 import { githubApp, owner, request as fetch } from './session'
 import { effectiveLimit } from './metrics'
@@ -655,9 +656,11 @@ function options(id, values, label) {
   for (const value of [...new Set(values.filter(Boolean))].sort())
     select.add(new Option(value, value))
 }
-const tabs = ['findings', 'investigations', 'activity']
+const tabs = ['findings', 'investigations', 'products', 'activity']
 function showTab(tab, navigate = true) {
   if (!tabs.includes(tab)) tab = 'findings'
+  if (tab === 'products') research.products.open()
+  else research.products.close()
   for (const button of byId('research-views').children) {
     button.setAttribute('aria-pressed', String(tab === button.dataset.tab))
     byId(button.dataset.tab).hidden = tab !== button.dataset.tab
@@ -797,7 +800,9 @@ export function openResearch(c, { tab, record } = {}, navigate = true) {
     if (tab) url.searchParams.set('tab', tab)
     history.pushState({ research: true }, '', url)
   }
+  research?.products.close()
   research = { campaign: c.name, q: '', cursors: [''], nodes: [], frontier: [], read: 0 }
+  research.products = productPanel(c.name, inspect)
   research.knowledge = knowledgePanel(c.name, inspect)
   research.initialRecord = record
   showTab(record ? 'activity' : tab || 'findings', false)
@@ -857,6 +862,7 @@ byId('back').onclick = () => {
   closeWorkspace()
 }
 function closeWorkspace() {
+  research.products.close()
   research.knowledge.close()
   research = null
   byId('research').hidden = true

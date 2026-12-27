@@ -53,7 +53,11 @@ def exchange(packet, authorized):
                 sock.sendall(message)
                 result = bytearray()
                 until = time.monotonic() + 32
-                limit = (6 << 20) if packet.get("purpose") == "prepare" else 131072
+                limit = (
+                    (6 << 20)
+                    if packet.get("purpose") in ("prepare", "product")
+                    else 131072
+                )
                 check = time.monotonic() + 0.5
                 while time.monotonic() < until and len(result) < limit:
                     if select.select([sock], [], [], 0.6)[0]:

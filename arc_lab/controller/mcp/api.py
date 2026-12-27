@@ -83,6 +83,10 @@ def chat_call(db, token, body, active):
             result = environments.discover(
                 db, active["campaign"], profile, body["arguments"]
             )
+        elif body["name"] == "data.read":
+            from .. import products
+
+            result = products.read(db, active["campaign"], body["name"], body["arguments"])
         elif body["name"] in registry.UPLOAD_READS:
             from .. import chat_files
 
@@ -136,8 +140,8 @@ def research_turn(db, token, *, lock):
     ).fetchone()
 
 
-def repository_result(db, token, body):
-    # The worker can be paused or revoked during Git I/O. Only the locked
+def unlocked_result(db, token, body):
+    # The worker can be paused or revoked during Git or table I/O. Only the locked
     # recheck below can charge and release this result to the caller.
     from .. import agent_env
     from ..secret_filter import contains
@@ -171,10 +175,10 @@ def call(db, token, body):
     if (
         isinstance(body, dict)
         and isinstance(body.get("name"), str)
-        and body["name"] in registry.REPO_READS
+        and (body["name"] in registry.REPO_READS or body["name"] == "data.read")
     ):
         require(set(body) == {"name", "arguments"} and len(encode(body)) <= 65536)
-        original, page = repository_result(db, token, body)
+        original, page = unlocked_result(db, token, body)
         if not original:
             return page
     with db.transaction():
@@ -239,6 +243,10 @@ def call(db, token, body):
                     if original
                     else operations.invoke(db, turn, body["name"], body["arguments"])
                 )
+                if body["name"] == "data.read" and "error" not in result:
+                    from .. import products
+
+                    products.describe(db, turn["campaign"], body["arguments"]["name"], result["version"])
                 if len(encode(result)) > min(32768, 1024 * 1024 - turn["bytes"]):
                     raise ValueError("oversize")
         except (KeyError, ValueError, TypeError, OverflowError, AttributeError):
@@ -277,7 +285,7 @@ def call(db, token, body):
             if "id" in result:
                 ids.add(result["id"])
             for key in ("items", "matches", "files"):
-                ids.update(row["id"] for row in result.get(key, []))
+                ids.update(row["id"] for row in result.get(key, []) if "id" in row)
         db.execute(
             """INSERT INTO arc_mcp_call(attempt,ordinal,tool,failed,bytes,request_hash,reference_ids)
             VALUES (%s,%s,%s,%s,%s,%s,%s)""",

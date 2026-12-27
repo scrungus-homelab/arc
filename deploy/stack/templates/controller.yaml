@@ -135,6 +135,9 @@ spec:
             - {name: ARC_TRANSFER_IMAGE, value: {{ .Values.workspaceTransferImage | quote }}}
             {{- end }}
           volumeMounts:
+            {{- with .Values.snapshotClaim }}
+            - {name: snapshots, mountPath: /var/run/arc-snapshots, readOnly: true}
+            {{- end }}
             {{- if and .Values.workspaceTransferImage (not .Values.workspaceProbeImage) }}
         {{- if .Values.checksImage }}
             - {name: tools-tls, mountPath: /mcp-tls, readOnly: true}
@@ -150,6 +153,10 @@ spec:
             - {name: app, mountPath: /app}
             {{- end }}
       volumes:
+        {{- with .Values.snapshotClaim }}
+        - name: snapshots
+          persistentVolumeClaim: {claimName: {{ . | quote }}, readOnly: true}
+        {{- end }}
         {{- if .Values.personalID }}
         - name: workspace-ui
           configMap: {name: arc-workspace-ui, optional: true}
