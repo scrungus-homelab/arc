@@ -219,11 +219,12 @@ def call(db, token, body):
             )
             values = agent_env.resolve(db, turn["campaign"])
             hosts = turn["external_hosts"]
-            require(bool(values or hosts) == bool(body.get("environment")))
-            if hosts:
+            public = not (values or hosts) and bool(os.getenv("ARC_EGRESS_KEY"))
+            require(bool(public or values or hosts) == bool(body.get("environment")))
+            if hosts or public:
                 values["HTTPS_PROXY"] = (
                     "http://arc:"
-                    + egress.ticket(hosts, turn["attempt"])
+                    + egress.ticket(hosts, turn["attempt"], public=public)
                     + "@arc-provider:3128"
                 )
             return {

@@ -54,6 +54,19 @@ class Chat(unittest.TestCase):
             )
         )
 
+    def test_chat_requests_native_search_without_shell_access(self):
+        self.runtime.identity = "fixture"
+        self.runtime.root.mkdir(parents=True)
+        self.runtime.resume = None
+        with patch.object(subscription, "inspect", return_value="session_detected"), patch.object(
+            self.runtime, "start"
+        ) as start:
+            self.runtime._start()
+        args = start.call_args.args[0]
+        self.assertIn('web_search="live"', args)
+        for option in ("shell_tool", "unified_exec"):
+            self.assertEqual(args[args.index(option) - 1], "--disable")
+
     def test_chat_pending_does_not_prevent_managed_renewal(self):
         with (
             patch.object(self.runtime, "_reply", side_effect=TimeoutError),

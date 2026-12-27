@@ -52,6 +52,8 @@ class Conversation(Server):
         ] + [
             "-c",
             'model_reasoning_effort="low"',
+            "-c",
+            'web_search="live"',
             "--disable",
             "shell_tool",
             "--disable",

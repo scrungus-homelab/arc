@@ -255,8 +255,7 @@ def resolve(db, active_inputs, requirements):
     if len(added) != len(requirements):
         raise ToolRequestError(
             "Unknown or duplicate tool. Use an exact environment.search entry or a pinned "
-            "pip-name@version or npm-name@version. Python packages require pypi.org and "
-            "files.pythonhosted.org in Allowed HTTPS hosts."
+            "pip-name@version or npm-name@version."
         )
     merged = {t["name"]: t for t in active_inputs}
     merged.update(added)
@@ -291,17 +290,6 @@ def submit(
         if prior["epoch"] != epoch:
             raise ToolRequestError("Call environment.inspect and use the current epoch.")
         tools = resolve(db, prior["inputs"], requirements)
-        from ..environment_recipe import package_hosts
-
-        needed = package_hosts(tools)
-        if needed and not needed.issubset(
-            db.execute(
-                "SELECT external_hosts FROM arc_campaign WHERE name=%s", (campaign,)
-            ).fetchone()["external_hosts"]
-        ):
-            raise ToolRequestError(
-                "Review Allowed HTTPS hosts for " + ", ".join(sorted(needed))
-            )
         names = {t["name"] for t in tools}
         if ("python-deps" in names and any(n.startswith("pip-") for n in names)) or (
             "node-deps" in names and any(n.startswith("npm-") for n in names)

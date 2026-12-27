@@ -184,6 +184,17 @@ class Egress(unittest.TestCase):
                 tunnel.handle()
                 return connect.call_args
 
+        with patch.dict(os.environ, ARC_EGRESS_KEY="10" * 32):
+            public = egress.ticket([], uuid.uuid4(), public=True)
+            scoped = auth
+            auth = base64.b64encode(("arc:" + public).encode())
+            for ip in ("127.0.0.1", "10.0.0.1", "169.254.169.254", "100.64.0.1"):
+                self.assertIsNone(attempt(host + ":443", ip))
+            self.assertIsNone(attempt(host + ":80", "8.8.8.8"))
+            self.assertIsNone(attempt("controller.svc:443", "8.8.8.8"))
+            self.assertEqual(attempt("other.example.com:443", "8.8.8.8").args, (("8.8.8.8", 443),))
+            auth = scoped
+
         for ip in ("127.0.0.1", "10.0.0.1", "169.254.169.254", "100.64.0.1", "224.0.0.1"):
             self.assertIsNone(attempt(host + ":443", ip))
         self.assertIsNone(attempt(host + ":80", "8.8.8.8"))

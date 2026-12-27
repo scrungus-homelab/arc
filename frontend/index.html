@@ -305,7 +305,7 @@
           <div id="env-options"></div>
           <button type="button" id="manage-secrets">Manage secrets</button>
           <label
-            >Allowed HTTPS hosts
+            >Limit research HTTPS to these hosts
             <input
               id="env-hosts"
               placeholder="api.example.com, data.example.com"
@@ -313,8 +313,9 @@
               autocomplete="off"
             />
             <small
-              >Exact public hosts on port 443. Leave blank to keep external access off. Agents can
-              send any selected value to these hosts.</small
+              >By default, research agents can reach public sites on port 443. With secrets
+              selected, only listed hosts are allowed. Leave blank with secrets to block public
+              HTTPS. Package builds use separate registry access.</small
             >
           </label>
         </details>
