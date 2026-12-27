@@ -1,6 +1,6 @@
 # 0020 — What ARC should ask its models to do
 
-**Status** Phases 1–4 implemented on a [feature branch](https://github.com/scrungus-homelab/arc/tree/255ec92) · [Phase 5 offline results](experiments/0020/continuity.md) · Live validation pending · **Date** 2026-12-26 · **Baseline** [ARC main 4d675d0](https://github.com/scrungus-homelab/arc/tree/4d675d0c6b686e793958e5ab89efaa8c16074183/arc_lab/controller)
+**Status** [Combined candidate](https://github.com/scrungus-homelab/arc/tree/79bd46c) verified offline through phase 5.5 · [Implementation review and evidence](experiments/0020/audit.md) · Paused before live validation · **Date** 2026-12-26 · **Baseline** [ARC main 4d675d0](https://github.com/scrungus-homelab/arc/tree/4d675d0c6b686e793958e5ab89efaa8c16074183/arc_lab/controller)
 
 **Design direction** Let the Mastermind delegate as soon as it knows what outcome is worth pursuing and who should pursue it. The worker owns diagnosis, method and verification within the approved scope. Supply relevant evidence and known risks when available. Keep the existing authorisation chain and review direct dispatch separately.
 
@@ -25,7 +25,7 @@ Classify work by its purpose. Reading a report to resolve a contradiction is res
 
 ## Implementation checklist
 
-**Start with phases 1–3.** Measure the work ARC creates, restore delegation and remove avoidable administration. Judge each change across the whole team. Extra research that finds a material defect can justify its cost.
+**Offline implementation complete.** The [audit](experiments/0020/audit.md) maps each recommendation to implementation, existing safeguards, a decision to leave it out or live evidence still needed. Judge each change across the whole team. Extra research that finds a material defect can justify its cost.
 
 The [prompt replay](experiments/0020/README.md), [worker stress tests](experiments/0020/worker.md) and [controller and telemetry probes](experiments/0020/decisions.md) are complete. See the [candidate evidence and reproduction](experiments/0020/decisions.md#candidate-results) for the isolated commits and combined replay. Checked items refer to implementation and offline verification. After phases 1–3 the simple handoff used 3.7% more prompt bytes and an uncontested repeat took four scripted turns instead of five. [Phase 4](experiments/0020/context.md) then cut prompt bytes by 36.0% on the handoff and 39.9% over the four B→C prompts relative to phase 3. Net cost, cache reuse and live research quality remain open.
 
@@ -84,9 +84,19 @@ The [prompt replay](experiments/0020/README.md), [worker stress tests](experimen
 - [ ] Measure cached and uncached input, context growth, output and repair costs across the full sequence.
 - [ ] Verify that workers can still discover unexpected defects, including the [sustained growth failure](experiments/0020/worker.md).
 
+### Phase 5.5 — Review and integrate the candidate
+
+- [x] [Audit all recommendations and supporting evidence](experiments/0020/audit.md), including design alternatives outside the checklist.
+- [x] Record the reasons for retaining fresh jobs, independent grading, the existing authorisation chain and narrow scheduling changes.
+- [x] Implement the remaining evidence links, compatible measurement history, test reuse guidance and compaction of repeated identifiers.
+- [x] Review isolated results and interactions. Evidence and guidance added 676 prompt bytes. The combined candidate finished 1,109 bytes below the previous candidate.
+- [x] Integrate main through `e1c5bf9` on the feature branch and verify `79bd46c` offline. The four scripted openings fell from 42,776 to 25,225 bytes against main. This is a 41.0% reduction in ARC-rendered prompt bytes only.
+
 ### Phase 6 — Benchmark and validate
 
-- [ ] Review the isolated results before combining changes. Record any interaction that reverses a benefit.
+**Pause for operator review.** Present the changes and evidence before running any live comparison. The offline replay revisions do not pin the final benchmark.
+
+- [ ] Confirm live authorisation and verify the candidate includes the changes above on the latest main. Record any new interactions.
 - [ ] Once authorised, repeat the original matched first-submission benchmark using the latest ARC and standalone Codex available at that time. Record exact revisions and settings. Reuse the historical baseline without rerunning old commits.
 - [ ] Run the additional memory stress tests with input retained and released. Report them separately from the original grades.
 - [ ] Evaluate a longer, genuinely ambiguous research mission separately, including how the team handles contradictory evidence.
