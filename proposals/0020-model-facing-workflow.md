@@ -1,6 +1,6 @@
 # 0020 — What ARC should ask its models to do
 
-**Status** [Combined candidate](https://github.com/scrungus-homelab/arc/tree/79bd46c) verified offline through phase 5.5 · [Implementation review and evidence](experiments/0020/audit.md) · Paused before live validation · **Date** 2026-12-26 · **Baseline** [ARC main 4d675d0](https://github.com/scrungus-homelab/arc/tree/4d675d0c6b686e793958e5ab89efaa8c16074183/arc_lab/controller)
+**Status** [Combined candidate](https://github.com/scrungus-homelab/arc/tree/79bd46c) verified offline through phase 5.5 · [Implementation review and evidence](experiments/0020/audit.md) · [Canary stopped, no matched result](experiments/0020/canary.md) · **Date** 2026-12-26 · **Baseline** [ARC main 4d675d0](https://github.com/scrungus-homelab/arc/tree/4d675d0c6b686e793958e5ab89efaa8c16074183/arc_lab/controller)
 
 **Design direction** Let the Mastermind delegate as soon as it knows what outcome is worth pursuing and who should pursue it. The worker owns diagnosis, method and verification within the approved scope. Supply relevant evidence and known risks when available. Keep the existing authorisation chain and review direct dispatch separately.
 
@@ -94,7 +94,7 @@ The [prompt replay](experiments/0020/README.md), [worker stress tests](experimen
 
 ### Phase 6 — Benchmark and validate
 
-**Pause for operator review.** Present the changes and evidence before running any live comparison. The offline replay revisions do not pin the final benchmark.
+**Paused after the [interrupted pair 31 canary](experiments/0020/canary.md).** Only one canary was authorised. B passed with 525,365 settled tokens. Two adapter faults affected the run. C has no terminal receipt and standalone did not start. Exclude the attempt from the matched series, reconcile usage and obtain fresh authorisation before any more live work. The offline replay revisions do not pin the final benchmark.
 
 - [ ] Confirm live authorisation and verify the candidate includes the changes above on the latest main. Record any new interactions.
 - [ ] Once authorised, repeat the original matched first-submission benchmark using the latest ARC and standalone Codex available at that time. Record exact revisions and settings. Reuse the historical baseline without rerunning old commits.
