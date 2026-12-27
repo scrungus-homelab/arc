@@ -1,7 +1,7 @@
-from concurrent.futures import ThreadPoolExecutor
-from dataclasses import replace
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 
 from arc_lab.controller.dataset import Dataset
 
@@ -29,14 +29,20 @@ class Snapshots(unittest.TestCase):
 
         with self.assertRaises(TimeoutError):
             self.store.capture(broken())
-        for data in ([], [b"x" * 100, b"a"], ["bad"]):
+        with self.assertRaises(TypeError):
+            self.store.capture(["bad"])
+        for data in ([], [b"x" * 100, b"a"]):
             with self.assertRaises(ValueError):
                 self.store.capture(data)
         self.assertFalse(list(self.store.root.iterdir()))
 
     def test_scope_and_tampering(self):
         first = self.store.capture([b"abc"])
-        for scope in [("two","market","prices"),("one","other","prices"),("one","market","sales")]:
+        for scope in [
+            ("two", "market", "prices"),
+            ("one", "other", "prices"),
+            ("one", "market", "sales"),
+        ]:
             with self.assertRaises(ValueError):
                 Dataset(self.root, *scope, limit=100).verified(first)
         with self.assertRaises(ValueError):

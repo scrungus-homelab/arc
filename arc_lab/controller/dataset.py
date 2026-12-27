@@ -1,11 +1,11 @@
 """Immutable, bounded inputs for offline comparisons, independent of the source driver."""
 
-from dataclasses import dataclass
-from hashlib import sha256
 import json
 import os
-from pathlib import Path
 import re
+from dataclasses import dataclass
+from hashlib import sha256
+from pathlib import Path
 from tempfile import TemporaryDirectory
 
 
@@ -48,7 +48,7 @@ class Dataset:
             with path.open("xb") as out:
                 for chunk in chunks:
                     if not isinstance(chunk, bytes):
-                        raise ValueError("Expected binary snapshot chunks")
+                        raise TypeError("Expected binary snapshot chunks")
                     size += len(chunk)
                     if size > self.limit:
                         raise ValueError("Dataset exceeds the export limit")
@@ -74,7 +74,9 @@ class Dataset:
             raise ValueError("Dataset outside this grant")
         path = self.root / snapshot.digest
         digest = sha256()
-        with open(path, "rb", opener=lambda p, flags: os.open(p, flags | os.O_NOFOLLOW)) as data:
+        with open(
+            path, "rb", opener=lambda p, flags: os.open(p, flags | os.O_NOFOLLOW)
+        ) as data:
             if os.fstat(data.fileno()).st_size != snapshot.length:
                 raise ValueError("Dataset length changed")
             for chunk in iter(lambda: data.read(1024 * 1024), b""):

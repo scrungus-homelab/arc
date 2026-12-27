@@ -54,3 +54,60 @@ def resolve(status, host, port):
 def recheck(status, destination):
     if resolve(status, destination.address, destination.port) != destination:
         raise PermissionError("Tailnet peer changed")
+
+
+def host_status():
+    """Read only on the homelab gateway. Never accept a peer map from a client."""
+    import json
+    import subprocess
+
+    return json.loads(
+        subprocess.check_output(
+            ["tailscale", "status", "--json"], timeout=5, stderr=subprocess.DEVNULL
+        )
+    )
+
+
+def dial(destination, *, timeout=10):
+    """Use the Linux host's existing identity and never fall back to its LAN route."""
+    import socket
+
+    recheck(host_status(), destination)
+    family = (
+        socket.AF_INET6
+        if ip_address(destination.address).version == 6
+        else socket.AF_INET
+    )
+    stream = socket.socket(family, socket.SOCK_STREAM)
+    try:
+        stream.settimeout(timeout)
+        stream.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, b"tailscale0\0")
+        stream.connect((destination.address, destination.port))
+        recheck(host_status(), destination)
+        return stream
+    except BaseException:
+        stream.close()
+        raise
+
+
+def https(destination):
+    """Keep verified TLS, SNI and the Host header on the peer's canonical DNS name."""
+    from http.client import HTTPSConnection
+
+    status = host_status()
+    recheck(status, destination)
+    peer = next(p for p in status["Peer"].values() if p["ID"] == destination.peer)
+    name = peer.get("DNSName", "").removesuffix(".")
+    if not name or resolve(status, name, destination.port).peer != destination.peer:
+        raise PermissionError("Peer has no verified DNS name")
+
+    class Pinned(HTTPSConnection):
+        def connect(self):
+            stream = dial(destination)
+            try:
+                self.sock = self._context.wrap_socket(stream, server_hostname=name)
+            except BaseException:
+                stream.close()
+                raise
+
+    return Pinned(name, destination.port, timeout=10)
