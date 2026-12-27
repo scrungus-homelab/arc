@@ -256,7 +256,7 @@ def enqueue(db, thread, row, data):
     if parent and (
         kind == "question"
         or not db.execute(
-            "SELECT 1 FROM arc_message WHERE thread=%s AND request=%s AND kind=%s AND state='answered' AND (review IS NULL OR (kind='evaluator' AND review='accepted' AND installed IS NULL))",
+            "SELECT 1 FROM arc_message WHERE thread=%s AND request=%s AND kind=%s AND state='answered' AND (review IS NULL OR (kind='evaluator' AND review='accepted' AND NOT EXISTS (SELECT 1 FROM arc_audit a WHERE a.request='install:'||arc_message.request::text)))",
             (key, parent, kind),
         ).fetchone()
     ):
@@ -371,7 +371,7 @@ def _command(db, data, project):
         if tracking:
             tracking = uuid.UUID(tracking)
         messages = db.execute(
-            """SELECT request,kind,body,reply_to,attachments,state,answer,review,suggestion,guidance,failure,selected,validated,installed,
+            """SELECT request,kind,body,reply_to,attachments,state,answer,review,suggestion,guidance,failure,selected,
                     state='unknown' AND receipt_checked_at IS NULL AS checking,
                     sources || coalesce(reads.items,'[]'::jsonb) AS sources,parent,tokens,
                     created,objective,tool_calls+reads.total AS tool_calls,stop_reason,
@@ -396,8 +396,10 @@ def _command(db, data, project):
             return dict(update=messages[0])
         if tracking:
             return _command(db, dict(data, tracking=None), project)
+        from . import suggestions
+
         for m in messages:
-            if m["suggestion"] and m["suggestion"].get("superseded"):
+            if suggestions.misrouted(db, m):
                 m["suggestion"] = None
             # The old catch-all message proved neither a login problem nor a
             # safe retry. Preserve the stored transcript and avoid implying either.
@@ -411,6 +413,11 @@ def _command(db, data, project):
                 from . import authoring
 
                 m["checks"] = proposed_checks(m["answer"])
+                m["installed"] = (
+                    authoring.receipt(db, "install", m["request"])
+                    if m["review"] == "accepted"
+                    else None
+                )
                 if (
                     row
                     and row["github_project"]
@@ -425,6 +432,9 @@ def _command(db, data, project):
                         draft = authoring.parse(m["answer"])
                         if draft:
                             m["evaluator_digest"] = authoring.fingerprint(row, m)
+                            m["validated"] = authoring.receipt(
+                                db, "validate", m["evaluator_digest"]
+                            )
                             if "program" in draft:
                                 m["cases"] = [
                                     case["expect"] for case in draft["program"]["cases"]

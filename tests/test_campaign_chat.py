@@ -1539,8 +1539,7 @@ class Ledger(unittest.TestCase):
                 self.assertIn("Compare lookup cost", prompt)
                 self.assertIn("lookup.txt", prompt)
 
-    def test_evaluator_migration_preserves_brief_and_disables_old_mission(self):
-        from arc_lab.controller import storage
+    def test_evaluator_recovery_preserves_brief_and_disables_old_mission(self):
 
         self.chat.command(self.db, dict(self.send, kind="evaluator"))
         self.runtime_module.claim(self.db)
@@ -1552,10 +1551,9 @@ class Ledger(unittest.TestCase):
             dict(kind="mission", body="Build the evaluator", why="Use a replay.")
         )
         read = dict(self.send, verb="read")
-        old = self.chat.command(self.db, read)["messages"][-1]
+        old = self.db.execute("SELECT kind,suggestion FROM arc_message WHERE request=%s",(card["request"],)).fetchone()
         self.assertEqual(old["kind"], "question")
         self.assertEqual(old["suggestion"]["payload"]["kind"], "mission")
-        storage.evaluator_reviews(self.db)
         current = self.chat.command(self.db, read)["messages"][-1]
         self.assertEqual(current["body"], "Use a replay.")
         self.assertIsNone(current["suggestion"])

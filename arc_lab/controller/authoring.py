@@ -83,6 +83,15 @@ def fingerprint(row, m):
     )
 
 
+def receipt(db, action, identifier):
+    result = db.execute(
+        """SELECT changes->>'digest' AS digest FROM arc_audit
+           WHERE request=%s AND action=%s""",
+        (action + ":" + str(identifier), action + "_evaluator"),
+    ).fetchone()
+    return result["digest"] if result else None
+
+
 def review(db, data):
     thread, row = chat.scope(db, data, None)
     require(
@@ -105,6 +114,7 @@ def review(db, data):
         m and m["objective"] and m["objective"] == row["config"].get("objective"),
         "The mission changed. Revise the evaluator first.",
     )
+    m["installed"] = receipt(db, "install", m["request"])
     if (
         m["installed"]
         and data["verb"] == "install_evaluator"
@@ -153,7 +163,8 @@ def command(db, data):
         row, m, key, value = reviewed
         if data["verb"] == "install_evaluator":
             require(
-                m["validated"] == key, "Validate this exact draft before installing it."
+                receipt(db, "validate", key) == key,
+                "Validate this exact draft before installing it.",
             )
             row["config"].update(value)
             live.policy(row)
@@ -163,8 +174,8 @@ def command(db, data):
                 (Jsonb(row["config"]), row["name"]),
             )
             db.execute(
-                "UPDATE arc_message SET review='accepted',installed=%s WHERE request=%s",
-                (key, m["request"]),
+                "UPDATE arc_message SET review='accepted' WHERE request=%s",
+                (m["request"],),
             )
             audit(
                 db,
@@ -209,6 +220,13 @@ def command(db, data):
             )
     with db.transaction():
         review(db, data)
-        db.execute(
-            "UPDATE arc_message SET validated=%s WHERE request=%s", (key, m["request"])
-        )
+        if not receipt(db, "validate", key):
+            audit(
+                db,
+                "validate:" + key,
+                row["name"],
+                "validate_evaluator",
+                "dashboard",
+                "Owner validated evaluator draft",
+                {"digest": key, "message": str(m["request"])},
+            )

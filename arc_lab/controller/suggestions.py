@@ -65,7 +65,11 @@ def validate(card):
 def impact(db, row, card):
     kind = card["kind"]
     if kind in DRAFTS:
-        if kind == "evaluator" and row and (execution.grant_for(row) is not None or row["config"].get("program")):
+        if (
+            kind == "evaluator"
+            and row
+            and (execution.grant_for(row) is not None or row["config"].get("program"))
+        ):
             raise ValueError("Fixed evaluation contract")
         return dict(draft=True, mission=row["config"].get("objective") if row else None)
     if not row or row["desired"] == "stopped":
@@ -163,14 +167,31 @@ def extract(db, row, m, text):
         return answer.rstrip(), None
 
 
+def misrouted(db, message):
+    """Older clients lost the evaluator intent on the next ordinary send."""
+    if (
+        message["review"]
+        or (message["suggestion"] or {}).get("payload", {}).get("kind") != "mission"
+    ):
+        return False
+    prior = db.execute(
+        """SELECT p.kind,p.answer LIKE 'Question:%%' AS clarification
+        FROM arc_message m JOIN arc_message p ON p.thread=m.thread AND p.ordinal<m.ordinal
+        WHERE m.request=%s AND m.kind='question' AND p.state='answered'
+        ORDER BY p.ordinal DESC LIMIT 1""",
+        (message["request"],),
+    ).fetchone()
+    return bool(prior and prior["kind"] == "evaluator" and prior["clarification"])
+
+
 def decide(db, thread, row, data):
     key = uuid.UUID(data["request"])
     msg = db.execute(
-        """SELECT suggestion,review FROM arc_message
+        """SELECT request,suggestion,review FROM arc_message
         WHERE thread=%s AND request=%s AND state='answered' FOR UPDATE""",
         (thread["id"], key),
     ).fetchone()
-    if not msg or not msg["suggestion"] or msg["suggestion"].get("superseded"):
+    if not msg or not msg["suggestion"] or misrouted(db, msg):
         raise ValueError("Unknown suggestion")
     saved = msg["suggestion"]
     verb = data["verb"]

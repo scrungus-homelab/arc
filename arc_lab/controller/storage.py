@@ -123,19 +123,6 @@ def product_snapshots(db):
     snapshots.migrate(db)
 
 
-def evaluator_reviews(db):
-    db.execute("""ALTER TABLE arc_message
-        ADD COLUMN IF NOT EXISTS validated text,
-        ADD COLUMN IF NOT EXISTS installed text""")
-    # Older clients saved the clarification as a generic question and offered
-    # a mission change. Withdraw only these unreviewed cards, retaining the chat.
-    db.execute("""UPDATE arc_message m SET suggestion=suggestion || '{"superseded":true}'::jsonb
-        WHERE kind='question' AND review IS NULL AND suggestion#>>'{payload,kind}'='mission'
-        AND (SELECT p.kind='evaluator' AND p.answer LIKE 'Question:%'
-             FROM arc_message p WHERE p.thread=m.thread AND p.ordinal<m.ordinal
-             AND p.state='answered' ORDER BY p.ordinal DESC LIMIT 1)""")
-
-
 MIGRATIONS = (
     baseline,
     chat_receipts,
@@ -152,7 +139,6 @@ MIGRATIONS = (
     product_permissions,
     product_refreshes,
     product_snapshots,
-    evaluator_reviews,
 )
 
 
