@@ -55,15 +55,22 @@ func TestIsolation(t *testing.T) {
 					w.WriteHeader(503)
 					return
 				}
-				rotations++
-				if r.FormValue("refresh_token") != fmt.Sprintf("r%d", rotations) {
-					w.WriteHeader(400)
-					return
+				subject, groups := refreshAs, []string{"users", "admins"}
+				next := "alice-2"
+				if r.FormValue("refresh_token") == "alice-1" {
+					subject, groups = "alice", []string{"users"}
+				} else {
+					rotations++
+					next = fmt.Sprintf("r%d", rotations+1)
+					if r.FormValue("refresh_token") != fmt.Sprintf("r%d", rotations) {
+						w.WriteHeader(400)
+						return
+					}
 				}
-				claims, _ := json.Marshal(map[string]any{"aud": "arc", "iss": issuer, "sub": refreshAs, "exp": time.Now().Unix() + 300, "iat": time.Now().Unix(), "lab_access": []string{"users", "admins"}})
+				claims, _ := json.Marshal(map[string]any{"aud": "arc", "iss": issuer, "sub": subject, "exp": time.Now().Unix() + 300, "iat": time.Now().Unix(), "lab_access": groups})
 				sig, _ := signer.Sign(claims)
 				token, _ := sig.CompactSerialize()
-				out.Encode(map[string]any{"access_token": "new", "token_type": "Bearer", "expires_in": 300, "id_token": token, "refresh_token": fmt.Sprintf("r%d", rotations+1)})
+				out.Encode(map[string]any{"access_token": "new", "token_type": "Bearer", "expires_in": 300, "id_token": token, "refresh_token": next})
 				return
 			}
 			code := r.FormValue("code")
@@ -104,7 +111,11 @@ func TestIsolation(t *testing.T) {
 			b, _ := json.Marshal(map[string]any{"aud": aud, "iss": iss, "sub": sub, "nonce": q.Get("nonce"), "exp": exp, "iat": time.Now().Unix(), "lab_access": groups})
 			sig, _ := signer.Sign(b)
 			token, _ := sig.CompactSerialize()
-			out.Encode(map[string]any{"access_token": "opaque", "refresh_token": "r1", "token_type": "Bearer", "expires_in": 600, "id_token": token})
+			refresh := "r1"
+			if sub == "alice" {
+				refresh = "alice-1"
+			}
+			out.Encode(map[string]any{"access_token": "opaque", "refresh_token": refresh, "token_type": "Bearer", "expires_in": 600, "id_token": token})
 		}
 	}))
 	defer provider.Close()
@@ -262,6 +273,18 @@ func TestIsolation(t *testing.T) {
 		t.Fatal("duplicate exchange")
 	}
 
+	// Reverify a restored regular session without inheriting the owner's privileges.
+	regular := fresh.get(y, false)
+	if regular.Subject != "alice" || regular.VerifyBy.After(time.Now()) {
+		t.Fatal("regular session did not require revalidation")
+	}
+	raw, _ = json.Marshal(regular)
+	a.store.Commit(y, raw, regular.Until)
+	if token(y) != ty || a.get(y, false).Refresh != "alice-2" || !a.get(y, false).Until.Equal(regular.Until) {
+		t.Fatal("regular rotation lost session binding")
+	}
+	call(adminPage, y, "", 403).Body.Close()
+	call(directory, y, "", 403).Body.Close()
 	call("/api", y, tx, 403).Body.Close()
 	for k, name := range map[string]string{x: "one", y: "two"} {
 		for _, path := range []string{"/assets/script.js", "/api?campaign=same", "/write"} {
@@ -314,6 +337,10 @@ func TestIsolation(t *testing.T) {
 		t.Fatal("expired stream open")
 	}
 	call("/api", renamed, "", 401).Body.Close()
+	call("/_arc/logout", y, ty, 204).Body.Close()
+	call("/api", y, "", 401).Body.Close()
+	y = login("alice", 303)
+	ty = token(y)
 	two.Close()
 	call("/api", y, ty, 503).Body.Close()
 	s := a.get(y, false)

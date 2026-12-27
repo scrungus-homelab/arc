@@ -2272,7 +2272,7 @@ class Mounted(unittest.TestCase):
         self.assertEqual(self.control.campaigns(self.db)[0]["spent"], 6)
 
     def test_collected_before_upgrade_uses_original_prompt(self):
-        from arc_lab.controller import dispatch
+        from arc_lab.controller import dispatch, storage
 
         original = dispatch.poll
 
@@ -2289,6 +2289,12 @@ class Mounted(unittest.TestCase):
                     "SELECT 1 FROM arc_workspace WHERE state='collected'"
                 ).fetchone():
                     break
+        # Simulate the next release refusing the old format. Let the original
+        # controller drain the unmodified operation before retrying migration.
+        with self.db.transaction(force_rollback=True):
+            self.db.execute("UPDATE arc_work SET spec=spec-'director_version'")
+            with self.assertRaisesRegex(ValueError, "drain legacy"):
+                storage.migrate(self.db)
         self.change("pause", revision=4)
         self.db.close()
         self.db = self.connection()
@@ -2302,6 +2308,10 @@ class Mounted(unittest.TestCase):
         ):
             for _ in range(3):
                 self.leader.tick()
+        self.assertFalse(self.control.active(self.db, "demo"))
+        self.assertIsNone(self.leader.reserve())
+        storage.migrate(self.db)
+        storage.migrate(self.db)
         row = self.control.campaigns(self.db)[0]
         self.assertEqual(
             (row["desired"], row["spent"], row["unknowns"]), ("paused", 3, 0)

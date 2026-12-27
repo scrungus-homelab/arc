@@ -47,3 +47,22 @@ class Scope(unittest.TestCase):
             self.assertEqual(api.call_args_list[1].args[-1],
                              {"repository_ids":[5],"permissions":{"contents":"write"}})
             api.assert_called_with("DELETE","/installation/token","temporary")
+
+    def test_prior_success_does_not_authorize_later_operations(self):
+        action = Mock()
+        grant = dict(token="first", permissions={"contents": "write"})
+        api = Mock(side_effect=[
+            self.install, grant, dict(total_count=1, repositories=[self.repo]), None,
+            self.install, dict(grant, token="second"),
+            dict(total_count=1, repositories=[dict(self.repo, id=99)]), None,
+            self.install | dict(suspended_at="today"),
+        ])
+        args = (api, "jwt", 3, self.target, "branch", action)
+        operate(*args)
+        with self.assertRaisesRegex(PermissionError, "repository changed"):
+            operate(*args)
+        api.assert_called_with("DELETE", "/installation/token", "second")
+        with self.assertRaisesRegex(PermissionError, "installation mismatch"):
+            operate(*args)
+        api.assert_called_with("GET", "/app/installations/4", "jwt")
+        action.assert_called_once_with("first", self.repo)
