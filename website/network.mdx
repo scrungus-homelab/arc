@@ -18,9 +18,11 @@ The agent can run ordinary TCP and UDP clients in the campaign environment while
   Every campaign shares the host’s Tailscale identity. A service that trusts the host alone may be reachable by other campaigns. Enforce permissions at the service and limit each credential to what the campaign needs.
 </Warning>
 
-The private shell has no repository checkout or public internet route. Host management, cluster services and LAN subnet routes are excluded. Network policy and service permissions still apply. If a command is interrupted, check what happened at the destination before repeating an operation that writes data.
+If your project already has a client, tell ARC which files to use. For example, ask it to inspect `tools/archive.py` and run its read-only check against the archive. ARC can copy up to 16 readable text files from the current revision into the private shell. Changes there disappear when the command ends. Only run code you trust with the campaign’s secrets.
 
-A successful read verifies access. To reuse the data in research, keep the preparation code in the project and prepare inputs before grading. Protected evaluators receive no network access or campaign credentials.
+The private shell has no public internet route. Host management, cluster services and LAN subnet routes are excluded. Network policy and service permissions still apply. If a command is interrupted, check what happened at the destination before repeating an operation that writes data.
+
+A successful read verifies access. To reuse the data in research, keep the preparation code in the project and [prepare inputs before grading](/evaluation#use-private-data-in-a-protected-evaluation). Protected evaluators receive no network access or campaign credentials.
 
 ## Test a local preview
 

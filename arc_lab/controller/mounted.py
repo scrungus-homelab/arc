@@ -56,6 +56,12 @@ def read(key, roles):
     )
     if request["role"] == "grade":
         ws.require(all(request[k] == meta[k] for k in ("base", "package")))
+        if "prepared_input" in request:
+            receipt = request["prepared_input"]
+            ws.require(receipt["operation"] == request["operation"]
+                       and receipt["package"] == request["package"]
+                       and receipt["script"] == request["criteria"]["prepare_sha256"]
+                       and ws.digest((INPUT / "tree/protected/input").read_bytes()) == receipt["digest"])
     else:
         snap = request["packet"]["snapshot"]
         ws.require(all(snap[k] == meta[k] for k in ("base", "main")))

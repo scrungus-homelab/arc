@@ -40,8 +40,10 @@ def serve_one(root, ns, base, cancelled):
                     break
             else:
                 return
-            line = proc.stdout.readline(131073)
+            line = proc.stdout.readline((6 << 20) + 1)
             if not line:
+                return
+            if len(line) > 6 << 20 or not line.endswith(b"\n"):
                 return
             request = json.loads(line)
             try:

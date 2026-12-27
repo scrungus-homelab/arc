@@ -15,6 +15,14 @@ A search function that always answers “missing” does almost no work. It's al
 | Learn how ARC compares methods | [Bundled CPU experiments](/experiments) provide fixed inputs and a baseline. |
 | Study whether an additional test would reveal a weakness | Agents can [try an extra check](/experimental) on a saved change. |
 
+## Use private data in a protected evaluation
+
+Suppose the comparison needs this week’s observations from a private archive. First ask [campaign chat](/conversation) to verify a small read. A registered project evaluator can use a reviewed preparation script to fetch the observations before grading. Keep credentials in [campaign secrets](/secrets).
+
+ARC runs the reviewed script in the campaign environment, then gives the offline evaluator a read-only file. Seed batches and retries within the same operation use the same input. Preparation has 20 seconds and the standard 4 MiB handoff allowance. For a large archive, prepare the subset or summary your comparison needs. The file becomes part of the operation’s evidence, so exclude secrets and data you cannot retain.
+
+If preparation fails, ARC withholds the grade. Check access, dependencies and the reviewed revision before retrying. Connecting a service leaves existing file checks and scoring rules unchanged.
+
 ## Design a comparison
 
 1. Pick the current implementation as your **baseline**. The proposed change is the **candidate**.

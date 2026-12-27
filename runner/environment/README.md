@@ -147,7 +147,7 @@ the release or an environment receipt. It creates a rootless network namespace,
 installs exact routes and an output filter there, then starts the shell. No host
 mounts, Kubernetes credentials, provider profile or network capabilities are
 available to the command. The built-in Codex shell still handles local files and
-public HTTPS. The peer shell has temporary storage and no checkout.
+public HTTPS. The peer shell has temporary storage and can stage selected repository text files.
 
 Verify both IP families and a machine name against a disposable peer. Check
 that a read-only test credential can read a known file and cannot write. Test
