@@ -397,3 +397,67 @@ test('inline goal changes need explicit acceptance after editing', async (t) => 
   await page.getByText(/Mastermind · accepted/).waitFor()
   assert.deepEqual(writes, ['edit', 'accept'])
 })
+
+test('campaign replies format Markdown safely and preserve diagrams on small screens', async (t) => {
+  const fixture = await serve()
+  t.after(fixture.close)
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const page = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+    permissions: ['clipboard-read', 'clipboard-write'],
+  })
+  page.setDefaultTimeout(5000)
+  const diagram = '   root\n    ├' + '─'.repeat(80) + '┐\n'
+  const answer = [
+    '# Results',
+    '',
+    '**Check** the `score`.',
+    '',
+    '- First',
+    '- Second',
+    '',
+    '| Test | Score |',
+    '|---|---:|',
+    '| Demo | 42 |',
+    '',
+    '```text\n' + diagram + '```',
+    '',
+    '[Evidence](https://example.org) [bad](javascript:alert(1))',
+    '<img src="/unsafe"> ![hidden](https://example.org/pixel)',
+    '```arc-suggestion',
+    'hidden payload',
+    '```',
+  ].join('\n')
+  fixture.state.chat = () => ({
+    thread: 'formatted',
+    spent: 20,
+    remaining: 1000,
+    messages: [
+      {
+        request: 'reply',
+        kind: 'question',
+        state: 'answered',
+        created: new Date().toISOString(),
+        body: 'Review',
+        answer,
+      },
+    ],
+  })
+  await page.goto(fixture.url + '/?campaign=jev&view=chat')
+  const reply = page.locator('.chat-reply')
+  assert.equal(await reply.locator('h1').textContent(), 'Results')
+  assert.equal(await reply.locator('strong').textContent(), 'Check')
+  assert.equal(await reply.locator('li').count(), 2)
+  assert.equal(await reply.locator('td').last().textContent(), '42')
+  assert.ok(await reply.locator('.chat-table').evaluate((n) => n.scrollWidth === n.clientWidth))
+  assert.equal(await reply.locator('a').count(), 1)
+  assert.equal(await reply.locator('a').getAttribute('rel'), 'noopener noreferrer')
+  assert.equal(await reply.locator('img, script').count(), 0)
+  assert.doesNotMatch(await reply.innerText(), /hidden payload/)
+  assert.ok(await reply.locator('pre').evaluate((n) => n.scrollWidth > n.clientWidth))
+  assert.ok(await page.locator('.chat-log').evaluate((n) => n.scrollWidth === n.clientWidth))
+  await reply.getByRole('button', { name: 'Copy code' }).click()
+  await reply.getByText('Copied', { exact: true }).waitFor()
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), diagram)
+})
