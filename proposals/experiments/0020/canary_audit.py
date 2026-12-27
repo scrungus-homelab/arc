@@ -7,6 +7,11 @@ from pathlib import Path
 
 
 def inspect(directory):
+    from arc_lab.controller.research_usage import intervals
+
+    raw, duration = Counter(), Counter()
+    activity, elapsed = Counter(), Counter()
+    wall = 0
     meter = defaultdict(list)
     for line in (directory / "meter").read_text().splitlines():
         key, total = line.split()
@@ -47,6 +52,24 @@ def inspect(directory):
         receipt = json.loads((directory / (key + ".receipt")).read_text())
         assert total == receipt["input_tokens"] + receipt["output_tokens"]
         received += total
+        view = intervals(dict(receipt, tokens=total))
+        assert view["coverage"] == "complete"
+        wall += receipt["wall_ms"]
+        raw.update(view["raw_tokens"])
+        duration.update(view["elapsed_ms"])
+        print("wall ms", receipt["wall_ms"], "commands ms", view["observed_command_ms"])
+        for step in view["timeline"]:
+            kinds = step["events"]
+            if "commandExecution" in kinds:
+                observed = "shell"
+            elif not kinds:
+                observed = "none"
+            elif kinds == ["agentMessage"]:
+                observed = "message only"
+            else:
+                observed = "other"
+            activity[observed] += step["raw_tokens"]
+            elapsed[observed] += step["ms"]
         unmatched = [v for v in readings if v not in matched]
         assert matched.issubset(readings)
         print(
@@ -70,6 +93,7 @@ def inspect(directory):
         )
         if assignment:
             tail = trace["steps"][assignment:]
+            print("after create ms", sum(t["ms"] for t in view["timeline"][assignment:]))
             print(
                 "after create",
                 len(tail),
@@ -79,7 +103,11 @@ def inspect(directory):
                 sum(t["tokens"][2] for t in tail),
                 "cached",
             )
-    print("settled", received)
+    assert sum(raw.values()) == received == sum(activity.values())
+    assert sum(duration.values()) == sum(elapsed.values())
+    print("settled", received, "wall ms", wall)
+    print("purpose", dict(raw), dict(duration))
+    print("observed", dict(activity), dict(elapsed))
 
 
 if __name__ == "__main__":
