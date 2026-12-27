@@ -1,3 +1,4 @@
+import { renderReply } from './chatMarkdown'
 import { request } from './session'
 import './chat.css'
 
@@ -539,17 +540,17 @@ export function chat(
         !revised
       if (open) preview(reply, m, data.messages)
       else {
-        if (!m.failure && (m.answer || m.state !== 'unknown'))
+        const answer = m.answer?.split('\n```arc-suggestion')[0]
+        if (!m.failure && answer) renderReply(reply, answer)
+        else if (!m.failure && m.state !== 'unknown')
           item(
             reply,
             'p',
-            m.answer?.split('\n```arc-suggestion')[0] ||
-              {
-                waiting: 'Waiting for capacity…',
-                starting: 'Reading context…',
-                running: 'Thinking…',
-              }[m.state] ||
-              'No reply',
+            {
+              waiting: 'Waiting for capacity…',
+              starting: 'Reading context…',
+              running: 'Thinking…',
+            }[m.state] || 'No reply',
           )
         if (m.review === 'accepted' && m.kind === 'objective' && applyObjective)
           button(reply, 'Review objective in form', () => applyObjective(m.answer))
