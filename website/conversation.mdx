@@ -68,31 +68,3 @@ Suppose your mission is to improve catalog search. You might care about the cost
 ### Keep a draft
 
 **Save draft & close** keeps your form in this tab until you reload. Select the same repository to resume. Switching repositories clears selected secrets and allowed hosts. Review the access summary before creating the campaign.
-
-## Send a connection file through Telegram
-
-With the personal ARC assistant installed, pause the campaign and send one private document captioned `/arc connect demo`. Replace `demo` with the campaign name. The bot handles the document before starting a model turn. Telegram receives the file, so use a limited read-only credential. To keep the credential off Telegram, use Workspace and the chat instructions below.
-
-Use one `KEY=value` per line. For PostgreSQL include `PGHOST`, `PGDATABASE`, `PGUSER`, `PGPASSWORD` and optionally `PGPORT`, `PGSCHEMA` and `PGTABLE`. For a single HTTPS file include `HTTPS_URL` and `BEARER_TOKEN`. Send a UTF-8 file up to 32 KiB. Check the receipt before retrying. Remove unused `DATA_READER_` credentials in Workspace if a read failed.
-
-## Connect a read-only dataset
-
-Pause the campaign and let outstanding jobs finish. Save the password or bearer token in [Workspace](/secrets) and use its name in the first sentence. The reader can reach a [Tailscale peer](/network) through the host. You do not need to select the secret for the agents.
-
-For example, to read one PostgreSQL table for an existing evaluator, send this message in campaign chat.
-
-```text
-Use QUOTES_READER to connect to data.example.ts.net:5432. PostgreSQL database history, user analyst, table quotes.
-```
-
-Use a role with read access to only the intended data. The default schema is `public`. Include `schema NAME` to use another schema. If you omit the table, ARC uses the only readable table or asks you to specify one. Use identifiers with letters, digits and underscores.
-
-For a UTF-8 file on a peer with a trusted HTTPS certificate, use a bearer token and give the path.
-
-```text
-Use EXPORT_READER to read from data.example.ts.net:443. HTTPS path /exports/quotes.csv
-```
-
-The file must have a known length and fit within 2 MiB. Redirects and compressed responses are unsupported. ARC mounts the snapshot read-only at `/input/tree/protected/dataset` for the campaign’s primary evaluator. That evaluator must already know how to use the file. The built-in file checks ignore it. Workers and chat do not receive the data or the credential through this connection.
-
-A successful import changes the campaign revision and clears the previous approval. Check the reply and review the change before resuming. Repeat the full request to refresh the snapshot. If a read fails, the previous configuration stays in place. Chat still uses tokens.

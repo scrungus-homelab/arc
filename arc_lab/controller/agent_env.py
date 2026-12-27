@@ -157,20 +157,20 @@ def bind(db, campaign, items, hosts=None):
     resolve(db, campaign)
 
 
-def decrypt(row):
-    blob = bytes(row["sealed"])
-    if not valid(row["name"]):
-        raise ValueError("Reserved environment name.")
-    return cipher().decrypt(blob[:12], blob[12:], context(row)).decode()
-
-
 def resolve(db, campaign):
     rows = db.execute(
         """SELECT s.* FROM arc_secret s JOIN arc_secret_grant g
         ON g.secret=s.id WHERE g.campaign=%s ORDER BY s.name""",
         (campaign,),
     ).fetchall()
-    values = {row["name"]: decrypt(row) for row in rows}
+    values = {}
+    for row in rows:
+        blob = bytes(row["sealed"])
+        if not valid(row["name"]):
+            raise ValueError("Reserved environment name.")
+        values[row["name"]] = (
+            cipher().decrypt(blob[:12], blob[12:], context(row)).decode()
+        )
     if len(json.dumps(values).encode()) > 27000:
         raise ValueError("Selected environment exceeds the turn limit.")
     return values
