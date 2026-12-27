@@ -185,6 +185,23 @@ class Authority(unittest.TestCase):
         ):
             with self.assertRaises(ValueError):
                 live.require_matching_probe(req, result | invalid)
+        # The rule can travel to a repair, but the old grade cannot. Keep the
+        # operation fixed so a mismatch must come from the measured subject.
+        for value, errors in (("waiting", 1), ("ready again", 0)):
+            revised = dict(base=req["base"], changes={"result.txt": value})
+            updated = dict(
+                req,
+                **revised,
+                measurement=dict(
+                    req["measurement"], implementation_digest=digest(encode(revised))
+                ),
+            )
+            with self.assertRaises(ValueError):
+                live.require_matching_probe(updated, result)
+            fresh = checks.grade(updated)
+            live.require_matching_probe(updated, fresh)
+            self.assertEqual(fresh["evidence"]["candidate_errors"], errors)
+            self.assertNotEqual(fresh["binding"], result["binding"])
         check["negative"] = "also ready"
         self.assertFalse(checks.valid_evidence(checks.grade(req)["evidence"]))
         for invalid in (
