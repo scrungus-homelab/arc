@@ -23,6 +23,61 @@ The aim is to remove work created by ARC's own machinery. Higher total spend can
 
 Classify work by its purpose. Reading a report to resolve a contradiction is research. Looking up its ID because ARC omitted an available reference is administration. A repeated measurement may be valuable independent verification. A planner and worker solving the same problem by accident is duplication even though each action looks like research in isolation. Track duplication separately across roles. Leave mixed and unobservable steps explicit.
 
+## Implementation checklist
+
+**Start with phases 1–3.** Measure the work ARC creates, restore delegation and remove avoidable administration. Judge each change across the whole team. Extra research that finds a material defect can justify its cost.
+
+The [prompt replay](experiments/0020/README.md), [worker stress tests](experiments/0020/worker.md) and [controller and telemetry probes](experiments/0020/decisions.md) are complete. The boxes below track implementation and validation still to do. Check each item off with a link to the change and its evidence. Test each change in isolation as you go.
+
+### Phase 1 — Make ARC observable
+
+- [ ] Implement [per-step usage and tool lifecycle telemetry](#telemetry-for-unlabelled-steps), including actions that span multiple usage updates.
+- [ ] Record why the scheduler launches each model turn and which event or assignment triggered it.
+- [ ] Track repeated investigation across roles. Separate avoidable duplication from independent verification.
+- [ ] Classify observed work as research, strategy, coordination or administration. Preserve mixed and unclassified activity without asking models to log it.
+- [ ] Verify that enabling telemetry leaves model inputs, behaviour, scheduling, grades and accounting unchanged.
+
+### Phase 2 — Restore delegation
+
+- [ ] [Change only the Mastermind's delegation instructions](#isolate-delegation-before-changing-other-variables) first. Allow assignment before diagnosis when the outcome and scope are clear.
+- [ ] Give the Mastermind responsibility for outcomes, priorities, material risks and resource allocation.
+- [ ] Leave diagnosis, implementation and test design to the worker within the approved constraints.
+- [ ] Preserve required protocols for controlled experiments, replication and explicit user requests.
+- [ ] Test bounded tasks and ambiguous missions separately. Include conflicting evidence that should change the assignment.
+
+### Phase 3 — Eliminate framework administration
+
+- [ ] Supply current capacity, the planner's own slot, relevant assignments and pending reviews with source coverage.
+- [ ] Remove mandatory reads when ARC already has a complete, current answer. Preserve checks for missing, stale or conflicting evidence.
+- [ ] Remove routine discovery and confirmation calls where the action is visible and its disposition is definitive.
+- [ ] Separate current dashboard activity from the last assessment before retiring routine status writes.
+- [ ] Capture ordinary findings once in the worker report. Keep explicit claims, required reviews and urgent escalation available.
+- [ ] [Test coalescing unnecessary planner wake-ups](experiments/0020/decisions.md#why-the-extra-turn-happened) between authorised tasks. Verify operator intervention, competing signals, failure and recovery.
+
+### Phase 4 — Simplify model context
+
+- [ ] Render objectives, assignments, graph excerpts and evidence once per verified record and revision.
+- [ ] Supply specialised instructions only when their conditions apply.
+- [ ] Reduce common role instructions to essential responsibilities, permissions and safeguards.
+- [ ] Make historical evidence retrievable on demand. Keep material warnings and source references visible.
+- [ ] Keep common prompt prefixes and tool ordering stable where safe, then measure actual cache reuse.
+
+### Phase 5 — Optimise worker continuity
+
+- [ ] Compare fresh and resumed workers on the same accepted source, objective and evidence.
+- [ ] Test concise evidence-based handoffs independently of history policy.
+- [ ] Test reuse of approved measurement methods and development checks with fresh candidate-specific results.
+- [ ] Measure cached and uncached input, context growth, output and repair costs across the full sequence.
+- [ ] Verify that workers can still discover unexpected defects, including the [sustained growth failure](experiments/0020/worker.md).
+
+### Phase 6 — Benchmark and validate
+
+- [ ] Review the isolated results before combining changes. Record any interaction that reverses a benefit.
+- [ ] Once authorised, repeat the original matched first-submission benchmark using the latest ARC and standalone Codex available at that time. Record exact revisions and settings. Reuse the historical baseline without rerunning old commits.
+- [ ] Run the additional memory stress tests with input retained and released. Report them separately from the original grades.
+- [ ] Evaluate a longer, genuinely ambiguous research mission separately, including how the team handles contradictory evidence.
+- [ ] Compare research quality, robustness, elapsed time, raw tokens, weighted cost and administrative overhead across all roles, including retries and repairs. Apply the [rollout safeguards](#evaluation-and-rollout).
+
 ## Delegation investigation · 27 December 2026
 
 **The original benchmark did have this division of responsibility.** Its [planner instructions](https://github.com/scrungus-homelab/arc/blob/2d41bc3dca350d847e464ada51357488557365d9/arc_lab/controller/live.py#L146-L148) left diagnosis and testing to the worker on bounded fixes unless evidence was needed to decide what to assign. [Commit ebb1020](https://github.com/scrungus-homelab/arc/commit/ebb102024f3ec29b990bcb0535fef4b71d5b53e5) removed that rule on the experimental branch. The [integrated prompt](https://github.com/scrungus-homelab/arc/blob/66d56ea14ba23f359aa3ec6dc994f59332717623/arc_lab/controller/live.py#L356-L372) asked the planner to investigate until it had enough evidence without distinguishing evidence for assigning a task from evidence for solving it.
