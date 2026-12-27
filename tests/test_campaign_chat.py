@@ -1595,11 +1595,11 @@ class Ledger(unittest.TestCase):
         self.runtime_module.claim(self.db)
         spec = dict(
             method="Score a frozen lookup",
-            paths=["lookup.txt"],
+            paths=["Test Data/lookup results.txt"],
             cases=[
                 dict(
                     baseline={},
-                    candidate={"lookup.txt": text} if text else {},
+                    candidate={"Test Data/lookup results.txt": text},
                     expect=expected,
                 )
                 for text, expected in [
@@ -1610,8 +1610,15 @@ class Ledger(unittest.TestCase):
             ],
         )
         source = """def evaluate(baseline,candidate):
-    v=candidate.get('lookup.txt')
+    v=candidate.get('Test Data/lookup results.txt') or None
     return dict(verdict='measured' if v is None else 'passed' if v=='42' else 'failed', evidence=dict(samples=int(v is not None)))"""
+        for invalid, reason in (
+            (dict(spec, source=source, paths=["../escape"]), "Input path 1"),
+            (dict(spec, source=source, paths=["wrong"]), "Case 1"),
+            (dict(spec, source="x" * 32768), "encoded bytes"),
+        ):
+            result = self.submit(request, "evaluator.propose", program=invalid)
+            self.assertIn(reason, result["error"])
         for _ in range(2):
             self.assertIn("status", self.submit(request, "evaluator.propose", program=dict(spec,source=source)))
         self.assertIn("error", self.submit(request, "mission.propose", mission="Replace"))
@@ -1666,7 +1673,7 @@ class Ledger(unittest.TestCase):
             criteria=policy["criteria"],
             files={},
             paths=["**"],
-            changes={"lookup.txt": "42"},
+            changes={"Test Data/lookup results.txt": "42"},
         )
         self.assertEqual(checks.isolated_grade(req)["verdict"], "passed")
         self.assertTrue(ask(verb="read")["messages"][-1]["installed"])

@@ -59,7 +59,9 @@ def chat_call(db, token, body, active):
 
     source = None
     try:
-        require(set(body) == {"name", "arguments"} and len(encode(body)) <= 65536)
+        require(set(body) == {"name", "arguments"})
+        if len(encode(body)) > 65536:
+            return {"error": "Chat tool request exceeds 65536 encoded bytes. Reduce the payload."}
         row = db.execute(
             "SELECT * FROM arc_campaign WHERE name=%s", (active["campaign"],)
         ).fetchone()
