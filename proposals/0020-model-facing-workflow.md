@@ -1,6 +1,6 @@
 # 0020 — What ARC should ask its models to do
 
-**Status** Phases 1–3 implemented on a [feature branch](https://github.com/scrungus-homelab/arc/tree/992a465) · Live validation pending · **Date** 2026-12-26 · **Baseline** [ARC main 4d675d0](https://github.com/scrungus-homelab/arc/tree/4d675d0c6b686e793958e5ab89efaa8c16074183/arc_lab/controller)
+**Status** Phases 1–4 implemented on a [feature branch](https://github.com/scrungus-homelab/arc/tree/255ec92) · Live validation pending · **Date** 2026-12-26 · **Baseline** [ARC main 4d675d0](https://github.com/scrungus-homelab/arc/tree/4d675d0c6b686e793958e5ab89efaa8c16074183/arc_lab/controller)
 
 **Design direction** Let the Mastermind delegate as soon as it knows what outcome is worth pursuing and who should pursue it. The worker owns diagnosis, method and verification within the approved scope. Supply relevant evidence and known risks when available. Keep the existing authorisation chain and review direct dispatch separately.
 
@@ -27,7 +27,7 @@ Classify work by its purpose. Reading a report to resolve a contradiction is res
 
 **Start with phases 1–3.** Measure the work ARC creates, restore delegation and remove avoidable administration. Judge each change across the whole team. Extra research that finds a material defect can justify its cost.
 
-The [prompt replay](experiments/0020/README.md), [worker stress tests](experiments/0020/worker.md) and [controller and telemetry probes](experiments/0020/decisions.md) are complete. See the [candidate evidence and reproduction](experiments/0020/decisions.md#candidate-results) for the isolated commits and combined replay. Checked items refer to implementation and offline verification. The simple handoff used 3.7% more prompt bytes. An uncontested repeat took four scripted turns instead of five. Net cost and live research quality remain open.
+The [prompt replay](experiments/0020/README.md), [worker stress tests](experiments/0020/worker.md) and [controller and telemetry probes](experiments/0020/decisions.md) are complete. See the [candidate evidence and reproduction](experiments/0020/decisions.md#candidate-results) for the isolated commits and combined replay. Checked items refer to implementation and offline verification. After phases 1–3 the simple handoff used 3.7% more prompt bytes and an uncontested repeat took four scripted turns instead of five. [Phase 4](experiments/0020/context.md) then cut prompt bytes by 36.0% on the handoff and 39.9% over the four B→C prompts relative to phase 3. Net cost, cache reuse and live research quality remain open.
 
 ### Phase 1 — Make ARC observable
 
@@ -64,11 +64,14 @@ The [prompt replay](experiments/0020/README.md), [worker stress tests](experimen
 
 ### Phase 4 — Simplify model context
 
-- [ ] Render objectives, assignments, graph excerpts and evidence once per verified record and revision.
-- [ ] Supply specialised instructions only when their conditions apply.
-- [ ] Reduce common role instructions to essential responsibilities, permissions and safeguards.
-- [ ] Make historical evidence retrievable on demand. Keep material warnings and source references visible.
-- [ ] Keep common prompt prefixes and tool ordering stable where safe, then measure actual cache reuse.
+[Implementation, comparison and reproduction](experiments/0020/context.md)
+
+- [x] Render objectives, assignments, graph excerpts and evidence once per verified record and revision.
+- [x] Supply specialised instructions only when their conditions apply.
+- [x] Reduce common role instructions to essential responsibilities, permissions and safeguards.
+- [x] Make historical evidence retrievable on demand. Keep material warnings and source references visible.
+- [x] Put stable instructions and scope first, verify unchanged tool ordering and compare rendered prefixes across roles and stages.
+- [ ] Measure actual cache reuse on an authorised provider run. The text shared across roles grew, while the common prefix between successive tasks for each role shrank.
 
 ### Phase 5 — Optimise worker continuity
 
