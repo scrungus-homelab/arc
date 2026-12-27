@@ -25,9 +25,12 @@ MAX_FILES = 4096
 def _path(path):
     if (
         not isinstance(path, str)
-        or not re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_./-]{0,199}", path)
+        or not re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_./ -]{0,199}", path)
         or path.count("/") >= 64
-        or any(part.startswith(".") or not part for part in path.split("/"))
+        or any(
+            not part or part.startswith(".") or part != part.strip()
+            for part in path.split("/")
+        )
     ):
         raise ValueError("invalid editable path")
     return path

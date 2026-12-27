@@ -234,6 +234,10 @@ def inventory(tools):
     return sorted(t["name"] + "@" + t["version"] for t in tools)
 
 
+class ToolRequestError(ValueError):
+    """Safe explanation for the requesting agent."""
+
+
 def resolve(db, active_inputs, requirements):
     from ..environment_recipe import package
     from dataclasses import asdict
@@ -249,7 +253,11 @@ def resolve(db, active_inputs, requirements):
         if item := package(key):
             added[item.name] = asdict(item)
     if len(added) != len(requirements):
-        raise ValueError("unavailable or duplicate tool, use environment.search")
+        raise ToolRequestError(
+            "Unknown or duplicate tool. Use an exact environment.search entry or a pinned "
+            "pip-name@version or npm-name@version. Python packages require pypi.org and "
+            "files.pythonhosted.org in Allowed HTTPS hosts."
+        )
     merged = {t["name"]: t for t in active_inputs}
     merged.update(added)
     tools = [merged[k] for k in sorted(merged)]
@@ -281,7 +289,7 @@ def submit(
         lock(db, campaign)
         prior = current(db, campaign)
         if prior["epoch"] != epoch:
-            raise ValueError("stale environment generation")
+            raise ToolRequestError("Call environment.inspect and use the current epoch.")
         tools = resolve(db, prior["inputs"], requirements)
         from ..environment_recipe import package_hosts
 
@@ -291,7 +299,7 @@ def submit(
                 "SELECT external_hosts FROM arc_campaign WHERE name=%s", (campaign,)
             ).fetchone()["external_hosts"]
         ):
-            raise ValueError(
+            raise ToolRequestError(
                 "Review Allowed HTTPS hosts for " + ", ".join(sorted(needed))
             )
         names = {t["name"] for t in tools}
@@ -421,7 +429,7 @@ def discover(db, campaign, profile, args):
                 "installed",
                 "Available to the next research operation.",
             )
-        elif profile.startswith("chat"):
+        elif profile == "chat":
             availability, action = (
                 "restricted",
                 "A research agent can request this package.",

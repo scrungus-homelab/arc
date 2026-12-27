@@ -28,26 +28,42 @@ def validate(value):
     """The only input to review is an explicit, structured implementation."""
     require(type(value) is dict)
     if set(value) == {"checks"}:
-        checks.validate(value["checks"])
+        try:
+            checks.validate(value["checks"])
+        except ValueError as exc:
+            raise ProposalError(str(exc)) from exc
         return value
     require(set(value) == {"program"}, "Submit one program or one list of checks.")
     spec = value["program"]
     require(type(spec) is dict and set(spec) == {"method", "paths", "cases", "source"})
     require(type(spec["method"]) is str and 1 <= len(spec["method"].strip()) <= 1000)
     require(type(spec["paths"]) is list and 1 <= len(spec["paths"]) <= 32)
-    paths = {_path(path) for path in spec["paths"]}
-    require(len(paths) == len(spec["paths"]))
+    paths = set()
+    for index, path in enumerate(spec["paths"], 1):
+        try:
+            paths.add(_path(path))
+        except ValueError as exc:
+            raise ProposalError(
+                f"Input path {index} must be repository-relative, at most 200 characters. "
+                "Use letters, digits, internal spaces, underscores, hyphens and dots. "
+                "No hidden, empty or traversal components."
+            ) from exc
+    require(len(paths) == len(spec["paths"]), "Remove duplicate evaluator paths.")
     cases = spec["cases"]
     require(type(cases) is list and 3 <= len(cases) <= 12)
     seen = set()
-    for case in cases:
+    for index, case in enumerate(cases, 1):
         require(type(case) is dict and set(case) == {"baseline", "candidate", "expect"})
-        require(case["expect"] in ("passed", "failed", "measured"))
+        require(
+            case["expect"] in ("passed", "failed", "measured"),
+            f"Case {index} must expect passed, failed or measured.",
+        )
         for files in (case["baseline"], case["candidate"]):
             require(
                 type(files) is dict
                 and files.keys() <= paths
-                and all(type(v) is str for v in files.values())
+                and all(type(v) is str for v in files.values()),
+                f"Case {index} must use declared paths and text file contents.",
             )
         seen.add(case["expect"])
     require(len(seen) == 3, "Include passing, failing and inconclusive examples.")
@@ -55,9 +71,13 @@ def validate(value):
     require(
         type(source) is str
         and source.strip()
-        and len(encode(spec)) <= 32768
         and "\x00" not in source
         and "\\u0000" not in encode(spec).decode()
+    )
+    size = len(encode(spec))
+    require(
+        size <= 32768,
+        f"Program and examples use {size} encoded bytes. Reduce to 32768 bytes.",
     )
     return {"program": spec}
 

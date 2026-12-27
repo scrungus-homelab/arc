@@ -317,6 +317,25 @@ class RepositoryChanges(unittest.TestCase):
         self.assertEqual(self.git("show", "arc/research:protected"), "sealed")
         self.assertEqual(self.git("show", "main:lookup.txt"), "linear")
 
+    def test_spaces_round_trip_through_git_and_task_scope(self):
+        path = "Test Data/trial results.json"
+        commit = self.repo.commit_changes(self.base, {path: "42"}, "op", STAMP)
+        self.repo.publish(self.base, commit)
+        self.assertEqual(self.repo.task_files(commit, [path]), {path: "42"})
+        self.assertEqual(
+            validate_changes({}, {path: "42"}, ["Test Data/"]), {path: "42"}
+        )
+        for bad in (
+            "Test Data/../private",
+            "Test Data/ .git/config",
+            "Test Data/ /x",
+            "Test Data/.arc/config",
+            "Test Data/with\ttab",
+            "Test Data/x ",
+        ):
+            with self.assertRaises(ValueError):
+                validate_changes({}, {bad: "bad"}, ["**"])
+
     def test_project_text_scope(self):
         (self.remote / ".arc").mkdir()
         (self.remote / ".arc/check").write_text("protected")

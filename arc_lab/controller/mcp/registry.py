@@ -843,7 +843,7 @@ EVALUATOR_FILES = dict(
     type="object",
     properties={},
     required=[],
-    additionalProperties=dict(type="string", maxLength=32768),
+    additionalProperties=dict(type="string", minLength=0, maxLength=32768),
 )
 EVALUATOR_CHECKS = dict(
     type="array",
@@ -865,7 +865,7 @@ EVALUATOR_PROGRAM = record(
 define(
     "evaluator.propose",
     "Submit a complete offline grading program for owner review. Provide program OR checks. "
-    "Python evaluate(baseline, candidate) receives maps of exact editable paths to text. "
+    "Python evaluate(baseline, candidate) receives maps of exact editable paths to text. Internal spaces in paths are allowed. "
     "Return {verdict: passed/failed/measured, evidence: nonempty JSON object under 8 KiB}. "
     "Use pure standard library computation, no IO or candidate execution. Include synthetic cases "
     "covering all three verdicts (measured means inconclusive). Total 32 KiB. "
@@ -1086,7 +1086,7 @@ def validate(schema, value):
             raise ValueError("invalid integer")
     elif (
         type(value) is not str
-        or not value.strip()
+        or (schema.get("minLength", 1) and not value.strip())
         or "\x00" in value
         or len(value) > schema["maxLength"]
         or ("enum" in schema and value not in schema["enum"])
