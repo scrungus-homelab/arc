@@ -11,7 +11,6 @@ Use this directory for design decisions that need review before implementation. 
 | 0017 | [End-to-end campaign cleanup and verification](0017-end-to-end-cleanup.md) | Accepted | Consolidate verification for 0003, 0006, 0007, 0009 and 0014. |
 | 0018 | [Token efficiency and research outcomes](0018-token-efficiency.md) | Deferred | Both comparisons are complete. Retain the evidence and rethink the four runtime changes in 0020. |
 | 0020 | [What ARC should ask its models to do](0020-model-facing-workflow.md) | Proposed | Test a smaller research workflow that preserves judgement, removes routine model duties and keeps independent grading. |
-| 0022 | [Campaign data products](0022-campaign-data-products.md) | Proposed | Trial versioned campaign datasets for dashboards and agents using existing worker outputs. |
 
 ## Awaiting verification under 0017
 
@@ -34,6 +33,7 @@ Use this directory for design decisions that need review before implementation. 
 | 0014 | [One ARC runtime for every campaign](archive/0014-unified-campaign-runtime.md) | Done | 2026-12-27 | [Runtime verification](0017-end-to-end-cleanup.md#isolated-runtime-upgrade-on-2026-12-27) |
 | 0015 | [Autonomous campaign environments](archive/0015-campaign-environments.md) | Done | 2026-12-26 | [ARC e723a76](https://github.com/scrungus-homelab/arc/commit/e723a7688468aba201bea0212ef22fe1ea3a9dbf) |
 | 0016 | [Persistent missions and evolving research goals](archive/0016-ongoing-research.md) | Done | 2026-12-26 | [ARC 35a4dec](https://github.com/scrungus-homelab/arc/commit/35a4decc6237cbec43a9dfe6eb0677c0f5a966f2) |
+| 0022 | [Campaign data products](archive/0022-campaign-data-products.md) | Done | 2026-12-27 | [ARC 85c1437](https://github.com/scrungus-homelab/arc/commit/85c14379013b9b10d168a0c2e486a9633a9ad16a) |
 
 Mark a proposal **Done** when its agreed scope has shipped. Record the date and implementation link in the proposal, then move it to `archive/` with its original filename. Move its row from the active table to the archive and update relative links. Preserve the original design and decision history.
 

@@ -1,6 +1,18 @@
 # 0022 — Campaign data products
 
-**Status** Proposed · **Date** 2026-12-27 · **Baseline** [ARC aec550a](https://github.com/scrungus-homelab/arc/tree/aec550afa849850f212dd62e3d81af5ffd6bf8c5)
+**Status** Done · **Proposed** 2026-12-27 · **Completed** 2026-12-27 · **Baseline** [ARC aec550a](https://github.com/scrungus-homelab/arc/tree/aec550afa849850f212dd62e3d81af5ffd6bf8c5)
+
+Implemented and deployed in [ARC 85c1437](https://github.com/scrungus-homelab/arc/commit/85c14379013b9b10d168a0c2e486a9633a9ad16a) through [PR #59](https://github.com/scrungus-homelab/arc/pull/59). See the [publication and query guide](https://github.com/scrungus-homelab/arc/blob/85c14379013b9b10d168a0c2e486a9633a9ad16a/docs/data-products.md).
+
+## Shipped decisions
+
+- Operators can publish reviewed worker tables or delegate one exact release to the Mastermind for 24 hours. Dashboard and agent reads use the same campaign permissions and version history.
+- An approved offline Python producer can refresh a summary from one published worker table hourly, daily or after evaluation. Pausing research suspends scheduling. A failed run preserves the last successful version. Refreshes use no inference tokens.
+- Operators can approve selected fields from immutable NDJSON snapshots on a read-only workspace volume. Reads verify the requested block, apply typed filters and bind pagination to the selected version and query. The storage owner retains the files. Provisioning individual datasets and building project-specific charts remain with the workspace owner.
+
+Validation included a disposable PostgreSQL suite, an offline container run, authenticated dashboard and MCP reads, desktop and mobile previews and fleet rollout checks. No private dataset was published as part of the release.
+
+## Original proposal
 
 **Decision requested** Adopt a common contract for named, versioned campaign datasets and trial it with one existing worker output before adding scheduled production or external storage.
 
