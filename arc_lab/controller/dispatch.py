@@ -72,7 +72,14 @@ def reserve(db, work, request, image):
         from .mcp import registry
 
         request["mcp"]["profile"] = registry.profile(role, spec)
-    key = handoff.allocate(db, identity, mounted.pack(request, attachments), part=part)
+    files = mounted.pack(request, attachments)
+    if "prepared_input" in request:
+        receipt = request["prepared_input"]
+        ws.require(role == "grade" and receipt == spec.get("prepared_input")
+                   and receipt["operation"] == op and receipt["package"] == identity["package"]
+                   and receipt["script"] == spec["live"]["criteria"]["prepare_sha256"])
+        files["protected/input"] = handoff.read(db, receipt["digest"])
+    key = handoff.allocate(db, identity, files, part=part)
     if role != "grade":
         api.issue(db, identity, request)
     return dict(

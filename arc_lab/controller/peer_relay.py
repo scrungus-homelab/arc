@@ -47,19 +47,26 @@ def exchange(packet, authorized):
                     continue
                 if not authorized():
                     return dict(error="Turn inactive")
-                sock.sendall(json.dumps(packet).encode() + b"\n")
+                message = json.dumps(packet).encode() + b"\n"
+                if len(message) > 6 << 20:
+                    raise ValueError("command too large")
+                sock.sendall(message)
                 result = bytearray()
                 until = time.monotonic() + 32
-                while time.monotonic() < until and len(result) < 131072:
+                limit = (6 << 20) if packet.get("purpose") == "prepare" else 131072
+                check = time.monotonic() + 0.5
+                while time.monotonic() < until and len(result) < limit:
                     if select.select([sock], [], [], 0.6)[0]:
                         chunk = sock.recv(65536)
                         if not chunk:
                             break
                         result.extend(chunk)
-                        if b"\n" in result:
+                        if b"\n" in chunk:
                             return json.loads(result)
-                    if not authorized():
-                        return dict(error="Campaign access changed")
+                    if time.monotonic() >= check:
+                        if not authorized():
+                            return dict(error="Campaign access changed")
+                        check = time.monotonic() + 0.5
                 return dict(
                     error="Command interrupted. Verify effects before retrying."
                 )

@@ -1,6 +1,7 @@
 """One disposable command in a sealed campaign image. No host mounts or host ports."""
 
 from contextlib import contextmanager
+import base64
 import ipaddress
 import json
 import os
@@ -21,7 +22,16 @@ NETWORK = (
 EXEC = """
 import json,os,sys
 p=json.load(sys.stdin)
-os.chdir('/tmp')
+from pathlib import Path
+os.mkdir('/tmp/project',0o700)
+os.chdir('/tmp/project')
+for path, text in p.get('files',{}).items():
+    f=Path(path)
+    if f.is_absolute() or '..' in f.parts:
+        sys.exit(2)
+    f.parent.mkdir(parents=True,exist_ok=True)
+    with f.open('x') as out:
+        out.write(text)
 os.execve('/bin/sh',['sh','-c',p['script']],dict(
     HOME='/tmp',LANG='C.UTF-8',PATH='/usr/local/bin:/usr/bin:/bin'
 ) | p['environment'])
@@ -192,12 +202,14 @@ def sandbox(target, destinations):
 
 
 def execute(name, payload, alive):
+    preparation = payload.get("purpose") == "prepare"
+    limit = (4 << 20) if preparation else 16000
     deadline = time.monotonic() + 20
     with subprocess.Popen(
         ["podman", "exec", "-i", name, "python3", "-I", "-B", "-c", EXEC],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
+        stderr=subprocess.DEVNULL if preparation else subprocess.STDOUT,
     ) as proc:
         try:
             proc.stdin.write(json.dumps(payload).encode())
@@ -207,12 +219,18 @@ def execute(name, payload, alive):
                 if select.select([proc.stdout], [], [], 0.4)[0]:
                     block = os.read(proc.stdout.fileno(), 8192)
                     if not block:
+                        if preparation:
+                            if proc.wait(timeout=2) != 0 or not data:
+                                return dict(
+                                    error="Project preparation failed or produced no input."
+                                )
+                            return dict(prepared=base64.b64encode(data).decode())
                         return dict(
                             exit_code=proc.wait(timeout=2),
                             output=data.decode(errors="replace"),
                         )
                     data.extend(block)
-                    if len(data) > 16000:
+                    if len(data) > limit:
                         return dict(error="Output too large. Select a smaller result.")
             return dict(
                 error="Command cancelled or timed out. Check effects before retrying."
