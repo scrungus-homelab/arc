@@ -214,6 +214,25 @@ def enqueue(db, thread, row, data):
     ):
         raise ValueError("Invalid chat request.")
     old = db.execute("SELECT * FROM arc_message WHERE request=%s", (rid,)).fetchone()
+    # Continue a clarification across reloads and older clients. Explicit
+    # ordinary chat and mission requests never inherit the evaluator task.
+    if kind == "question" and not data.get("general") and not parent:
+        pending = db.execute(
+            """SELECT request,kind,answer,review FROM arc_message
+               WHERE thread=%s AND state='answered' AND ordinal<%s
+               ORDER BY ordinal DESC LIMIT 1""",
+            (key, old["ordinal"] if old else 2**63 - 1),
+        ).fetchone()
+        if old and old["kind"] == "evaluator" and old["parent"]:
+            kind, parent = old["kind"], old["parent"]
+        elif (
+            not old
+            and pending
+            and pending["kind"] == "evaluator"
+            and not pending["review"]
+            and pending["answer"].lstrip().startswith("Question:")
+        ):
+            kind, parent = "evaluator", pending["request"]
     if old:
         if (
             old["thread"],
@@ -237,7 +256,7 @@ def enqueue(db, thread, row, data):
     if parent and (
         kind == "question"
         or not db.execute(
-            "SELECT 1 FROM arc_message WHERE thread=%s AND request=%s AND kind=%s AND state='answered' AND review IS NULL",
+            "SELECT 1 FROM arc_message WHERE thread=%s AND request=%s AND kind=%s AND state='answered' AND (review IS NULL OR (kind='evaluator' AND review='accepted' AND NOT EXISTS (SELECT 1 FROM arc_audit a WHERE a.request='install:'||arc_message.request::text)))",
             (key, parent, kind),
         ).fetchone()
     ):
@@ -280,6 +299,12 @@ def proposed_checks(answer):
 
 def command(db, data, project=None):
     from .storage import retry_conflicts
+
+    if data["verb"] in ("validate_evaluator", "install_evaluator"):
+        from . import authoring
+
+        authoring.command(db, data)
+        data = dict(data, verb="read", tracking=None)
 
     return retry_conflicts(lambda: _command(db, data, project))
 
@@ -371,7 +396,11 @@ def _command(db, data, project):
             return dict(update=messages[0])
         if tracking:
             return _command(db, dict(data, tracking=None), project)
+        from . import suggestions
+
         for m in messages:
+            if suggestions.misrouted(db, m):
+                m["suggestion"] = None
             # The old catch-all message proved neither a login problem nor a
             # safe retry. Preserve the stored transcript and avoid implying either.
             if (
@@ -381,10 +410,50 @@ def _command(db, data, project):
             ):
                 m["answer"] = "No reply was recorded. The cause is unknown."
             if m["kind"] == "evaluator" and m["state"] == "answered":
+                from . import authoring
+
                 m["checks"] = proposed_checks(m["answer"])
+                m["installed"] = (
+                    authoring.receipt(db, "install", m["request"])
+                    if m["review"] == "accepted"
+                    else None
+                )
+                if (
+                    row
+                    and row["github_project"]
+                    and not execution.grant_for(row)
+                    and not row["config"].get("checks")
+                    and not row["config"].get("program")
+                    and m["review"] != "rejected"
+                    and not m["installed"]
+                    and not m["answer"].lstrip().startswith("Question:")
+                ):
+                    try:
+                        draft = authoring.parse(m["answer"])
+                        if draft:
+                            m["evaluator_digest"] = authoring.fingerprint(row, m)
+                            m["validated"] = authoring.receipt(
+                                db, "validate", m["evaluator_digest"]
+                            )
+                            if "program" in draft:
+                                m["cases"] = [
+                                    case["expect"] for case in draft["program"]["cases"]
+                                ]
+                    except (
+                        ValueError,
+                        TypeError,
+                        KeyError,
+                        RecursionError,
+                        OverflowError,
+                    ):
+                        m["invalid_program"] = True
         return dict(
             objective=row["config"].get("objective", "") if row else None,
-            checks_editable=execution.grant_for(row) is None if row else bool(project),
+            paused=bool(row and row["desired"] == "paused"),
+            checks_editable=execution.grant_for(row) is None
+            and not row["config"].get("program")
+            if row
+            else bool(project),
             thread=key,
             repository=thread["repository"],
             messages=messages[::-1],
@@ -396,6 +465,11 @@ def _command(db, data, project):
                 else None
             ),
             evaluator_configured=bool(
-                row and (row["config"].get("checks") or execution.grant_for(row))
+                row
+                and (
+                    row["config"].get("checks")
+                    or row["config"].get("program")
+                    or execution.grant_for(row)
+                )
             ),
         )

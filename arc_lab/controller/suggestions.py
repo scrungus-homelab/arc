@@ -22,6 +22,8 @@ ask questions instead. Never infer consent or broaden scope. Example:
 Allowed kinds: mission (new mission text), evaluator (body is a string containing a JSON
 array of path,test,value checks using contains,excludes,equals or json-equals),
 goal, guidance (advice), hypothesis (save an idea), investigation (queue a test).
+Only suggest a mission when the user explicitly asks to change the campaign mission.
+Never turn an evaluator design or its implementation into a mission.
 In setup use only mission or evaluator. Only goal cards take change (focus, add,
 defer, withdraw or reopen) and optionally goal (existing numeric ID). Omit goal for a
 new focus. Cite supporting user quotes with their message ordinals and relevant
@@ -31,8 +33,7 @@ For evaluator requests or agenda.waiting.missing_evaluator, inspect the mission,
 research and existing tests. Clarify campaign versus experiment scope before choosing a target.
 Keep all protected checks. Offer an evaluator card only for an explicit file-content goal.
 For behavior, performance or research outcomes, explain the baseline, evidence and method
-(tests, benchmark, replay or forward observation). Direct the user to Draft evaluator for
-a reviewable proposal. Never substitute manifest text or a hash for a measured outcome.
+(tests, benchmark, replay or forward observation). Explain what needs review. Draft evaluator can continue this reply with its original brief. Never substitute manifest text or a hash for a measured outcome.
 A mission or evaluator is a draft. Never claim a suggestion has been applied.
 """
 
@@ -64,7 +65,11 @@ def validate(card):
 def impact(db, row, card):
     kind = card["kind"]
     if kind in DRAFTS:
-        if kind == "evaluator" and row and execution.grant_for(row) is not None:
+        if (
+            kind == "evaluator"
+            and row
+            and (execution.grant_for(row) is not None or row["config"].get("program"))
+        ):
             raise ValueError("Fixed evaluation contract")
         return dict(draft=True, mission=row["config"].get("objective") if row else None)
     if not row or row["desired"] == "stopped":
@@ -162,14 +167,31 @@ def extract(db, row, m, text):
         return answer.rstrip(), None
 
 
+def misrouted(db, message):
+    """Older clients lost the evaluator intent on the next ordinary send."""
+    if (
+        message["review"]
+        or (message["suggestion"] or {}).get("payload", {}).get("kind") != "mission"
+    ):
+        return False
+    prior = db.execute(
+        """SELECT p.kind,p.answer LIKE 'Question:%%' AS clarification
+        FROM arc_message m JOIN arc_message p ON p.thread=m.thread AND p.ordinal<m.ordinal
+        WHERE m.request=%s AND m.kind='question' AND p.state='answered'
+        ORDER BY p.ordinal DESC LIMIT 1""",
+        (message["request"],),
+    ).fetchone()
+    return bool(prior and prior["kind"] == "evaluator" and prior["clarification"])
+
+
 def decide(db, thread, row, data):
     key = uuid.UUID(data["request"])
     msg = db.execute(
-        """SELECT suggestion,review FROM arc_message
+        """SELECT request,suggestion,review FROM arc_message
         WHERE thread=%s AND request=%s AND state='answered' FOR UPDATE""",
         (thread["id"], key),
     ).fetchone()
-    if not msg or not msg["suggestion"]:
+    if not msg or not msg["suggestion"] or misrouted(db, msg):
         raise ValueError("Unknown suggestion")
     saved = msg["suggestion"]
     verb = data["verb"]

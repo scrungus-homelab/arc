@@ -524,3 +524,73 @@ test('reply to either side, remove, send and download arbitrary files after relo
     file.buffer,
   )
 })
+
+test('an evaluator clarification stays in review and installation requires a validated draft', async (t) => {
+  const fixture = await serve()
+  t.after(fixture.close)
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const input = {
+    request: 'question',
+    kind: 'evaluator',
+    body: 'Design a replay',
+    state: 'answered',
+    answer: 'Question: Which reference?',
+    created: new Date().toISOString(),
+    objective: 'Find useful results',
+  }
+  const messages = [input]
+  const calls = []
+  fixture.state.chat = (b) => {
+    if (b.verb !== 'read') calls.push(b)
+    if (b.verb === 'send')
+      messages.push({
+        ...input,
+        ...b,
+        answer: 'Replay the accepted baseline',
+        evaluator_digest: 'abc',
+        cases: ['passed', 'failed', 'measured'],
+      })
+    if (b.verb === 'validate_evaluator') messages.at(-1).validated = b.digest
+    if (b.verb === 'install_evaluator')
+      Object.assign(messages.at(-1), { review: 'accepted', installed: b.digest })
+    return {
+      thread: 'chat',
+      objective: input.objective,
+      paused: true,
+      checks_editable: true,
+      messages,
+    }
+  }
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } })
+  page.setDefaultTimeout(6000)
+  await page.goto(fixture.url + '/?campaign=jev&view=chat')
+  const button = (name) => page.getByRole('button', { name, exact: true })
+  await button('Continue evaluator').waitFor()
+  await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Use the incumbent')
+  await button('Continue evaluator').click()
+  await button('Validate evaluator').waitFor()
+  assert.equal(calls[0].parent, input.request)
+  assert.equal(calls[0].kind, 'evaluator')
+  assert.equal(await button('Accept and install').count(), 0)
+  await button('Validate evaluator').click()
+  await button('Accept and install').click()
+  await page.getByText(/Evaluator installed/).waitFor()
+  assert.deepEqual(
+    calls.map((b) => b.verb),
+    ['send', 'validate_evaluator', 'install_evaluator'],
+  )
+  assert.equal(calls.at(-1).digest, 'abc')
+  messages.splice(1, 1, {
+    ...input,
+    request: 'legacy',
+    kind: 'question',
+    body: 'Use both sources',
+    answer: 'A proposal.',
+  })
+  await page.reload()
+  await button('Resume evaluator draft').click()
+  await button('Validate evaluator').waitFor()
+  assert.equal(calls.at(-1).body, 'Use both sources')
+  assert.equal(calls.at(-1).kind, 'evaluator')
+})

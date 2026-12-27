@@ -120,6 +120,19 @@ def generate(row):
         raise ValueError(
             "Fix editable paths in Configure. Use repository-relative files or folders."
         ) from exc
+    if program := cfg.get("program"):
+        if (
+            grant
+            or cfg.get("checks")
+            or any(
+                path not in exact and not path.startswith(prefixes)
+                for path in program["paths"]
+            )
+        ):
+            raise ValueError("Review the installed evaluator and its input paths.")
+        result.update(
+            criteria={"program": program}, evaluator=os.getenv("ARC_CHECKS_IMAGE")
+        )
     if cfg.get("checks"):
         rules = checks.validate(cfg["checks"])
         if any(r["path"] not in exact and not r["path"].startswith(prefixes) for r in rules):

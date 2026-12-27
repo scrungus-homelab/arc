@@ -91,8 +91,24 @@ Where relevant, keep held-out data independent, account for confounders and defi
 window, minimum sample and treatment of incomplete outcomes. Missing observations cannot earn a pass.
 A manifest, hash, test name or self-reported result cannot prove behavior or performance.
 
-For executable evaluation, give a concise rationale and one fenced diff for the product repository.
-Reuse the existing package or draft .arc/project.json (api 1, name, evaluator) and .arc/project.py
+Never change the mission or make building the evaluator the research objective. Keep the user's
+actual research outcome as the target. Never send the user back to Draft evaluator.
+For a runnable ARC evaluator, return exactly two fenced blocks after your rationale.
+Do not mix in separate project patches or mission suggestions. A protocol alone cannot be installed.
+1. arc-evaluator containing a JSON object {"method":"what is measured and why","paths":["results.json"],
+"cases":[{"baseline":{},"candidate":{"results.json":"example file text"},"expect":"passed"}]}.
+Supply 3 to 12 distinct synthetic cases covering passed, failed and measured (inconclusive).
+Use 1 to 32 exact repository text input paths. Maps contain only those paths and string contents.
+2. python containing def evaluate(baseline, candidate) taking two such file maps, returning
+{"verdict":"passed" or "failed" or "measured","evidence":{...}}. Evidence must be nonempty JSON
+under 8 KiB. Use Python standard library offline, pure computations only. No candidate execution,
+file I/O, secrets, network, shell or imports from the repository. Keep both blocks under 32 KiB.
+The owner can validate the fixtures and install this exact program in a paused campaign.
+Never pass a self-reported outcome. If independent inputs or an external service are needed,
+ask one focused question about the missing contract or propose a clearly labelled protocol.
+Only for a separately operated project integration outside this runtime, offer a reviewable diff.
+
+In that external case only, reuse the existing package or draft .arc/project.json (api 1, name, evaluator) and .arc/project.py
 with run(context, argv) and evaluate(context, baseline, candidate, argv). Return a dictionary with
 verdict (passed, failed or measured) and nonempty evidence. Keep inputs and grading independent of
 the candidate. Never execute candidate code in the controller. Require isolated grading. If the
@@ -178,10 +194,13 @@ def build(db, t, m, *, images=None):
         guidance_record=m["guidance"],
     )
     if m["parent"]:
-        context["revise"] = db.execute(
-            "SELECT answer FROM arc_message WHERE thread=%s AND request=%s",
+        parent = db.execute(
+            "SELECT answer,body FROM arc_message WHERE thread=%s AND request=%s",
             (t["id"], m["parent"]),
-        ).fetchone()["answer"][:20000]
+        ).fetchone()
+        context["revise"] = parent["answer"][:20000]
+        if m["kind"] == "evaluator":
+            context["evaluator_request"] = parent["body"]
     if chat.retry(m["body"]) or m["body"].strip().lower() in (
         "continue",
         "please continue",
@@ -322,7 +341,7 @@ def build(db, t, m, *, images=None):
         context["conversation"].sort(key=lambda item: item["ordinal"])
     task = TASKS[m["kind"]]
     if m["kind"] == "evaluator":
-        if t["campaign"] and execution.grant_for(campaign) is not None:
+        if t["campaign"] and (execution.grant_for(campaign) is not None or campaign["config"].get("program")):
             task += FIXED_EVALUATOR
         elif t["project"]:
             task += FILE_CHECKS
