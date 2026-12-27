@@ -473,6 +473,84 @@ class Scheduling(unittest.TestCase):
         )
         self.assertEqual(self.s.ready(self.db, "demo")[0]["id"], follow)
 
+    def test_only_an_isolated_settled_repeat_can_precede_review(self):
+        from psycopg.types.json import Jsonb
+        from arc_lab.controller import agenda, evolution
+
+        db = self.db
+        db.execute("UPDATE arc_campaign SET mode='subscription' WHERE name='demo'")
+        agenda.seed(db, "demo")
+        self.c.update(intent_epoch=1, config=dict(concurrency=1))
+        spec = dict(
+            revision=1, intent_epoch=1, methodology="analist", agenda=agenda.pin(db, "demo"),
+            live=dict(knowledge=dict(methodology_turns=2)),
+            snapshot=dict(main="main", base="base"),
+        )
+        db.execute("UPDATE arc_work SET state='finished',spec=%s", (Jsonb(spec),))
+        db.execute("""INSERT INTO arc_upstream(campaign,observed,integrated,research,package_changed)
+                    VALUES ('demo','main','main','base',false)""")
+        for role in ("mastermind", "worker"):
+            db.execute("""INSERT INTO arc_turn(operation,role,slot,spec,state,job_uid,receipt)
+                        VALUES (%s,%s,'subscription','{}','finished','test','{}')""", (self.op, role))
+        ref = self.g.node(db, "demo", "finding", "Test", "Uncertain", author="worker")
+        self.g.wake(db, self.c)
+        work = dict(self.t, spec=spec)
+        self.g.node(db, "demo", "decision", "Review", "", author="mastermind",
+                    operation=self.op, status="finished")
+        self.assertTrue(evolution.commission(db, work, "analist", ref, "Review", "Review method"))
+        review = self.g.select(db, "demo", self.op)
+        db.execute("UPDATE arc_frontier SET status='completed' WHERE id=%s", (review["id"],))
+        report = self.g.node(db, "demo", "report", "Review", "", author="analist",
+                             operation=self.op, status="finished")
+        self.assertTrue(evolution.commission(db, work, "replication", ref, "Repeat", "Check method"))
+
+        def choose(connection=db, **changes):
+            return self.s.choose(connection, dict(self.c, **changes), self.p)
+
+        for connection in (db, self.connection()):
+            choice = choose(connection)
+            self.assertEqual(choice[0], "worker")
+            self.assertEqual(choice[4]["deferred_report"], report)
+            self.assertEqual(choice[4]["seen"], ref)
+        with patch.dict(os.environ, ARC_SUBSCRIPTION_SLOTS="2"):
+            self.assertEqual(choose(config=dict(concurrency=2))[0], "mastermind")
+        self.assertEqual(choose(intent_epoch=2)[0], "mastermind")
+        self.assertEqual(choose(spent=999)[0], "mastermind")
+        for change in (
+            "UPDATE arc_work SET state='failed'",
+            "UPDATE arc_turn SET state='failed' WHERE role='worker'",
+            "UPDATE arc_method_task SET approval=2 WHERE purpose='replication'",
+            "UPDATE arc_frontier SET cancellation='withdrawn' WHERE status='queued'",
+            "UPDATE arc_agenda SET revision=revision+1",
+            "UPDATE arc_upstream SET research='new'",
+            "DELETE FROM arc_edge WHERE source IN (SELECT id FROM arc_frontier WHERE status='queued')",
+            # An older competing result behind the most recent signal.
+            "UPDATE arc_cursor SET seen=0",
+        ):
+            with self.subTest(change=change), db.transaction(force_rollback=True):
+                db.execute(change)
+                self.assertEqual(choose()[0], "mastermind")
+        for kind, author in (
+            ("guidance", "operator"), ("briefing", "analist"),
+            ("control", "operator"), ("constraint", "controller"),
+            ("evaluation", "evaluator"), ("finding", "worker"),
+        ):
+            with self.subTest(kind=kind), db.transaction(force_rollback=True):
+                self.g.node(db, "demo", kind, "Review", "", author=author)
+                self.assertEqual(choose()[0], "mastermind")
+        # The cursor is still behind both reports once the repeat settles.
+        repeat = choose()[1]
+        with db.transaction(force_rollback=True):
+            db.execute("UPDATE arc_frontier SET status='active' WHERE id=%s", (repeat,))
+            pinned = dict(spec, planner=str(self.op), turn_reserve=600, plan=dict(id=repeat))
+            pinned["methodology"] = "replication"
+            self.assertTrue(self.s.repeat_current(db, self.c, pinned))
+            self.g.node(db, "demo", "guidance", "Wait", "Review first", author="operator")
+            self.assertFalse(self.s.repeat_current(db, self.c, pinned))
+        db.execute("UPDATE arc_frontier SET status='completed' WHERE id=%s", (repeat,))
+        self.g.node(db, "demo", "report", "Repeat", "Evidence", author="worker")
+        self.assertEqual(choose()[0], "mastermind")
+
     def test_events_during_planning_survive_restart(self):
         self.db.execute("UPDATE arc_work SET lane='mastermind'")
         self.g.wake(self.db, self.c)

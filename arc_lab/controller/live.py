@@ -1123,7 +1123,7 @@ class Live:
                     return
                 if role != "grade":
                     amount = scheduling.refit(db, c, op)
-                    if not amount:
+                    if not amount or not scheduling.repeat_current(db, c, spec):
                         return defer_unissued(db, w, c)
                     if amount != spec["turn_reserve"]:
                         spec["turn_reserve"] = amount

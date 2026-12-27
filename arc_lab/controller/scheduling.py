@@ -182,6 +182,76 @@ def signals(db, c, seen, idle):
     ).fetchone()
 
 
+def settled_repeat(db, c, task, notice, seen, origin, status="queued"):
+    """Only a settled, same-target repeat from the planner's own review.
+
+    The campaign lock spans selection and reservation. Allowlist the entire
+    unseen sequence, including records hidden behind the newest signal.
+    Any extra record (even a briefing) leaves judgement with the planner.
+    """
+    if not origin or notice["author"] != "analist" or notice["kind"] != "report":
+        return False
+    name, op = c["name"], origin["operation"]
+    rows = db.execute(
+        """SELECT id,kind,author,status,operation FROM arc_node
+           WHERE campaign=%s AND id>%s ORDER BY id LIMIT 5""",
+        (name, seen),
+    ).fetchall()
+    if any(r["operation"] != op for r in rows) or [
+        (r["kind"], r["author"], r["status"]) for r in rows
+    ] != [
+        ("decision", "mastermind", "finished"),
+        ("investigation", "controller", "recorded"),
+        ("report", "analist", "finished"),
+        ("investigation", "analist", "recorded"),
+    ]:
+        return False
+    if rows[2]["id"] != notice["id"] or rows[3]["id"] != task["id"]:
+        return False
+    return bool(db.execute(
+        """SELECT 1 FROM arc_work w
+        JOIN arc_turn t ON t.operation=w.operation AND t.role='worker' AND t.state='finished'
+        JOIN arc_agenda a ON a.campaign=w.campaign
+        JOIN arc_frontier f ON f.campaign=w.campaign AND f.operation=w.operation
+        JOIN arc_frontier r ON r.campaign=w.campaign AND r.id=%s
+        JOIN arc_method_task m ON m.campaign=w.campaign AND m.investigation=f.id
+        JOIN arc_method_task n ON n.campaign=w.campaign AND n.investigation=r.id
+        JOIN arc_edge x ON x.source=f.id AND x.relation='investigates'
+        JOIN arc_edge y ON y.source=r.id AND y.relation='investigates' AND y.target=x.target
+        WHERE w.operation=%s AND w.campaign=%s AND w.state='finished' AND w.cancel_reason IS NULL
+          AND w.spec->>'methodology'='analist' AND w.spec->>'intent_epoch'=%s
+          AND w.spec#>>'{agenda,revision}'=a.revision::text AND a.waiting IS NULL
+          AND a.review_operation IS NULL AND a.focus=f.goal AND f.goal=r.goal
+          AND f.id=%s AND f.status='completed' AND f.cancellation IS NULL
+          AND r.status=%s AND r.cancellation IS NULL
+          AND m.purpose='analist' AND n.purpose='replication'
+          AND m.approval=n.approval AND n.approval=%s""",
+        (task["id"], op, name, str(c.get("intent_epoch")), rows[1]["id"], status, c["approved"]),
+    ).fetchone())
+
+
+def repeat_current(db, c, spec):
+    """Recheck under the dispatch lock before issuing an independent repeat."""
+    if spec.get("methodology") != "replication" or not spec.get("planner"):
+        return True
+    cursor = db.execute(
+        "SELECT seen FROM arc_cursor WHERE campaign=%s AND approval=%s",
+        (c["name"], c["approved"]),
+    ).fetchone()
+    if not cursor:
+        return False
+    notice = signals(db, c, cursor["seen"], False)
+    if not notice:
+        return True
+    origin = parent(db, c, spec["plan"]["id"])
+    return (
+        origin is not None and str(origin["operation"]) == spec["planner"]
+        and balance(c) > spec["turn_reserve"]
+        and not ready(db, c["name"])
+        and settled_repeat(db, c, spec["plan"], notice, cursor["seen"], origin, "active")
+    )
+
+
 def choose(db, c, p):
     name = c["name"]
     active = occupied(db, name)
@@ -234,6 +304,18 @@ def choose(db, c, p):
         and (cursor["prefer_worker"] or budget == 1)
         and (not notice or notice["author"] != "operator")
     )
+    origin = None
+    coalesced = False
+    if notice and queue and queue[0]["purpose"] == "replication":
+        # A generic worker preference cannot suppress an objection or a
+        # competing result. Leave room for a subsequent funded review.
+        if (
+            not active and len(queue) == 1 and limit(c, p) == 1
+            and budget > estimate(db, name, p, budget, False)
+        ):
+            origin = parent(db, c, queue[0]["id"])
+            coalesced = settled_repeat(db, c, queue[0], notice, cursor["seen"], origin)
+        prefer = coalesced
     if not planning and (not cursor or notice and not prefer):
         reason = admission("initial" if not cursor else "signal")
         if notice:
@@ -241,7 +323,7 @@ def choose(db, c, p):
         return ("mastermind", None, None, budget, reason)
     if not queue or planning:
         return
-    origin = parent(db, c, queue[0]["id"])
+    origin = origin or parent(db, c, queue[0]["id"])
     if not origin:
         if not active:
             return ("mastermind", None, None, budget, admission("refresh_parent"))
@@ -253,7 +335,9 @@ def choose(db, c, p):
         origin,
         budget,
         dict(
-            admission("ready"), investigation=task["id"],
+            admission("settled_repeat" if coalesced else "ready"),
+            **({"deferred_report": notice["id"]} if coalesced else {}),
+            investigation=task["id"],
             parent=str(origin["operation"]), purpose=task["purpose"],
         ),
     )
