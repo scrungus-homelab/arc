@@ -96,6 +96,57 @@ class ResearchSteps(unittest.TestCase):
             "unavailable",
         )
 
+    def test_observed_activity_is_separate_from_intent(self):
+        with patch.object(
+            self.steps, "milliseconds", side_effect=[10, 20, 35, 40, 50, 70]
+        ):
+            self.boundary(1)
+            self.item()
+            self.boundary(2)
+            self.item(phase="completed")
+            self.item(
+                "mcpToolCall",
+                "read",
+                "completed",
+                tool="repository.read",
+                status="failed",
+            )
+            self.boundary(3)
+        report = research_usage.intervals(self.row())
+        self.assertEqual(report["observed_command_ms"], 20)
+        self.assertEqual(report["elapsed_ms"], {"unclassified": 35, "mixed": 35})
+        self.assertEqual(
+            [r["events"] for r in report["timeline"]],
+            [[], ["commandExecution"], ["commandExecution", "repository.read"]],
+        )
+        self.assertEqual(report["timeline"][-1]["failed"], ["repository.read"])
+        self.assertEqual(report["timeline"][-1]["completed"], ["commandExecution"])
+        self.assertEqual(sum(s["raw_tokens"] for s in report["timeline"]), 75)
+        self.assertEqual(sum(s["ms"] for s in report["timeline"]), 70)
+        self.assertEqual(report["outside"], {"streams": [], "dropped": 0})
+        historical = self.row()
+        historical["telemetry"][trace.KEY].pop("outside")
+        self.assertIsNone(research_usage.intervals(historical)["outside"])
+
+    def test_outside_is_bounded_and_never_credited(self):
+        for i in range(100):
+            self.steps.outside(
+                "thread/tokenUsage/updated",
+                {
+                    "threadId": f"secret{i}",
+                    "turnId": "secret",
+                    "tokenUsage": {"total": {"inputTokens": 999, "outputTokens": 1}},
+                },
+                "owner",
+            )
+        self.steps.outside("thread/tokenUsage/updated", {"threadId": []}, "owner")
+        self.boundary(1)
+        report = research_usage.intervals(self.row())
+        self.assertEqual(sum(report["raw_tokens"].values()), 25)
+        self.assertEqual(len(report["outside"]["streams"]), trace.MAX_STREAMS)
+        self.assertEqual(report["outside"]["dropped"], 101 - trace.MAX_STREAMS)
+        self.assertNotIn("secret", json.dumps(report))
+
     def test_overflow_and_invalid(self):
         for i in range(1, 201):
             self.item("mcpToolCall", str(i), tool="agents.list")
@@ -136,11 +187,34 @@ class ResearchSteps(unittest.TestCase):
         total = dict(zip(trace.COUNTERS, [20, 5, 10, 1]))
         stream = [
             event("item/started", threadId="foreign", item=command),
+            event(
+                "thread/tokenUsage/updated",
+                threadId="foreign",
+                tokenUsage={"total": total},
+            ),
+            event(
+                "thread/tokenUsage/updated",
+                threadId="foreign",
+                tokenUsage={"total": total},
+            ),
+            event(
+                "item/completed",
+                threadId="foreign",
+                item={"type": "mcpToolCall", "id": "secret"},
+            ),
+            event(
+                "thread/tokenUsage/updated", turnId="old", tokenUsage={"total": total}
+            ),
             event("item/started", turnId="foreign", item=command),
             event("item/started", item=command),
             event("item/started", item=dict(command, id="two")),
             event("error", willRetry=True, error="retry"),
             event("thread/tokenUsage/updated", tokenUsage={"total": total}),
+            event(
+                "thread/tokenUsage/updated",
+                threadId="foreign",
+                tokenUsage={"total": dict(total, inputTokens=80654)},
+            ),
             event("item/completed", item=command),
             event("item/completed", item=dict(command, id="two")),
             event(
@@ -169,6 +243,26 @@ class ResearchSteps(unittest.TestCase):
         self.assertEqual(result["steps"][0]["open_commands"], 2)
         self.assertEqual(len(result["steps"][0]["events"]), 3)
         self.assertEqual(len(result["trailing"]), 3)
+        self.assertEqual(result["total"], [20, 5, 10, 1])
+        self.assertEqual(
+            result["outside"]["streams"],
+            [
+                {
+                    "scope": "other_thread",
+                    "updates": 3,
+                    "peak_raw": 80659,
+                    "mcp_completed": 1,
+                },
+                {
+                    "scope": "other_turn",
+                    "updates": 1,
+                    "peak_raw": 25,
+                    "mcp_completed": 0,
+                },
+            ],
+        )
+        self.assertNotIn("foreign", json.dumps(result))
+        self.assertNotIn("secret", json.dumps(result))
         broken = trace.Steps({})
         with patch.object(broken, "boundary", side_effect=RuntimeError):
             self.assertEqual(run(broken), expected)

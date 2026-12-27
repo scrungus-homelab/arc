@@ -237,9 +237,13 @@ class Server:
             if self.monitor:
                 self.monitor()
             params = event.get("params", {})
+            method = event.get("method")
+            if self.steps is not None and (
+                params.get("threadId") != self.thread or params.get("turnId") != turn
+            ):
+                self.steps.outside(method, params, self.thread)
             if params.get("threadId") != self.thread:
                 continue
-            method = event.get("method")
             if method == "turn/completed" and params["turn"]["id"] == turn:
                 if params["turn"].get("error"):
                     self.status = session.provider_status(

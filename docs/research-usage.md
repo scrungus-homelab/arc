@@ -25,3 +25,13 @@ environment. This is an offline operator report. It makes no model requests.
   evidence and any change in decision before attributing duplication.
   Review and replication are marked for independent verification. This
   cannot identify arbitrary shell reads, redundant reasoning or wasted turns.
+
+## Read the trace
+
+Each reported turn includes its recorded wall time and the number of controller calls by tool. The controller and the provider observe different parts of a request. A tool can fail before reaching the controller. One usage interval may include many calls or none. Compare the two records before concluding that a call was repeated or lost.
+
+For a reconciled trace, read `timeline` in order. Each entry gives the duration since the previous usage boundary, raw tokens, cached input, a category, the observed kinds of activity and lists of completed and failed events. An open shell counts as observed even during an interval without a new event. A completed tool invocation can return a pending disposition. Check settlement separately. `elapsed_ms` groups these same durations by category. Whole-turn `wall_ms` can also include setup, the final response and teardown. Concurrent commands can overlap inference. Never add command time to elapsed time.
+
+During an active research reply, the launcher separately counts usage notifications and MCP completions for up to eight other thread and turn pairs. `outside.streams` lists the anonymous pairs in first-observed order. Each has a scope, update count, peak cumulative raw total and completion count. Duplicate notifications count as updates. A peak can include earlier work on the same thread. **Do not sum peaks or add them to receipts.** Investigate nonempty streams and dropped observations before comparing spend. A null or absent field means unavailable. This diagnostic requires a retained trace and does not recover usage after a missing terminal receipt.
+
+Research threads are ephemeral. The launcher discards the temporary Codex home on exit. The receipt can include the last 64 completed shell or file-change items, with at most the last 512 characters of output per item. Secret filtering can clear this log. The timeline contains no command text, raw provider IDs, tool arguments or reasoning. It cannot establish the purpose or value of a command from elapsed time alone. Pod termination output transports a result reference. It is not a transcript archive.

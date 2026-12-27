@@ -2387,6 +2387,10 @@ class Mounted(unittest.TestCase):
         turns = research_usage.report(self.db, "demo")["turns"]
         self.assertEqual([t["coverage"] for t in turns], ["complete", "complete"])
         self.assertEqual([t["repeated_references"] for t in turns], [[], [ref]])
+        for turn in turns:
+            self.assertEqual(turn["controller_calls"]["research.get_node"], 1)
+            self.assertEqual(sum(turn["elapsed_ms"].values()), turn["timeline"][0]["ms"])
+            self.assertIn("wall_ms", turn)
         self.assertEqual(sum(sum(t["raw_tokens"].values()) for t in turns), 6)
         evidence = self.db.execute(
             """SELECT a.data FROM arc_node n JOIN arc_artifact a ON a.digest=n.evidence

@@ -13,6 +13,7 @@ KEY = "research_steps_v1"
 MAX_BYTES = 32 * 1024
 MAX_STEPS = 128
 MAX_ITEMS = 256
+MAX_STREAMS = 8
 FIELDS = (
     "input_tokens",
     "output_tokens",
@@ -41,6 +42,43 @@ class Steps:
         self.omitted = 0
         self.lost = 0
         self.invalid = False
+        self.streams = {}
+        self.dropped = 0
+
+    def outside(self, method, params, owner):
+        """Count interleaving during a reply. Never advance the receipt or record IDs."""
+        try:
+            usage = method == "thread/tokenUsage/updated"
+            if not usage and not (
+                method == "item/completed" and params["item"]["type"] == "mcpToolCall"
+            ):
+                return
+            key = (params["threadId"], params["turnId"])
+            if not all(isinstance(v, str) and 0 < len(v) <= 256 for v in key):
+                raise ValueError
+            if key not in self.streams and len(self.streams) >= MAX_STREAMS:
+                raise ValueError
+            if usage:
+                total = params["tokenUsage"]["total"]
+                values = (total["inputTokens"], total["outputTokens"])
+                if not all(type(n) is int and 0 <= n < 2**63 for n in values):
+                    raise ValueError
+            stream = self.streams.setdefault(
+                key,
+                {
+                    "scope": "other_turn" if key[0] == owner else "other_thread",
+                    "updates": 0,
+                    "peak_raw": 0,
+                    "mcp_completed": 0,
+                },
+            )
+            if usage:
+                stream["updates"] += 1
+                stream["peak_raw"] = max(stream["peak_raw"], sum(values))
+            else:
+                stream["mcp_completed"] += 1
+        except Exception:  # noqa: BLE001 - auxiliary events cannot affect an active receipt
+            self.dropped += 1
 
     def observe(self, method, params):
         if self.invalid:
@@ -136,6 +174,10 @@ class Steps:
             result = {
                 "steps": self.rows,
                 "total": self.total,
+                "outside": {
+                    "streams": list(self.streams.values()),
+                    "dropped": self.dropped,
+                },
                 "trailing": self.events,
                 "omitted": self.omitted,
                 "dropped_events": self.lost,
