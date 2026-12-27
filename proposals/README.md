@@ -8,7 +8,6 @@ Use this directory for design decisions that need review before implementation. 
 | --- | --- | --- | --- |
 | 0008 | [From campaign findings to ARC improvements](0008-framework-improvement.md) | Proposed | Trial private extraction and synthetic reproduction before considering a dedicated ARC research campaign. |
 | 0011 | [Deterministic execution replay and counterfactual experiments](0011-deterministic-replay.md) | Proposed | Trial isolated replay and separately budgeted branches on a synthetic CPU workload. |
-| 0016 | [Persistent missions and evolving research goals](https://github.com/scrungus-homelab/arc/blob/proposals/0016-ongoing-research/proposals/0016-ongoing-research.md) | Proposed | Tracked on its own proposal branch. |
 | 0017 | [End-to-end campaign cleanup and verification](0017-end-to-end-cleanup.md) | Accepted | Consolidate verification for 0003, 0006, 0007, 0009 and 0014. |
 | 0018 | [Token efficiency and research outcomes](0018-token-efficiency.md) | Deferred | Both comparisons are complete. Retain the evidence and rethink the four runtime changes in 0020. |
 | 0020 | [What ARC should ask its models to do](0020-model-facing-workflow.md) | Proposed | Test a smaller research workflow that preserves judgement, removes routine model duties and keeps independent grading. |
@@ -33,6 +32,7 @@ Use this directory for design decisions that need review before implementation. 
 | 0012 | [Automatic campaign recovery and escalation](archive/0012-campaign-recovery.md) | Done | 2026-12-25 | [ARC 9c43fb0](https://github.com/scrungus-homelab/arc/tree/9c43fb0a33abcc7017a1bf9b6731d3f5db17ddaa) |
 | 0013 | [Campaign secrets as agent environment variables](archive/0013-agent-environment.md) | Done | 2026-12-25 | [ARC 1703647](https://github.com/scrungus-homelab/arc/commit/170364788cf4e2e5546ad18e1b047e0060bc9a29) |
 | 0015 | [Autonomous campaign environments](archive/0015-campaign-environments.md) | Done | 2026-12-26 | [ARC e723a76](https://github.com/scrungus-homelab/arc/commit/e723a7688468aba201bea0212ef22fe1ea3a9dbf) |
+| 0016 | [Persistent missions and evolving research goals](archive/0016-ongoing-research.md) | Done | 2026-12-26 | [ARC 35a4dec](https://github.com/scrungus-homelab/arc/commit/35a4decc6237cbec43a9dfe6eb0677c0f5a966f2) |
 
 Mark a proposal **Done** when its agreed scope has shipped. Record the date and implementation link in the proposal, then move it to `archive/` with its original filename. Move its row from the active table to the archive and update relative links. Preserve the original design and decision history.
 
