@@ -18,8 +18,6 @@ ARC is a shared research framework. Keep a clean checkout usable with the bundle
 
 Never introduce a feature flag, compatibility mode or opt-in execution path for a new ARC feature. This includes switches hidden in environment variables, Helm values, stored defaults or checks for tenant, campaign age, import history or evaluator type. A flag that defaults to on is still a flag.
 
-The explicit exception is [operator debug mode](docs/debug.md). It records one workspace for a bounded diagnostic session and defaults off. Keep it independent of research behaviour, permissions, accounting and campaign configuration. Only enable it with operator authorisation. Treat every archive as sensitive.
-
 Update existing campaigns automatically. Include migration, removal of superseded behaviour and tests for existing and new campaigns in the same change. Preserve user intent, access controls, spending limits and historical evidence. Follow the [feature checklist](DEVELOPMENT.md#shipping-a-feature) before merging.
 
 ## Decide where a change belongs
@@ -53,7 +51,7 @@ Production promotion requires fresh checks and a benchmark against current `main
 
 ## Validate changes
 
-For live testing, use a [temporary branch workspace on the deployed ARC cluster](docs/previews.md) by default. Build the agent’s reviewed candidate commit on current main, verify the running revision, and use fresh state with a synthetic target. An ordinary personal workspace follows the fleet release. Selecting a product branch does not change the ARC runtime. Keep unit tests and scripted replays local. If a preview lacks access or parity, report the gap and keep the live test paused. Never silently substitute a local deployment, change the shared release, copy a live profile or start a paid benchmark without authorisation.
+For live runtime tests that need GitHub, dashboard access or a subscription, prefer a [temporary runtime pin on a registered test workspace](deploy/README.md#test-a-runtime-on-one-registered-workspace) on the deployed cluster. Check the site supports it first. Use a reviewed commit on current main and a synthetic repository. Keep offline checks local. Reserve isolated stacks for tests needing fresh state or incompatible changes. Verify the selected revision and return plan before activation. Never copy credentials, change the shared release or launch a paid benchmark without authorisation.
 
 For every change that affects the UI, use the `$obscura` skill to exercise the affected flow and inspect desktop and mobile screenshots. For bug fixes, reproduce the issue before the change and verify the fix afterward. If the DOM and screenshot disagree, cross-check in the target browser. Run the existing browser tests as well. Report what you verified and any checks you could not complete.
 

@@ -20,6 +20,23 @@
     (pick .Values.owner "gitProjects" "grmEnabled" "evaluatorImages") }}
 {{- $personal := merge (deepCopy $stack) (dict "origin" (printf "https://{{ .stack }}.%s" $host)
     "automated" true "adminAlerts" true "deviceLogin" true) }}
+{{- /* Only the site operator can pin a runtime. Keep all chart and identity settings on the fleet. */}}
+{{- if hasKey .Values "workspaceRelease" }}
+  {{- $pin := .Values.workspaceRelease }}
+  {{- if not (kindIs "map" $pin) }}{{ fail "invalid workspace release" }}{{ end }}
+  {{- $roles := dict "controllerImage" "controller" "subscriptionImage" "subscription" "workspaceTransferImage" "transfer" "checksImage" "evaluator" }}
+  {{- if or (ne (len $pin) 6) (not (regexMatch "^u[a-f0-9]{19}$" (default "" $pin.stack))) (not (regexMatch "^[0-9a-f]{40}$" (default "" $pin.release))) }}
+    {{- fail "invalid workspace release" }}
+  {{- end }}
+  {{- range $key, $role := $roles }}
+    {{- if not (regexMatch (printf "^%s/arc/%s@sha256:[a-f0-9]{64}$" (regexQuoteMeta $.Values.registry) $role) (default "" (index $pin $key))) }}
+      {{- fail (printf "invalid workspace %s" $key) }}
+    {{- end }}
+  {{- end }}
+  {{- range $key := append (keys $roles) "release" }}
+    {{- $_ := set $personal $key (printf "{{ if eq .stack %q }}%s{{ else }}%s{{ end }}" $pin.stack (index $pin $key) (index $personal $key)) }}
+  {{- end }}
+{{- end }}
 {{- $router := merge (pick .Values "registry" "host" "accountsNamespace" "publisherImage")
     (dict "image" .Values.routerImage "ownerProjects" .Values.owner.gitProjects
           "reservedRepositories" (sortAlpha $reserved)) .Values.router }}
