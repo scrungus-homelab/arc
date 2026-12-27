@@ -2,7 +2,7 @@
 
 **Status** Proposed · **Date** 2026-12-26 · **Baseline** [ARC main 4d675d0](https://github.com/scrungus-homelab/arc/tree/4d675d0c6b686e793958e5ab89efaa8c16074183/arc_lab/controller)
 
-**Decision requested** Test a smaller worker handoff and a planner brief that shows the state needed to decide. Keep the existing authorisation chain. Review direct dispatch separately.
+**Decision requested** Give the worker the approved objective and the specific risk that could invalidate the result. Let the worker choose how to investigate unless a protocol is required. Give the Mastermind the state needed to decide. Keep the existing authorisation chain and review direct dispatch separately.
 
 ## Executive summary
 
@@ -13,6 +13,16 @@ Sometimes the second person knows that a promising result was invalidated, that 
 Start with **one accountable person or agent for each unresolved choice**. The Mastermind decides which question deserves resources. The worker decides how to answer it. An independent evaluator measures the candidate. The controller enforces authority, records what happened and brings back the next unresolved choice. A bounded task may need only a worker and a grader once its assignment is authorised. An uncertain mission can justify extensive planning, critique and replication.
 
 The main risk is concealing a contradiction or removing a check that caught a real defect. Test the simple and uncertain cases together. The first change is an offline comparison of what each role actually receives and must do. Leave the existing authorisation chain intact.
+
+## Worker investigation · 27 December 2026
+
+[Step comparison and memory stress results](experiments/0020/worker.md) cover the integrated B+C traces and all 16 C submissions from both benchmark series. **91.9% of the worker's excess raw tokens arose between opening inspection and final response.** That interval included 22 intermediate ARC steps with no action label. We cannot count those as wasted work. Separately, all eight Mastermind turns began by inspecting the fixture the worker then inspected. Skip that first inspection when the answer cannot change the assignment.
+
+The integrated 22-step worker found a memory problem and changed the design. Its submission was the only one of that series to survive every additional stress case. With the input list retained, four of eight ARC submissions and zero of eight standalone submissions finished a million-operation 30/40/30 trace with all puts introducing new keys. With the input released, all 16 finished all five patterns. These are additional diagnostics on a different host. Every original grade stands.
+
+**Preserve the question that justified the extra effort.** In this example the important choice is whether the design still fits when the caller keeps the original list during growth. A passing short benchmark leaves that unanswered. An eight-step historical worker also passed every stress case. Neither a fixed step cap nor a compulsory benchmarking programme follows from the evidence.
+
+The next worker comparison should vary two things independently, how much conversation history is carried and how much method the assignment prescribes. Hold the accepted B source and evidence fixed. Compare a short risk statement against the detailed protocol, with the same risk visible in both. Score independent grade, sustained growth under both input lifetimes, and total cost through repairs separately. No live comparison has been run for 0020.
 
 ## First investigation · 27 December 2026
 
@@ -91,7 +101,9 @@ The following are illustrative model-facing excerpts. They supplement the common
 
 **Worker, once the task is assigned**
 
-> Add put and delete to the accepted index. Preserve first-match reads and the approved memory and throughput targets below. Edit only index.py. Run the public tests. Choose your approach and any further checks that will inform it. Leave your changes in the workspace. Report what you checked, what you learned and material uncertainty.
+> The accepted read benchmark left little memory headroom. Check whether growth can exceed the limit while the caller still holds the input. Choose your method. Leave the changes in the workspace and report the evidence and remaining uncertainty.
+
+This adds the open question to the supplied objective, editable paths and required public check. If the evidence already resolves the question, omit it.
 
 **Independent reviewer, when required**
 

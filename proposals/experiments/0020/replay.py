@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import test_mounted
+from arc_lab.controller.mcp import api, registry
 from runner.efficiency import workloads
 
 from arc_lab.controller import (
@@ -19,7 +20,6 @@ from arc_lab.controller import (
     transfer,
     workspace,
 )
-from arc_lab.controller.mcp import api, registry
 
 # These prompts are restricted to the two synthetic tasks. Never use on a live job.
 COMMON = """Stay within paths and the pinned environment. Keep protected checks intact.

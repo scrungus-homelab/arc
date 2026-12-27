@@ -1,6 +1,6 @@
 # 0020 investigation · What can the controller take off the model's plate?
 
-27 December 2026 · [Proposal 0020](../../0020-model-facing-workflow.md) · [Controller tested](https://github.com/scrungus-homelab/arc/tree/dd894692d7fd975f26d2dbbfc6e5151c574b1e2d/arc_lab/controller)
+27 December 2026 · [Proposal 0020](../../0020-model-facing-workflow.md) · [Worker investigation](worker.md) · [Controller tested](https://github.com/scrungus-homelab/arc/tree/dd894692d7fd975f26d2dbbfc6e5151c574b1e2d/arc_lab/controller)
 
 **Start with the worker handoff and the planner's decision.** Pass the accepted tree, current objective, applicable evidence and unresolved risks into a fresh worker context. Let the worker choose its checks unless a specific protocol is required. Give the Mastermind the facts needed to decide whether to assign work, including what is unknown. Keep a separate read when the answer could change the assignment.
 
