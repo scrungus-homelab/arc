@@ -77,3 +77,13 @@ All 12 direct reads through the deployed controller matched the three original A
 The paused scratch campaign predates the first branch. Keep its receipts and use a new campaign for the trial. A rollback-only rehearsal used the verified GitHub selection, the A objective and a zero-token budget. The live controller checked admission and reservation boundaries, quota, base resolution, repository snapshot, planning packet and mounted source bytes. The temporary file check exercised packet construction only. The independent grader remains authoritative. No campaign, approval, budget change or usage was retained.
 
 Before dispatch, confirm the chosen stage's input. A starts from the broken fixture. B starts from the historical corrected baseline. C requires the same arm's independently verified B source and receipt. Capture the first submission before feedback or retries. Use the controller's normal accepted publication path and verify the actual research ref and ledger before proceeding to C. The rehearsal made no candidate writes. No model turn, live overrun, publication or performance comparison was exercised.
+
+### Refresh through ARC #64
+
+On 27 December 2026 the registered test workspace moved to [0020 at 767d9a6](https://github.com/scrungus-homelab/arc/commit/767d9a6), including [main at 4f5704a](https://github.com/scrungus-homelab/arc/commit/4f5704a). It kept the approved grader summary and recent measurement history, preserved chat resume, and excluded pre-existing chat logs from a newly enabled debug session. The prompt describes the managed network grant after the stable role text. Record network and search settings for both arms at launch because #64 changed the public HTTPS default.
+
+All 596 Linux tests, 23 frontend unit tests and 25 browser tests passed. The subscription image verified Codex 0.180.0. The selected controller migrated to schema 16, which now matches the fleet. Use compatible current main when removing the pin. The previous schema-15 runtime cannot reopen this database.
+
+The separate fleet build initially failed a router isolation assertion. Three direct reruns and the next fleet build passed. The failure was not explained. One live Git attempt encountered stale routes. A second completed only three of twelve checks around the router rollout. Once the fleet settled, both roles passed all twelve checks against the same pinned tree. Verify rollout stability before dispatch and retain retries in the timing record.
+
+Server admission, the connected model catalogue, the rollback-only budget and workspace rehearsal, and the independent negative A and positive B and C controls passed. Recording stayed off. No live model turn or benchmark ran.
