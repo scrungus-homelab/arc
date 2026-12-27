@@ -142,12 +142,12 @@ func TestIsolation(t *testing.T) {
 	srv := httptest.NewServer(a)
 	defer srv.Close()
 	client := &http.Client{Transport: provider.Client().Transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }, Timeout: 5 * time.Second}
-	call := func(path, k, csrf string, status int) *http.Response {
+	callBody := func(path, k, csrf string, status int, body string) *http.Response {
 		method := "GET"
 		if csrf != "" {
 			method = "POST"
 		}
-		req, _ := http.NewRequest(method, srv.URL+path, strings.NewReader("{}"))
+		req, _ := http.NewRequest(method, srv.URL+path, strings.NewReader(body))
 		req.Host = "demo.test"
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("X-ARC-Control", "1")
@@ -165,6 +165,9 @@ func TestIsolation(t *testing.T) {
 			t.Fatalf("%s got %d expected %d", req.URL.Path, res.StatusCode, status)
 		}
 		return res
+	}
+	call := func(path, k, csrf string, status int) *http.Response {
+		return callBody(path, k, csrf, status, "{}")
 	}
 	login := func(sub string, status int) string {
 		first := call("/_arc/login", "", "", 302)
@@ -263,6 +266,10 @@ func TestIsolation(t *testing.T) {
 	}
 
 	call("/api", y, tx, 403).Body.Close()
+	longChat := `{"action":"chat","verb":"send","body":"` + strings.Repeat("a", 70000) + `"}`
+	callBody("/api", x, tx, 200, longChat).Body.Close()
+	callBody("/api", x, tx, 413, strings.Repeat("a", 262145)).Body.Close()
+	callBody("/models", x, tx, 413, longChat).Body.Close()
 	for k, name := range map[string]string{x: "one", y: "two"} {
 		for _, path := range []string{"/assets/script.js", "/api?campaign=same", "/write"} {
 			csrf := ""

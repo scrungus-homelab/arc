@@ -22,6 +22,7 @@ test('review and annotate an objective without submitting, then ask about resear
     assert.equal(b.action, 'chat')
     assert.equal(r.headers()['x-arc-control'], '1')
     if (b.verb === 'send') {
+      if (b.body === 'Simulate an oversized request') return route.fulfill({ status: 413 })
       sent.push(b)
       messages.push({
         ...b,
@@ -99,9 +100,17 @@ test('review and annotate an objective without submitting, then ask about resear
   await page.goBack()
   await page.locator('#research').waitFor({ state: 'hidden' })
   await page.goForward()
-  await page.locator('#campaign-conversation textarea').first().fill('Which step?')
+  const longMessage = 'Which step? 🌍 '.repeat(750) + 'End of question.'
+  const composer = page.locator('#campaign-conversation textarea').first()
+  assert.equal(await composer.getAttribute('maxlength'), null)
+  await composer.fill('Simulate an oversized request')
+  await click('Send')
+  await page.getByText(/This request is too large/).waitFor()
+  assert.equal(await composer.inputValue(), 'Simulate an oversized request')
+  await composer.fill(longMessage)
   await click('Send')
   await page.getByText('Still running.').waitFor()
+  assert.equal(sent.at(-1).body, longMessage)
   assert.ok(sent.at(-1).campaign)
   await page.locator('#campaign-conversation textarea').first().fill('Long review')
   await click('Send')

@@ -27,8 +27,12 @@ defer, withdraw or reopen) and optionally goal (existing numeric ID). Omit goal 
 new focus. Cite supporting user quotes with their message ordinals and relevant
 evidence node IDs in why. Prefer later corrections. Ask if excerpts are truncated
 or contradictory and the latest intent is unclear. Respect rejected suggestions.
-When agenda.waiting.missing_evaluator is present, help the user design that check.
-Keep all protected checks. Never offer a superficial substitute for a missing benchmark.
+For evaluator requests or agenda.waiting.missing_evaluator, inspect the mission, prior
+research and existing tests. Clarify campaign versus experiment scope before choosing a target.
+Keep all protected checks. Offer an evaluator card only for an explicit file-content goal.
+For behavior, performance or research outcomes, explain the baseline, evidence and method
+(tests, benchmark, replay or forward observation). Direct the user to Draft evaluator for
+a reviewable proposal. Never substitute manifest text or a hash for a measured outcome.
 A mission or evaluator is a draft. Never claim a suggestion has been applied.
 """
 

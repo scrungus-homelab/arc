@@ -76,7 +76,6 @@ class Conversation(Server):
         if (
             type(message) is not str
             or not message.strip()
-            or len(message.encode()) > 65536
             or type(allowance) is not int
             or allowance < 1
             or type(timeout) is not int
