@@ -51,6 +51,8 @@ Production promotion requires fresh checks and a benchmark against current `main
 
 ## Validate changes
 
+For live runtime tests that need GitHub, dashboard access or a subscription, prefer a [temporary runtime pin on a registered test workspace](deploy/README.md#test-a-runtime-on-one-registered-workspace) on the deployed cluster. Check the site supports it first. Use a reviewed commit on current main and a synthetic repository. Keep offline checks local. Reserve isolated stacks for tests needing fresh state or incompatible changes. Verify the selected revision and return plan before activation. Never copy credentials, change the shared release or launch a paid benchmark without authorisation.
+
 For every change that affects the UI, use the `$obscura` skill to exercise the affected flow and inspect desktop and mobile screenshots. For bug fixes, reproduce the issue before the change and verify the fix afterward. If the DOM and screenshot disagree, cross-check in the target browser. Run the existing browser tests as well. Report what you verified and any checks you could not complete.
 
 Run from the ARC root on Linux with Git, Python 3.11+ and `libseccomp.so.2`. Use disposable state for tests and smoke runs.
