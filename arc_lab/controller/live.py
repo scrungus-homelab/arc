@@ -12,6 +12,7 @@ from psycopg.types.json import Jsonb
 from .storage import approval_digest
 from . import (
     agenda,
+    assessment,
     batches,
     checks,
     capacity,
@@ -145,7 +146,7 @@ def remaining(row):
 
 DIRECTOR = """Direct the active goal within the mission. Prioritise user direction, evidence,
 uncertainty, novelty and cost. Explain priorities and allocate resources.
-Delegate once the outcome and scope are clear. Give workers known evidence and risks.
+Delegate once the outcome and scope are clear. Cite known evidence and unresolved risks without restating the mission.
 Investigate first only if it could change the assignment or whether to proceed.
 Workers choose diagnosis, implementation and tests within user requirements,
 registered protocols, controlled comparison or replication. For a vague mission,
@@ -160,7 +161,8 @@ Use goals.review for goal decisions. Prefer queued next_goal. Use await_result o
 If blocked without useful authorised work, explain alternatives and ask via needs_direction."""
 
 WORKER = """Investigate the assignment. Respect expected_output. Choose your method within
-the assigned constraints. Leave intended edits in the workspace. Report evidence, methods,
+the assigned constraints. Run required checks. Reuse relevant tests and investigate risks
+that could change the solution. Leave edits in the workspace. Report evidence, methods,
 limitations and negative results once. Use research.record_finding for a distinct citation
 or permitted early escalation of a blocker or invalidated assumption affecting open work."""
 
@@ -195,6 +197,8 @@ def instructions(spec, agent, plan):
     ]
     if agent in ("mastermind", "analist"):
         parts.append(BRIEFING)
+    if context.get("prior_grades"):
+        parts.append("Prior grades describe earlier work only. Check applicability and grade changes afresh.")
     if context.get("last_review_concern"):
         parts.append(
             "Check the last review concern against its sources and the current revision."
@@ -329,6 +333,16 @@ def instructions(spec, agent, plan):
             "Use knowledge.challenge for unsupported conclusions. Propose updates with evidence IDs."
         )
     return "\n".join(parts)
+
+
+def research_context(db, name, spec, focus=None):
+    # Pin the advisory catalogue with the workspace, once the base is known.
+    spec["evaluators"] = assessment.catalog(db, name, spec["live"], spec)
+    page = knowledge.context(db, name, spec, focus)
+    grades = assessment.prior_grades(db, name, spec)
+    if grades:
+        page["prior_grades"] = grades
+    return page
 
 
 def packet(spec, role, plan=None):
@@ -522,7 +536,7 @@ def assign(db, w, c, target=None):
         "UPDATE arc_cursor SET prefer_worker=false WHERE campaign=%s", (c["name"],)
     )
     spec["plan"] = plan
-    spec["context"] = knowledge.context(db, c["name"], spec, plan["id"])
+    spec["context"] = research_context(db, c["name"], spec, plan["id"])
     parents = list(plan["metadata"].get("combine", []))
     if plan["metadata"].get("lineage"):
         parents.append(plan["metadata"]["lineage"])
@@ -836,7 +850,7 @@ class Live:
         spec = dict(w["spec"], snapshot=snap)
         if "environment" in spec:
             project_environment.discover(db, c["name"], snap, spec["live"]["image"])
-        context = knowledge.context(db, c["name"], spec)
+        context = research_context(db, c["name"], spec)
         context["planning"] = scheduling.planning(db, c, spec, context)
         return dict(spec, context=context)
 

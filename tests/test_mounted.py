@@ -1848,6 +1848,59 @@ class Mounted(unittest.TestCase):
     def test_adaptive_measurement_and_nomination(self):
         self.adaptive_trial("sorted-only")
 
+    def test_diagnostic_history_is_scoped_to_method_goal_and_base(self):
+        from arc_lab.controller import live
+
+        self.adaptive_trial("sorted-only")
+        row = self.db.execute(
+            """SELECT w.spec,m.method,m.implementation,m.result FROM arc_measurement m
+               JOIN arc_work w USING(operation) WHERE m.campaign='demo'"""
+        ).fetchone()
+        spec = row["spec"]
+
+        def catalog():
+            live.research_context(self.db, "demo", spec)
+            return spec["evaluators"]["validated"]
+
+        history = live.assessment.prior_grades(self.db, "demo", spec)
+        failed = history["last_failed_on_base"]
+        self.assertEqual(failed["verdict"], "failed")
+        self.assertEqual(failed["implementation"], row["implementation"])
+        self.assertFalse(
+            live.assessment.prior_grades(
+                self.db, "demo", dict(spec, revision=spec["revision"] + 1)
+            )
+        )
+        (method,) = catalog()
+        self.assertEqual(method["id"], row["method"])
+        self.assertGreater(method["max_cpu_ns"], 0)
+        self.assertEqual(
+            method["last_on_base"],
+            dict(
+                result=row["result"],
+                implementation=row["implementation"],
+                status="counterexample",
+            ),
+        )
+        for key, replacement in (
+            ("revision", spec["revision"] + 1),
+            ("snapshot", dict(spec["snapshot"], base="f" * 40)),
+            (
+                "agenda",
+                dict(
+                    spec["agenda"],
+                    goals=[
+                        dict(g, revision=g["revision"] + 1)
+                        for g in spec["agenda"]["goals"]
+                    ],
+                ),
+            ),
+        ):
+            with patch.dict(spec, {key: replacement}):
+                self.assertNotIn("last_on_base", catalog()[0])
+        self.db.execute("UPDATE arc_method SET tier='suspended'")
+        self.assertEqual(catalog(), [])
+
     def test_adaptive_passing_nomination(self):
         self.adaptive_trial("indexed")
 
@@ -2277,6 +2330,41 @@ class Mounted(unittest.TestCase):
         self.assertEqual(self.git("show", "arc/research:lookup.txt"), "indexed")
         self.assertEqual(len(self.runtime.sent), 3)
         self.assertEqual(self.control.campaigns(self.db)[0]["spent"], 6)
+
+    def test_prior_grade_survives_history_window_without_private_data(self):
+        from arc_lab.controller import graph, live
+
+        self.test_recover()
+        spec = self.work()["spec"]
+        head = self.git("rev-parse", "arc/research")
+        spec["snapshot"]["base"] = head
+        spec["revision"] += 1
+        self.db.execute(
+            "UPDATE arc_node SET body='HIDDEN_GRADE' WHERE kind='evaluation'"
+        )
+        for _ in range(30):
+            graph.node(self.db, "demo", "control", "Pause", "Paused", author="operator")
+
+        page = live.research_context(self.db, "demo", spec)
+        self.assertNotIn("HIDDEN_GRADE", str(page))
+        prior = page["prior_grades"]["accepted_base"]
+        self.assertEqual(prior["verdict"], "passed")
+        self.assertEqual(prior["approval"], spec["revision"] - 1)
+        self.assertNotIn(prior["grade"], [n["id"] for n in page["nodes"]])
+        for field, kind in (
+            ("grade", "evaluation"),
+            ("acceptance", "acceptance"),
+            ("report", "report"),
+            ("implementation", "implementation"),
+        ):
+            self.assertEqual(graph.lookup(self.db, "demo", prior[field])["kind"], kind)
+        self.assertFalse(live.assessment.prior_grades(self.db, "other", spec))
+        spec["snapshot"]["base"] = "f" * 40
+        self.assertFalse(live.assessment.prior_grades(self.db, "demo", spec))
+        spec["snapshot"]["base"] = head
+        self.db.execute("""UPDATE arc_node SET metadata=metadata || '{"stale":true}'
+                           WHERE kind='evaluation'""")
+        self.assertFalse(live.assessment.prior_grades(self.db, "demo", spec))
 
     def test_research_steps_survive_recovery_without_entering_evidence(self):
         from arc_lab.controller import graph, research_steps, research_usage
