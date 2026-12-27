@@ -678,7 +678,13 @@ function renderFindings(c) {
   const data = c.briefing || {}
   const results = data.results || []
   const seen = new Set()
-  for (const item of [data.mastermind, data.analist, ...results]) {
+  for (const item of [
+    data.latest_decision,
+    data.latest_review,
+    data.mastermind,
+    data.analist,
+    ...results,
+  ]) {
     if (!item || seen.has(item.id)) continue
     seen.add(item.id)
     const record = add(panel, 'article')
@@ -686,7 +692,13 @@ function renderFindings(c) {
     add(
       record,
       'h2',
-      item.kind === 'conclusion' ? 'Why the Mastermind recommended stopping' : item.title,
+      item === data.latest_decision
+        ? 'Latest decision'
+        : item === data.latest_review
+          ? 'Latest review'
+          : item.kind === 'conclusion'
+            ? 'Why the Mastermind recommended stopping'
+            : item.title,
     )
     if (item.body) add(record, 'p', item.body)
     if (item.details?.next_step) add(record, 'p', item.details.next_step)

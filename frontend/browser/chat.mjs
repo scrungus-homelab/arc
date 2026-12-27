@@ -388,3 +388,35 @@ test('inline goal changes need explicit acceptance after editing', async (t) => 
   await page.getByText(/Mastermind · accepted/).waitFor()
   assert.deepEqual(writes, ['edit', 'accept'])
 })
+
+test('new decisions and reviews keep the earlier assessment and concern', async (t) => {
+  const { scenario } = await import('./briefing.mjs')
+  const fixture = await scenario()
+  t.after(fixture.close)
+  const { briefing } = fixture.campaign
+  briefing.latest_decision = {
+    ...briefing.mastermind,
+    id: 18,
+    kind: 'decision',
+    body: 'Check cold starts.',
+  }
+  briefing.latest_review = {
+    ...briefing.analist,
+    id: 19,
+    kind: 'report',
+    body: 'Repeat scheduled.',
+  }
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } })
+  page.setDefaultTimeout(4000)
+  await page.goto(fixture.url)
+  await page.getByText('Latest decision', { exact: true }).waitFor()
+  await page.getByText('Check cold starts.', { exact: true }).waitFor()
+  await page.getByText(/Last assessment/).waitFor()
+  await page.getByRole('button', { name: 'Analist', exact: true }).click()
+  await page.getByText('Latest review', { exact: true }).waitFor()
+  await page.getByText('Repeat scheduled.', { exact: true }).waitFor()
+  await page.getByText('Cold caches remain untested.', { exact: true }).waitFor()
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390)
+})

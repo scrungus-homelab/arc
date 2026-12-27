@@ -263,6 +263,16 @@ class Claims(unittest.TestCase):
         self.assertNotIn("analist", rows[1]["briefing"])
         self.assertNotIn(foreign, [r["id"] for r in view["results"]])
         self.assertFalse(self.g.view(db, "demo")["awaiting_assessment"])
+        self.assertNotIn("latest_decision", view)
+        for author, kind in (("mastermind", "decision"), ("analist", "report")):
+            for status in ("finished", "failed"):
+                self.g.node(db, "demo", kind, "Update", status, author=author, status=status)
+        briefing.attach(db, rows)
+        view = rows[0]["briefing"]
+        self.assertEqual(view["latest_decision"]["body"], "finished")
+        self.assertEqual(view["latest_review"]["body"], "finished")
+        self.assertEqual(view["mastermind"]["title"], args["headline"])
+        self.assertEqual(view["analist"]["details"]["concern"], review["concern"])
 
     def test_sources_do_not_bury_claims_or_activity(self):
         key = self.command(self.args)

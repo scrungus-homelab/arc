@@ -29,6 +29,7 @@
   )
   let role = $state<'mastermind' | 'analist'>('mastermind')
   let account = $derived(briefing?.[role])
+  let latest = $derived(role === 'mastermind' ? briefing?.latest_decision : briefing?.latest_review)
   let conclusion = $derived(
     account?.kind === 'conclusion' ? account : results.find((r) => r.kind === 'conclusion'),
   )
@@ -203,13 +204,21 @@
         <button aria-pressed={role === 'analist'} onclick={() => (role = 'analist')}>
           Analist
         </button>
-        {#if message}<small>{when(message)}</small>{/if}
+        {#if latest || message}<small>{when((latest ?? message)!)}</small>{/if}
       </div>
     {/if}
     {#if role === 'analist' && !account}
       <h2>Awaiting an Analist review</h2>
       <p>No independent assessment has been recorded yet.</p>
     {:else}
+      {#if latest}
+        <h2>{role === 'mastermind' ? 'Latest decision' : 'Latest review'}</h2>
+        <p class="assessment">{latest.body}</p>
+        <button class="link" onclick={() => open(latest)}>View latest record ↗</button>
+        {#if message}
+          <small>Last assessment · {when(message)}</small>
+        {/if}
+      {/if}
       <h2>{headline}</h2>
       {#if message?.body}
         <p class="assessment">{message.body}</p>
@@ -237,7 +246,13 @@
       {/each}
       {#if message?.details?.next_step}
         <div class="callout">
-          <strong>{role === 'analist' ? 'What to verify' : 'Recommendation'}</strong>
+          <strong>
+            {latest
+              ? 'Earlier recommendation'
+              : role === 'analist'
+                ? 'What to verify'
+                : 'Recommendation'}
+          </strong>
           <p>{message.details.next_step}</p>
         </div>
       {/if}

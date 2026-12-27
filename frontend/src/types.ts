@@ -31,6 +31,8 @@ export interface Campaign {
     }[]
   }
   briefing?: {
+    latest_decision?: ResearchRecord
+    latest_review?: ResearchRecord
     mastermind?: ResearchRecord
     analist?: ResearchRecord
     results?: ResearchRecord[]

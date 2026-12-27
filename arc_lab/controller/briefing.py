@@ -125,6 +125,8 @@ def attach(db, campaigns):
             and row["body"]
         ):
             entry.setdefault("mastermind", row)
+            if kind == "decision":
+                entry.setdefault("latest_decision", row)
         if (
             kind == "report"
             and author == "analist"
@@ -132,6 +134,7 @@ def attach(db, campaigns):
             and row["body"]
         ):
             entry.setdefault("analist", row)
+            entry.setdefault("latest_review", row)
         recent = entry.setdefault("recent", [])
         if len(recent) < 6 and (not recent or recent[-1]["id"] != row["id"]):
             recent.append(row)
@@ -140,4 +143,10 @@ def attach(db, campaigns):
             if len(results) < 6:
                 results.append(row)
     for c in campaigns:
-        c["briefing"] = grouped[c["name"]]
+        entry = grouped[c["name"]]
+        # A later report can supersede the recommendation without replacing
+        # the last explicit assessment or resolving a recorded concern.
+        for role, key in (("mastermind", "latest_decision"), ("analist", "latest_review")):
+            if key in entry and entry[key]["id"] <= entry[role]["id"]:
+                del entry[key]
+        c["briefing"] = entry
