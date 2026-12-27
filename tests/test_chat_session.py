@@ -215,8 +215,22 @@ class Chat(unittest.TestCase):
         pending.write_bytes(b"active research")
         with self.assertRaises(BlockingIOError):
             renew.run("a" * 64)
+        from arc_lab.controller.mcp import registry
+
+        chat_bridge = self.root / "chat_bridge.py"
+        chat_bridge.write_text(
+            f"import sys; sys.path.insert(0, {str(Path(__file__).resolve().parents[1])!r})\n"
+            "from arc_lab.controller.mcp.stdio import serve\n"
+            "serve(sys.stdin.buffer, sys.stdout, 'chat_knowledge', lambda body: {})\n"
+        )
+        original = registry.launcher
+
+        def launch(role):
+            return [arg.replace("/opt/arc/mcp_stdio.py", str(chat_bridge)) for arg in original(role)]
+
         operation = uid()
         with (
+            patch.object(registry, "launcher", launch),
             patch.object(session, "BASE", args),
             patch.dict(
                 session.ENV, HTTPS_PROXY="http://127.0.0.1:1", NO_PROXY="127.0.0.1"
@@ -225,6 +239,7 @@ class Chat(unittest.TestCase):
             chat.Conversation(self.scope) as c,
         ):
             c.monitor = chat.Progress(c, lambda used, active: None)
+            c.tools = "chat_knowledge"
             a = c.reply(operation, "hello", allowance=96)
             self.assertEqual(c.monitor.used, 48)
             self.assertEqual(a["text"], "ok")
@@ -246,10 +261,19 @@ class Chat(unittest.TestCase):
             self.assertEqual(chat.counts(b["usage"]), (37, 11))
             with self.assertRaisesRegex(RuntimeError, "exhausted"):
                 c.reply(uid(), "again", allowance=96)
+            c.resources.close()
+            with chat.Conversation(self.scope) as resumed:
+                resumed.tools = "chat_knowledge"
+                resumed.monitor = chat.Progress(resumed, lambda used, active: None)
+                resumed.bootstrap = ["must not replay history"]
+                third = resumed.reply(uid(), "follow up", allowance=144)
+                self.assertEqual(third["thread"], a["thread"])
+                self.assertEqual(third["usage"], a["usage"])
+                self.assertEqual(resumed.monitor.used, 48)
+                self.assertIn(b"hello", server.last_body)
+                self.assertNotIn(b"must not replay history", server.last_body)
             # Start the research role with its actual stdio tool catalog. Replace
             # only the image-specific entrypoint and its HTTPS callback.
-            from arc_lab.controller.mcp import registry
-
             work = self.root / "work"
             work.mkdir()
             bridge = self.root / "bridge.py"
@@ -260,7 +284,7 @@ class Chat(unittest.TestCase):
             )
             args = [
                 a.replace("/opt/arc/mcp_stdio.py", str(bridge))
-                for a in registry.launcher("worker")
+                for a in original("worker")
             ]
             with (
                 patch.object(registry, "launcher", return_value=args) as launch,

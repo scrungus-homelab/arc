@@ -15,6 +15,7 @@
 }
 .arc-chat {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(120px, 1fr) auto;
   height: min(78dvh, 780px);
   min-width: 0;
@@ -214,7 +215,8 @@
   margin: 0 auto;
 }
 #campaign-conversation .chat-compose {
-  width: min(100%, 790px);
+  width: 100%;
+  max-width: 790px;
   margin: auto;
   padding: 14px 20px;
   max-height: 46dvh;

@@ -3,41 +3,36 @@
 import base64
 import json
 import os
-import re
 import uuid
 from pathlib import Path
 
 from psycopg.types.json import Jsonb
 
-from . import chat, control, execution, live, peer_relay
+from . import checks, chat, control, execution, live, peer_relay
 from .repository import _path, _scope
 from .storage import audit, digest, encode
+
+
+class ProposalError(ValueError):
+    """A fixed user-safe explanation that the proposing agent can act on."""
 
 
 def require(
     condition, message="Invalid evaluator draft. Revise it before installation."
 ):
     if not condition:
-        raise ValueError(message)
+        raise ProposalError(message)
 
 
-def parse(answer):
-    if "```arc-evaluator" not in answer:
-        rules = chat.proposed_checks(answer)
-        if rules:
-            return {"checks": rules}
-        return None
-    blocks = re.findall(
-        r"^```arc-evaluator\n(.*?)\n```[ \t]*$", answer, re.DOTALL | re.MULTILINE
-    )
-    scripts = re.findall(
-        r"^```python\n(.*?)\n```[ \t]*$", answer, re.DOTALL | re.MULTILINE
-    )
-    require(len(blocks) == len(scripts) == 1 and answer.count("```") == 4)
-    from .products import unique
-
-    spec = json.loads(blocks[0], object_pairs_hook=unique)
-    require(type(spec) is dict and set(spec) == {"method", "paths", "cases"})
+def validate(value):
+    """The only input to review is an explicit, structured implementation."""
+    require(type(value) is dict)
+    if set(value) == {"checks"}:
+        checks.validate(value["checks"])
+        return value
+    require(set(value) == {"program"}, "Submit one program or one list of checks.")
+    spec = value["program"]
+    require(type(spec) is dict and set(spec) == {"method", "paths", "cases", "source"})
     require(type(spec["method"]) is str and 1 <= len(spec["method"].strip()) <= 1000)
     require(type(spec["paths"]) is list and 1 <= len(spec["paths"]) <= 32)
     paths = {_path(path) for path in spec["paths"]}
@@ -56,14 +51,95 @@ def parse(answer):
             )
         seen.add(case["expect"])
     require(len(seen) == 3, "Include passing, failing and inconclusive examples.")
-    spec["source"] = scripts[0]
+    source = spec["source"]
     require(
-        scripts[0].strip()
+        type(source) is str
+        and source.strip()
         and len(encode(spec)) <= 32768
-        and "\x00" not in scripts[0]
+        and "\x00" not in source
         and "\\u0000" not in encode(spec).decode()
     )
     return {"program": spec}
+
+
+def check_paths(config, value):
+    exact, prefixes = _scope(config.get("paths", ["**"]))
+    paths = (
+        value["program"]["paths"]
+        if "program" in value
+        else [c["path"] for c in value["checks"]]
+    )
+    require(
+        all(path in exact or path.startswith(prefixes) for path in paths),
+        "Evaluator inputs are outside editable paths.",
+    )
+
+
+def propose(db, token, active, row, name, args):
+    """Stage an immutable review item on this live turn. No execution or approval."""
+    from .mcp.api import chat_grant
+    from . import suggestions
+
+    value = {k: v for k, v in args.items() if k != "request_id"}
+    require("\\u0000" not in encode(value).decode())
+    column = "proposal"
+    if name == "evaluator.propose":
+        validate(value)
+        if row:
+            require(
+                row["github_project"]
+                and not execution.grant_for(row)
+                and not row["config"].get("program")
+                and not row["config"].get("checks"),
+                "This campaign already has a grading contract.",
+            )
+            check_paths(row["config"], value)
+        else:
+            require(
+                "checks" in value,
+                "Create the campaign before proposing a Python evaluator.",
+            )
+    elif name == "mission.propose":
+        require(value["mission"].strip())
+    else:
+        require(name == "research.propose" and value["kind"] in suggestions.ACTIONS)
+        revisit = value.pop("revisit", False)
+        suggestions.validate(value)
+        if not revisit:
+            require(
+                not db.execute(
+                    """SELECT 1 FROM arc_message old JOIN arc_message current
+                ON old.thread=current.thread WHERE current.request=%s AND old.review='rejected'
+                AND old.suggestion->>'identity'=%s""",
+                    (active["request"], suggestions.fingerprint(value)),
+                ).fetchone(),
+                "Already dismissed.",
+            )
+        value = dict(
+            payload=value,
+            version=1,
+            impact=suggestions.impact(db, row, value),
+            identity=suggestions.fingerprint(value),
+        )
+        column = "suggestion"
+    with db.transaction():
+        m = db.execute(
+            "SELECT objective,proposal,suggestion FROM arc_message WHERE request=%s FOR UPDATE",
+            (active["request"],),
+        ).fetchone()
+        require(m and chat_grant(db, token) == active, "Turn inactive.")
+        if row:
+            require(
+                m["objective"] == row["config"].get("objective"), "The mission changed."
+            )
+        if m["proposal"] or m["suggestion"]:
+            require(m[column] == value, "Already submitted a proposal on this turn.")
+        else:
+            db.execute(
+                f"UPDATE arc_message SET {column}=%s WHERE request=%s",
+                (Jsonb(value), active["request"]),
+            )
+    return {"status": "submitted for owner review after this reply"}
 
 
 def fingerprint(row, m):
@@ -76,7 +152,7 @@ def fingerprint(row, m):
                 row["revision"],
                 str(m["request"]),
                 m["objective"],
-                m["answer"],
+                m["proposal"],
                 os.getenv("ARC_CHECKS_IMAGE"),
             ]
         )
@@ -107,7 +183,7 @@ def review(db, data):
     )
     m = db.execute(
         """SELECT * FROM arc_message WHERE request=%s AND thread=%s
-        AND kind='evaluator' AND state='answered' FOR UPDATE""",
+        AND (proposal->'program' IS NOT NULL OR proposal->'checks' IS NOT NULL) AND state='answered' FOR UPDATE""",
         (uuid.UUID(data["request"]), thread["id"]),
     ).fetchone()
     require(
@@ -124,7 +200,6 @@ def review(db, data):
     require(
         m["review"] != "rejected"
         and not m["installed"]
-        and not m["answer"].lstrip().startswith("Question:")
         and not db.execute(
             """SELECT 1 FROM arc_message WHERE thread=%s AND parent=%s AND state!='failed'""",
             (thread["id"], m["request"]),
@@ -140,18 +215,8 @@ def review(db, data):
         data.get("digest") == key,
         "Campaign or draft changed. Reopen chat and validate again.",
     )
-    value = parse(m["answer"])
-    require(value)
-    exact, prefixes = _scope(row["config"].get("paths", ["**"]))
-    paths = (
-        value["program"]["paths"]
-        if "program" in value
-        else [c["path"] for c in value["checks"]]
-    )
-    require(
-        all(path in exact or path.startswith(prefixes) for path in paths),
-        "Evaluator inputs are outside editable paths.",
-    )
+    value = validate(m["proposal"])
+    check_paths(row["config"], value)
     return row, m, key, value
 
 

@@ -97,7 +97,7 @@ def finish(db, key, result=None, error=None, reason=None, failure=None):
 
 def settle(db, key, result, error, reason, failure=None):
     with db.transaction():
-        campaign, t, m = locked(db, key)
+        _, t, m = locked(db, key)
         if not m or (
             m["state"] not in chat.PENDING and not (m["state"] == "unknown" and result)
         ):
@@ -163,15 +163,6 @@ def settle(db, key, result, error, reason, failure=None):
                         else None
                     )
                     or "The reply was incomplete. Usage was recorded."
-                )
-        if state == "answered" and m["kind"] == "question":
-            from . import suggestions
-
-            text, card = suggestions.extract(db, campaign, m, text)
-            if card:
-                db.execute(
-                    "UPDATE arc_message SET suggestion=%s WHERE request=%s",
-                    (Jsonb(card), key),
                 )
         if t["campaign"]:
             db.execute(
@@ -385,7 +376,7 @@ class Service:
                 from contextlib import ExitStack
 
                 with ExitStack() as stack:
-                    t.update(_stack=stack, _warm=index > 0)
+                    t.update(_stack=stack)
                     if m["state"] in ("running", "unknown"):
                         if existing:
                             # Restore only the exact original read grant. Never
@@ -405,7 +396,8 @@ class Service:
                         break
                     try:
                         images = []
-                        prompt, sources = chat_context.build(db, t, m, images=images)
+                        bootstrap = []
+                        prompt, sources = chat_context.build(db, t, m, images=images, bootstrap=bootstrap)
                     except chat_context.ContextError as exc:
                         finish(db, m["request"], error=str(exc), failure="context")
                         break
@@ -417,7 +409,7 @@ class Service:
                         )
                         break
                     allowance = chat.spent(db, t["id"]) + m["reserved"]
-                    packet = dict(message=prompt, allowance=allowance, images=images)
+                    packet = dict(message=prompt, allowance=allowance, images=images, bootstrap=bootstrap)
                     tool_hash = None
                     if os.getenv("ARC_MCP_HOST"):
                         from .mcp import api

@@ -65,6 +65,13 @@ def chat_call(db, token, body, active):
         ).fetchone()
         profile, policy = chat_profile(row) if row else ("chat_draft", {})
         write = registry.check(profile, body["name"], body["arguments"])
+        if write and body["name"] in registry.PROPOSALS:
+            from .. import authoring
+
+            try:
+                return authoring.propose(db, token, active, row, body["name"], body["arguments"])
+            except authoring.ProposalError as exc:
+                return {"error": str(exc)}
         if write:
             from . import peer
 

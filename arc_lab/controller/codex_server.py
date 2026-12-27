@@ -88,9 +88,9 @@ class Server:
         self.resources.close()
         self.access_hash = None
 
-    def start(self, args, *, cwd=None, values=None, **options):
+    def start(self, args, *, cwd=None, values=None, chat_home=None, **options):
         # Keep client databases and logs outside the agent sandbox.
-        home = self.resources.enter_context(
+        home = chat_home or self.resources.enter_context(
             tempfile.TemporaryDirectory(dir=session.PROFILE.parent / "turns")
         )
         args = args + ["-c", 'cli_auth_credentials_store="ephemeral"', "app-server"]
@@ -100,7 +100,7 @@ class Server:
         self.managed = True
         self.connect(args, cwd=cwd or home, env=env)
         self._login()
-        self.start_thread(**options)
+        self.start_thread(persistent=bool(chat_home), **options)
         if cwd is not None and self.cwd != str(cwd):
             raise ValueError("unexpected research working directory")
 
@@ -126,13 +126,24 @@ class Server:
         )
         self._send(dict(method="initialized"))
 
-    def start_thread(self, **options):
-        result = self._rpc(
-            "thread/start",
-            ephemeral=True,
-            approvalPolicy="never",
-            **options,
-        )
+    def start_thread(self, *, persistent=False, resume=None, **options):
+        if resume:
+            result = self._rpc(
+                "thread/resume",
+                threadId=resume,
+                excludeTurns=True,
+                approvalPolicy="never",
+                **options,
+            )
+            if result["thread"]["id"] != resume:
+                raise ValueError("Unexpected resumed thread")
+        else:
+            result = self._rpc(
+                "thread/start",
+                ephemeral=not persistent,
+                approvalPolicy="never",
+                **options,
+            )
         self.model = result.get("model")
         self.cwd = result["thread"].get("cwd")
         self.thread = result["thread"]["id"]

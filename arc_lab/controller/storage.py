@@ -123,6 +123,67 @@ def product_snapshots(db):
     snapshots.migrate(db)
 
 
+def evaluator_proposals(db):
+    """Retain prior structured work once. Future chat text never creates proposals."""
+    import re
+    from .authoring import validate
+    from .products import unique
+
+    db.execute("ALTER TABLE arc_message ADD COLUMN IF NOT EXISTS proposal jsonb")
+    # Keep previously suppressed mission suggestions inert. The original
+    # reply stays in the transcript.
+    db.execute("""UPDATE arc_message m SET suggestion=NULL
+        WHERE m.review IS NULL AND m.suggestion->'payload'->>'kind'='mission'
+        AND (SELECT p.kind='evaluator' AND p.answer LIKE 'Question:%'
+             FROM arc_message p WHERE p.thread=m.thread AND p.ordinal<m.ordinal
+             AND p.state='answered' ORDER BY p.ordinal DESC LIMIT 1)""")
+    db.execute("""UPDATE arc_message SET proposal=jsonb_build_object('mission', answer)
+        WHERE proposal IS NULL AND kind='objective' AND state='answered' AND length(trim(answer)) BETWEEN 1 AND 2000
+        AND ltrim(answer) NOT LIKE 'Question:%'""")
+    db.execute("""UPDATE arc_message m SET review=NULL WHERE kind='evaluator'
+        AND review='accepted' AND NOT EXISTS (SELECT 1 FROM arc_audit a
+            WHERE a.request='install:'||m.request::text)""")
+    for m in db.execute("""SELECT request,answer FROM arc_message
+            WHERE proposal IS NULL AND kind='evaluator' AND state='answered' AND answer IS NOT NULL"""):
+        text = m["answer"]
+        try:
+            if "```arc-evaluator" in text:
+                (spec,) = re.findall(
+                    r"^```arc-evaluator\n(.*?)\n```[ \t]*$", text, re.S | re.M
+                )
+                (source,) = re.findall(
+                    r"^```python\n(.*?)\n```[ \t]*$", text, re.S | re.M
+                )
+                if text.count("```") != 4:
+                    continue
+                value = {
+                    "program": dict(
+                        json.loads(spec, object_pairs_hook=unique), source=source
+                    )
+                }
+            else:
+                rules = re.search(r"```json\s*(\[.*?\])\s*```", text, re.S)
+                if not rules:
+                    continue
+                value = {"checks": json.loads(rules[1])}
+            validate(value)
+            if "\\u0000" in encode(value).decode():
+                continue
+        except (
+            ValueError,
+            TypeError,
+            KeyError,
+            AttributeError,
+            RecursionError,
+            OverflowError,
+        ):
+            continue
+        db.execute(
+            "UPDATE arc_message SET proposal=%s WHERE request=%s",
+            (Jsonb(value), m["request"]),
+        )
+
+
 MIGRATIONS = (
     baseline,
     chat_receipts,
@@ -139,6 +200,7 @@ MIGRATIONS = (
     product_permissions,
     product_refreshes,
     product_snapshots,
+    evaluator_proposals,
 )
 
 
