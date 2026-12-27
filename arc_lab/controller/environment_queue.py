@@ -35,7 +35,11 @@ def claim(db, campaign, base, *, maintenance=False):
         job = db.execute(
             """SELECT e.build,e.parent_epoch,p.base,p.requirements,p.inputs,p.candidate
                FROM arc_environment e JOIN arc_environment_plan p USING(campaign,build)
-               WHERE e.campaign=%s AND e.state='requested' AND (NOT %s OR p.author='controller') AND NOT EXISTS
+               WHERE e.campaign=%s AND e.state='requested' AND (NOT %s OR p.author IN ('controller','chat'))
+               AND (p.author<>'chat' OR EXISTS (
+                   SELECT 1 FROM arc_campaign c WHERE c.name=e.campaign
+                   AND c.desired IN ('paused','running') AND NOT c.identity_hold))
+               AND NOT EXISTS
                (SELECT FROM arc_environment WHERE campaign=%s
                 AND state IN ('resolving','building','verifying'))
                ORDER BY p.created,e.build LIMIT 1""",

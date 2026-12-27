@@ -66,6 +66,29 @@ class Dispatch(unittest.TestCase):
 
         return call(self.db, self.token, dict(name=tool, arguments=args))
 
+    def test_research_shell_rechecks_grants(self):
+        from unittest.mock import patch
+        from arc_lab.controller import agent_env
+
+        values = dict(TEST_KEY="synthetic-value")
+
+        def check(packet, authorized):
+            self.assertTrue(authorized())
+            self.assertEqual(packet["environment"], values)
+            self.assertEqual(packet["image"], self.base)
+            return dict(output="synthetic-value", exit_code=0)
+
+        with patch.object(agent_env, "resolve", return_value=values), patch(
+            "arc_lab.controller.peer_relay.exchange", side_effect=check
+        ) as exchange:
+            self.assertIn(
+                "withheld",
+                self.call("campaign.shell", script="echo $TEST_KEY")["error"],
+            )
+            self.db.execute("UPDATE arc_campaign SET desired='paused'")
+            self.assertIn("error", self.call("campaign.shell", script="pwd"))
+            exchange.assert_called_once()
+
     def register(self, name, version="1"):
         from arc_lab.environment_recipe import Tool
 
@@ -430,9 +453,9 @@ class Dispatch(unittest.TestCase):
             )
             with self.assertRaises(ValueError):
                 registry.check(profile, "environment.yield_for_environment", {})
-            self.assertNotIn(
-                "environment.request", {t["name"] for t in registry.catalog(profile)}
-            )
+            names = {t["name"] for t in registry.catalog(profile)}
+            self.assertEqual("environment.request" in names, profile == "chat_knowledge")
+            self.assertEqual("campaign.shell" in names, profile != "chat_draft")
 
     def test_browser_denial_does_not_publish(self):
         import tempfile
