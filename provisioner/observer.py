@@ -3,8 +3,10 @@ import http.client
 import json
 import os
 from pathlib import Path
+import signal
 import sqlite3
 import ssl
+import threading
 import time
 
 from .planner import Account, Binding
@@ -59,6 +61,9 @@ def poll(db, tls, writer=None):
 
 
 def main():
+    # PID 1 must handle TERM. Finish any reconciliation already in progress.
+    stopping = threading.Event()
+    signal.signal(signal.SIGTERM, lambda *_: stopping.set())
     os.umask(0o077)
     db = sqlite3.connect("/state/registry.db")
     writer = None
@@ -66,7 +71,7 @@ def main():
         from .writer import Writer
         writer = Writer.start()
     last = None
-    while True:
+    while not stopping.is_set():
         try:
             summary = poll(db, Path("/config"), writer)
             Path("/state/success").touch()
@@ -75,7 +80,8 @@ def main():
         if summary != last:
             print(json.dumps(summary), flush=True)
             last = summary
-        time.sleep(30)
+        stopping.wait(30)
+    db.close()
 
 
 if __name__ == "__main__":

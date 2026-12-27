@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import signal
 import sqlite3
 import time
 import threading
@@ -86,6 +87,9 @@ class Creator:
 
 
 def main():
+    # PID 1 must handle TERM. Finish any reconciliation already in progress.
+    stopping = threading.Event()
+    signal.signal(signal.SIGTERM, lambda *_: stopping.set())
     os.umask(0o077)
     db = sqlite3.connect("/state/links.db")
     create = Creator(json.loads(Path("/signer/source.json").read_text()))
@@ -114,18 +118,19 @@ def main():
     start(Path("/inventory"), load, create.app, update)
     from .git_reads import start as start_reads
     start_reads(create.app, update)
-    while True:
+    while not stopping.is_set():
         try:
             reconcile(db, load, create)
             update()
         except StaleRoutes:
             # Never publish an empty inventory from expired routes. All access
             # still requires both current projections at the point of use.
-            time.sleep(1)
+            stopping.wait(1)
             continue
         except Exception as exc:
             print("Source inventory unavailable", type(exc).__name__, flush=True)
-        time.sleep(30)
+        stopping.wait(30)
+    db.close()
 
 
 if __name__ == "__main__":
