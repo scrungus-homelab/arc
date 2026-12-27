@@ -320,3 +320,119 @@
   width: 100%;
   min-width: 0;
 }
+
+.chat-markdown {
+  margin-top: 0.6em;
+  line-height: 1.65;
+}
+.chat-markdown :is(h1, h2, h3, h4, h5, h6) {
+  margin: 1.4em 0 0.5em;
+  font:
+    650 1.05em/1.35 Inter,
+    sans-serif;
+  color: #f3f3ef;
+  text-transform: none;
+  letter-spacing: normal;
+}
+.chat-markdown h1 {
+  font-size: 1.4em;
+}
+.chat-markdown h2 {
+  font-size: 1.2em;
+}
+.chat-markdown :is(p, ul, ol, blockquote, hr, .chat-code, .chat-table) {
+  white-space: normal;
+  margin: 0.85em 0;
+}
+.chat-markdown > :first-child {
+  margin-top: 0;
+}
+.chat-markdown :is(ul, ol) {
+  padding-left: 1.6em;
+}
+.chat-markdown li + li {
+  margin-top: 0.25em;
+}
+.chat-markdown li :is(ul, ol) {
+  margin: 0.25em 0;
+}
+.chat-markdown blockquote {
+  padding-left: 1em;
+  border-left: 3px solid #62696d;
+  color: #c3c7c8;
+}
+.chat-markdown hr {
+  border: 0;
+  border-top: 1px solid #373c40;
+}
+.chat-markdown a {
+  display: inline;
+  font: inherit;
+  text-decoration: underline;
+}
+.chat-markdown code {
+  font:
+    0.92em/1.5 'IBM Plex Mono',
+    monospace;
+}
+.chat-markdown :not(pre) > code {
+  padding: 0.1em 0.3em;
+  background: #292d30;
+  border-radius: 4px;
+}
+.chat-code,
+.chat-table {
+  border: 1px solid #34393d;
+  border-radius: 8px;
+  overflow: auto;
+}
+.chat-code > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 12px;
+  font:
+    12px 'IBM Plex Mono',
+    monospace;
+  background: #1b1e20;
+  color: #b7bcbe;
+}
+.arc-chat .chat-code button,
+#campaign-conversation .chat-log .chat-code button {
+  margin: 0;
+  padding: 4px 7px;
+  font: inherit;
+  text-transform: none;
+}
+.chat-code pre {
+  margin: 0;
+  padding: 14px;
+  background: #090b0c;
+  overflow: auto;
+  white-space: pre;
+  font: inherit;
+}
+.chat-table table {
+  min-width: 0;
+  width: 100%;
+  border-collapse: collapse;
+  font: inherit;
+}
+.arc-chat .chat-table :is(td, th) {
+  max-width: none;
+  color: inherit;
+  padding: 7px 11px;
+  text-align: left;
+  overflow-wrap: normal;
+  white-space: normal;
+  font: inherit;
+  text-transform: none;
+  letter-spacing: normal;
+}
+.arc-chat .chat-table th {
+  background: #1b1e20;
+  font-weight: 600;
+}
+.chat-table td {
+  border-top: 1px solid #34393d;
+}
