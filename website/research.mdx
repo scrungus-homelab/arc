@@ -34,7 +34,7 @@ In **Research → Data products**, choose a table. For example, a compiler campa
 
 Use **Next rows** to continue reading the same version. Choose **Version history** to inspect an earlier one. **All products** returns to the latest catalogue. If a version disappears, refresh the list. A withdrawn table is no longer readable through the dashboard.
 
-An operator must review and release each table. Ordinary attachments stay private. Campaign agents can read published rows on demand. Browsing the table uses no model tokens. Publication does not mean the evaluator accepted the result.
+An operator reviews each table or approves a specific project script to refresh it. Ordinary attachments stay private. Campaign agents can read published rows on demand. Browsing the table uses no model tokens. Publication does not mean the evaluator accepted the result.
 
 ## Can I trust a finding?
 
@@ -55,3 +55,11 @@ In **Exploration graph**, choose **Play from scratch** to watch branches grow fr
 - **The answers changed.** Find a failing case and preserve it before trying to improve the score.
 - **The answers agree but cost increased.** Check whether the comparison includes setup work, then inspect which assumptions could remove it.
 - **The score improved.** Review the exact workload, revision and evidence before deciding whether to [propose the change](/review).
+
+## Follow a refreshed table
+
+A project can calculate a summary such as the mean build time from an existing published table. The operator reviews the script and schedule with the campaign owner before enabling it. In **Data products**, select the summary and use **Derived from** to open the exact input version.
+
+The preview shows the latest refresh outcome. If the last refresh failed, the table still shows the last successful result. Check the publication date before relying on it. Refreshes can run hourly, daily or after an evaluation. They pause with research, run offline and consume no model tokens.
+
+A campaign owner can also ask the operator to delegate a specific reviewed release to the Mastermind. The Mastermind can publish that version once within 24 hours. It cannot use that permission for other files.

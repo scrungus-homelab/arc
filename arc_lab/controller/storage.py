@@ -105,6 +105,18 @@ def campaign_products(db):
     products.migrate(db)
 
 
+def product_permissions(db):
+    from . import products
+
+    products.migrate_permissions(db)
+
+
+def product_refreshes(db):
+    from . import product_jobs
+
+    product_jobs.migrate(db)
+
+
 MIGRATIONS = (
     baseline,
     chat_receipts,
@@ -118,6 +130,8 @@ MIGRATIONS = (
     remove_empty_import_queue,
     chat_uploads,
     campaign_products,
+    product_permissions,
+    product_refreshes,
 )
 
 

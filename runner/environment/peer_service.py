@@ -47,7 +47,8 @@ def serve_one(root, ns, base, cancelled):
                 return
             request = json.loads(line)
             try:
-                destinations = routes()
+                offline = request.get("purpose") == "product"
+                destinations = None if offline else routes()
                 target = image(root, ns, base, request)
                 last = 0.0
 
@@ -56,7 +57,7 @@ def serve_one(root, ns, base, cancelled):
                     if cancelled.is_set() or select.select([proc.stdout], [], [], 0)[0]:
                         return False
                     if time.monotonic() - last > 1:
-                        if destinations != routes():
+                        if not offline and destinations != routes():
                             return False
                         last = time.monotonic()
                     return True

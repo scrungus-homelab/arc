@@ -289,3 +289,172 @@ class Products(unittest.TestCase):
                 finally:
                     http.shutdown()
                     thread.join()
+
+    def test_delegated_mcp_release(self):
+        from arc_lab.controller.mcp import api
+        from arc_lab.controller.storage import digest, store
+
+        db = self.db
+        spec = self.output()
+        review = self.p.publish(db, "demo", spec)["review"]
+        token = "a" * 64
+        op, attempt, job = [uuid.uuid4() for _ in range(3)]
+        db.execute(
+            "UPDATE arc_campaign SET desired='running',approved=revision,blockers='[]' WHERE name='demo'"
+        )
+        db.execute(
+            """INSERT INTO arc_work(operation,campaign,generation,spec,state,lane)
+                  SELECT %s,name,1,jsonb_build_object('revision',revision,'coordination','mcp-v1'),'submitted','mastermind' FROM arc_campaign WHERE name='demo'""",
+            (op,),
+        )
+        db.execute(
+            """INSERT INTO arc_workspace(workspace,attempt,operation,role,manifest,state,job_uid,claim_uid,output_uid)
+                  VALUES(gen_random_uuid(),%s,%s,'mastermind',%s,'consuming',%s,gen_random_uuid(),gen_random_uuid())""",
+            (attempt, op, store(db, b"manifest"), job),
+        )
+        db.execute(
+            """INSERT INTO arc_turn(operation,role,slot,spec,job_uid,state) VALUES(%s,'mastermind','test','{}',%s,'submitted')""",
+            (op, str(job)),
+        )
+        db.execute(
+            "INSERT INTO arc_mcp_turn(attempt,token_hash,expires) VALUES(%s,%s,now()+interval '1 hour')",
+            (attempt, digest(token.encode())),
+        )
+
+        def call(tool, **args):
+            return api.call(db, token, {"name": "data." + tool, "arguments": args})
+
+        self.assertIn("error", call("publish", review=review, request_id="a"))
+        self.p.delegate(db, "demo", spec, review)
+        self.assertFalse(self.p.pending(db, "other")["items"])
+        self.assertEqual(call("pending")["items"][0]["review"], review)
+        self.assertIn("error", call("publish", review="0" * 64, request_id="b"))
+        result = call("publish", review=review, request_id="c")
+        self.assertEqual(result["version"], 1)
+        self.assertEqual(call("publish", review=review, request_id="c"), result)
+        self.assertIn("error", call("publish", review=review, request_id="d"))
+        self.assertFalse(call("pending")["items"])
+        self.assertEqual(call("list")["items"][0]["name"], "sample")
+        self.assertEqual(call("versions", name="sample")["items"][0]["version"], 1)
+        self.assertEqual(
+            call("describe", name="sample")["product"]["publisher"], "mastermind"
+        )
+        for role in ("worker", "analist", "chat", "chat_knowledge"):
+            with self.assertRaises(ValueError):
+                registry.check(
+                    role, "data.publish", {"review": review, "request_id": "x"}
+                )
+
+    def schedule(self, trigger="hourly"):
+        import threading
+        from contextlib import nullcontext
+        from unittest.mock import patch
+
+        from arc_lab.controller import product_jobs as jobs
+
+        self.jobs_mod = jobs
+        self.done = threading.Event()
+        self.enterContext(patch.dict(os.environ, ARC_SUBSCRIPTION_IMAGE="test-image"))
+        self.input_receipt = self.publish(self.output())
+        self.db.execute("""UPDATE arc_campaign SET desired='running',run_intent='running',approved=revision,
+            blockers='[]', package=repeat('a',40) WHERE name='demo'""")
+        spec = {
+            "name": "summary",
+            "input": "sample",
+            "schema_version": 1,
+            "columns": [{"name": "count", "type": "integer"}],
+            "refresh": trigger,
+        }
+        with (
+            patch.object(
+                jobs.repository, "open_repository", return_value=nullcontext(None)
+            ),
+            patch.object(jobs, "script_at", return_value="print(1)"),
+        ):
+            review = jobs.register(self.db, "demo", spec)["review"]
+            with self.assertRaises(ValueError):
+                jobs.register(self.db, "demo", dict(spec, name="changed"), review)
+            jobs.register(self.db, "demo", spec, review)
+        self.exchange = self.enterContext(patch.object(jobs.peer_relay, "exchange"))
+        self.exchange.return_value = {
+            "prepared": base64.b64encode(b'[{"count":54}]').decode()
+        }
+
+    def test_refresh_lifecycle(self):
+        self.schedule()
+        db = self.db
+        jobs = self.jobs_mod
+        job = jobs.claim(db)
+        self.assertIsNone(jobs.claim(db))
+        jobs.run(db, job, self.done)
+        self.assertEqual(jobs.status(db, "demo", "summary")["state"], "published")
+        packet = self.exchange.call_args.args[0]
+        self.assertEqual(
+            set(packet), {"image", "purpose", "campaign", "input", "producer"}
+        )
+        self.assertEqual(json.loads(packet["input"]), self.rows)
+        self.assertEqual(packet["purpose"], "product")
+        self.assertIsNone(jobs.claim(db))
+
+        def refresh():
+            db.execute("UPDATE arc_product_job SET due=now()")
+            jobs.run(db, jobs.claim(db), self.done)
+            return jobs.status(db, "demo", "summary")["state"]
+
+        self.assertEqual(refresh(), "unchanged")
+        self.exchange.return_value = {
+            "prepared": base64.b64encode(b'[{"count":false}]').decode()
+        }
+        self.assertEqual(refresh(), "invalid output")
+        self.assertEqual(
+            self.p.dashboard(
+                db, {"campaign": "demo", "tool": "data.read", "name": "summary"}
+            )["rows"],
+            [{"count": 54}],
+        )
+        self.assertEqual(
+            db.execute("SELECT spent FROM arc_campaign WHERE name='demo'").fetchone()[
+                "spent"
+            ],
+            0,
+        )
+        self.assertEqual(
+            db.execute("SELECT count(*) AS n FROM arc_work").fetchone()["n"], 1
+        )
+        self.p.revoke(db, "demo", "sample", self.input_receipt["receipt"])
+        self.assertFalse(self.p.read(db, "demo", "data.list", {})["items"])
+        self.assertEqual(refresh(), "input unavailable")
+        self.assertEqual(self.exchange.call_count, 3)
+
+    def test_eval_coalescing_and_pause(self):
+        from arc_lab.controller import graph
+
+        self.schedule("after_evaluation")
+        jobs = self.jobs_mod
+        db = self.db
+        self.assertIsNone(jobs.claim(db))
+        for _ in range(2):
+            graph.node(db, "demo", "evaluation", "Test", "", author="evaluator")
+        job = jobs.claim(db)
+        self.assertIsNone(jobs.claim(db))
+
+        def pause(packet, allowed):
+            self.assertTrue(allowed())
+            db.execute(
+                "UPDATE arc_campaign SET desired='paused',intent_epoch=intent_epoch+1 WHERE name='demo'"
+            )
+            self.assertFalse(allowed())
+            return {"prepared": base64.b64encode(b'[{"count":54}]').decode()}
+
+        self.exchange.side_effect = pause
+        jobs.run(db, job, self.done)
+        self.assertEqual(
+            jobs.status(db, "demo", "summary")["state"], "approval or input changed"
+        )
+        self.assertIsNone(jobs.latest(db, "demo", "summary"))
+        db.execute("UPDATE arc_product_job SET due=now()")
+        db.execute("UPDATE arc_campaign SET desired='running' WHERE name='demo'")
+        self.assertIsNone(jobs.claim(db))
+        graph.node(db, "demo", "evaluation", "Test", "", author="evaluator")
+        db.execute("UPDATE arc_campaign SET run_intent='paused'")
+        self.assertIsNone(jobs.claim(db))

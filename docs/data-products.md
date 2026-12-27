@@ -58,3 +58,54 @@ To withdraw **all versions** of the named product, supply the latest receipt. Th
 ```sh
 python3 -m arc_lab.controller.products demo table.json --revoke LATEST_RECEIPT
 ```
+
+## Delegate one release
+
+Instead of publishing immediately, an operator can delegate exactly the reviewed table to the campaign Mastermind. Use the same review digest and manifest as above.
+
+```sh
+python3 -m arc_lab.controller.products demo table.json --delegate REVIEW_DIGEST
+python3 -m arc_lab.controller.products demo table.json --withdraw REVIEW_DIGEST
+```
+
+The second command cancels an unused delegation. A delegation expires after 24 hours. A newer delegation for that name replaces it. Only the Mastermind has `data.pending` and `data.publish`. Pass the pending `review` and a unique `request_id` to publish. Reuse the request ID for a retry during the same turn. ARC rechecks the reviewed bytes, campaign, schema and previous version. A delegation neither wakes an agent nor allows it to choose other files. A successful publication consumes the grant and records the publishing operation.
+
+## Schedule an offline transform
+
+A campaign owner may approve a project producer for repeated use. Put one Python file in the reviewed package revision under `.arc/products/NAME.py`. The first implementation reads the latest released version of one worker table with the reviewed schema version. It cannot chain derived tables or access arbitrary source files. The controller checks the repository and package again before each run.
+
+For example, `.arc/products/mean_time.py` could contain the following code.
+
+```python
+import json
+from pathlib import Path
+from statistics import mean
+
+samples = json.loads(Path("input.json").read_text())
+print(json.dumps([{"mean_ms": mean(row["elapsed"] for row in samples)}] if samples else []))
+```
+
+Use a separate producer manifest such as `mean.json`.
+
+```json
+{
+  "name": "mean_time",
+  "input": "build_times",
+  "refresh": "after_evaluation",
+  "schema_version": 1,
+  "columns": [{"name": "mean_ms", "type": "number", "unit": "ms"}]
+}
+```
+
+Run the first command and review the script, input, schedule and destination. Approval covers future outputs of this script for the same input name and schema version. Use the digest only after the owner has authorised that scope.
+
+```sh
+python3 -m arc_lab.controller.product_jobs demo mean.json
+python3 -m arc_lab.controller.product_jobs demo mean.json --confirm REVIEW_DIGEST
+```
+
+Use `--disable GRANT_DIGEST` instead of `--confirm` to stop future runs and block in-flight publication. Changing the script or package requires fresh approval. The script runs in the deployed base subscription image, offline with no campaign credentials, one CPU, 512 MiB of memory, temporary storage and a 20-second execution deadline. Use deterministic code. ARC does not prove that the script is deterministic.
+
+The scheduler serialises refreshes per controller. Hourly and daily schedules start when eligible. The `after_evaluation` schedule starts on the next evaluation, coalescing events between runs. A paused campaign suspends scheduling. Refreshes consume compute and storage but no inference tokens. Update the host peer executor alongside the controller. An older executor cannot run these packets.
+
+Use `data.status` with the output name for schedule and most recent run details. Failed runs preserve the last successful publication. Interrupted runs expire after two minutes. ARC waits for the next trigger. Unchanged results for the same input and grant reuse their version. Derived output storage is capped at 256 MiB per campaign. Revoking the input withdraws dependent versions. Disabling a schedule preserves published results.

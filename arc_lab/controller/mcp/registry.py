@@ -104,6 +104,10 @@ def output_schema(name, write):
         )
     elif name == "attachments.list":
         fields = dict(files="array", next_offset=["integer", "null"])
+    elif name == "data.status":
+        fields = dict(refresh=["object","null"])
+    elif name == "data.publish":
+        fields = dict(name="string", version="integer", receipt="string")
     elif name.startswith("data."):
         fields = dict(
             items="array",
@@ -287,7 +291,28 @@ define(
     dict(name=NAME, version=ID, from_version=ID, cursor=NAME),
     ["name", "version", "from_version"],
 )
+define(
+    "data.status",
+    "Check refresh schedule and last run for a product.",
+    dict(name=NAME),
+    ["name"],
+)
 PRODUCT_READS = frozenset(n for n in TOOLS if n.startswith("data."))
+
+define(
+    "data.pending",
+    "List exact table releases delegated to this campaign. No unpublished rows.",
+    {},
+    roles=DIRECTOR,
+)
+define(
+    "data.publish",
+    "Release one reviewed worker table from data.pending. This does not accept a research result.",
+    dict(review=dict(NAME, maxLength=64)),
+    ["review"],
+    DIRECTOR,
+    True,
+)
 
 define(
     "artifacts.list",

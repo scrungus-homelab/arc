@@ -95,6 +95,10 @@ def invoke(db, t, name, args):
         from .. import products
 
         return products.read(db, c, name, args)
+    if name == "data.pending":
+        from .. import products
+
+        return products.pending(db, c)
     if name == "artifacts.list":
         return artifacts.page(db, c, args)
     if name == "artifacts.read":
@@ -157,6 +161,10 @@ def invoke(db, t, name, args):
 
 def mutate(db, t, name, a):
     c, op, role = t["campaign"], t["operation"], t["role"]
+    if name == "data.publish":
+        from .. import products
+
+        return products.release(db, c, a["review"], op), None
     if name == "environment.yield_for_environment":
         from .. import environment_wait
 

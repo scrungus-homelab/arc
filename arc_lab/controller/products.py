@@ -146,7 +146,7 @@ def source(db, campaign, output):
     return item, raw
 
 
-def publish(db, campaign, spec, confirm=None):
+def publish(db, campaign, spec, confirm=None, *, operation=None):
     """The trusted operator reviews all rows. No approval route on the dashboard."""
     require(
         type(spec) is dict
@@ -170,6 +170,13 @@ def publish(db, campaign, spec, confirm=None):
     if confirm is None:
         return dict(**packet, rows=rows, review=receipt)
     require(confirm == receipt, "review changed")
+    if operation is not None:
+        meta.update(publisher="mastermind", publication_operation=str(operation))
+        packet.update(meta)
+    return commit(db, campaign, name, expected, contract, meta, packet, receipt)
+
+
+def commit(db, campaign, name, expected, contract, meta, packet, receipt):
     with db.transaction():
         # Serialize only the short commit for this product, never artifact parsing.
         lock(db, campaign, name)
@@ -187,14 +194,22 @@ def publish(db, campaign, spec, confirm=None):
         if old:
             previous = old["metadata"]
             require(
+                ("input" in previous) == ("input" in meta),
+                "cannot change product source kind",
+            )
+            require(
                 contract["schema_version"] > previous["schema_version"]
                 or all(previous[k] == v for k, v in contract.items()),
                 "incompatible schema",
             )
         db.execute(
+            "DELETE FROM arc_product_grant WHERE campaign=%s AND name=%s",
+            (campaign, name),
+        )
+        db.execute(
             """INSERT INTO arc_product_version(campaign,name,version,output_id,receipt,metadata)
                       VALUES(%s,%s,%s,%s,%s,%s)""",
-            (campaign, name, expected + 1, item["output_id"], receipt, Jsonb(meta)),
+            (campaign, name, expected + 1, meta.get("output_id"), receipt, Jsonb(meta)),
         )
     return dict(**packet, receipt=receipt)
 
@@ -216,9 +231,14 @@ def revoke(db, campaign, name, receipt):
         ).fetchone()
         require(latest and latest["receipt"] == receipt, "latest receipt required")
         db.execute(
-            """UPDATE arc_product_version SET revoked=now()
-            WHERE campaign=%s AND name=%s AND revoked IS NULL""",
+            "DELETE FROM arc_product_grant WHERE campaign=%s AND name=%s",
             (campaign, name),
+        )
+        db.execute(
+            """UPDATE arc_product_version SET revoked=now()
+            WHERE campaign=%s AND (name=%s OR metadata#>>'{input,name}'=%s)
+               AND revoked IS NULL""",
+            (campaign, name, name),
         )
 
 
@@ -240,6 +260,18 @@ def describe(db, campaign, name, version=None):
 
 
 def load(db, campaign, meta):
+    if "input" in meta:
+        row = db.execute(
+            """SELECT a.data FROM arc_product_run r
+            JOIN arc_artifact a ON a.digest=r.digest
+            WHERE r.campaign=%s AND r.name=%s AND r.id=%s AND r.digest=%s""",
+            (campaign, meta["name"], meta["run"], meta["digest"]),
+        ).fetchone()
+        require(
+            row and digest(bytes(row["data"])) == meta["digest"],
+            "refresh output unavailable",
+        )
+        return table(bytes(row["data"]), meta)
     item, raw = source(db, campaign, meta["output_id"])
     require(all(meta[k] == v for k, v in item.items()), "product source changed")
     return table(raw, meta)
@@ -264,6 +296,10 @@ def read(db, campaign, tool, args):
 
     require(tool in registry.PRODUCT_READS)
     registry.validate(registry.TOOLS[tool][2]["inputSchema"], args)
+    if tool == "data.status":
+        from .product_jobs import status
+
+        return {"refresh": status(db, campaign, identifier(args["name"]))}
     if tool == "data.list":
         rows = db.execute(
             """SELECT DISTINCT ON (name) name,version,published,metadata->'row_count' AS row_count
@@ -353,16 +389,90 @@ def dashboard(db, query):
     return read(db, campaign, tool, args)
 
 
+def migrate_permissions(db):
+    db.execute("""CREATE TABLE IF NOT EXISTS arc_product_grant (
+        campaign text REFERENCES arc_campaign NOT NULL, name text NOT NULL,
+        review text NOT NULL, spec jsonb NOT NULL, expires timestamptz NOT NULL,
+        PRIMARY KEY(campaign,name)
+    )""")
+
+
+def delegate(db, campaign, spec, review):
+    packet = publish(db, campaign, spec)
+    require(packet["review"] == review, "review changed")
+    name = spec["name"]
+    with db.transaction():
+        lock(db, campaign, name)
+        last = db.execute(
+            "SELECT version,revoked FROM arc_product_version WHERE campaign=%s AND name=%s ORDER BY version DESC LIMIT 1",
+            (campaign, name),
+        ).fetchone()
+        require(
+            (last["version"] if last else 0) == spec["expected_latest"]
+            and (not last or not last["revoked"]),
+            "latest version changed",
+        )
+        db.execute(
+            """INSERT INTO arc_product_grant VALUES (%s,%s,%s,%s,now()+interval '24 hours')
+            ON CONFLICT(campaign,name) DO UPDATE SET review=excluded.review,spec=excluded.spec,expires=excluded.expires""",
+            (campaign, name, review, Jsonb(spec)),
+        )
+    return {"name": name, "review": review}
+
+
+def pending(db, campaign):
+    return {
+        "items": db.execute(
+            """SELECT name,review,spec->'output_id' AS output_id,expires::text
+        FROM arc_product_grant WHERE campaign=%s AND expires>clock_timestamp()
+        ORDER BY expires LIMIT 32""",
+            (campaign,),
+        ).fetchall()
+    }
+
+
+def release(db, campaign, review, operation):
+    with db.transaction():
+        item = db.execute(
+            "SELECT name FROM arc_product_grant WHERE campaign=%s AND review=%s",
+            (campaign, review),
+        ).fetchone()
+        require(item, "no matching delegation")
+        lock(db, campaign, item["name"])
+        grant = db.execute(
+            """DELETE FROM arc_product_grant WHERE campaign=%s AND name=%s AND review=%s
+                AND expires>clock_timestamp() RETURNING spec""",
+            (campaign, item["name"], review),
+        ).fetchone()
+        require(grant, "delegation expired")
+        result = publish(db, campaign, grant["spec"], review, operation=operation)
+        return {key: result[key] for key in ("name", "version", "receipt")}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("campaign")
     parser.add_argument("manifest", type=Path)
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--confirm")
+    group.add_argument("--delegate", metavar="REVIEW")
+    group.add_argument("--withdraw", metavar="REVIEW")
     group.add_argument("--revoke", metavar="LATEST_RECEIPT")
     args = parser.parse_args()
     spec = parse(args.manifest.read_bytes())
     with connect() as db:
+        if args.delegate:
+            print(json.dumps(delegate(db, args.campaign, spec, args.delegate)))
+            return
+        if args.withdraw:
+            require(
+                db.execute(
+                    "DELETE FROM arc_product_grant WHERE campaign=%s AND name=%s AND review=%s",
+                    (args.campaign, spec["name"], args.withdraw),
+                ).rowcount,
+                "no matching delegation",
+            )
+            return
         if args.revoke:
             revoke(db, args.campaign, spec["name"], args.revoke)
             return

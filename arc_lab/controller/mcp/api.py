@@ -275,7 +275,7 @@ def call(db, token, body):
             if "id" in result:
                 ids.add(result["id"])
             for key in ("items", "matches", "files"):
-                ids.update(row["id"] for row in result.get(key, []))
+                ids.update(row["id"] for row in result.get(key, []) if "id" in row)
         db.execute(
             """INSERT INTO arc_mcp_call(attempt,ordinal,tool,failed,bytes,request_hash,reference_ids)
             VALUES (%s,%s,%s,%s,%s,%s,%s)""",

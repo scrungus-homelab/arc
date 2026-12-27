@@ -11,6 +11,7 @@ export function dataProducts(campaign) {
     return response.json()
   }
   return {
+    status: (name) => get('status', { name }),
     list: (after) => get('list', { after }),
     describe: (name, version) => get('describe', { name, version }),
     versions: (name, before) => get('versions', { name, before }),
@@ -124,8 +125,9 @@ export function productPanel(campaign, inspect) {
         Promise.all([
           api.describe(name, version),
           api.get(name, { version, cursor: cursors.at(-1) }),
+          api.status(name).catch(() => ({ unavailable: true })),
         ]),
-      ([{ product }, { rows, next_cursor }]) => {
+      ([{ product }, { rows, next_cursor }, { refresh, unavailable }]) => {
         const nav = el(root, 'div')
         button(nav, 'All products', () => list())
         button(nav, 'Version history', () => versions(name))
@@ -139,6 +141,34 @@ export function productPanel(campaign, inspect) {
             ' · Published ' +
             new Date(product.published).toLocaleString(),
         )
+        if (product.input) {
+          const input = product.input
+          const from = el(root, 'div')
+          el(from, 'span', 'Derived from')
+          button(from, input.name + ' · v' + input.version, () =>
+            preview(input.name, input.version),
+          )
+          if (unavailable) el(root, 'p', 'Refresh status unavailable.')
+          if (refresh) {
+            const schedule = {
+              hourly: 'Hourly',
+              daily: 'Daily',
+              after_evaluation: 'After evaluation',
+            }[refresh.schedule]
+            const state = refresh.disabled ? 'disabled' : !refresh.runnable ? 'paused' : 'active'
+            const last = refresh.finished ? ' · ' + new Date(refresh.finished).toLocaleString() : ''
+            el(
+              root,
+              'p',
+              schedule +
+                ' refresh · ' +
+                state +
+                ' · Last run: ' +
+                (refresh.state || 'pending') +
+                last,
+            )
+          }
+        }
         const source = el(root, 'div')
         button(source, 'Source report #' + product.report, () => inspect(product.report))
         el(source, 'span', 'Publication does not verify the result.')

@@ -549,7 +549,9 @@ def serve():
             from . import chat_runtime
 
             if not fixtures:
-                from . import knowledge_import
+                from . import knowledge_import, product_jobs
+
+                threading.Thread(target=product_jobs.worker, args=(done,), daemon=True).start()
 
                 threading.Thread(
                     target=knowledge_import.worker, args=(done,), daemon=True
