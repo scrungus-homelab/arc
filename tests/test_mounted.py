@@ -2278,6 +2278,37 @@ class Mounted(unittest.TestCase):
         self.assertEqual(len(self.runtime.sent), 3)
         self.assertEqual(self.control.campaigns(self.db)[0]["spent"], 6)
 
+    def test_research_steps_survive_recovery_without_entering_evidence(self):
+        from arc_lab.controller import graph, research_steps, research_usage
+
+        ref = graph.node(self.db, "demo", "finding", "Observation", "Input", author="worker")
+
+        def act(request, record, call):
+            self.assertNotIn(research_steps.KEY, json.dumps(request))
+            if not call:
+                return
+            self.assertEqual(call("research.get_node", node=ref)["node"]["id"], ref)
+            steps = research_steps.Steps({})
+            values = [record["input_tokens"], record["output_tokens"], 0, 0]
+            steps.boundary(dict(zip(research_steps.COUNTERS, values)))
+            record.update(cached_input_tokens=0, reasoning_output_tokens=0)
+            record["telemetry"] = {research_steps.KEY: steps.finish(record)}
+
+        self.runtime.adaptive = act
+        self.test_recover()
+        turns = research_usage.report(self.db, "demo")["turns"]
+        self.assertEqual([t["coverage"] for t in turns], ["complete", "complete"])
+        self.assertEqual([t["repeated_references"] for t in turns], [[], [ref]])
+        self.assertEqual(sum(sum(t["raw_tokens"].values()) for t in turns), 6)
+        evidence = self.db.execute(
+            """SELECT a.data FROM arc_node n JOIN arc_artifact a ON a.digest=n.evidence
+            WHERE n.campaign='demo' AND n.kind IN ('decision','report')"""
+        ).fetchall()
+        self.assertEqual(len(evidence), 2)
+        for row in evidence:
+            self.assertNotIn(research_steps.KEY.encode(), bytes(row["data"]))
+        self.assertNotIn(research_steps.KEY, str(graph.context(self.db, "demo")))
+
     def test_collected_before_upgrade_uses_original_prompt(self):
         from arc_lab.controller import dispatch
 

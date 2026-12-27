@@ -44,9 +44,10 @@ def intervals(row):
         if isinstance(row.get("telemetry"), dict)
         else None
     )
-    unavailable = dict(
-        coverage="unavailable", raw_tokens={"unclassified": row.get("tokens")}
-    )
+    unavailable = {
+        "coverage": "unavailable",
+        "raw_tokens": {"unclassified": row.get("tokens")},
+    }
     if trace is None:
         return unavailable
     try:
@@ -113,13 +114,13 @@ def intervals(row):
             raise ValueError
         usage["unclassified"] += sum(remaining[:2])
         steps["unclassified"] += omitted
-        return dict(
-            coverage="partial" if omitted else "complete",
-            steps=steps,
-            raw_tokens=usage,
-            observed_command_ms=active_ms,
-            omitted=omitted,
-        )
+        return {
+            "coverage": "partial" if omitted else "complete",
+            "steps": steps,
+            "raw_tokens": usage,
+            "observed_command_ms": active_ms,
+            "omitted": omitted,
+        }
     except (KeyError, TypeError, ValueError, RecursionError):
         return dict(unavailable, coverage="invalid_or_incomplete")
 
@@ -149,13 +150,17 @@ def report(db, campaign):
         admission = row["admission"]
         # A collected planner may hand off inside the same operation. Use
         # the pinned turn assignment, never today's queue or cursor.
-        if admission and row["role"] != "mastermind" and "investigation" not in admission:
-            admission = dict(
-                reason="handoff",
-                parent=str(row["operation"]),
-                investigation=row["investigation"],
-                purpose=row["methodology"] or "worker",
-            )
+        if (
+            admission
+            and row["role"] != "mastermind"
+            and "investigation" not in admission
+        ):
+            admission = {
+                "reason": "handoff",
+                "parent": str(row["operation"]),
+                "investigation": row["investigation"],
+                "purpose": row["methodology"] or "worker",
+            }
         turns.append(
             dict(
                 operation=str(row["operation"]),
@@ -169,7 +174,7 @@ def report(db, campaign):
                 **intervals(row),
             )
         )
-    return dict(poll_coverage="unavailable", turns=turns)
+    return {"poll_coverage": "unavailable", "turns": turns}
 
 
 if __name__ == "__main__":

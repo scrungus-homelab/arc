@@ -54,8 +54,7 @@ class Steps:
                 self.mark(
                     0, "retry" if params.get("willRetry") is True else "error", ""
                 )
-        except Exception:
-            # An optional observation must never alter the provider receipt.
+        except Exception:  # noqa: BLE001 - diagnostics must never invalidate a receipt
             self.invalid = True
 
     def milliseconds(self):
@@ -119,12 +118,12 @@ class Steps:
         self.total = [a + b for a, b in zip(self.total, delta)]
         if len(self.rows) < MAX_STEPS:
             self.rows.append(
-                dict(
-                    ms=self.milliseconds(),
-                    tokens=delta,
-                    open_commands=len(self.open),
-                    events=self.events,
-                )
+                {
+                    "ms": self.milliseconds(),
+                    "tokens": delta,
+                    "open_commands": len(self.open),
+                    "events": self.events,
+                }
             )
         else:
             self.omitted += 1
@@ -134,23 +133,23 @@ class Steps:
         try:
             if self.invalid or self.total != [usage[k] for k in FIELDS]:
                 return {"complete": False, "invalid": True}
-            result = dict(
-                steps=self.rows,
-                total=self.total,
-                trailing=self.events,
-                omitted=self.omitted,
-                dropped_events=self.lost,
-                complete=not (self.lost or self.omitted),
-            )
+            result = {
+                "steps": self.rows,
+                "total": self.total,
+                "trailing": self.events,
+                "omitted": self.omitted,
+                "dropped_events": self.lost,
+                "complete": not (self.lost or self.omitted),
+            }
             while len(json.dumps(result, separators=(",", ":")).encode()) > MAX_BYTES:
                 if not self.rows:
-                    return dict(complete=False, invalid=True)
+                    return {"complete": False, "invalid": True}
                 result["complete"] = False
                 result["omitted"] += len(self.rows) - len(self.rows) // 2
                 self.rows = self.rows[: len(self.rows) // 2]
                 result["steps"] = self.rows
             return result
-        except Exception:
+        except Exception:  # noqa: BLE001 - diagnostics must never invalidate a receipt
             return {"complete": False, "invalid": True}
 
 
