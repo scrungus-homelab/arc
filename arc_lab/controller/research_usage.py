@@ -6,10 +6,10 @@ from collections import Counter, defaultdict
 
 from .mcp.registry import TOOLS
 from .research_steps import (
-    KINDS,
     COUNTERS,
     FIELDS,
     KEY,
+    KINDS,
     MAX_BYTES,
     MAX_ITEMS,
     MAX_STEPS,
