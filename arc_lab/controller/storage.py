@@ -70,7 +70,17 @@ def campaign_goals(db):
     agenda.migrate(db)
 
 
+def dataset_jobs(db):
+    from . import data_jobs
+
+    data_jobs.migrate(db)
+
+
 def research_admission(db):
+    # The first 0020 preview used slot 9 before main shipped dataset jobs there.
+    # Upgrade either layout without renumbering a released migration.
+    if not db.execute("SELECT to_regclass('arc_dataset_job') AS t").fetchone()["t"]:
+        dataset_jobs(db)
     # Historical operations predate admission tracing. Never infer a wake from later state.
     db.execute("ALTER TABLE arc_work ADD COLUMN IF NOT EXISTS admission jsonb")
 
@@ -84,6 +94,7 @@ MIGRATIONS = (
     campaign_environments,
     standard_policy,
     campaign_goals,
+    dataset_jobs,
     research_admission,
 )
 

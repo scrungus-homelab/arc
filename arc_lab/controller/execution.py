@@ -129,6 +129,8 @@ def generate(row):
             criteria={"checks": rules},
             evaluator=os.getenv("ARC_CHECKS_IMAGE"),
         )
+    if "dataset" in cfg:
+        result["dataset"] = cfg["dataset"]
     # One effective policy for admission, approval, display and all new work.
     # Do not persist runtime availability or mutable slot occupancy in an approval.
     try:

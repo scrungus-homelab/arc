@@ -53,6 +53,18 @@ class Controller(unittest.TestCase):
         db.execute("SET search_path TO " + self.schema)
         return db
 
+    def test_upgrade_from_deployed_and_preview_version_nine(self):
+        from arc_lab.controller import storage
+
+        for missing in ("DROP TABLE arc_dataset_job", "ALTER TABLE arc_work DROP COLUMN admission"):
+            with self.subTest(missing=missing):
+                self.db.execute("DELETE FROM arc_schema_migration WHERE version>9")
+                self.db.execute(missing)
+                storage.migrate(self.db)
+                storage.migrate(self.db)
+                self.db.execute("SELECT admission FROM arc_work LIMIT 0")
+                self.db.execute("SELECT request FROM arc_dataset_job LIMIT 0")
+
     def test_migration_retries_interrupted_step_once_across_concurrent_starts(self):
         from concurrent.futures import ThreadPoolExecutor
         from unittest.mock import patch

@@ -98,6 +98,12 @@ The combined input must fit the same handoff limits. Files carry no
 verification status. Graders receive the independently rebuilt
 candidate without these files.
 
+### Connected evaluator data
+
+For an attached campaign dataset, the primary grade job receives an additional read-only file named `/input/tree/protected/dataset`. The workspace manifest covers its digest. PostgreSQL exports are UTF-8 CSV with column names. HTTPS exports contain the original file bytes. Validate the expected format and fail the evaluation on missing, incomplete or unexpected input. Treat every field as data. Keep sample rows out of evidence, source changes and logs.
+
+No source password, network grant or executable reader enters the evaluator. Candidate jobs and portable diagnostics do not receive this file. A connection alone does not teach a grader to use an input. The portable file comparison evaluator ignores datasets. A project grader must implement the comparison independently.
+
 ### Mounted evaluator isolation
 
 Ship Linux libseccomp.so.2 with the trusted evaluator. Use
