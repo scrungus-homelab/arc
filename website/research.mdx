@@ -25,7 +25,16 @@ Open **Research** for the selected campaign.
 
 - **Findings & evidence** shows results, assessments, unresolved questions and the claim browser. Use **Browse repository sources** to inspect imported leads separately. Open a claim to inspect its dependencies, see its review history or challenge it.
 - **Investigations** shows what is running, waiting or complete. Inspect a task, queue a new investigation or change the priority of pending work.
+- **Data products** shows versioned tables released to this campaign. Select a table to see its latest rows.
 - **Activity** lets you search the campaign history. Select a record to trace its evidence links. Open **Latest saved summary** for context or **Evidence links for selected record** to trace a specific event. Compare [model performance](/analytics) across attempts.
+
+## Inspect a published table
+
+In **Research → Data products**, choose a table. For example, a compiler campaign might publish a table called `build_times` with the sample count and median duration for each target. Check the units and open **Source report** to see how the worker collected those measurements. The publication time tells you when the table became available. The measurements may be older.
+
+Use **Next rows** to continue reading the same version. Choose **Version history** to inspect an earlier one. **All products** returns to the latest catalogue. If a version disappears, refresh the list. A withdrawn table is no longer readable through the dashboard.
+
+An operator reviews each table or approves a specific project script to refresh it. Ordinary attachments stay private. Campaign agents can read published rows on demand. Browsing the table uses no model tokens. Publication does not mean the evaluator accepted the result.
 
 ## Can I trust a finding?
 
@@ -46,3 +55,17 @@ In **Exploration graph**, choose **Play from scratch** to watch branches grow fr
 - **The answers changed.** Find a failing case and preserve it before trying to improve the score.
 - **The answers agree but cost increased.** Check whether the comparison includes setup work, then inspect which assumptions could remove it.
 - **The score improved.** Review the exact workload, revision and evidence before deciding whether to [propose the change](/review).
+
+## Follow a refreshed table
+
+A project can calculate a summary such as the mean build time from an existing published table. The operator reviews the script and schedule with the campaign owner before enabling it. In **Data products**, select the summary and use **Derived from** to open the exact input version.
+
+The preview shows the latest refresh outcome. If the last refresh failed, the table still shows the last successful result. Check the publication date before relying on it. Refreshes can run hourly, daily or after an evaluation. They pause with research, run offline and consume no model tokens.
+
+A campaign owner can also ask the operator to delegate a specific reviewed release to the Mastermind. The Mastermind can publish that version once within 24 hours. It cannot use that permission for other files.
+
+## Read an external snapshot
+
+A large table can come from a file your workspace operator has approved. Under **Research → Data products**, open the table and look for **External snapshot** and a short checksum. For example, you might see a year of build timings with only the target and elapsed time available. Your dashboard can filter those columns without downloading the archive. Reading the table uses no inference tokens.
+
+Use **Version history** to revisit an earlier export. If the original file changes or disappears, ARC stops serving affected pages. Ask the operator to restore the approved export or publish a new version. A new version leaves the earlier one in place.

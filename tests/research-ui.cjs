@@ -62,6 +62,18 @@ test("research graph, isolation, pagination and authenticated operator actions",
       return json({});
     }
     const query=Object.fromEntries(searchParams);
+    if(query.tool?.startsWith("data.")) {
+      const product={name:"build_times",input:{name:"measurements",version:3},report:2,version:7,schema_version:1,row_count:2,
+        published:"2026-01-01T12:00:00Z",columns:[{name:"target"},{name:"elapsed",unit:"ms"}]};
+      if(query.name==="archive") Object.assign(product,{name:"archive",snapshot:{bytes:300},digest:"a".repeat(64),input:null,report:null});
+      if(query.tool==="data.list") return json({items:[product,{...product,name:"archive"}]});
+      if(query.tool==="data.versions") return json({items:[product]});
+      if(query.tool==="data.status")return json({refresh:{schedule:"daily",runnable:true,state:"invalid output"}});
+      if(query.tool==="data.describe") return json({product});
+      if(query.tool==="data.read" && query.version==="7") return json(query.cursor==="more"
+        ? {rows:[{target:"large",elapsed:200}]} : {rows:[{target:"<img src=x>",elapsed:0}],next_cursor:"more"});
+      return json({},400);
+    }
     if(query.tool) {
       const d={id:42,revision:3,type:"result",author:"worker",subject:"Input ordering",claim:"<img src=x>",conditions:"Ordered only",
         group:"current",status:"validated",dependencies:{},evidence_ids:[2],history:[],base:"a".repeat(40)};
@@ -121,6 +133,25 @@ test("research graph, isolation, pagination and authenticated operator actions",
   await page.getByRole("heading",{name:"Campaign knowledge"}).waitFor();
   await page.waitForFunction(()=>document.querySelector("#objective").textContent==="Alpha objective");
   assert.equal(await page.locator("#activity").isVisible(),false);
+  await click("[data-tab=products]");
+  await page.getByRole("button",{name:"build_times"}).click();
+  await wait("#products td");
+  assert.equal(await content("#products td"),"<img src=x>");
+  assert.equal(await page.$("#products img"),null);
+  assert.match(await content("#products"),/Daily refresh .*invalid output/);
+  assert.match(await content("#products"),/measurements .*v3/);
+  await page.getByRole("button",{name:"Next rows"}).click();
+  await wait("#products td");
+  assert.equal(await content("#products td"),"large");
+  await page.getByRole("button",{name:"Version history"}).click();
+  await page.getByRole("button",{name:"Version 7"}).click();
+  await wait("#products td");
+  await page.getByRole("button",{name:"All products"}).click();
+  await page.getByRole("button",{name:"archive",exact:true}).click();
+  await wait("#products td");
+  assert.match(await content("#products"),/External snapshot .*aaaaaaaaaaaa/);
+  assert.doesNotMatch(await content("#products"),/Source report/);
+  await click("[data-tab=findings]");
   await click("#claims summary");
   await wait("#claimDetail .hub");
   assert.equal(await content("#claimDetail .hub"),"K42");

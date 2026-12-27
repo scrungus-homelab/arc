@@ -69,6 +69,17 @@ class Access(unittest.TestCase):
                 with self.assertRaises((FileNotFoundError, ValueError)):
                     shell.image(root, ns, base, job)
 
+    def test_offline_product_command(self):
+        with patch.object(shell, "run") as run, patch.object(shell.subprocess, "run"):
+            with shell.sandbox("base", None):
+                args = run.call_args.args
+                self.assertIn("--network=none", args)
+                self.assertFalse(any(arg.startswith("--dns") for arg in args))
+                self.assertIn("--read-only", args)
+                self.assertIn("--cpus=1", args)
+                self.assertIn("--memory=512m", args)
+            run.assert_called_once()
+
     def test_no_automatic_replay(self):
         for name in ("campaign.shell", "environment.request"):
             with patch.object(client, "post", side_effect=OSError) as transport:
