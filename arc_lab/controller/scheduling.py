@@ -161,7 +161,7 @@ def signals(db, c, seen, idle):
     # Ordinary tool writes never buy a turn. A group waits for its last
     # member, including evaluation. Idle fallback consumes suppressed reports.
     return db.execute(
-        """SELECT n.id,n.author FROM arc_node n
+        """SELECT n.id,n.author,n.kind FROM arc_node n
        LEFT JOIN arc_work w ON w.operation=n.operation
        WHERE n.campaign=%s AND n.id>%s AND n.author NOT IN ('mastermind','import') AND (
          (n.author='operator' AND NOT n.metadata ? 'challenge')
@@ -199,6 +199,13 @@ def choose(db, c, p):
     ).fetchone()
     budget = balance(c) - sum(x["reserved_tokens"] for x in active)
     queue = ready(db, name)
+
+    def admission(reason):
+        # ready() returns at most two candidates. Preserve this as a lower bound.
+        return dict(
+            reason=reason, ready_sample=len(queue), seen=cursor["seen"] if cursor else None
+        )
+
     planning = any(x["lane"] == "mastermind" for x in active)
     notice = (
         signals(db, c, cursor["seen"], not active and not queue) if cursor else None
@@ -220,7 +227,7 @@ def choose(db, c, p):
             ).fetchone()
         ):
             return
-        return ("mastermind", None, None, budget)
+        return ("mastermind", None, None, budget, admission("idle_review"))
     prefer = bool(
         queue
         and cursor
@@ -228,13 +235,16 @@ def choose(db, c, p):
         and (not notice or notice["author"] != "operator")
     )
     if not planning and (not cursor or notice and not prefer):
-        return ("mastermind", None, None, budget)
+        reason = admission("initial" if not cursor else "signal")
+        if notice:
+            reason.update(node=notice["id"], kind=notice["kind"], author=notice["author"])
+        return ("mastermind", None, None, budget, reason)
     if not queue or planning:
         return
     origin = parent(db, c, queue[0]["id"])
     if not origin:
         if not active:
-            return ("mastermind", None, None, budget)
+            return ("mastermind", None, None, budget, admission("refresh_parent"))
         return
     task = queue[0]
     return (
@@ -242,6 +252,10 @@ def choose(db, c, p):
         task["id"],
         origin,
         budget,
+        dict(
+            admission("ready"), investigation=task["id"],
+            parent=str(origin["operation"]), purpose=task["purpose"],
+        ),
     )
 
 

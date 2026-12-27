@@ -57,9 +57,11 @@ def attach(db, campaign, operations, nodes):
         WHERE campaign=%s AND operation=ANY(%s) ORDER BY i.updated,i.role""",
         (campaign, operations),
     )
+    from .research_steps import without_steps
+
     by_operation = {}
     for row in rows:
-        by_operation.setdefault(row["operation"], []).append(row)
+        by_operation.setdefault(row["operation"], []).append(without_steps(row))
     for node in nodes:
         if node["operation"] in by_operation:
             node["invocations"] = by_operation[node["operation"]]

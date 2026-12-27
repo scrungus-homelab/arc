@@ -11,7 +11,7 @@ import time
 from collections import deque
 
 from ..token_usage import counts
-from . import session
+from . import research_steps, session
 
 
 class RenewalRequired(RuntimeError):
@@ -66,6 +66,7 @@ class Server:
         self.delta = None
         self.managed = False
         self.observe = None
+        self.steps = None
         self.status = "unknown"
         self.started = False
         self.errors = 0
@@ -258,6 +259,8 @@ class Server:
                 )
             if params.get("turnId") != turn:
                 continue
+            if self.steps is not None:
+                self.steps.observe(method, params)
             if method == "error":
                 self.errors += 1
                 self.reconnects += int(params.get("willRetry") is True)
@@ -329,6 +332,7 @@ def research(spec, values=None, hosts=None):
                 **({"values": values} if values else {}),
                 **options,
             )
+            server.steps = research_steps.Steps(server.previous)
             reply = server._reply(session.prompt(spec, values, hosts).decode())
     except RenewalRequired:
         server.status = "expired_session"
@@ -346,6 +350,7 @@ def research(spec, values=None, hosts=None):
         pass
     else:
         events, code = terminal_events(reply, server.activity)
+        events[0][research_steps.KEY] = server.steps.finish(reply["usage"])
         events[0].update(
             model=server.model, errors=server.errors, reconnects=server.reconnects
         )

@@ -70,6 +70,11 @@ def campaign_goals(db):
     agenda.migrate(db)
 
 
+def research_admission(db):
+    # Historical operations predate admission tracing. Never infer a wake from later state.
+    db.execute("ALTER TABLE arc_work ADD COLUMN IF NOT EXISTS admission jsonb")
+
+
 MIGRATIONS = (
     baseline,
     chat_receipts,
@@ -79,6 +84,7 @@ MIGRATIONS = (
     campaign_environments,
     standard_policy,
     campaign_goals,
+    research_admission,
 )
 
 

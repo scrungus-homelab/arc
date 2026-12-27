@@ -130,8 +130,14 @@ class AppUsage(unittest.TestCase):
             client.deadline = time.monotonic() + 60
             client.connect(self.args + ["app-server"], cwd=self.home, env=self.env)
             client.start_thread()
+            from arc_lab.controller.research_steps import Steps
+
             first = client._reply("Reply ok")
+            client.steps = Steps(client.previous)
             second = client._reply("Again")
+            trace = client.steps.finish(second["usage"])
+            self.assertTrue(trace["complete"])
+            self.assertEqual(trace["total"], [37, 11, 9, 4])
             self.assertEqual(first["thread"], second["thread"])
             self.assertNotEqual(first["turn"], second["turn"])
             self.assertEqual(first["usage"], second["usage"])

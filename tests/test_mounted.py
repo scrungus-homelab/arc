@@ -1058,6 +1058,13 @@ class Mounted(unittest.TestCase):
         self.assertEqual(turns, [dict(slot=s, state="submitted") for s in ("subscription", "subscription:2")])
         self.assertEqual(sorted(r.get("session_slot",1) for r in self.runtime.requests.values()), [1,2])
         self.assertEqual(capacity.fleet(self.db)["token_reservation"], 8)
+        from arc_lab.controller.research_usage import report
+
+        self.assertNotIn("admission", self.work()["spec"])
+        observed = report(self.db, "demo")["turns"]
+        self.assertEqual(len(observed), 1)
+        self.assertEqual(observed[0]["admission"]["reason"], "initial")
+        self.assertEqual(observed[0]["coverage"], "unavailable")
         policy = self.work()["spec"]["live"]
         self.assertIsNone(capacity.subscription_slot(self.db, policy))
         self.assertEqual(self.db.execute("SELECT count(*) n FROM arc_invocation").fetchone()["n"], 2)

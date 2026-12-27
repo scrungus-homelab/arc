@@ -592,7 +592,7 @@ class Coordinator:
                 ),
             ).fetchall()
             for row in candidates:
-                lane, amount, target = "fixture", 0, None
+                lane, amount, target, admission = "fixture", 0, None, None
                 if row["mode"] == "fixture":
                     if not active(self.db, row["name"]):
                         break
@@ -619,7 +619,7 @@ class Coordinator:
                 choice = scheduling.choose(self.db, row, policy)
                 if not choice:
                     continue
-                lane, target, origin, budget = choice
+                lane, target, origin, budget, admission = choice
                 amount = scheduling.estimate(self.db, row["name"], policy, budget, lane == "mastermind")
                 if not amount:
                     if row["chat_reserved"] and budget + row[
@@ -686,9 +686,9 @@ class Coordinator:
                     return
                 spec["agent"] = agent.identity
             self.db.execute(
-                """INSERT INTO arc_work(operation,campaign,generation,spec,state,lane,reserved_tokens)
-                             VALUES (%s,%s,%s,%s,'reserved',%s,%s)""",
-                (operation, row["name"], self.generation, Jsonb(spec), lane, amount),
+                """INSERT INTO arc_work(operation,campaign,generation,spec,state,lane,reserved_tokens,admission)
+                             VALUES (%s,%s,%s,%s,'reserved',%s,%s,%s)""",
+                (operation, row["name"], self.generation, Jsonb(spec), lane, amount, Jsonb(admission) if admission else None),
             )
             if row["mode"] == "subscription" and lane == "mastermind":
                 self.db.execute(

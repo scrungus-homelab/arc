@@ -101,6 +101,10 @@ def decode_artifacts(record):
 
 def write(key, record):
     data = ws.encode(record)
+    if len(data) > MAX_OUTPUT:
+        from .research_steps import without_steps
+
+        data = ws.encode(without_steps(record))
     ws.require(len(data) <= MAX_OUTPUT)
     with (OUTPUT / "result").open("xb") as f:
         f.write(data)

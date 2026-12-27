@@ -689,7 +689,9 @@ def pending(db, op, role):
 
 
 def capture(db, w, role, result):
-    """Retain the full receipt even for failed research or malformed coordination."""
+    """Retain turn evidence even for failed research or malformed coordination."""
+    from .research_steps import without_steps
+
     op = w["operation"]
     campaign = w["campaign"]
     value = result.get("value") or {}
@@ -710,7 +712,7 @@ def capture(db, w, role, result):
         operation=op,
         author=author,
         status=result.get("state", "unknown"),
-        evidence=store(db, encode(result)),
+        evidence=store(db, encode(without_steps(result))),
     )
     plan = w["spec"].get("plan")
     if plan:

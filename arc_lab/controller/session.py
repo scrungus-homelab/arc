@@ -330,7 +330,11 @@ def provider_status(message):
 
 def telemetry(events, start, end):
     # Only structured CLI envelopes. Error events are not proof of a retry.
+    from .research_steps import KEY
+
     stats = dict(weekly_before=start, weekly_after=end)
+    if events and events[0].get("type") == "thread.started" and KEY in events[0]:
+        stats[KEY] = events[0][KEY]
     if (
         start
         and end

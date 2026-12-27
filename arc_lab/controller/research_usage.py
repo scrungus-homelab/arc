@@ -1,0 +1,171 @@
+"""Read-only operator report. Run with python -m arc_lab.controller.research_usage CAMPAIGN."""
+
+import argparse
+import json
+from collections import Counter, defaultdict
+
+from .research_steps import COUNTERS, FIELDS, KEY, MAX_BYTES, MAX_ITEMS, MAX_STEPS
+
+
+def category(kind):
+    if kind in ("tools.search", "agents.list", "campaign.capacity"):
+        return "administration"
+    if kind in (
+        "goals.review",
+        "methodology.commission",
+        "knowledge.review",
+        "upstream.recommend",
+    ):
+        return "strategy"
+    if kind.startswith("investigations.") or kind == "campaign.update_briefing":
+        return "coordination"
+    if kind in ("fileChange", "webSearch") or kind.startswith(
+        ("research.get_", "research.compare_", "repository.")
+    ):
+        return "research"
+    return "unclassified"
+
+
+def counters(values):
+    return (
+        isinstance(values, list)
+        and len(values) == len(COUNTERS)
+        and all(type(v) is int and 0 <= v < 2**63 for v in values)
+        and values[2] <= values[0]
+        and values[3] <= values[1]
+    )
+
+
+def intervals(row):
+    """Reconcile against the receipt first. Reject the entire attribution on mismatch."""
+    expected = [row.get(k) for k in FIELDS]
+    trace = (
+        (row.get("telemetry") or {}).get(KEY)
+        if isinstance(row.get("telemetry"), dict)
+        else None
+    )
+    unavailable = dict(
+        coverage="unavailable", raw_tokens={"unclassified": row.get("tokens")}
+    )
+    if trace is None:
+        return unavailable
+    try:
+        if (
+            not counters(expected)
+            or sum(expected[:2]) != row["tokens"]
+            or trace["total"] != expected
+            or len(trace["steps"]) > MAX_STEPS
+            or len(json.dumps(trace, separators=(",", ":"))) > MAX_BYTES
+        ):
+            raise ValueError
+        remaining = expected
+        usage, steps = Counter(), Counter()
+        last = 0
+        active_ms = 0
+        running = set()
+        for step in trace["steps"]:
+            values = step["tokens"]
+            if not counters(values) or len(step["events"]) > 32:
+                raise ValueError
+            remaining = [a - b for a, b in zip(remaining, values)]
+            kinds = set()
+            for local, kind, phase, ms in step["events"]:
+                if (
+                    type(local) is not int
+                    or not 0 <= local <= MAX_ITEMS
+                    or type(ms) is not int
+                    or not last <= ms <= step["ms"]
+                    or not isinstance(kind, str)
+                    or not isinstance(phase, str)
+                ):
+                    raise ValueError
+                if running:
+                    active_ms += ms - last
+                last = ms
+                if kind == "commandExecution":
+                    if phase == "start":
+                        running.add(local)
+                    elif phase.startswith("finish"):
+                        running.discard(local)
+                kinds.add(category(kind))
+            if (
+                type(step["ms"]) is not int
+                or last > step["ms"]
+                or len(running) != step["open_commands"]
+            ):
+                raise ValueError
+            if running:
+                active_ms += step["ms"] - last
+                kinds.add("unclassified")
+            last = step["ms"]
+            label = "mixed" if len(kinds) > 1 else next(iter(kinds), "unclassified")
+            steps[label] += 1
+            usage[label] += sum(values[:2])
+        omitted = trace["omitted"]
+        if (
+            not counters(remaining)
+            or type(omitted) is not int
+            or omitted < 0
+            or (not omitted and any(remaining))
+            or trace["dropped_events"] != 0
+            or trace["complete"] is not (omitted == 0)
+        ):
+            raise ValueError
+        usage["unclassified"] += sum(remaining[:2])
+        steps["unclassified"] += omitted
+        return dict(
+            coverage="partial" if omitted else "complete",
+            steps=steps,
+            raw_tokens=usage,
+            observed_command_ms=active_ms,
+            omitted=omitted,
+        )
+    except (KeyError, TypeError, ValueError, RecursionError):
+        return dict(unavailable, coverage="invalid_or_incomplete")
+
+
+def report(db, campaign):
+    turns = []
+    seen = defaultdict(set)
+    for row in db.execute(
+        """SELECT i.*, w.admission, w.state AS work_state, w.spec#>>'{snapshot,base}' AS base,
+        ARRAY(SELECT DISTINCT ref FROM arc_workspace s JOIN arc_mcp_call m USING(attempt)
+          CROSS JOIN LATERAL unnest(m.reference_ids) ref
+          WHERE s.operation=i.operation AND s.role=CASE WHEN i.role='analist' THEN 'worker' ELSE i.role END
+          AND NOT m.failed AND m.tool IN ('research.get_node','research.get_evidence','research.get_implementation')) AS refs
+        FROM arc_invocation i JOIN arc_work w USING(operation)
+        WHERE i.campaign=%s ORDER BY i.updated,i.operation,i.role""",
+        (campaign,),
+    ):
+        repeated = []
+        for ref in row["refs"]:
+            if not row["base"]:
+                continue
+            roles = seen[row["base"], ref]
+            if roles - {row["role"]}:
+                repeated.append(ref)
+            roles.add(row["role"])
+        admission = row["admission"]
+        turns.append(
+            dict(
+                operation=str(row["operation"]),
+                role=row["role"],
+                state=row["state"],
+                work_state=row["work_state"],
+                admission=admission,
+                repeated_references=sorted(repeated),
+                verification=(admission or {}).get("purpose")
+                in ("replication", "analist"),
+                **intervals(row),
+            )
+        )
+    return dict(poll_coverage="unavailable", turns=turns)
+
+
+if __name__ == "__main__":
+    from .storage import connect
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("campaign")
+    with connect() as db:
+        print(json.dumps(report(db, parser.parse_args().campaign), indent=2))
