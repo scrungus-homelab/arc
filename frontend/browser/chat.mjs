@@ -493,3 +493,66 @@ test('campaign replies format Markdown safely and preserve diagrams on small scr
   await reply.getByText('Copied', { exact: true }).waitFor()
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), diagram)
 })
+
+test('reply to either side, remove, send and download arbitrary files after reload', async (t) => {
+  const fixture = await serve()
+  t.after(fixture.close)
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } })
+  page.setDefaultTimeout(6000)
+  const messages = [
+    {
+      request: 'first',
+      kind: 'question',
+      state: 'answered',
+      body: 'What changed?',
+      answer: 'A new baseline.',
+      created: new Date().toISOString(),
+    },
+  ]
+  let sent
+  fixture.state.chat = (d) => {
+    if (d.verb === 'send') {
+      sent = d
+      messages.push({
+        ...d,
+        reply_to: { ...d.reply_to, text: messages[0].answer },
+        attachments: [{ name: 'data.bin', size: 3 }],
+        state: 'answered',
+        answer: 'Saved.',
+        created: new Date().toISOString(),
+      })
+    }
+    if (d.verb === 'attachment') return sent.attachments[d.index]
+    return { thread: 'test', spent: 0, remaining: 10000, messages }
+  }
+  await page.goto(fixture.url + '/?campaign=jev&view=chat')
+  await page.locator('.chat-human .chat-respond').click()
+  await page.getByText(/× +You · What changed/).click()
+  await page.locator('.chat-reply .chat-respond').click()
+  const picker = page.locator('.chat-compose input[type=file]')
+  const file = {
+    name: 'data.bin',
+    mimeType: 'application/octet-stream',
+    buffer: Buffer.from([0, 1, 255]),
+  }
+  await picker.setInputFiles([file, { ...file, name: 'unused.csv' }])
+  await page.getByLabel('Remove unused.csv').click()
+  await page.locator('.chat-send').click()
+  await page.getByText('Saved.', { exact: true }).waitFor()
+  assert.deepEqual(sent.reply_to, { request: 'first', role: 'assistant' })
+  assert.deepEqual(sent.attachments, [{ name: 'data.bin', data: 'AAH/' }])
+  assert.equal(sent.body, '')
+  assert.equal(await page.locator('.chat-tray button').count(), 0)
+  await page.reload()
+  await page.locator('.chat-human .chat-quote').click()
+  const downloaded = page.waitForEvent('download')
+  await page.locator('.chat-human .chat-file').click()
+  const download = await downloaded
+  assert.equal(download.suggestedFilename(), 'data.bin')
+  assert.deepEqual(
+    await (await import('node:fs/promises')).readFile(await download.path()),
+    file.buffer,
+  )
+})

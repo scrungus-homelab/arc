@@ -436,3 +436,55 @@
 .chat-table td {
   border-top: 1px solid #34393d;
 }
+.arc-chat .chat-tray {
+  max-height: 17dvh;
+  overflow: auto;
+}
+.arc-chat button.chat-quote,
+.arc-chat button.chat-file {
+  display: block;
+  max-width: 100%;
+  margin: 4px 0;
+  font-size: 13px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.arc-chat button.chat-quote {
+  width: 100%;
+  border: 0;
+  border-left: 3px solid #ff8144;
+  color: #efc1aa;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.arc-chat button.chat-respond {
+  display: block;
+  font-size: 12px;
+  padding: 2px 0;
+  background: transparent;
+  border: 0;
+  color: #ff945f;
+}
+.arc-chat button.chat-respond:hover {
+  text-decoration: underline;
+}
+.chat-thumbnail {
+  display: block;
+  max-width: 100%;
+  max-height: 40vh;
+  object-fit: contain;
+}
+.chat-tray .chat-thumbnail {
+  display: inline-block;
+  vertical-align: middle;
+  width: 36px;
+  height: 36px;
+  margin-right: 8px;
+}
+.arc-chat button.chat-quote,
+.arc-chat button.chat-file,
+.arc-chat button.chat-respond {
+  text-transform: none;
+  letter-spacing: normal;
+}

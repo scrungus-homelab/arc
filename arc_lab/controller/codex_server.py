@@ -79,7 +79,7 @@ class Server:
         self.thread = None
         self.previous = {}
         self.seq = 0
-        self.buffer = b""
+        self.buffer = bytearray()
         self.process = None
 
     def __enter__(self):
@@ -208,7 +208,9 @@ class Server:
                         continue
                     raise TimeoutError("Codex response timed out")
                 chunk = os.read(self.process.stdout.fileno(), 65536)
-                if not chunk or len(self.buffer) + len(chunk) > 2**21:
+                if not chunk or len(self.buffer) + len(chunk) > (
+                    32 << 20 if getattr(self, "images", None) else 2**21
+                ):
                     raise ValueError("invalid Codex frame")
                 self.buffer += chunk
             line, self.buffer = self.buffer.split(b"\n", 1)
@@ -262,7 +264,10 @@ class Server:
         started = self._rpc(
             "turn/start",
             threadId=self.thread,
-            input=[dict(type="text", text=message)],
+            input=[
+                dict(type="text", text=message),
+                *[dict(type="image", url=url) for url in getattr(self, "images", [])],
+            ],
             **({"outputSchema": schema} if schema is not None else {}),
         )
         turn = started["turn"]["id"]

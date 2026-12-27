@@ -26,3 +26,11 @@ If you need a new repository, **Create on GitHub** opens GitHub's creation form.
 ## Will ARC change my default branch?
 
 Connecting a project lets you prepare a campaign. You still need to [start research](/campaigns). Accepted changes go to [`arc/research`](/sync). Your team decides what to merge into `main`.
+
+## Customise your own ARC dashboard
+
+With a paired assistant, you can ask for a change such as “Show my latest results above the campaign list.” Ask for a preview first. When you approve publication, the assistant publishes frontend source to your **public ARC branch**. Keep private research, data and credentials out of the source. The dashboard can load your results from ARC when you sign in.
+
+Only your workspace displays the custom build. Campaign repositories, research rules and other workspaces stay unchanged. The build itself uses no campaign tokens. Changes that require new data or API permissions need a separate platform update.
+
+After an ARC upgrade, you may see the standard dashboard until your version rebuilds. If the assistant reports a conflict, have it reconcile the affected files with the latest ARC version. If publication succeeded but activation failed, ask it to retry deployment from the published revision.

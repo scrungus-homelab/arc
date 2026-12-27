@@ -404,7 +404,8 @@ class Service:
                             call(db, channel, m, dict(recover=True))
                         break
                     try:
-                        prompt, sources = chat_context.build(db, t, m)
+                        images = []
+                        prompt, sources = chat_context.build(db, t, m, images=images)
                     except chat_context.ContextError as exc:
                         finish(db, m["request"], error=str(exc), failure="context")
                         break
@@ -416,7 +417,7 @@ class Service:
                         )
                         break
                     allowance = chat.spent(db, t["id"]) + m["reserved"]
-                    packet = dict(message=prompt, allowance=allowance)
+                    packet = dict(message=prompt, allowance=allowance, images=images)
                     tool_hash = None
                     if os.getenv("ARC_MCP_HOST"):
                         from .mcp import api

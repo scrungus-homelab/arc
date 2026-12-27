@@ -5,7 +5,7 @@ import re
 import uuid
 
 from psycopg.types.json import Jsonb
-from . import live, execution, checks, scheduling
+from . import chat_files, live, execution, checks, scheduling
 import json
 
 PENDING = ("waiting", "starting", "running")
@@ -201,10 +201,12 @@ def enqueue(db, thread, row, data):
     objective = row["config"].get("objective", "") if row else data.get("objective", "")
     parent = uuid.UUID(data["parent"]) if data.get("parent") else None
     selected = data.get("selected")
+    reply = chat_files.quote(db, key, data.get("reply_to"))
+    files, blobs = chat_files.prepare(db, key, data.get("attachments", []))
     if (
         kind not in ("question", "objective", "evaluator")
         or (kind == "objective" and row and row["desired"] != "paused")
-        or not body
+        or (not body and not files)
         or len(objective) > 2000
         or "\x00" in body + objective
         or selected is not None
@@ -220,7 +222,11 @@ def enqueue(db, thread, row, data):
             old["parent"],
             old["selected"],
             old["objective"],
-        ) != (key, body, kind, parent, selected, objective):
+            old["reply_to"],
+            old["attachments"],
+        ) != (key, body, kind, parent, selected, objective, reply, files) or any(
+            chat_files.content(db, rid, i) != blob for i, blob in enumerate(blobs)
+        ):
             raise ValueError("Message identity conflict.")
         return
     if db.execute(
@@ -238,10 +244,27 @@ def enqueue(db, thread, row, data):
         raise ValueError("That preview is no longer open.")
     hold = reserve(db, thread, row, data)
     db.execute(
-        """INSERT INTO arc_message(request,thread,kind,body,objective,selected,parent,state,reserved)
-               VALUES (%s,%s,%s,%s,%s,%s,%s,'waiting',%s)""",
-        (rid, key, kind, body, objective, selected, parent, hold),
+        """INSERT INTO arc_message(request,thread,kind,body,objective,selected,parent,state,reserved,reply_to,attachments)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,'waiting',%s,%s,%s)""",
+        (
+            rid,
+            key,
+            kind,
+            body,
+            objective,
+            selected,
+            parent,
+            hold,
+            Jsonb(reply) if reply else None,
+            Jsonb(files),
+        ),
     )
+    for i, blob in enumerate(blobs):
+        db.execute(
+            "INSERT INTO arc_chat_file(request,position,content) VALUES (%s,%s,%s)",
+            (rid, i, blob),
+            binary=True,
+        )
 
 
 def proposed_checks(answer):
@@ -263,8 +286,13 @@ def command(db, data, project=None):
 
 def _command(db, data, project):
     with db.transaction():
-        thread, row = scope(db, data, project, reading=data["verb"] == "read")
+        thread, row = scope(
+            db, data, project, reading=data["verb"] in ("read", "attachment")
+        )
         key = thread["id"]
+        if data["verb"] == "attachment":
+            name, raw = chat_files.existing(db, key, data)
+            return dict(name=name, data=chat_files.encoded(raw))
         if data["verb"] == "send":
             enqueue(db, thread, row, data)
         elif data["verb"] in ("edit", "accept", "dismiss"):
@@ -318,7 +346,7 @@ def _command(db, data, project):
         if tracking:
             tracking = uuid.UUID(tracking)
         messages = db.execute(
-            """SELECT request,kind,body,state,answer,review,suggestion,guidance,failure,selected,
+            """SELECT request,kind,body,reply_to,attachments,state,answer,review,suggestion,guidance,failure,selected,
                     state='unknown' AND receipt_checked_at IS NULL AS checking,
                     sources || coalesce(reads.items,'[]'::jsonb) AS sources,parent,tokens,
                     created,objective,tool_calls+reads.total AS tool_calls,stop_reason,

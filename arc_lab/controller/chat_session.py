@@ -92,7 +92,9 @@ class Conversation(Server):
             account = _grant()["chatgptAccountId"]
             if self.thread and self.account != account:
                 raise RenewalRequired("account changed")
-            binding = _digest([account, self.scope, message])
+            binding = _digest(
+                [account, self.scope, message, *getattr(self, "images", [])]
+            )
             db.execute("""CREATE TABLE IF NOT EXISTS replies(
                 operation TEXT PRIMARY KEY, scope TEXT NOT NULL, binding TEXT NOT NULL,
                 charge INTEGER, result BLOB)""")
@@ -131,7 +133,7 @@ class Conversation(Server):
                     ):
                         raise
                     self.thread = self.process = self.access_hash = None
-                    self.buffer = b""
+                    self.buffer = bytearray()
                     self._start()
             else:
                 self._login()
@@ -268,7 +270,7 @@ def exchange(channel, accept=None):
     with contextlib.ExitStack() as stack:
         client = None
         for _ in range(16):
-            packet = device.receive(channel, 1 << 20)
+            packet = device.receive(channel, 32 << 20)
             if packet == {"close": True}:
                 return
             scope = str(uuid.UUID(packet["thread"]))
@@ -347,6 +349,7 @@ def exchange(channel, accept=None):
 
                 client.monitor = Progress(client, pulse)
                 client.delta = delta
+                client.images = packet.get("images", [])
                 try:
                     with debug_client.recording(client, packet.get("mcp")):
                         result = client.reply(

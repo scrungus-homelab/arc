@@ -19,7 +19,7 @@ class ResponsesFixture(BaseHTTPRequestHandler):
         pass
 
     def do_POST(self):
-        self.rfile.read(int(self.headers["Content-Length"]))
+        self.server.last_body = self.rfile.read(int(self.headers["Content-Length"]))
         if getattr(self.server, "interrupt_once", False):
             self.server.interrupt_once = False
             body = b'data: {"type":"response.created","response":{"id":"partial"}}\n\n'

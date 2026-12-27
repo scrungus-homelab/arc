@@ -56,6 +56,30 @@ def package_review(db, data):
         _review_slot.release()
 
 
+PERSONAL_UI = Path("/var/run/arc-dashboard")
+
+
+def personal_dashboard():
+    """Use one atomic projected volume generation for the assigned stack only."""
+    stack = os.getenv("ARC_GIT_STACK", "")
+    if os.getenv("ARC_ROUTED") != "1" or not re.fullmatch(r"u[a-f0-9]{19}", stack):
+        return None
+    try:
+        root = (PERSONAL_UI / "..data").resolve(strict=True)
+        if (
+            root.parent == PERSONAL_UI
+            and re.fullmatch("[0-9a-f]{40}", os.getenv("ARC_RELEASE", ""))
+            and (root / "stack").read_text() == stack
+            and (root / "base").read_text() == os.environ["ARC_RELEASE"]
+            and re.fullmatch("[0-9a-f]{40}", (root / "revision").read_text())
+            and (root / "index.html").is_file()
+        ):
+            return root
+    except (OSError, KeyError, UnicodeError):
+        pass
+    return None
+
+
 PACKAGED = Path(__file__).with_name("dist")
 LOCAL = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 TYPES = {
@@ -169,7 +193,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", cache)
         self.send_header(
             "Content-Security-Policy",
-            "default-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'",
+            "default-src 'self'; img-src 'self' blob:; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'",
         )
         self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
@@ -300,17 +324,25 @@ class Handler(BaseHTTPRequestHandler):
             self.send(503, {"error": "state unavailable"})
 
     def dashboard(self, path):
-        root = PACKAGED if PACKAGED.is_dir() else LOCAL
+        # Only the isolated workspace host may serve user-authored scripts.
+        origin = os.getenv("ARC_ORIGIN", "")
+        stack = os.getenv("ARC_GIT_STACK", "")
+        custom = None
+        if origin.startswith(
+            f"https://{stack}."
+        ) and origin == "https://" + self.headers.get("Host", ""):
+            custom = personal_dashboard()
+        root = custom or (PACKAGED if PACKAGED.is_dir() else LOCAL)
         cache = "private, no-cache"
         if path in ("/", "/index.html"):
             file = root / "index.html"
         else:
             if not re.fullmatch(r"/assets/[A-Za-z0-9_][A-Za-z0-9_.-]*", path):
                 return self.send(404, {})
-            file = root / path[1:]
+            file = root / (path[8:] if custom else path[1:])
             if file.suffix not in TYPES or file.suffix == ".html":
                 return self.send(404, {})
-            if re.search(r"-[A-Za-z0-9_-]{8,}$", file.stem):
+            if not custom and re.search(r"-[A-Za-z0-9_-]{8,}$", file.stem):
                 cache = "private, max-age=31536000, immutable"
         try:
             if not file.resolve().is_relative_to(root.resolve()) or not file.is_file():
@@ -367,12 +399,19 @@ class Handler(BaseHTTPRequestHandler):
         try:
             size = int(self.headers.get("Content-Length", "0"))
             large = self.path in ("/api", "/research", "/agent-secrets")
-            if not 0 < size <= (262144 if large else 8192):
+            upload = self.path == "/api" and self.headers.get("X-ARC-Attachments") == "1"
+            if not 0 < size <= (28 << 20 if upload else 262144 if large else 8192):
                 return self.send(413, {})
             data = json.loads(self.rfile.read(size))
             chat_request = self.path == "/api" and isinstance(data, dict) and data.get("action") == "chat"
             if self.path == "/api" and size > 8192 and not (chat_request and data.get("verb") == "send"):
                 return self.send(413, {})
+            if upload and size > 262144:
+                files = data.get("attachments")
+                if not isinstance(files, list) or len(files) > 10 or size - sum(
+                    len(f["data"]) for f in files if isinstance(f,dict) and isinstance(f.get("data"),str)
+                ) > 262144:
+                    return self.send(413, {})
             if self.path == "/agent-secrets":
                 from . import agent_env
 

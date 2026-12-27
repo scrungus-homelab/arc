@@ -142,11 +142,18 @@ spec:
             - {name: transfer-tls, mountPath: /transfer-tls, readOnly: true}
             {{- end }}
             - {name: tmp, mountPath: /tmp}
+            {{- if .Values.personalID }}
+            - {name: workspace-ui, mountPath: /var/run/arc-dashboard, readOnly: true}
+            {{- end }}
             {{- if $offline }}
             - {name: archive, mountPath: /archive, readOnly: true}
             - {name: app, mountPath: /app}
             {{- end }}
       volumes:
+        {{- if .Values.personalID }}
+        - name: workspace-ui
+          configMap: {name: arc-workspace-ui, optional: true}
+        {{- end }}
         {{- if and .Values.workspaceTransferImage (not .Values.workspaceProbeImage) }}
         {{- if .Values.checksImage }}
         - {name: tools-tls, secret: {secretName: arc-tools-tls{{ .Values.tlsSuffix }}, defaultMode: 0440}}
