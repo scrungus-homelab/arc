@@ -300,6 +300,11 @@ class Research(unittest.TestCase):
             [(x["role"], x["model"], x["effort"]) for x in packets],
             [("mastermind", "planner", "high"), ("worker", "builder", "low")],
         )
+        planner, worker = [r["packet"]["instruction"] for r in packets]
+        self.assertIn("Delegate once the outcome and scope are clear", planner)
+        self.assertIn("controlled comparison or replication", planner)
+        self.assertIn("delegate that question first", planner)
+        self.assertNotIn("Delegate once", worker)
         spec = self.work()["spec"]
         policy = spec["live"]
         binding = storage.approval_digest(policy)
