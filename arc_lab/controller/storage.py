@@ -99,6 +99,12 @@ def chat_uploads(db):
         )""")
 
 
+def campaign_products(db):
+    from . import products
+
+    products.migrate(db)
+
+
 MIGRATIONS = (
     baseline,
     chat_receipts,
@@ -111,6 +117,7 @@ MIGRATIONS = (
     retired_importer,
     remove_empty_import_queue,
     chat_uploads,
+    campaign_products,
 )
 
 

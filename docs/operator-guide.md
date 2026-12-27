@@ -4,6 +4,8 @@ Run shell commands from the repository root unless a step tells you to change di
 
 ARC runs bounded synthetic CPU experiments from a reviewed research contract and produces evidence you can replay. The working release has a deterministic planner, a separate evaluator process, a durable scheduler, a browser dashboard, and a loopback mock job gateway. A campaign brief is data. It cannot install an adapter or grant itself access.
 
+For publishing reviewed JSON tables from a worker report, see [Campaign data products](data-products.md).
+
 ## Start on Linux
 
 Use a Git checkout, Git, Python 3.11+, and libseccomp.so.2. On an Apple-silicon Mac use the Linux VM for evaluation. The checkout must remain at the campaign's recorded revision while executing. No package install is needed for the CLI or dashboard. The optional MCP adapter needs the SDK in requirements-mcp.txt.

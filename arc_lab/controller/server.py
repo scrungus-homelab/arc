@@ -247,7 +247,11 @@ class Handler(BaseHTTPRequestHandler):
                     ).items()
                 }
                 with connect() as db:
-                    if "tool" in args:
+                    if args.get("tool", "").startswith("data."):
+                        from . import products
+
+                        data = products.dashboard(db, args)
+                    elif "tool" in args:
                         from . import knowledge
 
                         data = knowledge.dashboard(db, args)

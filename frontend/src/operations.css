@@ -827,3 +827,70 @@ dialog:is(#input, #editor, #secrets)::backdrop {
     gap: 8px;
   }
 }
+
+#research #research-views {
+  flex-wrap: wrap;
+}
+#products {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#products > div,
+#products article {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin: 12px 0;
+}
+#products article {
+  padding: 14px 0;
+  border-top: 1px solid #34383b;
+}
+#research #products button {
+  width: fit-content;
+  min-height: 36px;
+  height: auto;
+  line-height: 1.4;
+  max-width: 100%;
+  white-space: normal;
+  text-transform: none;
+}
+#products span {
+  color: #b5babe;
+}
+#products section {
+  max-height: 55vh;
+  overflow: auto;
+}
+#products table {
+  min-width: 100%;
+  width: 100%;
+  border-collapse: collapse;
+}
+#products td,
+#products th {
+  padding: 10px;
+  text-align: left;
+  white-space: normal;
+  min-width: 5rem;
+  max-width: 26rem;
+  border-bottom: 1px solid #34383b;
+}
+#products th {
+  position: sticky;
+  top: 0;
+  background: #191b1c;
+  color: #ff9567;
+}
+
+@media (max-width: 620px) {
+  #products th,
+  #products td {
+    padding: 8px 4px;
+    font-size: 12px;
+  }
+}
+#research #products > div button {
+  white-space: nowrap;
+}

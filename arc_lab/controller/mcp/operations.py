@@ -91,6 +91,10 @@ def invoke(db, t, name, args):
     c = t["campaign"]
     if not write and name.startswith("environment."):
         return environments.read(db, c, name, args)
+    if name in registry.PRODUCT_READS:
+        from .. import products
+
+        return products.read(db, c, name, args)
     if name == "artifacts.list":
         return artifacts.page(db, c, args)
     if name == "artifacts.read":

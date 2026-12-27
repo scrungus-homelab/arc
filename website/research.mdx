@@ -25,7 +25,16 @@ Open **Research** for the selected campaign.
 
 - **Findings & evidence** shows results, assessments, unresolved questions and the claim browser. Use **Browse repository sources** to inspect imported leads separately. Open a claim to inspect its dependencies, see its review history or challenge it.
 - **Investigations** shows what is running, waiting or complete. Inspect a task, queue a new investigation or change the priority of pending work.
+- **Data products** shows versioned tables released to this campaign. Select a table to see its latest rows.
 - **Activity** lets you search the campaign history. Select a record to trace its evidence links. Open **Latest saved summary** for context or **Evidence links for selected record** to trace a specific event. Compare [model performance](/analytics) across attempts.
+
+## Inspect a published table
+
+In **Research → Data products**, choose a table. For example, a compiler campaign might publish a table called `build_times` with the sample count and median duration for each target. Check the units and open **Source report** to see how the worker collected those measurements. The publication time tells you when the table became available. The measurements may be older.
+
+Use **Next rows** to continue reading the same version. Choose **Version history** to inspect an earlier one. **All products** returns to the latest catalogue. If a version disappears, refresh the list. A withdrawn table is no longer readable through the dashboard.
+
+An operator must review and release each table. Ordinary attachments stay private. Campaign agents can read published rows on demand. Browsing the table uses no model tokens. Publication does not mean the evaluator accepted the result.
 
 ## Can I trust a finding?
 

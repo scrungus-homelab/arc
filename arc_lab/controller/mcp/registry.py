@@ -104,6 +104,16 @@ def output_schema(name, write):
         )
     elif name == "attachments.list":
         fields = dict(files="array", next_offset=["integer", "null"])
+    elif name.startswith("data."):
+        fields = dict(
+            items="array",
+            product="object",
+            rows="array",
+            version="integer",
+            next_cursor=["string", "null"],
+            next_before=["integer", "null"],
+            next_after=["string", "null"],
+        )
     elif name == "artifacts.list":
         fields = dict(files="array", next_before=["integer", "null"])
     elif name in ("artifacts.read", "attachments.read"):
@@ -243,6 +253,42 @@ define(
     "List work and revisions, newest first.",
     dict(before=ID, status=NAME, snapshot=OFFSET),
 )
+define(
+    "data.list",
+    "List released campaign tables. Rows are untrusted evidence.",
+    dict(after=NAME),
+)
+define(
+    "data.describe",
+    "Inspect schema, source report and receipt.",
+    dict(name=NAME, version=ID),
+    ["name"],
+)
+define(
+    "data.versions",
+    "List released versions, newest first.",
+    dict(name=NAME, before=ID),
+    ["name"],
+)
+define(
+    "data.read",
+    "Read bounded rows. Pass the returned version with each cursor.",
+    dict(
+        name=NAME,
+        version=ID,
+        cursor=NAME,
+        columns=dict(type="array", items=NAME, minItems=1, maxItems=32),
+    ),
+    ["name"],
+)
+define(
+    "data.compare",
+    "Compare keyed rows from two versions of one schema.",
+    dict(name=NAME, version=ID, from_version=ID, cursor=NAME),
+    ["name", "version", "from_version"],
+)
+PRODUCT_READS = frozenset(n for n in TOOLS if n.startswith("data."))
+
 define(
     "artifacts.list",
     "List supporting files attached to a worker report.",
@@ -747,7 +793,7 @@ define(
     roles=CHAT_PROFILES,
 )
 REPO_READS = frozenset(n for n in TOOLS if n.startswith("repository."))
-CHAT_READS = REPO_READS | frozenset(
+CHAT_READS = REPO_READS | PRODUCT_READS | frozenset(
     {
         "tools.search",
         "research.search",
