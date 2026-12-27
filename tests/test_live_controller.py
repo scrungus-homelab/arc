@@ -430,6 +430,12 @@ class Research(unittest.TestCase):
             [("demo", "low", None)] * 2,
         )
         self.assertTrue(rows[1]["investigation"])
+        from arc_lab.controller.research_usage import report
+
+        by_role = {t["role"]: t["admission"] for t in report(self.db, "demo")["turns"]}
+        self.assertEqual(by_role["mastermind"]["reason"], "initial")
+        self.assertEqual(by_role["worker"]["reason"], "handoff")
+        self.assertEqual(by_role["worker"]["investigation"], rows[1]["investigation"])
         self.p["worker_effort"] = "light"
         os.environ["TEST_GRANTS"] = json.dumps({"demo": self.p})
         with self.assertRaisesRegex(ValueError, "reasoning level"):

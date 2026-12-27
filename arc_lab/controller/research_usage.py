@@ -129,6 +129,7 @@ def report(db, campaign):
     seen = defaultdict(set)
     for row in db.execute(
         """SELECT i.*, w.admission, w.state AS work_state, w.spec#>>'{snapshot,base}' AS base,
+        w.spec->>'methodology' AS methodology,
         ARRAY(SELECT DISTINCT ref FROM arc_workspace s JOIN arc_mcp_call m USING(attempt)
           CROSS JOIN LATERAL unnest(m.reference_ids) ref
           WHERE s.operation=i.operation AND s.role=CASE WHEN i.role='analist' THEN 'worker' ELSE i.role END
@@ -146,6 +147,15 @@ def report(db, campaign):
                 repeated.append(ref)
             roles.add(row["role"])
         admission = row["admission"]
+        # A collected planner may hand off inside the same operation. Use
+        # the pinned turn assignment, never today's queue or cursor.
+        if admission and row["role"] != "mastermind" and "investigation" not in admission:
+            admission = dict(
+                reason="handoff",
+                parent=str(row["operation"]),
+                investigation=row["investigation"],
+                purpose=row["methodology"] or "worker",
+            )
         turns.append(
             dict(
                 operation=str(row["operation"]),
