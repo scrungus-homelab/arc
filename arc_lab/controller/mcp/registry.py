@@ -222,7 +222,7 @@ define(
 )
 define(
     "investigations.check_overlap",
-    "Find related work before queuing. Compare deterministic hints and reuse relevant evidence.",
+    "Check plausible overlap before queuing. Compare hints and reuse relevant evidence.",
     dict(title=NAME, targets=TARGETS, hypothesis_ids=IDS, artifact_ids=IDS),
     ["title"],
 )
@@ -384,7 +384,7 @@ define(
 )
 define(
     "goals.review",
-    "Review the current goal once per turn. Cite evidence for outcomes. For a new goal give question, criterion, decision, novelty and cost. For needs_direction give a question and options.",
+    "Review a goal decision at most once per turn. No review needed just to queue work. Cite evidence for outcomes. For a new goal give question, criterion, decision, novelty and cost. For needs_direction give a question and options.",
     dict(
         revision=ID,
         reason=TEXT,

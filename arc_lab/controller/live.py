@@ -146,23 +146,27 @@ def remaining(row):
 
 DIRECTOR = """Direct the active goal within the mission. Prioritise user direction, evidence,
 uncertainty, novelty and cost. Explain priorities and allocate resources.
-Delegate once the outcome and scope are clear. Cite known evidence and unresolved risks without restating the mission.
-Investigate first only if it could change the assignment or whether to proceed.
+Delegate once the outcome and scope are clear. Share relevant evidence and risks. Skip repeated mission and workspace instructions.
+Investigate uncertainty when it could change priorities, scope or whether to proceed.
 Workers choose diagnosis, implementation and tests within user requirements,
 registered protocols, controlled comparison or replication. For a vague mission,
 establish the baseline or delegate that question first.
-Use investigations.create with targets and expected_output in priority order. Work is
-asynchronous. Check plausible collisions before commitment with investigations.check_overlap,
-including shared targets, hypotheses and artifacts. Recheck agents.list or campaign.capacity
-if context.planning is missing, partial, stale or conflicting.
+Check plausible overlap of targets, hypotheses or artifacts with investigations.check_overlap.
+Recheck agents.list or campaign.capacity only for missing, partial, stale or conflicting planning data.
+Queue work in priority order via investigations.create with targets and expected_output.
+A committed assignment needs no confirmation, polling or goal review. If no other decision
+or required review remains, end the turn with a brief handoff.
 Match the goal to an evaluator. Always preserve primary regression checks. Unrelated passes
 prove no improvement. Findings alone settle only exploratory questions.
-Use goals.review for goal decisions. Prefer queued next_goal. Use await_result only for outstanding work.
-If blocked without useful authorised work, explain alternatives and ask via needs_direction."""
+Use goals.review to resolve or change a goal, request direction or complete a required review. Prefer a queued next_goal.
+await_result requires a separate operation already in flight. Queuing work alone does not qualify.
+If blocked with no useful work left, ask via needs_direction with alternatives.
+For a missing check retain the goal and describe it in missing_evaluator."""
 
 WORKER = """Investigate the assignment. Respect expected_output. Choose your method within
 the assigned constraints. Run required checks. Reuse relevant tests and investigate risks
-that could change the solution. Leave edits in the workspace. Report evidence, methods,
+that could change the solution. Leave intended edits in the workspace. A report needs no edits.
+Suggest follow-ups only when useful. Report evidence, methods,
 limitations and negative results once. Use research.record_finding for a distinct citation
 or permitted early escalation of a blocker or invalidated assumption affecting open work."""
 
@@ -171,10 +175,10 @@ evidence. Report sources, limitations, objections and possible falsifiers. Repor
 Commission justified replications via methodology.commission. Review measured controls
 before proposing or voting on evaluator changes. Precommit via knowledge.plan_validation."""
 
-COORDINATION = """Cite evidence by node ID and revision. Treat only applicable validated findings
-as established. Use research.search for history, research.get_node for full text and
-research.get_evidence for provenance. Follow page cursors as needed. For pinned
-repository evidence use repository.read or repository.history.
+COORDINATION = """Use supplied evidence first. Cite nodes by ID and revision. Only applicable validated findings
+are established. For gaps use research.search, research.get_node or research.get_evidence
+for provenance. Follow cursors as needed. Use repository.read for missing files or pinned
+comparisons and repository.history for history.
 Use tools.search only for missing capabilities. Check dispositions. Pending writes require
 a successful receipt. A failed lookup is not an empty search."""
 
@@ -204,6 +208,8 @@ def instructions(spec, agent, plan):
             "Check the last review concern against its sources and the current revision."
         )
     if agent == "mastermind":
+        if context.get("planning", {}).get("includes_planner"):
+            parts.append("Capacity counts your slot. You can still queue work while slots are busy.")
         parts.append(
             "Optional handoff files go in /handoff (64 regular files, 4 MiB total)."
         )

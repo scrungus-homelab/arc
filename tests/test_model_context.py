@@ -204,6 +204,36 @@ class RoleInstructions(unittest.TestCase):
     def task(self, role="worker"):
         return self.request(role)["packet"]["instruction"]
 
+    def test_local_evidence_and_report_only_work(self):
+        for role in ("worker", "mastermind"):
+            prompt = session.prompt(self.request(role)).decode()
+            self.assertLess(prompt.index("Use local tools"), prompt.index("repository.read"))
+            self.assertIn("missing files", prompt)
+            self.assertIn("provenance", prompt)
+        self.plan["metadata"]["expected_output"] = "report"
+        self.assertIn("A report needs no edits", self.task())
+        self.assertNotIn("goals.review", self.task())
+
+    def test_handoff_is_not_a_goal_decision(self):
+        from arc_lab.controller.mcp import registry
+
+        planner = self.task("mastermind")
+        self.assertIn("committed", planner)
+        self.assertIn("end the turn", planner)
+        self.assertIn("separate operation", planner)
+        self.assertIn("missing_evaluator", planner)
+        self.assertIn("plausible", planner)
+        self.assertNotIn("includes_planner", planner)
+        self.spec["context"]["planning"]["includes_planner"] = True
+        self.assertIn("can still queue", self.task("mastermind"))
+        self.assertNotIn("can still queue", self.task())
+        for name, phrase in [
+            ("goals.review", "at most once"),
+            ("investigations.check_overlap", "plausible"),
+        ]:
+            result = registry.discover("mastermind", {"query": name})
+            self.assertIn(phrase, result["capabilities"][0]["action"])
+
     def test_specialised_work(self):
         self.spec["context"]["nodes"] = [{"kind": "implementation", "id": 7}]
         worker = self.task()
