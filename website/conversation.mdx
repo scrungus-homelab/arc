@@ -56,7 +56,7 @@ Type what you want and select **Send**. “Does sorting matter?” opens a discu
 
 A goal changes the agenda. [Guidance](/investigations) gives the director advice, a hypothesis saves a testable idea and an investigation queues a task. You can still submit these three kinds of direction through **More** when chat is unavailable.
 
-Mission and evaluator suggestions go to a draft. Review the form before saving. A paused campaign stays paused. A running campaign waiting for direction can continue once you supply it, subject to its remaining allowance.
+Mission and evaluator proposals appear separately from the reply. Review each proposal before applying it. A paused campaign stays paused. A running campaign waiting for direction can continue once you supply it, subject to its remaining allowance.
 
 ## What if I lose the connection?
 
@@ -74,7 +74,9 @@ Type any requirements before selecting **Generate mission**. Highlight a passage
 
 ### Design an evaluator
 
-Choose **Draft evaluator** to decide what would count as success. ARC can inspect your research notes, tests and benchmarks. If several experiments fit your mission, it may ask which one you want to evaluate. Type your answer and choose **Continue evaluator**, or press Enter. The reply stays with the evaluator draft. **Back to chat** returns to general questions. If an earlier answer went to general chat, choose **Resume evaluator draft** beneath it to reuse that brief. Sending it again uses chat tokens.
+Ask for an evaluator in chat or select **Draft evaluator**. Both start the same conversation. If the agent asks a question, answer with **Send**. ARC resumes the conversation when you reopen chat. Each reply uses chat tokens.
+
+A design discussion stays in the transcript. Look for **Proposed evaluator** when the agent submits an implementation. If you only see a plan, ask the agent to implement it or explain what is missing. You can download a submitted implementation as JSON.
 
 Suppose your mission is to improve catalog search. You might care about the cost of a single lookup or the total cost of building an index and searching it. A benchmark that skips indexing could reward a change that slows down the whole job.
 
@@ -86,10 +88,10 @@ Suppose your mission is to improve catalog search. You might care about the cost
 Open **Chat** in a paused campaign with a connected repository and no existing evaluator. Check the exact inputs, code and expected outcomes. Only validate code you trust. Choose **Revise with feedback** if the evaluator rewards a reported score without verifying it.
 
 1. Select **Validate evaluator**. For Python drafts, ARC runs synthetic examples offline. Check that passing, failing and inconclusive cases matched. For file checks, ARC validates the rules and allowed paths. Validation uses no model tokens.
-2. Select **Accept and install** to register that exact draft as the campaign grading rule. Changes to the draft or campaign require fresh validation. Your mission stays unchanged. ARC leaves research paused and writes nothing to your repository.
+2. Select **Approve and install** to register that exact draft as the campaign grading rule. Changes to the draft or campaign require fresh validation. Your mission stays unchanged. ARC leaves research paused and writes nothing to your repository.
 3. Review the campaign before starting research. Passing synthetic examples shows how the evaluator handles those cases. It cannot establish that a research result is correct.
 
-A Python evaluator receives text from the declared repository files in the baseline and candidate. It cannot connect to a live evidence service. For a study that needs future observations, a separate service or a different runtime, **Save for review** keeps the design without installing it. Existing protected evaluators require separate review.
+A Python evaluator receives text from the declared repository files in the baseline and candidate. It cannot connect to a live evidence service. If you need a separate service or a different runtime, you can keep discussing the design in chat. Existing protected evaluators require separate review.
 
 ### Keep a draft
 

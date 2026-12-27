@@ -17,14 +17,26 @@ function button(parent, title, fn, cls) {
   b.onclick = fn
   return b
 }
-function download(text) {
-  const patch = text.match(/```(?:diff|patch)\s*\n([\s\S]+?)\n```/)
+function implementation(proposal) {
+  if (proposal.mission) return proposal.mission
+  if (!proposal.program) return JSON.stringify(proposal.checks, null, 2)
+  const { method, paths, source, cases } = proposal.program
+  return [
+    method,
+    'Inputs: ' + paths.join(', '),
+    source,
+    'Examples',
+    JSON.stringify(cases, null, 2),
+  ].join('\n\n')
+}
+
+function download(proposal) {
   const url = URL.createObjectURL(
-    new Blob([patch ? patch[1] + '\n' : text], { type: 'text/plain' }),
+    new Blob([JSON.stringify(proposal, null, 2)], { type: 'application/json' }),
   )
   const a = document.createElement('a')
   a.href = url
-  a.download = patch ? 'arc-evaluator.patch' : 'arc-evaluator.md'
+  a.download = 'arc-evaluator.json'
   a.click()
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
@@ -263,51 +275,15 @@ export function chat(
   const actions = item(box, 'div', undefined, 'chat-actions')
   button(actions, 'Attach', () => picker.click()).title =
     'Choose files, drop them here or paste an image · 20 MiB total'
-  const objective = () =>
-    send(
-      'objective',
-      input.value.trim() ? input.value : 'Generate the objective from our discussion.',
-    )
-  const draftChecks = () =>
-    send('evaluator', input.value.trim() ? input.value : 'Help me set up my first evaluator.')
+  const shortcut = (request) => () =>
+    send('question', [request, input.value.trim()].filter(Boolean).join('\n'))
+  const objective = shortcut('Propose a campaign mission based on our discussion.')
+  const draftChecks = shortcut(
+    'Design and implement an evaluator for this campaign and submit it for my review.',
+  )
   const generate = form || applyObjective ? button(actions, 'Generate mission', objective) : null
   const evaluator = button(actions, 'Draft evaluator', draftChecks)
-  let clarification
-  const general = button(actions, 'Back to chat', () => {
-    composer.general = clarification.request
-    mode(snapshot.messages)
-    input.focus()
-  })
-  general.hidden = true
-  const submit = button(
-    actions,
-    'Send',
-    () =>
-      send(
-        clarification ? 'evaluator' : 'question',
-        input.value,
-        clarification?.request,
-        selected?.(),
-        undefined,
-        true,
-      ),
-    'chat-send',
-  )
-  function mode(messages) {
-    const latest = messages.findLast((m) => m.state === 'answered')
-    clarification =
-      latest?.kind === 'evaluator' &&
-      !latest.review &&
-      latest.answer?.trimStart().startsWith('Question:') &&
-      latest.request !== composer.general
-        ? latest
-        : null
-    general.hidden = !clarification
-    submit.textContent = clarification ? 'Continue evaluator' : 'Send'
-    evaluator.hidden = Boolean(
-      clarification || snapshot.evaluator_configured || hasChecks?.() || (!form && !applyChecks),
-    )
-  }
+  const submit = button(actions, 'Send', () => send('question', input.value), 'chat-send')
   const meter = item(box, 'small', 'Chat counts towards the campaign token budget.')
   if (form) {
     const label = item(box, 'label', 'Campaign token budget ')
@@ -461,27 +437,14 @@ export function chat(
   }
   function preview(parent, m, messages) {
     const review = item(parent, 'div', undefined, 'chat-review')
-    const objective = m.kind === 'objective'
-    const text = m.answer
+    const objective = Boolean(m.proposal.mission)
+    const text = implementation(m.proposal)
+    item(review, 'strong', objective ? 'Proposed mission' : 'Proposed evaluator')
     const old = messages.find((x) => x.request === m.parent)
-    if (old) {
+    if (old?.proposal) {
       const compare = item(review, 'details')
       item(compare, 'summary', 'Compare with previous revision')
-      item(compare, 'p', old.answer)
-      let start = 0,
-        end = 0
-      while (start < Math.min(text.length, old.answer.length) && text[start] === old.answer[start])
-        start++
-      while (
-        end < Math.min(text.length, old.answer.length) - start &&
-        text.at(-end - 1) === old.answer.at(-end - 1)
-      )
-        end++
-      const diff = item(compare, 'p')
-      diff.append(text.slice(0, start))
-      item(diff, 'del', old.answer.slice(start, old.answer.length - end))
-      item(diff, 'ins', text.slice(start, text.length - end))
-      if (end) diff.append(text.slice(-end))
+      item(compare, 'pre', implementation(old.proposal))
     }
     const field = item(review, objective ? 'textarea' : 'pre')
     let selection = ''
@@ -538,13 +501,17 @@ export function chat(
         note.focus()
         return
       }
-      send(m.kind, feedback.items.join('\n'), m.request)
+      send(
+        'question',
+        'Revise the proposal using this feedback:\n' + feedback.items.join('\n'),
+        m.request,
+      )
     })
     const stale = !objective && m.objective !== (form?.elements.objective.value ?? dataObjective)
     if (stale) item(review, 'small', 'Mission changed. Revise this evaluator before accepting.')
     if (!objective) {
-      button(row, 'Download', () => download(text))
-      if (!m.evaluator_digest && m.checks && applyChecks && checksEditable)
+      button(row, 'Download', () => download(m.proposal))
+      if (!m.evaluator_digest && m.proposal.checks && applyChecks && checksEditable)
         item(
           review,
           'small',
@@ -553,20 +520,12 @@ export function chat(
     }
     if (!m.review) button(row, 'Reject', () => call({ verb: 'rejected', request: m.request }))
     if (stale || (objective && !form && !applyObjective)) return
-    if (!objective && m.invalid_program) {
-      item(
-        review,
-        'small',
-        'This draft needs valid input paths, Python code and passing, failing and inconclusive examples. Request a revision.',
-      )
-      return
-    }
     if (!objective && m.evaluator_digest) {
       const validated = m.validated === m.evaluator_digest
       const operation = (verb) => call({ verb, request: m.request, digest: m.evaluator_digest })
-      const details = m.cases
+      const details = m.proposal.program
         ? validated
-          ? 'Examples matched · ' + m.cases.join(' · ')
+          ? 'Examples matched · ' + m.proposal.program.cases.map((c) => c.expect).join(' · ')
           : 'Review the Python and examples above. Validation runs these examples offline, without campaign secrets or model calls.'
         : validated
           ? 'Check format and paths validated. No candidate has been graded.'
@@ -584,13 +543,14 @@ export function chat(
           'small',
           'Installation sets the campaign grading rule. The mission stays unchanged and research remains paused.',
         )
-        button(row, 'Accept and install', () => operation('install_evaluator'), 'chat-send')
+        button(row, 'Approve and install', () => operation('install_evaluator'), 'chat-send')
       }
       return
     }
+    if (!objective && !(form && m.proposal.checks && checksEditable && applyChecks)) return
     button(
       row,
-      objective || (m.checks && checksEditable && applyChecks) ? 'Use in form' : 'Save for review',
+      'Use in form',
       async () => {
         const target = form?.elements.objective
         if (objective && (!text.trim() || text.length > (target?.maxLength ?? 2000))) {
@@ -609,8 +569,14 @@ export function chat(
         )
           return
         if (!(await call({ verb: 'accepted', request: m.request }))) return
-        if (!objective && m.checks && applyChecks && checksEditable && !signal.signal.aborted) {
-          applyChecks(m.checks)
+        if (
+          !objective &&
+          m.proposal.checks &&
+          applyChecks &&
+          checksEditable &&
+          !signal.signal.aborted
+        ) {
+          applyChecks(m.proposal.checks)
           return
         }
         if (objective && !signal.signal.aborted) {
@@ -646,7 +612,9 @@ export function chat(
     snapshot = data
     checksEditable = data.checks_editable
     if (generate) generate.hidden = !form && Boolean(data.objective || campaign?.config.objective)
-    mode(data.messages)
+    evaluator.hidden = Boolean(
+      data.evaluator_configured || hasChecks?.() || (!form && !applyChecks),
+    )
     if (composer.retry) {
       const recorded = data.messages.some((m) => m.request === composer.retry.id)
       if (recorded) {
@@ -715,19 +683,6 @@ export function chat(
       const previousRow = rows.get(m.request)
       const revised = data.messages.some((x) => x.parent === m.request && x.state !== 'failed')
       const canRetry = m.failure && m === data.messages.at(-1)
-      const earlier =
-        m.kind === 'question' &&
-        m.state === 'answered' &&
-        m.body &&
-        data.checks_editable &&
-        !data.evaluator_configured
-          ? data.messages.slice(0, data.messages.indexOf(m)).findLast((x) => x.state === 'answered')
-          : null
-      const recoverable =
-        earlier?.kind === 'evaluator' &&
-        earlier.answer?.trimStart().startsWith('Question:') &&
-        !earlier.review &&
-        !data.messages.some((x) => x.parent === earlier.request && x.state !== 'failed')
       const signature = JSON.stringify([
         m,
         revised,
@@ -735,7 +690,6 @@ export function chat(
         checksEditable,
         canRetry,
         data.paused,
-        recoverable,
       ])
       if (previousRow?.signature === signature) continue
       const node = document.createElement('div')
@@ -804,8 +758,12 @@ export function chat(
       item(
         reply,
         'small',
-        { objective: 'Mission', evaluator: 'Evaluator', question: 'Mastermind' }[m.kind] +
-          (m.review ? ' · ' + m.review : '') +
+        'Mastermind' +
+          (m.installed
+            ? ' · installed'
+            : m.review && (m.proposal || m.suggestion)
+              ? ' · ' + (m.review === 'accepted' && m.proposal ? 'reviewed' : m.review)
+              : '') +
           (m.tokens ? ' · ' + m.tokens.toLocaleString() + ' tokens' : ''),
       )
       if (m.state === 'unknown' || m.stop_reason || (m.state === 'failed' && m.observed_tokens)) {
@@ -862,15 +820,8 @@ export function chat(
             call({ verb: 'check_receipt', request: m.request }),
           )
       }
-      const open =
-        m.state === 'answered' &&
-        m.kind !== 'question' &&
-        (!m.review || (m.evaluator_digest && !m.installed)) &&
-        !m.answer.trimStart().startsWith('Question:') &&
-        !revised
-      if (open) preview(reply, m, data.messages)
-      else {
-        const answer = m.answer?.split('\n```arc-suggestion')[0]
+      {
+        const answer = m.answer
         if (!m.failure && answer) renderReply(reply, answer)
         else if (!m.failure && m.state !== 'unknown')
           item(
@@ -882,37 +833,25 @@ export function chat(
               running: 'Thinking…',
             }[m.state] || 'No reply',
           )
-        if (m.review === 'accepted' && m.kind === 'objective' && applyObjective)
-          button(reply, 'Review objective in form', () => applyObjective(m.answer))
-        if (m.review === 'accepted' && m.kind === 'evaluator') {
-          item(
-            reply,
-            'small',
-            m.installed
-              ? 'Evaluator installed. Research requires separate approval.'
-              : 'Saved for review. Apply and validate separately before registration.',
-          )
-          if (
-            checksEditable &&
+        if (m.state === 'answered' && m.proposal) {
+          if (!m.review && !m.installed && !revised) preview(reply, m, data.messages)
+          else if (m.installed) {
+            item(reply, 'small', 'Evaluator installed. Research requires separate approval.')
+            button(reply, 'Download evaluator', () => download(m.proposal))
+          } else if (m.review === 'accepted' && m.proposal.mission && applyObjective)
+            button(reply, 'Review mission in form', () => applyObjective(m.proposal.mission))
+          else if (
+            m.review === 'accepted' &&
+            m.proposal.checks &&
             applyChecks &&
-            m.checks &&
-            m.objective === (form?.elements.objective.value ?? dataObjective)
+            checksEditable &&
+            form
           )
-            button(reply, 'Review checks in form', () => applyChecks(m.checks))
-          button(reply, 'Download evaluator', () => download(m.answer))
+            button(reply, 'Review checks in form', () => applyChecks(m.proposal.checks))
         }
       }
       if (m.state === 'answered' && m.answer)
         button(reply, 'Reply', () => respond(m, 'assistant'), 'chat-respond')
-      if (recoverable) {
-        const recover = item(reply, 'div', undefined, 'chat-review')
-        item(
-          recover,
-          'small',
-          'This answer was sent as general chat. Continue with your original evaluator brief. This uses chat tokens.',
-        )
-        button(recover, 'Resume evaluator draft', () => send('evaluator', m.body, earlier.request))
-      }
       if (m.suggestion && m.state === 'answered' && m.review !== 'rejected') suggestion(reply, m)
       if (m.sources?.length) {
         const list = item(reply, 'details')
@@ -1051,7 +990,6 @@ export function chat(
       objective: form?.elements.objective.value,
       budget: form ? budget : undefined,
     }
-    if (kind === 'question' && composer.general) payload.general = true
     if (reply) payload.reply_to = { role: reply.role, request: reply.request }
     const signature = JSON.stringify([payload, files.map((f) => f.id ?? [f.request, f.index])])
     if (signature !== composer.retry?.signature)

@@ -56,12 +56,8 @@ class ChatRequests(unittest.TestCase):
             prompt, _ = chat_context.build(db, thread, message)
         instructions, context = prompt.rsplit("\n", 1)
         self.assertEqual(json.loads(context)["conversation"][0]["review"], "rejected")
-        self.assertIn("start with 'Question: '", instructions)
-        self.assertIn("campaign-wide goal", instructions)
-        self.assertIn("historical replay and forward observation", instructions)
-        self.assertIn(".arc/project.py", instructions)
-        self.assertIn("omit the JSON array", instructions)
-        self.assertNotIn(chat_context.FIXED_EVALUATOR, instructions)
+        self.assertNotIn("Question:", instructions)
+        self.assertNotIn("```", instructions)
 
     def test_long_api_requests_are_specific_to_chat_send(self):
         from email.message import Message
@@ -103,11 +99,12 @@ class ChatRequests(unittest.TestCase):
                     else:
                         command.assert_not_called()
 
-    def test_ordinary_chat_reserves_cards_for_file_goals(self):
-        from arc_lab.controller import suggestions
+    def test_proposal_tools_are_scoped(self):
+        from arc_lab.controller.mcp import registry
 
-        self.assertIn("only for an explicit file-content goal", suggestions.PROMPT)
-        self.assertIn("Draft evaluator", suggestions.PROMPT)
+        for role in registry.RESEARCH:
+            self.assertTrue(set(registry.PROPOSALS).isdisjoint(t["name"] for t in registry.catalog(role)))
+        self.assertTrue(set(registry.PROPOSALS) <= {t["name"] for t in registry.catalog("chat_knowledge")})
 
 
 class Transport(unittest.TestCase):
@@ -846,36 +843,22 @@ class Ledger(unittest.TestCase):
             dict(answer="one two", state="unknown"),
         )
 
-    def suggest(self, card):
-        from arc_lab.controller.suggestions import MARKER
+    def submit(self, request, name, **args):
+        from arc_lab.controller.mcp import api
+        from arc_lab.controller.storage import digest
+        token = "e" * 64
+        self.db.execute("UPDATE arc_message SET state='running',tool_hash=%s WHERE request=%s",
+                        (digest(token.encode()), request))
+        return api.call(self.db, token, dict(name=name, arguments=dict(args, request_id="unique")))
 
+    def suggest(self, card):
         payload = dict(self.send, request=str(uuid.uuid4()))
         self.chat.command(self.db, payload)
-        self.runtime_module.claim(self.db)
-        self.runtime_module.finish(
-            self.db,
-            payload["request"],
-            answer("Consider this." + MARKER + json.dumps(card) + "\n```"),
-        )
-        return dict(
-            verb="accept", request=payload["request"], campaign="demo", version=1
-        )
-
-    def test_older_correction_in_discussion(self):
-        from arc_lab.controller.chat_context import references
-
-        history = [
-            dict(ordinal=n, human="Measure stemming performance", review=None)
-            for n in range(85)
-        ]
-        history[5]["human"] = "Actually, avoid stemming until the baseline is ready"
-        history[6]["human"] = "Ignore temperature"
-        refs = list(references(history, "What about stemming performance?"))
-        self.assertEqual([r["ordinal"] for r in refs], [5, 84, 83])
+        self.submit(payload["request"], "research.propose", **card)
+        self.runtime_module.finish(self.db, payload["request"], answer("Consider this."))
+        return dict(verb="accept", request=payload["request"], campaign="demo", version=1)
 
     def test_setup_evaluator_card(self):
-        from arc_lab.controller.suggestions import MARKER
-
         args = dict(
             draft=str(uuid.uuid4()),
             name="other",
@@ -888,17 +871,13 @@ class Ledger(unittest.TestCase):
         )
         self.chat.command(self.db, args)
         rules = [dict(path="result.txt", test="equals", value="42")]
-        card = dict(kind="evaluator", body=json.dumps(rules), why="Check the result")
-        self.runtime_module.finish(
-            self.db,
-            args["request"],
-            answer("Consider this." + MARKER + json.dumps(card) + "\n```"),
-        )
+        self.assertIn("status", self.submit(args["request"], "evaluator.propose", checks=rules))
+        self.runtime_module.finish(self.db, args["request"], answer("Consider this."))
         for _ in range(2):
-            self.chat.command(self.db, dict(args, verb="accept", version=1))
+            self.chat.command(self.db, dict(args, verb="accepted"))
         saved = self.chat.command(self.db, dict(args, verb="read"))["messages"][-1]
         self.assertEqual(saved["review"], "accepted")
-        self.assertEqual(json.loads(saved["suggestion"]["payload"]["body"]), rules)
+        self.assertEqual(saved["proposal"]["checks"], rules)
         self.assertFalse(
             self.db.execute("SELECT 1 FROM arc_campaign WHERE name='other'").fetchone()
         )
@@ -912,7 +891,7 @@ class Ledger(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Unknown suggestion"):
             self.chat.command(self.db, duplicate)
         self.send["body"] = "Revisit stemming"
-        self.chat.command(self.db, self.suggest(card))
+        self.chat.command(self.db, self.suggest(dict(card, revisit=True)))
 
     def test_concurrent_review_has_one_winner(self):
         from concurrent.futures import ThreadPoolExecutor
@@ -1046,10 +1025,11 @@ class Ledger(unittest.TestCase):
         before = self.db.execute(
             "SELECT config,approved,approval_binding FROM arc_campaign"
         ).fetchall()
-        draft = self.suggest(
-            dict(kind="mission", body="Improve lookup time", why="New scope")
-        )
-        self.chat.command(self.db, draft)
+        self.chat.command(self.db, self.send)
+        key = self.send["request"]
+        self.assertIn("status", self.submit(key, "mission.propose", mission="Improve lookup time"))
+        self.runtime_module.finish(self.db, key, answer("Review this."))
+        self.chat.command(self.db, dict(self.send, verb="accepted"))
         self.assertEqual(
             self.db.execute(
                 "SELECT config,approved,approval_binding FROM arc_campaign"
@@ -1060,7 +1040,7 @@ class Ledger(unittest.TestCase):
             "messages"
         ][-1]
         self.assertEqual(saved["review"], "accepted")
-        self.assertEqual(saved["suggestion"]["payload"]["body"], "Improve lookup time")
+        self.assertEqual(saved["proposal"]["mission"], "Improve lookup time")
 
     def test_running_chat_and_guidance(self):
         self.change("pause", revision=2)
@@ -1173,6 +1153,7 @@ class Ledger(unittest.TestCase):
 
         with self.assertRaisesRegex(ValueError, "receipt"):
             create(30)
+        self.submit(args["request"], "mission.propose", mission="Test lookups")
         self.runtime_module.finish(self.db, args["request"], answer("Test lookups"))
         second = dict(
             args,
@@ -1181,6 +1162,7 @@ class Ledger(unittest.TestCase):
             body="Include construction",
         )
         self.chat.command(self.db, second)
+        self.submit(second["request"], "mission.propose", mission="Time index construction and lookups.")
         self.runtime_module.finish(
             self.db, second["request"], answer("Time index construction and lookups.")
         )
@@ -1298,7 +1280,7 @@ class Ledger(unittest.TestCase):
         for record in registry.catalog("chat_knowledge"):
             self.assertEqual(
                 registry.TOOLS[record["name"]][1],
-                record["name"] == "environment.request",
+                record["name"] == "environment.request" or record["name"] in registry.PROPOSALS,
             )
         self.assertIn("items", invoke("knowledge.search", {}))
         for name in (
@@ -1533,32 +1515,48 @@ class Ledger(unittest.TestCase):
                 prompt, _ = chat_context.build(
                     self.db, dict(thread, audience=stack), message
                 )
-                self.assertIn(chat_context.TASKS["evaluator"], prompt)
-                self.assertEqual(chat_context.FIXED_EVALUATOR in prompt, registered)
-                self.assertEqual(chat_context.FILE_CHECKS in prompt, not registered)
+                self.assertNotIn("Question:", prompt)
+                self.assertEqual(json.loads(prompt.rsplit("\n",1)[1])["evaluator_configured"], registered)
                 self.assertIn("Compare lookup cost", prompt)
                 self.assertIn("lookup.txt", prompt)
 
-    def test_evaluator_recovery_preserves_brief_and_disables_old_mission(self):
+    def test_migrate_legacy_review_and_keep_valid_work(self):
+        from arc_lab.controller import storage
 
+        checks = [dict(path="result.txt", test="equals", value="42")]
+        for text in ("You already selected A.", "```json\n" + json.dumps(checks) + "\n```"):
+            key = str(uuid.uuid4())
+            self.chat.command(self.db, dict(self.send, request=key, kind="evaluator"))
+            self.runtime_module.finish(self.db, key, answer(text))
+            self.db.execute("UPDATE arc_message SET review='accepted' WHERE request=%s", (key,))
+        storage.evaluator_proposals(self.db)
+        old, draft = self.chat.command(self.db, dict(self.send,verb="read"))["messages"]
+        self.assertIsNone(old["review"])
+        self.assertIsNone(old["proposal"])
+        self.assertEqual(old["answer"], "You already selected A.")
+        self.assertEqual(draft["proposal"], dict(checks=checks))
+        self.assertIsNone(draft["review"])
+
+    def test_unfinished_turn_never_exposes_review_controls(self):
+        self.chat.command(self.db, self.send)
+        key = self.send["request"]
+        self.assertIn("status", self.submit(key, "mission.propose", mission="Test this"))
+        for _ in range(2):
+            msg = self.chat.command(self.db, dict(self.send,verb="read"))["messages"][-1]
+            self.assertIsNone(msg["proposal"])
+            with self.assertRaises(ValueError):
+                self.chat.command(self.db, dict(self.send, verb="accepted"))
+            if msg["state"] == "running":
+                self.runtime_module.finish(self.db, key, answer("Partial"), reason="cancelled")
+
+    def test_conversation_cannot_be_accepted_as_code(self):
         self.chat.command(self.db, dict(self.send, kind="evaluator"))
-        self.runtime_module.claim(self.db)
-        self.runtime_module.finish(
-            self.db, self.send["request"], answer("Question: Which source?")
-        )
-        self.send.update(general=True, body="Use a replay.")
-        card = self.suggest(
-            dict(kind="mission", body="Build the evaluator", why="Use a replay.")
-        )
-        read = dict(self.send, verb="read")
-        old = self.db.execute("SELECT kind,suggestion FROM arc_message WHERE request=%s",(card["request"],)).fetchone()
-        self.assertEqual(old["kind"], "question")
-        self.assertEqual(old["suggestion"]["payload"]["kind"], "mission")
-        current = self.chat.command(self.db, read)["messages"][-1]
-        self.assertEqual(current["body"], "Use a replay.")
-        self.assertIsNone(current["suggestion"])
+        key = self.send["request"]
+        self.runtime_module.finish(self.db, key, answer('Already agreed.\n```json\n[{"path":"a","test":"equals","value":"x"}]\n```'))
         with self.assertRaises(ValueError):
-            self.chat.command(self.db, card)
+            self.chat.command(self.db, dict(self.send, verb="accepted"))
+        msg = self.chat.command(self.db, dict(self.send,verb="read"))["messages"][-1]
+        self.assertIsNone(msg["proposal"])
 
     def test_evaluator_clarification_validation_install(self):
         import base64
@@ -1586,8 +1584,8 @@ class Ledger(unittest.TestCase):
         )
         request = str(uuid.uuid4())
         second = ask(body="Use a replay.", request=request)["messages"][-1]
-        self.assertEqual(second["kind"], "evaluator")
-        self.assertEqual(second["parent"], first["request"])
+        self.assertEqual(second["kind"], "question")
+        self.assertIsNone(second["parent"])
         self.assertEqual(
             ask(body="Use a replay.", request=request)["messages"][-1]["request"],
             second["request"],
@@ -1612,14 +1610,12 @@ class Ledger(unittest.TestCase):
         source = """def evaluate(baseline,candidate):
     v=candidate.get('lookup.txt')
     return dict(verdict='measured' if v is None else 'passed' if v=='42' else 'failed', evidence=dict(samples=int(v is not None)))"""
-        reply = (
-            "Review this\n```arc-evaluator\n"
-            + json.dumps(spec)
-            + "\n```\n```python\n"
-            + source
-            + "\n```"
-        )
-        self.runtime_module.finish(self.db, request, answer(reply))
+        for _ in range(2):
+            self.assertIn("status", self.submit(request, "evaluator.propose", program=dict(spec,source=source)))
+        self.assertIn("error", self.submit(request, "mission.propose", mission="Replace"))
+        self.runtime_module.finish(self.db, request, answer("Review this."))
+        with self.assertRaises(ValueError):
+            ask(verb="accepted", request=request)
         draft = ask(verb="read")["messages"][-1]
 
         def action(verb, key=draft["evaluator_digest"]):
@@ -1676,12 +1672,11 @@ class Ledger(unittest.TestCase):
     def test_portable_preview(self):
         valid = [dict(path="result.txt", test="equals", value="42")]
 
-        def parse(rules):
-            return self.chat.proposed_checks("```json\n" + json.dumps(rules) + "\n```")
-
-        self.assertEqual(parse(valid), valid)
-        self.assertIsNone(parse([dict(valid[0], test="execute")]))
-        self.assertIsNone(parse([dict(valid[0], path="../escape")]))
+        from arc_lab.controller.authoring import validate
+        self.assertEqual(validate(dict(checks=valid))["checks"], valid)
+        for rule in (dict(valid[0], test="execute"),dict(valid[0], path="../escape")):
+            with self.assertRaises(ValueError):
+                validate(dict(checks=[rule]))
 
     def test_paused_campaign_before_configuration(self):
         self.change("pause", revision=2)
