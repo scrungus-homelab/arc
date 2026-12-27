@@ -83,6 +83,15 @@ def chat_call(db, token, body, active):
             result = environments.discover(
                 db, active["campaign"], profile, body["arguments"]
             )
+        elif body["name"] in registry.UPLOAD_READS:
+            from .. import chat_files
+
+            query = (
+                chat_files.inventory
+                if body["name"] == "attachments.list"
+                else chat_files.read
+            )
+            result = query(db, active["request"], **body["arguments"])
         elif body["name"] in registry.REPO_READS:
             from ..repository_tools import chat_read
 

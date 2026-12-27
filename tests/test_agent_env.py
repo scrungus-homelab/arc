@@ -51,6 +51,29 @@ class Environment(unittest.TestCase):
                 (name, name),
             )
 
+    def test_environment_limited_by_bytes(self):
+        db, env = self.db, self.env
+
+        def refs():
+            return [
+                {k: row[k] for k in ("id", "version")}
+                for row in env.inventory(db)["secrets"]
+            ]
+
+        for i in range(17):
+            env.command(db, dict(action="create", name=f"KEY_{i}", value="demo"))
+        with db.transaction():
+            env.bind(db, "weather", refs())
+        saved = env.resolve(db, "weather")
+        self.assertEqual(len(saved), 17)
+        self.assertEqual(env.resolve(db, "other"), {})
+        for i in range(4):
+            env.command(db, dict(action="create", name=f"BIG_{i}", value="x" * 7000))
+        with self.assertRaisesRegex(ValueError, "exceeds the turn limit"):
+            with db.transaction():
+                env.bind(db, "weather", refs())
+        self.assertEqual(env.resolve(db, "weather"), saved)
+
     def test_lifecycle(self):
         from cryptography.exceptions import InvalidTag
 
