@@ -2,7 +2,7 @@
 
 **Status** Proposed · **Date** 2026-12-26 · **Baseline** [ARC main 4d675d0](https://github.com/scrungus-homelab/arc/tree/4d675d0c6b686e793958e5ab89efaa8c16074183/arc_lab/controller)
 
-**Decision requested** Give the worker the approved objective and the specific risk that could invalidate the result. Let the worker choose how to investigate unless a protocol is required. Give the Mastermind the state needed to decide. Keep the existing authorisation chain and review direct dispatch separately.
+**Decision requested** Let the Mastermind delegate as soon as it knows what outcome is worth pursuing and who should pursue it. The worker owns diagnosis, method and verification within the approved scope. Supply relevant evidence and known risks when available. Keep the existing authorisation chain and review direct dispatch separately.
 
 ## Executive summary
 
@@ -12,7 +12,48 @@ Sometimes the second person knows that a promising result was invalidated, that 
 
 Start with **one accountable person or agent for each unresolved choice**. The Mastermind decides which question deserves resources. The worker decides how to answer it. An independent evaluator measures the candidate. The controller enforces authority, records what happened and brings back the next unresolved choice. A bounded task may need only a worker and a grader once its assignment is authorised. An uncertain mission can justify extensive planning, critique and replication.
 
-The main risk is concealing a contradiction or removing a check that caught a real defect. Test the simple and uncertain cases together. The first change is an offline comparison of what each role actually receives and must do. Leave the existing authorisation chain intact.
+The aim is to remove work created by ARC's own machinery. Higher total spend can be worthwhile if it buys a better result. Check for lost evidence and missed failures alongside cost. Leave the existing authorisation chain intact.
+
+| Activity | Approach |
+| --- | --- |
+| Research · investigating hypotheses, implementing solutions, testing assumptions | Encourage it. Retain the freedom to follow unexpected evidence. |
+| Research strategy · interpreting evidence, prioritising experiments, identifying risks | Encourage it. Give the Mastermind access to the evidence behind a choice. |
+| Necessary coordination · communicating assignments, sharing discoveries, resolving overlaps | Make it efficient. Pass along information the recipient needs once. |
+| Framework administration · finding routine ARC actions, retrieving known state, updating status, navigating internal records | Eliminate model work wherever possible. Keep the controller's checks, records and enforcement. |
+
+Classify work by its purpose. Reading a report to resolve a contradiction is research. Looking up its ID because ARC omitted an available reference is administration. A repeated measurement may be valuable independent verification. A planner and worker solving the same problem by accident is duplication even though each action looks like research in isolation. Track duplication separately across roles. Leave mixed and unobservable steps explicit.
+
+## Delegation investigation · 27 December 2026
+
+**The original benchmark did have this division of responsibility.** Its [planner instructions](https://github.com/scrungus-homelab/arc/blob/2d41bc3dca350d847e464ada51357488557365d9/arc_lab/controller/live.py#L146-L148) left diagnosis and testing to the worker on bounded fixes unless evidence was needed to decide what to assign. [Commit ebb1020](https://github.com/scrungus-homelab/arc/commit/ebb102024f3ec29b990bcb0535fef4b71d5b53e5) removed that rule on the experimental branch. The [integrated prompt](https://github.com/scrungus-homelab/arc/blob/66d56ea14ba23f359aa3ec6dc994f59332717623/arc_lab/controller/live.py#L356-L372) asked the planner to investigate until it had enough evidence without distinguishing evidence for assigning a task from evidence for solving it.
+
+[Current main](https://github.com/scrungus-homelab/arc/blob/dd894692d7fd975f26d2dbbfc6e5151c574b1e2d/arc_lab/controller/live.py#L146-L192) assigns strategy to the Mastermind but lacks that explicit handoff rule. It never required a complete solution for ordinary implementation work. The [tool schema](https://github.com/scrungus-homelab/arc/blob/dd894692d7fd975f26d2dbbfc6e5151c574b1e2d/arc_lab/controller/mcp/registry.py#L327-L368) and [experiment validation](https://github.com/scrungus-homelab/arc/blob/dd894692d7fd975f26d2dbbfc6e5151c574b1e2d/arc_lab/controller/assessment.py#L153-L162) distinguish an implementation from a registered experiment with a specific protocol. Every assignment examined here requested an implementation.
+
+I checked the rendered assignment bodies, planner command records and [original](https://github.com/scrungus-homelab/arc/blob/66d56ea14ba23f359aa3ec6dc994f59332717623/runner/efficiency/results.json) and [integrated](https://github.com/scrungus-homelab/arc/blob/66d56ea14ba23f359aa3ec6dc994f59332717623/runner/efficiency/integrated/results.json) usage totals. Each row compares four ARC trials in each series. Token changes are integrated minus original, including cached input.
+
+| Task | Original handoff | Integrated handoff | Planner change | Worker change | Combined change |
+| --- | --- | --- | ---: | ---: | ---: |
+| A · duplicate keys | All four left diagnosis open | All four specified `bisect_left` and the bounds check | +96,422 | −45,714 | +50,708 |
+| B · lookup throughput | All four left the data structure open | All four proposed or prescribed a dictionary or hash index | +8,440 | −10,362 | −1,922 |
+| C · mixed updates | Extend the accepted B design | All four prescribed detailed local measurement procedures | +158,902 | +242,513 | +401,415 |
+
+The original planners recorded no shell commands or repository tool reads. The integrated planners issued 12 shell commands on A, eight on B and four on C. On A they reproduced the defect and identified the fix. The workers still inspected the code and tested their changes. That shows overlapping investigation. It does not establish that the worker diagnosed everything again. B was slightly cheaper overall, and [C also carried larger histories](experiments/0020/README.md). These runs cannot isolate the prompt's effect or attribute the overall token gap to duplication.
+
+### The point at which to delegate
+
+Before investigating further, the Mastermind should consider **what different assignment would follow from a different answer**. If the same worker would pursue the same goal within the same constraints either way, let the worker find out. This is guidance for judgement. Do not require a new written justification, tool call, checklist or risk field.
+
+> Delegate the outcome once the work is clear. You can assign a problem before you know its cause or solution. Share evidence, constraints and uncertainties that matter. Leave diagnosis, implementation and test design to the worker. Investigate further when the answer could change what to fund, who should do it, whether it is safe or whether to proceed. Specify a method when the method itself matters to the question.
+
+For A, the existing objective, approved path and public check suffice. No preliminary diagnosis or invented risk is needed. For B, an open optimisation question leaves the worker free to choose a data structure. If the strategic question is specifically whether hashing can beat the accepted approach, name that hypothesis. For a replication, bind the necessary protocol and explain which result it tests. Keep supplied findings available to avoid rediscovery and distinguish a suggestion from a binding constraint.
+
+### Isolate delegation before changing other variables
+
+Test the rule above as the sole change on current ARC. Keep history policy, worker instructions, tools, grade, evidence and authority fixed. Compare a bounded defect and an ambiguous mission where one observation should change the assignment. Use the historical runs as context. Do not rerun old commits or import the rest of 0018.
+
+Review existing traces for time and tokens before the first useful assignment, duplicated reads or experiments on the same revision, discoveries that changed the assignment, and costs shifted into worker retries or repairs. Count a repeat as avoidable only when the prior answer was accessible, applicable and sufficient and there was no independent verification purpose. Preserve uncertainty where traces are incomplete. Use controller events and sampled offline review so the models never have to maintain this accounting themselves.
+
+An improvement should reduce administration or avoidable duplication across the whole team while preserving research quality and the ability to change direction. Reject a planner that delegates blindly past contradictory evidence. Also reject a cheaper planner whose omissions simply make the worker reconstruct the missing context. Report additional spend that uncovers a material risk separately from overhead.
 
 ## Worker investigation · 27 December 2026
 
@@ -190,9 +231,9 @@ Use [0018's completed comparisons](0018-token-efficiency.md#decision-after-the-i
 
 The [first replay](experiments/0020/README.md) covers the bounded B→C path, a missing review projection with a successful fallback read, a duplicate submission and an assignment excerpt collision. The remaining work includes a truly unavailable source, conflicting evidence through review and replication, and a blocker during an active assignment under the new brief. Existing controller tests exercise some of these protections separately.
 
-Limit the first change to the information supplied to each model. In `Live.save_snapshot`, attach a small read-only summary from `scheduling.capacity` and the current frontier for the planner. Render the relevant fields through `live.packet` and `session.prompt`, with tests in `tests/test_session.py`, `tests/test_live_controller.py` and `tests/test_turn_mcp.py`. Use disposable synthetic state and a local scripted provider. Leave the scheduler, role rights, receipt format, MCP write semantics, approval contract and external grader untouched.
+Keep the [delegation comparison](#isolate-delegation-before-changing-other-variables) separate from the following packet changes. For the packet experiment, limit changes to the information supplied to each model. In `Live.save_snapshot`, attach a small read-only summary from `scheduling.capacity` and the current frontier for the planner. Render the relevant fields through `live.packet` and `session.prompt`, with tests in `tests/test_session.py`, `tests/test_live_controller.py` and `tests/test_turn_mcp.py`. Use disposable synthetic state and a local scripted provider. Leave the scheduler, role rights, receipt format, MCP write semantics, approval contract and external grader untouched.
 
-- Render the bounded correction. Require the objective, authorised targets, relevant check, uncertainty and workspace constraints once. Exclude unconditional preview instructions, irrelevant installation or integration procedures and mandatory searches of known-empty sources. Keep sparse-workspace guidance when the workspace actually is sparse.
+- Render the bounded correction. Require the objective, authorised targets, relevant check and workspace constraints once. Include material uncertainty when known. Exclude unconditional preview instructions, irrelevant installation or integration procedures and mandatory searches of known-empty sources. Keep sparse-workspace guidance when the workspace actually is sparse.
 - Give the graph a 1,200-character excerpt of a longer assignment and a different record sharing that prefix. Require the active plan once in full, a reference in its graph entry and the unrelated record intact. Verify the original packet and saved request are unchanged.
 - Exercise a known clear frontier, an unavailable source and an explicit duplicate. Show a current read-only projection for capacity and active work using existing controller state. Allow an informed assignment without ritual reads. If a source is unknown or a material overlap could affect the choice, exercise the existing scoped reads before committing. Keep admission checks authoritative.
 - Script a conflicting result requiring multiple reads, an independent review and a reasoned replication. Preserve all evidence, permissions and charges. Exercise an ordinary worker report without a second finding write and a real mid-turn blocker that must still interrupt.
