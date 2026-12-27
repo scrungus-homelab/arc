@@ -2,6 +2,7 @@
 
 import ipaddress
 import selectors
+import signal
 import socket
 import socketserver
 
@@ -56,7 +57,21 @@ class Tunnel(socketserver.StreamRequestHandler):
             return
 
 
-if __name__ == "__main__":
+def main():
+    stopping = False
+
+    def stop(*_):
+        nonlocal stopping
+        stopping = True
+
+    signal.signal(signal.SIGTERM, stop)
+    # Stop accepting new tunnels on TERM. server_close joins existing handlers
+    # within the pod's unchanged termination grace period.
     with socketserver.ThreadingTCPServer(("0.0.0.0", 3128), Tunnel) as server:
-        server.daemon_threads = True
-        server.serve_forever()
+        server.timeout = 0.25
+        while not stopping:
+            server.handle_request()
+
+
+if __name__ == "__main__":
+    main()
