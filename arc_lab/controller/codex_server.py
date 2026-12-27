@@ -146,6 +146,8 @@ class Server:
         self._send(dict(method="initialized"))
 
     def start_thread(self, **options):
+        if self.recorder:
+            options["experimentalRawEvents"] = True
         result = self._rpc(
             "thread/start",
             ephemeral=True,
@@ -211,6 +213,15 @@ class Server:
                 self.buffer += chunk
             line, self.buffer = self.buffer.split(b"\n", 1)
             event = json.loads(line)
+            # Keep optional provider frames out of the ordinary turn state machine.
+            # A warm chat can outlive the operator session that started its thread.
+            if event.get("method") in (
+                "rawResponseItem/completed",
+                "rawResponse/completed",
+            ):
+                if self.recorder and event["method"] == "rawResponseItem/completed":
+                    debug_client.tool_event(self.recorder, event.get("params"))
+                continue
             if self.recorder and event.get("method") in debug_client.NOTIFICATIONS:
                 self.recorder.record("notification", event)
             if "id" not in event or "method" not in event:

@@ -181,6 +181,57 @@ class Debug(unittest.TestCase):
         self.assertFalse(old.exists())
         self.assertTrue(other.exists())
 
+    def test_code_mode_calls_without_raw_messages_or_metadata(self):
+        batches = []
+
+        def post(config, body, debug):
+            batches.extend(body["batch"])
+            return {"accepted": True}
+
+        server = codex_server.Server()
+        server.deadline = time.monotonic() + 2
+        frames = [
+            {
+                "method": "rawResponseItem/completed",
+                "params": {"threadId": "t", "turnId": "v", "item": item},
+            }
+            for item in (
+                {"type": "message", "content": "private"},
+                {"type": "reasoning", "content": "private"},
+                {
+                    "type": "custom_tool_call",
+                    "call_id": "c",
+                    "name": "exec",
+                    "input": "text(6*7)",
+                    "metadata": "private",
+                },
+                {"type": "custom_tool_call_output", "call_id": "c", "output": "42"},
+                {"type": "function_call", "name": "read", "arguments": "fixture"},
+            )
+        ]
+        frames.append(
+            {"method": "rawResponse/completed", "params": {"test": "private"}}
+        )
+        frames.append({"id": 1, "result": {"thread": {"id": "t"}}})
+        server.buffer = b"".join(json.dumps(x).encode() + b"\n" for x in frames)
+        with (
+            patch.object(server, "_send") as send,
+            patch.object(debug_client.client, "post", post),
+            debug_client.recording(server, {"token": "grant", "debug": "r"}),
+        ):
+            server.start_thread()
+            self.assertTrue(send.call_args.args[0]["params"]["experimentalRawEvents"])
+        self.assertEqual(server.thread, "t")
+        self.assertNotIn("private", json.dumps(batches))
+        tools = [x["data"]["item"] for x in batches if x["kind"] == "tool"]
+        self.assertEqual([t.get("call_id") for t in tools], ["c", "c", None])
+        self.assertEqual(tools[0]["input"], "text(6*7)")
+        self.assertEqual(tools[1]["output"], "42")
+        self.assertEqual(tools[2]["arguments"], "fixture")
+        with patch.object(server, "_rpc", return_value=frames[-1]["result"]) as rpc:
+            server.start_thread()
+            self.assertNotIn("experimentalRawEvents", rpc.call_args.kwargs)
+
     def test_interleaved_usage_and_no_login_exchange(self):
         a, b = os.pipe()
         config = {"token": "sensitive", "debug": "r"}

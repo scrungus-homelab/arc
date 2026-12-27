@@ -30,6 +30,38 @@ NOTIFICATIONS = {
 }
 
 
+# Code-mode invocations and their results can have no ordinary item event.
+# Project only tool fields. Never record a raw envelope or provider metadata.
+TOOL_FIELDS = {
+    "function_call": ("name", "namespace", "arguments"),
+    "custom_tool_call": ("name", "input"),
+    "function_call_output": ("output",),
+    "custom_tool_call_output": ("output",),
+    "local_shell_call": ("action",),
+    "web_search_call": ("action",),
+    "tool_search_call": ("arguments",),
+    "tool_search_output": ("tools",),
+}
+
+
+def tool_event(recorder, params):
+    if not isinstance(params, dict) or not isinstance(params.get("item"), dict):
+        return
+    item = params["item"]
+    kind = item.get("type")
+    if not isinstance(kind, str) or kind not in TOOL_FIELDS:
+        return
+    keys = ("type", "id", "call_id", "status", *TOOL_FIELDS[kind])
+    recorder.record(
+        "tool",
+        {
+            "threadId": params.get("threadId"),
+            "turnId": params.get("turnId"),
+            "item": {k: item[k] for k in keys if k in item},
+        },
+    )
+
+
 class Recorder:
     def __init__(self, config, values):
         self.config = config
