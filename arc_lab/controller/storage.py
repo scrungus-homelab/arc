@@ -70,6 +70,11 @@ def campaign_goals(db):
     agenda.migrate(db)
 
 
+def dataset_jobs(db):
+    from . import data_jobs
+    data_jobs.migrate(db)
+
+
 MIGRATIONS = (
     baseline,
     chat_receipts,
@@ -79,6 +84,7 @@ MIGRATIONS = (
     campaign_environments,
     standard_policy,
     campaign_goals,
+    dataset_jobs,
 )
 
 

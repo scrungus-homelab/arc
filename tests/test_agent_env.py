@@ -74,8 +74,9 @@ class Environment(unittest.TestCase):
             env.bind(db, "weather", [ref])
         self.assertEqual(env.resolve(db, "weather"), {"WEATHER_API_KEY": value})
         self.assertEqual(env.resolve(db, "other"), {})
-        with patch.dict(os.environ, ARC_MCP_HOST="other.svc"), self.assertRaises(
-            InvalidTag
+        with (
+            patch.dict(os.environ, ARC_MCP_HOST="other.svc"),
+            self.assertRaises(InvalidTag),
         ):
             env.resolve(db, "weather")
         with self.assertRaises(ValueError):
@@ -89,6 +90,68 @@ class Environment(unittest.TestCase):
         env.command(db, dict(action="delete", **ref))
         self.assertNotEqual(create()["secrets"][0]["id"], ref["id"])
         self.assertEqual(env.resolve(db, "weather"), {})
+
+    def test_chat_source_scope(self):
+        from arc_lab.controller import source_access as access
+
+        self.enterContext(patch.dict(os.environ, ARC_GIT_STACK="owner"))
+        db = self.db
+        status = dict(
+            BackendState="Running",
+            Peer={
+                "node": dict(ID="one", InNetworkMap=True, TailscaleIPs=["100.85.2.3"])
+            },
+        )
+        key = self.env.command(
+            db, dict(action="create", name="READER", value="fake-credential")
+        )["secrets"][0]
+        thread = uuid.uuid4()
+        request = uuid.uuid4()
+        db.execute(
+            """INSERT INTO arc_chat(id,audience,campaign,repository,binding,revision)
+            VALUES (%s,'owner','weather','weather','weather','v1')""",
+            (thread,),
+        )
+        body = "Use READER to connect to 100.85.2.3 on port 5432, inspect prices."
+        db.execute(
+            """INSERT INTO arc_message(request,thread,kind,body,objective,state,answer,receipt)
+            VALUES (%s,%s,'question','Explain this','test','answered',%s,'{}')""",
+            (request, thread, body),
+        )
+        with self.assertRaises(PermissionError):
+            access.bind(db, "weather", request, status)
+        db.execute("UPDATE arc_message SET body=%s,state='unknown'", (body,))
+        with self.assertRaises(PermissionError):
+            access.bind(db, "weather", request, status)
+        db.execute("UPDATE arc_message SET state='answered', tokens=3")
+        with self.assertRaises(PermissionError):
+            access.bind(db, "weather", request, status)
+        db.execute(
+            """INSERT INTO arc_usage VALUES ('weather',%s,'chat',3,'{}')""",
+            ("chat:" + str(request),),
+        )
+        grant = access.bind(db, "weather", request, status)
+        self.assertNotIn("fake-credential", repr(grant))
+        self.assertEqual(
+            access.reader_values(db, grant, status), {"READER": "fake-credential"}
+        )
+        self.assertEqual(self.env.resolve(db, "weather"), {})
+        with self.assertRaises(PermissionError):
+            access.bind(db, "other", request, status)
+        with patch.dict(os.environ, ARC_GIT_STACK="u" + "f" * 19):
+            with self.assertRaises(PermissionError):
+                access.reader_values(db, grant, status)
+        self.env.command(
+            db,
+            dict(
+                action="replace",
+                id=key["id"],
+                version=key["version"],
+                value="new-value",
+            ),
+        )
+        with self.assertRaises(PermissionError):
+            access.reader_values(db, grant, status)
 
     def test_names(self):
         for name in (
@@ -153,15 +216,24 @@ class Egress(unittest.TestCase):
             tunnel.request = Mock()
             tunnel.rfile = io.BytesIO(
                 f"CONNECT {target} HTTP/1.1\r\nProxy-Authorization: Basic ".encode()
-                + auth + b"\r\n\r\n"
+                + auth
+                + b"\r\n\r\n"
             )
-            with patch.dict(os.environ, ARC_EGRESS_KEY=key), patch(
-                "socket.gethostbyname", return_value=ip
-            ), patch("socket.create_connection", side_effect=OSError) as connect:
+            with (
+                patch.dict(os.environ, ARC_EGRESS_KEY=key),
+                patch("socket.gethostbyname", return_value=ip),
+                patch("socket.create_connection", side_effect=OSError) as connect,
+            ):
                 tunnel.handle()
                 return connect.call_args
 
-        for ip in ("127.0.0.1", "10.0.0.1", "169.254.169.254", "100.64.0.1", "224.0.0.1"):
+        for ip in (
+            "127.0.0.1",
+            "10.0.0.1",
+            "169.254.169.254",
+            "100.64.0.1",
+            "224.0.0.1",
+        ):
             self.assertIsNone(attempt(host + ":443", ip))
         self.assertIsNone(attempt(host + ":80", "8.8.8.8"))
         self.assertIsNone(attempt("other.example.com:443", "8.8.8.8"))
