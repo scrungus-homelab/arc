@@ -11,6 +11,7 @@ Use this directory for design decisions that need review before implementation. 
 | 0017 | [End-to-end campaign cleanup and verification](0017-end-to-end-cleanup.md) | Accepted | Consolidate verification for 0003, 0006, 0007, 0009 and 0014. |
 | 0018 | [Token efficiency and research outcomes](0018-token-efficiency.md) | Deferred | Both comparisons are complete. Retain the evidence and rethink the four runtime changes in 0020. |
 | 0020 | [What ARC should ask its models to do](0020-model-facing-workflow.md) | Proposed | Test a smaller research workflow that preserves judgement, removes routine model duties and keeps independent grading. |
+| 0022 | [Campaign data products](0022-campaign-data-products.md) | Proposed | Trial versioned campaign datasets for dashboards and agents using existing worker outputs. |
 
 ## Awaiting verification under 0017
 
