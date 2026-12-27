@@ -53,17 +53,35 @@ class Controller(unittest.TestCase):
         db.execute("SET search_path TO " + self.schema)
         return db
 
-    def test_upgrade_from_deployed_and_preview_version_nine(self):
+    def test_retired_import_queue(self):
         from arc_lab.controller import storage
 
-        for missing in ("DROP TABLE arc_dataset_job", "ALTER TABLE arc_work DROP COLUMN admission"):
-            with self.subTest(missing=missing):
-                self.db.execute("DELETE FROM arc_schema_migration WHERE version>9")
-                self.db.execute(missing)
+        lookup = "SELECT to_regclass('arc_dataset_job') AS queue"
+        self.assertIsNone(self.db.execute(lookup).fetchone()["queue"])
+        self.db.execute("CREATE TABLE arc_dataset_job (request uuid)")
+        for populated in (False, True):
+            self.db.execute("DELETE FROM arc_schema_migration WHERE version > 9")
+            if populated:
+                self.db.execute("CREATE TABLE arc_dataset_job (request uuid)")
+                self.db.execute("INSERT INTO arc_dataset_job VALUES (gen_random_uuid())")
+            storage.migrate(self.db)
+            storage.migrate(self.db)
+            self.assertEqual(bool(self.db.execute(lookup).fetchone()["queue"]), populated)
+
+    def test_upgrade_from_deployed_and_preview_version_ten(self):
+        from arc_lab.controller import storage
+
+        for preview in (False, True):
+            with self.subTest(preview=preview):
+                self.db.execute("DELETE FROM arc_schema_migration WHERE version>10")
+                if preview:
+                    self.db.execute("CREATE TABLE arc_dataset_job (request uuid)")
+                else:
+                    self.db.execute("ALTER TABLE arc_work DROP COLUMN admission")
                 storage.migrate(self.db)
                 storage.migrate(self.db)
                 self.db.execute("SELECT admission FROM arc_work LIMIT 0")
-                self.db.execute("SELECT request FROM arc_dataset_job LIMIT 0")
+                self.assertIsNone(self.db.execute("SELECT to_regclass('arc_dataset_job') AS t").fetchone()["t"])
 
     def test_migration_retries_interrupted_step_once_across_concurrent_starts(self):
         from concurrent.futures import ThreadPoolExecutor

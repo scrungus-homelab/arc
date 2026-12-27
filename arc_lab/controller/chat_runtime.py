@@ -165,10 +165,9 @@ def settle(db, key, result, error, reason, failure=None):
                     or "The reply was incomplete. Usage was recorded."
                 )
         if state == "answered" and m["kind"] == "question":
-            from . import data_jobs, suggestions
+            from . import suggestions
 
-            notice = data_jobs.enqueue(db, campaign, m)
-            text, card = (notice, None) if notice else suggestions.extract(db, campaign, m, text)
+            text, card = suggestions.extract(db, campaign, m, text)
             if card:
                 db.execute(
                     "UPDATE arc_message SET suggestion=%s WHERE request=%s",

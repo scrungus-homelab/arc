@@ -70,18 +70,28 @@ def campaign_goals(db):
     agenda.migrate(db)
 
 
-def dataset_jobs(db):
-    from . import data_jobs
+def retired_importer(db):
+    # Version 9 was deployed. Keep its slot so later migrations cannot reuse it.
+    pass
 
-    data_jobs.migrate(db)
+
+def remove_empty_import_queue(db):
+    db.execute("""
+        DO $$
+        BEGIN
+            IF to_regclass('arc_dataset_job') IS NOT NULL THEN
+                LOCK TABLE arc_dataset_job IN ACCESS EXCLUSIVE MODE;
+                IF NOT EXISTS (SELECT FROM arc_dataset_job) THEN
+                    DROP TABLE arc_dataset_job;
+                END IF;
+            END IF;
+        END $$""")
 
 
 def research_admission(db):
-    # The first 0020 preview used slot 9 before main shipped dataset jobs there.
-    # Upgrade either layout without renumbering a released migration.
-    if not db.execute("SELECT to_regclass('arc_dataset_job') AS t").fetchone()["t"]:
-        dataset_jobs(db)
-    # Historical operations predate admission tracing. Never infer a wake from later state.
+    # Early 0020 previews used slots 9 or 10 for admission. Retire an empty
+    # importer on those databases too, preserving every nonempty queue.
+    remove_empty_import_queue(db)
     db.execute("ALTER TABLE arc_work ADD COLUMN IF NOT EXISTS admission jsonb")
 
 
@@ -94,7 +104,8 @@ MIGRATIONS = (
     campaign_environments,
     standard_policy,
     campaign_goals,
-    dataset_jobs,
+    retired_importer,
+    remove_empty_import_queue,
     research_admission,
 )
 

@@ -330,8 +330,6 @@ def change(db, data, source, fixtures=False, *, project=None):
                         row["mode"],
                         prior,
                     )
-                    if "dataset" in prior:
-                        row["config"]["dataset"] = prior["dataset"]
                     if ("checks" in data or "paths" in data) and execution.grant_for(row) is not None:
                         raise ValueError("This evaluator has a fixed grading contract.")
                     if row["mode"] == "subscription":

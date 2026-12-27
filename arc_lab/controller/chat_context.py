@@ -330,8 +330,7 @@ def build(db, t, m):
     if m["kind"] == "question":
         from .suggestions import PROMPT
 
-        from .data_jobs import PROMPT as DATA_PROMPT
-        task += PROMPT + DATA_PROMPT
+        task += PROMPT
     context["human"] = m["body"]
     prompt = instructions + task + "\n" + json.dumps(context, ensure_ascii=False)
     return prompt, sources
