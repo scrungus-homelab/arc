@@ -127,7 +127,7 @@ class Context(unittest.TestCase):
 
         self.assertEqual(
             {t["name"] for t in registry.catalog("chat_draft")},
-            registry.REPO_READS | {"tools.search"},
+            registry.REPO_READS | registry.UPLOAD_READS | {"tools.search"},
         )
         view = context.tools.View(
             "a" * 40, {f"notes/{n:03d}.md": "a\nmatch" for n in range(19)}, []

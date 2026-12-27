@@ -100,6 +100,54 @@ def image_type(raw):
         return "image/webp"
 
 
+def inventory(db, request, offset=0):
+    """Page through this turn's uploads, independent of the transcript window."""
+    rows = db.execute(
+        """SELECT m.ordinal AS message, (f.n-1)::int AS position, f.meta
+           FROM arc_message current_turn
+           JOIN arc_message m ON m.thread=current_turn.thread
+               AND m.ordinal<=current_turn.ordinal
+           CROSS JOIN LATERAL jsonb_array_elements(m.attachments)
+               WITH ORDINALITY AS f(meta,n)
+           WHERE current_turn.request=%s AND m.attachments <> '[]'::jsonb
+           ORDER BY m.ordinal DESC,f.n LIMIT 9 OFFSET %s""",
+        (request, offset),
+    ).fetchall()
+    return {
+        "files": [
+            {"message": r["message"], "position": r["position"], **r["meta"]}
+            for r in rows[:8]
+        ],
+        "next_offset": offset + 8 if len(rows) > 8 else None,
+    }
+
+
+def read(db, request, message, position, offset=0):
+    row = db.execute(
+        """SELECT f.content FROM arc_message current_turn
+           JOIN arc_message m ON m.thread=current_turn.thread AND m.ordinal<=current_turn.ordinal
+           JOIN arc_chat_file f ON f.request=m.request
+           WHERE current_turn.request=%s AND m.ordinal=%s AND f.position=%s""",
+        (request, message, position),
+    ).fetchone()
+    if not row:
+        raise ValueError("Attachment unavailable.")
+    text = decode(row["content"])
+    if text is None:
+        return {"error": "Not UTF-8 text. For an image, refer to its filename in chat."}
+    # Bound the escaped JSON tool response even for non-BMP text.
+    end = offset + 2400
+    return {"text": text[offset:end], "next_offset": end if end < len(text) else None}
+
+
+def decode(raw):
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return None
+    return text if "\x00" not in text else None
+
+
 def enrich(db, m, context, images):
     """Keep bytes out of transcript reads, history and the textual prompt."""
     remaining = LIMIT
@@ -121,11 +169,8 @@ def enrich(db, m, context, images):
                 images.append("data:" + mime + ";base64," + encoded(raw))
                 entry["image"] = len(images)
             else:
-                try:
-                    text = raw.decode("utf-8-sig")
-                except UnicodeDecodeError:
-                    text = None
-                if text is None or "\x00" in text:
+                text = decode(raw)
+                if text is None:
                     entry["omitted"] = "binary format"
                 else:
                     entry.update(text=text[:chars], truncated=len(text) > chars)
@@ -144,3 +189,30 @@ def enrich(db, m, context, images):
             truncated=len(text) > 32000,
             attachments=describe(row) if user else [],
         )
+
+    if not m.get("request"):
+        return
+    catalog = inventory(db, m["request"])
+    if not catalog["files"]:
+        return
+    context["chat_uploads"] = catalog
+    if m.get("attachments") or m.get("reply_to"):
+        return
+    # Rebuild on every turn, even if the previous Codex process has exited.
+    # Prefer an explicitly named upload over an unrelated recent one.
+    row = db.execute(
+        """SELECT request,ordinal,attachments FROM arc_message
+           WHERE thread=%s AND ordinal<%s AND attachments <> '[]'::jsonb
+           AND EXISTS (SELECT FROM jsonb_array_elements(attachments) a
+                       WHERE strpos(lower(%s),lower(a->>'name'))>0)
+           ORDER BY ordinal DESC LIMIT 1""",
+        (m["thread"], m["ordinal"], m["body"]),
+    ).fetchone()
+    if not row:
+        row = db.execute(
+            """SELECT request,ordinal,attachments FROM arc_message
+               WHERE thread=%s AND ordinal<%s ORDER BY ordinal DESC LIMIT 1""",
+            (m["thread"], m["ordinal"]),
+        ).fetchone()
+    if row and row["attachments"]:
+        context["prior_upload"] = {"message": row["ordinal"], "files": describe(row)}

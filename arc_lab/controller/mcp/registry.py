@@ -102,9 +102,11 @@ def output_schema(name, write):
         fields = dict(
             items="array", next_before=["integer", "null"], snapshot="integer"
         )
+    elif name == "attachments.list":
+        fields = dict(files="array", next_offset=["integer", "null"])
     elif name == "artifacts.list":
         fields = dict(files="array", next_before=["integer", "null"])
-    elif name == "artifacts.read":
+    elif name in ("artifacts.read", "attachments.read"):
         fields = dict(text="string", next_offset=["integer", "null"])
     elif name == "research.get_implementation":
         fields = dict(
@@ -729,6 +731,21 @@ define(
     "Browse recent first-parent commits. Use a returned commit as revision to continue further back.",
     dict(offset=OFFSET, revision=REVISION),
 )
+CHAT_PROFILES = ("chat", "chat_knowledge", "chat_draft")
+UPLOAD_READS = frozenset({"attachments.list", "attachments.read"})
+define(
+    "attachments.list",
+    "List persistent uploads in this chat, newest first. Follow next_offset for older files. Separate from Git.",
+    dict(offset=OFFSET),
+    roles=CHAT_PROFILES,
+)
+define(
+    "attachments.read",
+    "Read an uploaded UTF-8 file using message and position from attachments.list. Follow next_offset in characters.",
+    dict(message=ID, position=dict(OFFSET, maximum=9), offset=OFFSET),
+    ("message", "position"),
+    roles=CHAT_PROFILES,
+)
 REPO_READS = frozenset(n for n in TOOLS if n.startswith("repository."))
 CHAT_READS = REPO_READS | frozenset(
     {
@@ -754,6 +771,8 @@ CHAT_KNOWLEDGE = frozenset(
 
 
 def chat_allowed(role, name):
+    if name in UPLOAD_READS:
+        return True
     if role == "chat_draft":
         return name in REPO_READS or name == "tools.search"
     return (
@@ -771,7 +790,7 @@ def chat_allowed(role, name):
 
 
 def catalog(role):
-    if role in ("chat", "chat_knowledge", "chat_draft"):
+    if role in CHAT_PROFILES:
         return [
             copy.deepcopy(spec)
             for name, (_, write, spec) in TOOLS.items()
@@ -890,12 +909,13 @@ def validate(schema, value):
 
 
 def check(role, name, args):
-    if role in ("chat", "chat_knowledge", "chat_draft"):
+    if role in CHAT_PROFILES:
         if not chat_allowed(role, name) or (
             TOOLS[name][1] and name != "environment.request"
         ):
             raise ValueError("tool unavailable")
-        role = "mastermind"
+        if name not in UPLOAD_READS:
+            role = "mastermind"
     if name not in TOOLS or role not in TOOLS[name][0]:
         raise ValueError("tool unavailable")
     _, write, spec = TOOLS[name]
@@ -932,7 +952,7 @@ def launcher(role):
         "command=" + json.dumps(sys.executable),
         (
             'args=["-I","-B","/opt/arc/mcp_stdio.py","chat"]'
-            if role in ("chat", "chat_knowledge", "chat_draft")
+            if role in CHAT_PROFILES
             else 'args=["-I","-B","/opt/arc/mcp_stdio.py"]'
         ),
         "required=true",
