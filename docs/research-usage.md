@@ -4,7 +4,8 @@ On a controller checkout with read access to a migrated database, run
 `python -m arc_lab.controller.research_usage CAMPAIGN` with the usual PostgreSQL
 environment. This is an offline operator report. It makes no model requests.
 
-- `arc_work.admission` records the choice before the cursor moves. A ready sample
+- The controller records its choice in `arc_work.spec` under `research_admission`
+  before the cursor moves. It excludes this field from model requests. A ready sample
   of two means at least two. Inspect work state separately. A reservation need
   not launch a turn. Only recorded invocations appear in the report.
 - Each invocation contributes input plus output once. Cached input and reasoning

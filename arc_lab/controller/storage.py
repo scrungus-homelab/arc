@@ -99,15 +99,6 @@ def chat_uploads(db):
         )""")
 
 
-def research_admission(db):
-    # Early 0020 previews used slots 9 or 10 for admission. Retire an empty
-    # importer on those databases too, preserving every nonempty queue.
-    remove_empty_import_queue(db)
-    # Version 11 on a preview could already hold admission instead of chat uploads.
-    chat_uploads(db)
-    db.execute("ALTER TABLE arc_work ADD COLUMN IF NOT EXISTS admission jsonb")
-
-
 MIGRATIONS = (
     baseline,
     chat_receipts,
@@ -120,7 +111,6 @@ MIGRATIONS = (
     retired_importer,
     remove_empty_import_queue,
     chat_uploads,
-    research_admission,
 )
 
 

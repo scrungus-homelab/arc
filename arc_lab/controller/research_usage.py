@@ -197,7 +197,7 @@ def report(db, campaign):
     turns = []
     seen = defaultdict(set)
     for row in db.execute(
-        """SELECT i.*, w.admission, w.state AS work_state, w.spec#>>'{snapshot,base}' AS base,
+        """SELECT i.*, w.spec->'research_admission' AS admission, w.state AS work_state, w.spec#>>'{snapshot,base}' AS base,
         w.spec->>'methodology' AS methodology, c.wall_ms,
         ARRAY(SELECT m.tool FROM arc_workspace s JOIN arc_mcp_call m USING(attempt)
           WHERE s.operation=i.operation AND s.role=CASE WHEN i.role='analist' THEN 'worker' ELSE i.role END

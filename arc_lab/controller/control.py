@@ -660,6 +660,9 @@ class Coordinator:
                 spec.pop("cost")
                 spec.pop("executor")
                 spec["live"] = policy
+                # Controller evidence stays alongside the pinned work. live.packet
+                # selects model inputs explicitly and excludes this record.
+                spec["research_admission"] = admission
                 spec["agenda"] = agenda.pin(self.db, row["name"])
                 spec["environment"] = environments.pin(
                     self.db, row["name"], policy["image"], lane
@@ -684,9 +687,9 @@ class Coordinator:
                     return
                 spec["agent"] = agent.identity
             self.db.execute(
-                """INSERT INTO arc_work(operation,campaign,generation,spec,state,lane,reserved_tokens,admission)
-                             VALUES (%s,%s,%s,%s,'reserved',%s,%s,%s)""",
-                (operation, row["name"], self.generation, Jsonb(spec), lane, amount, Jsonb(admission) if admission else None),
+                """INSERT INTO arc_work(operation,campaign,generation,spec,state,lane,reserved_tokens)
+                             VALUES (%s,%s,%s,%s,'reserved',%s,%s)""",
+                (operation, row["name"], self.generation, Jsonb(spec), lane, amount),
             )
             if row["mode"] == "subscription" and lane == "mastermind":
                 self.db.execute(

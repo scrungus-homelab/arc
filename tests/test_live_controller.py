@@ -443,10 +443,13 @@ class Research(unittest.TestCase):
         self.assertTrue(rows[1]["investigation"])
         from arc_lab.controller.research_usage import report
 
+        self.assertNotIn("research_admission", json.dumps([s["request"] for s in self.runtime.sent[:2]]))
         by_role = {t["role"]: t["admission"] for t in report(self.db, "demo")["turns"]}
         self.assertEqual(by_role["mastermind"]["reason"], "initial")
         self.assertEqual(by_role["worker"]["reason"], "handoff")
         self.assertEqual(by_role["worker"]["investigation"], rows[1]["investigation"])
+        self.db.execute("UPDATE arc_work SET spec=spec-'research_admission'")
+        self.assertTrue(all(t["admission"] is None for t in report(self.db, "demo")["turns"]))
         self.p["worker_effort"] = "light"
         os.environ["TEST_GRANTS"] = json.dumps({"demo": self.p})
         with self.assertRaisesRegex(ValueError, "reasoning level"):
