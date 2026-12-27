@@ -233,7 +233,13 @@ class Chat(unittest.TestCase):
                 c.reply(operation, "changed", allowance=96)
             self.write(chat._grant()["accessToken"].replace(".fixture", ".renewed"))
             c.monitor = chat.Progress(c, lambda used, active: None)
+            c.images = [
+                "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwC"
+                "AAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+            ]
             b = c.reply(uid(), "next", allowance=96)
+            self.assertIn(b"input_image", server.last_body)
+            c.images = []
             self.assertEqual(a["thread"], b["thread"])
             self.assertNotEqual(a["turn"], b["turn"])
             self.assertEqual(a["usage"], b["usage"])

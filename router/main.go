@@ -187,7 +187,7 @@ func (a *router) lookup(sub string) Route {
 }
 func private(h http.Header) {
 	h.Set("Cache-Control", "private, no-store")
-	h.Set("Content-Security-Policy", "default-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'")
+	h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' blob:; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'")
 	h.Set("Referrer-Policy", "no-referrer")
 }
 
@@ -298,6 +298,9 @@ func (a *router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// The controller checks the action before admitting a large /api request.
 		if path == "/api" || path == "/research" || path == "/agent-secrets" {
 			limit = 262144
+		}
+		if path == "/api" && r.Header.Get("X-ARC-Attachments") == "1" {
+			limit = 28 << 20
 		}
 		if r.ContentLength <= 0 || r.ContentLength > limit {
 			w.WriteHeader(413)
@@ -428,7 +431,7 @@ func (a *router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			p.SetURL(target)
 			p.Out.Host = r.Host
 			p.Out.Header = http.Header{}
-			for _, name := range []string{"Accept", "Content-Type", "Origin", "X-ARC-Control", "Range"} {
+			for _, name := range []string{"Accept", "Content-Type", "Origin", "X-ARC-Control", "X-ARC-Attachments", "Range"} {
 				for _, value := range r.Header.Values(name) {
 					p.Out.Header.Add(name, value)
 				}

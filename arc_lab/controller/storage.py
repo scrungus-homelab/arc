@@ -88,6 +88,17 @@ def remove_empty_import_queue(db):
         END $$""")
 
 
+def chat_uploads(db):
+    db.execute("""ALTER TABLE arc_message ADD COLUMN IF NOT EXISTS reply_to jsonb,
+        ADD COLUMN IF NOT EXISTS attachments jsonb NOT NULL DEFAULT '[]';
+        CREATE TABLE IF NOT EXISTS arc_chat_file (
+            request uuid NOT NULL REFERENCES arc_message(request) ON DELETE CASCADE,
+            position integer NOT NULL,
+            content bytea NOT NULL,
+            PRIMARY KEY(request,position)
+        )""")
+
+
 MIGRATIONS = (
     baseline,
     chat_receipts,
@@ -99,6 +110,7 @@ MIGRATIONS = (
     campaign_goals,
     retired_importer,
     remove_empty_import_queue,
+    chat_uploads,
 )
 
 

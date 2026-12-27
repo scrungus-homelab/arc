@@ -75,7 +75,10 @@ class ChatRequests(unittest.TestCase):
         handler.headers["Origin"] = handler.server.origin
         handler.headers["X-ARC-Control"] = "1"
         handler.headers["Content-Type"] = "application/json"
+        handler.headers["X-ARC-Attachments"] = "1"
         for action, verb, size, expected in (
+            ("chat", "send", 0, 200),
+            ("chat", "read", 0, 413),
             ("chat", "send", 80000, 200),
             ("chat", "read", 80000, 413),
             ("configure", "send", 80000, 413),
@@ -83,6 +86,8 @@ class ChatRequests(unittest.TestCase):
         ):
             with self.subTest(action=action, verb=verb, size=size):
                 data = {"action": action, "verb": verb, "body": "x" * size}
+                if size == 0:
+                    data["attachments"] = [dict(name="report", data="A" * 280000)]
                 raw = json.dumps(data).encode()
                 handler.rfile = BytesIO(raw)
                 del handler.headers["Content-Length"]
@@ -314,6 +319,84 @@ class Ledger(unittest.TestCase):
             kind="question",
             body="How is the latest run going?",
             request=str(uuid.uuid4()),
+        )
+
+    def test_scoped_attachments_and_replies(self):
+        from arc_lab.controller import chat_files
+
+        request = self.send["request"]
+        upload = dict(
+            self.send,
+            body="",
+            attachments=[
+                dict(name="data.bin", data="AAH/"),
+                dict(name="notes", data="aGVsbG8="),
+            ],
+        )
+        thread = self.chat.command(self.db, upload)["thread"]
+        row = self.chat.command(self.db, upload)["messages"][0]
+        self.assertEqual(
+            row["attachments"],
+            [dict(name="data.bin", size=3), dict(name="notes", size=5)],
+        )
+        with self.assertRaisesRegex(ValueError, "identity conflict"):
+            self.chat.command(
+                self.db,
+                dict(
+                    upload,
+                    attachments=[
+                        dict(name="data.bin", data="AAH+"),
+                        upload["attachments"][1],
+                    ],
+                ),
+            )
+        download = dict(self.send, verb="attachment", index=0)
+        self.assertEqual(self.chat.command(self.db, download), upload["attachments"][0])
+        wrong = uuid.uuid4()
+        for fn in (chat_files.existing, chat_files.quote):
+            with self.assertRaisesRegex(ValueError, "unavailable"):
+                fn(self.db, wrong, dict(download, role="user"))
+        with self.assertRaisesRegex(ValueError, "Invalid reply"):
+            chat_files.quote(self.db, thread, dict(request=request, role="assistant"))
+        self.runtime_module.finish(self.db, request, answer("Baseline is 5."))
+        follow = dict(
+            self.send,
+            request=str(uuid.uuid4()),
+            reply_to=dict(request=request, role="user", text="spoof"),
+            attachments=[dict(request=request, index=1)],
+        )
+        sent = self.chat.command(self.db, follow)["messages"][-1]
+        self.assertEqual(sent["reply_to"]["text"], "data.bin, notes")
+        m = self.runtime_module.claim(self.db)
+        context = {}
+        chat_files.enrich(self.db, m, context, [])
+        self.assertEqual(context["attachments"][0]["text"], "hello")
+        self.assertEqual(
+            context["reply_to"]["attachments"][0]["omitted"], "binary format"
+        )
+        self.assertEqual(
+            chat_files.quote(self.db, thread, dict(request=request, role="assistant"))[
+                "text"
+            ],
+            "Baseline is 5.",
+        )
+        with self.assertRaisesRegex(ValueError, "identity conflict"):
+            self.chat.command(self.db, dict(follow, reply_to=None))
+
+    def test_invalid_uploads_do_not_reserve_a_turn(self):
+        from arc_lab.controller import chat_files
+
+        with patch.object(chat_files, "LIMIT", 3):
+            for files in (
+                [dict(name="../x", data="")],
+                [dict(name="x", data="!")],
+                [dict(name="x", data="")] * 11,
+                [dict(name="x", data="AAAA")] * 2,
+            ):
+                with self.assertRaises(ValueError):
+                    self.chat.command(self.db, dict(self.send, attachments=files))
+        self.assertEqual(
+            self.chat.command(self.db, dict(self.send, verb="read"))["messages"], []
         )
 
     def test_old_generic_error_does_not_authorize_retry(self):
@@ -1177,9 +1260,13 @@ class Ledger(unittest.TestCase):
 
         self.change("pause", revision=2)
         # Keep the registered evaluator pin distinct from the working Git base.
-        self.chat.command(self.db, self.send)
+        image = "iVBORw0KGgoA" + "AAAA" * 350000
+        self.chat.command(
+            self.db, dict(self.send, attachments=[dict(name="photo", data=image)])
+        )
         second = dict(
             self.send,
+            reply_to=dict(role="assistant", request=self.send["request"]),
             body="🌐 lookup " * 10000 + "What about the baseline?",
             request=str(uuid.uuid4()),
         )
@@ -1228,6 +1315,9 @@ class Ledger(unittest.TestCase):
         prompts = []
 
         def reply(client, message):
+            self.assertEqual(
+                client.images, [] if prompts else ["data:image/png;base64," + image]
+            )
             prompts.append(message)
             client.delta("partial")
             return answer()
@@ -1245,6 +1335,11 @@ class Ledger(unittest.TestCase):
         driver.transport.assert_called_once()
         self.assertEqual(len(prompts), 2)
         self.assertIn("lookup.txt", prompts[0])
+        self.assertNotIn(image[:100], prompts[0])
+        self.assertIn(
+            "100 repeated lookups",
+            json.loads(prompts[1].rsplit("\n", 1)[1])["reply_to"]["text"],
+        )
         self.assertIn("100 repeated lookups", prompts[1])
         self.assertEqual(
             json.loads(prompts[1].rsplit("\n", 1)[1])["human"], second["body"]

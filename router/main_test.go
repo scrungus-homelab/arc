@@ -142,7 +142,7 @@ func TestIsolation(t *testing.T) {
 	srv := httptest.NewServer(a)
 	defer srv.Close()
 	client := &http.Client{Transport: provider.Client().Transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }, Timeout: 5 * time.Second}
-	callBody := func(path, k, csrf string, status int, body string) *http.Response {
+	callBody := func(path, k, csrf string, status int, body string, upload ...bool) *http.Response {
 		method := "GET"
 		if csrf != "" {
 			method = "POST"
@@ -151,6 +151,9 @@ func TestIsolation(t *testing.T) {
 		req.Host = "demo.test"
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("X-ARC-Control", "1")
+		if len(upload) > 0 && upload[0] {
+			req.Header.Set("X-ARC-Attachments", "1")
+		}
 		req.AddCookie(&http.Cookie{Name: cookie, Value: k})
 		req.Header.Set("Origin", a.Origin)
 		req.Header.Set("X-ARC-CSRF", csrf)
@@ -270,6 +273,8 @@ func TestIsolation(t *testing.T) {
 	callBody("/api", x, tx, 200, longChat).Body.Close()
 	callBody("/api", x, tx, 413, strings.Repeat("a", 262145)).Body.Close()
 	callBody("/models", x, tx, 413, longChat).Body.Close()
+	callBody("/api", x, tx, 200, strings.Repeat("a", 262145), true).Body.Close()
+	callBody("/models", x, tx, 413, longChat, true).Body.Close()
 	for k, name := range map[string]string{x: "one", y: "two"} {
 		for _, path := range []string{"/assets/script.js", "/api?campaign=same", "/write"} {
 			csrf := ""

@@ -93,7 +93,164 @@ export function chat(
   let campaign
   const citation = button(box, '', () => clearSelection?.())
   citation.hidden = true
+  const picker = item(box, 'input')
+  picker.type = 'file'
+  picker.multiple = true
+  picker.hidden = true
+  picker.setAttribute('aria-label', 'Attach files')
+  const tray = item(box, 'div', undefined, 'chat-tray')
   const input = item(box, 'textarea')
+  composer.files ??= []
+  function size(bytes) {
+    return bytes < 1024
+      ? bytes + ' B'
+      : bytes < 1048576
+        ? Math.ceil(bytes / 1024) + ' KiB'
+        : (bytes / 1048576).toFixed(1) + ' MiB'
+  }
+  function quoteLabel(q) {
+    return (q.role === 'user' ? 'You' : 'Mastermind') + ' · ' + q.text
+  }
+  function thumbnail(parent, blob) {
+    const image = item(parent, 'img', undefined, 'chat-thumbnail')
+    image.alt = ''
+    const url = URL.createObjectURL(blob)
+    image.onload = image.onerror = () => URL.revokeObjectURL(url)
+    image.src = url
+    parent.prepend(image)
+  }
+  function showDraft() {
+    tray.replaceChildren()
+    if (composer.reply) {
+      const cancel = button(
+        tray,
+        '×  ' + quoteLabel(composer.reply),
+        () => {
+          composer.reply = null
+          showDraft()
+          input.focus()
+        },
+        'chat-quote',
+      )
+      cancel.title = 'Cancel reply'
+      cancel.setAttribute('aria-label', 'Cancel reply')
+    }
+    for (const file of composer.files) {
+      const remove = button(
+        tray,
+        file.name + ' · ' + size(file.size) + ' ×',
+        () => {
+          composer.files = composer.files.filter((f) => f !== file)
+          showDraft()
+        },
+        'chat-file',
+      )
+      if (['image/jpeg', 'image/png', 'image/webp'].includes(file.file?.type))
+        thumbnail(remove, file.file)
+      remove.setAttribute('aria-label', 'Remove ' + file.name)
+    }
+  }
+  function addFiles(files) {
+    const next = [
+      ...composer.files,
+      ...Array.from(files, (file) => ({
+        file,
+        name: file.name,
+        size: file.size,
+        id: crypto.randomUUID(),
+      })),
+    ]
+    if (next.length > 10 || next.reduce((sum, f) => sum + f.size, 0) > 20 * 1024 * 1024) {
+      status.textContent = 'Attach up to 10 files totalling 20 MiB per message.'
+      return
+    }
+    status.textContent = ''
+    composer.files = next
+    showDraft()
+    input.focus()
+  }
+  picker.onchange = () => {
+    addFiles(picker.files)
+    picker.value = ''
+  }
+  input.onpaste = (e) => {
+    if (e.clipboardData.files.length) {
+      e.preventDefault()
+      addFiles(e.clipboardData.files)
+    }
+  }
+  root.ondragover = (e) => {
+    if (e.dataTransfer.types.includes('Files')) e.preventDefault()
+  }
+  root.ondrop = (e) => {
+    if (e.dataTransfer.files.length) {
+      e.preventDefault()
+      addFiles(e.dataTransfer.files)
+    }
+  }
+  showDraft()
+  function respond(m, role) {
+    const text =
+      role === 'assistant' ? m.answer : m.body || m.attachments?.map((f) => f.name).join(',') || ''
+    composer.reply = { request: m.request, role, text: text.slice(0, 200) }
+    showDraft()
+    input.focus()
+  }
+  function stored(m) {
+    return (m.attachments || []).map((f, index) => ({ ...f, request: m.request, index }))
+  }
+  function encodeFile(f) {
+    if (!f.file) return { request: f.request, index: f.index }
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onerror = () => reject(Error('Could not read ' + f.name))
+      reader.onload = () => resolve({ name: f.name, data: reader.result.split(',').at(-1) })
+      reader.readAsDataURL(f.file)
+    })
+  }
+  function chatHeaders() {
+    const headers = { 'Content-Type': 'application/json', 'X-ARC-Control': '1' }
+    if (scope.github_id) {
+      headers['X-ARC-Project'] = scope.repository
+      headers['X-ARC-Repository-ID'] = scope.github_id
+    }
+    return headers
+  }
+  async function downloadFile(f, preview) {
+    try {
+      const body = JSON.stringify({
+        action: 'chat',
+        ...scope,
+        thread,
+        verb: 'attachment',
+        request: f.request,
+        index: f.index,
+      })
+      const r = await request('/api', {
+        method: 'POST',
+        signal: signal.signal,
+        headers: chatHeaders(),
+        body,
+      })
+      if (!r.ok) throw Error()
+      const data = await r.json()
+      const raw = atob(data.data)
+      const bytes = new Uint8Array(raw.length)
+      for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i)
+      if (preview) {
+        thumbnail(preview.parentElement, new Blob([bytes], { type: f.image_type }))
+        preview.remove()
+        return
+      }
+      const link = document.createElement('a')
+      link.download = data.name
+      link.href = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }))
+      link.click()
+      setTimeout(() => URL.revokeObjectURL(link.href), 30000)
+    } catch {
+      status.textContent = 'Could not download ' + f.name + '. Try again.'
+    }
+  }
   input.value = composer.text
   input.oninput = () => {
     composer.text = input.value
@@ -104,6 +261,8 @@ export function chat(
     : 'Ask about the research or suggest a next step…'
   input.setAttribute('aria-label', 'Message')
   const actions = item(box, 'div', undefined, 'chat-actions')
+  button(actions, 'Attach', () => picker.click()).title =
+    'Choose files, drop them here or paste an image · 20 MiB total'
   const objective = () =>
     send(
       'objective',
@@ -408,7 +567,12 @@ export function chat(
     if (composer.retry) {
       const recorded = data.messages.some((m) => m.request === composer.retry.id)
       if (recorded) {
-        if (input.value === composer.retry.text) input.value = composer.text = ''
+        if (composer.retry.files) {
+          if (input.value === composer.retry.text) input.value = composer.text = ''
+          composer.files = composer.files.filter((f) => !composer.retry.files.includes(f))
+          if (composer.reply === composer.retry.reply) composer.reply = null
+          showDraft()
+        }
         composer.retry = null
       } else if (composer.uncertain)
         status.textContent = 'Message not confirmed. Send again to retry the same request.'
@@ -481,7 +645,56 @@ export function chat(
         'You · ' +
           new Date(m.created).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       )
-      item(sent, 'p', m.body)
+      if (m.reply_to) {
+        const q = m.reply_to
+        const quote = button(
+          sent,
+          quoteLabel(q),
+          () => {
+            const target = rows
+              .get(q.request)
+              ?.node.querySelector(q.role === 'user' ? '.chat-human' : '.chat-reply')
+            if (!target) {
+              status.textContent = 'The original message is outside the loaded conversation.'
+              return
+            }
+            target.scrollIntoView({ block: 'center' })
+            target.animate(
+              [
+                { backgroundColor: '#834327' },
+                { backgroundColor: getComputedStyle(target).backgroundColor },
+              ],
+              750,
+            )
+          },
+          'chat-quote',
+        )
+        quote.title = quoteLabel(q)
+      }
+      if (m.body) item(sent, 'p', m.body)
+      for (const f of stored(m)) {
+        const save = button(
+          sent,
+          '↓ ' + f.name + ' · ' + size(f.size),
+          () => downloadFile(f),
+          'chat-file',
+        )
+        save.title = 'Download ' + f.name
+        if (f.image_type) {
+          const wrapper = item(sent, 'div')
+          const preview = button(
+            wrapper,
+            'Preview ' + f.name,
+            async () => {
+              preview.disabled = true
+              await downloadFile(f, preview)
+              preview.disabled = false
+            },
+            'chat-file',
+          )
+        }
+      }
+      button(sent, 'Reply', () => respond(m, 'user'), 'chat-respond')
       if (m.guidance) button(sent, 'Guidance saved · #' + m.guidance, () => inspect?.(m.guidance))
       const reply = item(node, 'article', undefined, 'chat-reply')
       item(
@@ -516,10 +729,23 @@ export function chat(
         reply.classList.add('chat-failed')
         item(reply, 'small', 'No tokens charged · Your message is saved.')
         if (canRetry) {
-          button(reply, 'Retry', () => send(m.kind, m.body, m.parent, m.selected), 'retry-message')
+          button(
+            reply,
+            'Retry',
+            () => send(m.kind, m.body, m.parent, m.selected, m),
+            'retry-message',
+          )
           button(reply, 'Edit message', () => {
-            if (input.value && input.value !== m.body && !confirm('Replace the current draft?'))
+            if (
+              ((input.value && input.value !== m.body) ||
+                composer.files.length ||
+                composer.reply) &&
+              !confirm('Replace the current draft?')
+            )
               return
+            composer.files = stored(m)
+            composer.reply = m.reply_to
+            showDraft()
             input.value = composer.text = m.body
             input.focus()
           })
@@ -570,6 +796,8 @@ export function chat(
           button(reply, 'Download evaluator', () => download(m.answer))
         }
       }
+      if (m.state === 'answered' && m.answer)
+        button(reply, 'Reply', () => respond(m, 'assistant'), 'chat-respond')
       if (m.suggestion && m.state === 'answered' && m.review !== 'rejected') suggestion(reply, m)
       if (m.sources?.length) {
         const list = item(reply, 'details')
@@ -605,7 +833,7 @@ export function chat(
     if (tracking)
       timer = setTimeout(() => call({ verb: 'read', tracking }), scope.github_id ? 2200 : 1000)
   }
-  async function call(payload) {
+  async function call(payload, files = []) {
     if (signal.signal.aborted || busy) return false
     clearTimeout(timer)
     lock(true)
@@ -616,13 +844,14 @@ export function chat(
       stop.disabled = true
     }
     status.textContent = ''
-    const headers = { 'Content-Type': 'application/json', 'X-ARC-Control': '1' }
-    if (scope.github_id) {
-      headers['X-ARC-Project'] = scope.repository
-      headers['X-ARC-Repository-ID'] = scope.github_id
-    }
+    const headers = chatHeaders()
     let rejected = false
     try {
+      if (files.length) {
+        headers['X-ARC-Attachments'] = '1'
+        payload.attachments = await Promise.all(files.map(encodeFile))
+        if (signal.signal.aborted) return false
+      }
       const body = JSON.stringify({ action: 'chat', ...scope, thread, ...payload })
       if (payload.verb === 'send') composer.uncertain = true
       const r = await request('/api', { method: 'POST', signal: signal.signal, headers, body })
@@ -673,8 +902,18 @@ export function chat(
       }
     }
   }
-  async function send(kind, body, parent, record = selected?.()) {
-    if (blocked || !body.trim() || busy || pending || composer.uncertain || !retryRead.hidden)
+  async function send(kind, body, parent, record = selected?.(), retry) {
+    const draft = !parent && !retry
+    const files = retry ? stored(retry) : draft ? composer.files : []
+    const reply = retry ? retry.reply_to : draft ? composer.reply : null
+    if (
+      blocked ||
+      (!body.trim() && !files.length) ||
+      busy ||
+      pending ||
+      composer.uncertain ||
+      !retryRead.hidden
+    )
       return
     const budget = Number(form?.elements.budget.value)
     if (form && budget <= 0) {
@@ -690,14 +929,17 @@ export function chat(
       objective: form?.elements.objective.value,
       budget: form ? budget : undefined,
     }
-    const signature = JSON.stringify(payload)
+    if (reply) payload.reply_to = { role: reply.role, request: reply.request }
+    const signature = JSON.stringify([payload, files.map((f) => f.id ?? [f.request, f.index])])
     if (signature !== composer.retry?.signature)
       composer.retry = {
         signature,
         id: crypto.randomUUID(),
-        text: parent || body !== input.value ? '' : input.value,
+        text: input.value,
+        files: draft ? files : null,
+        reply,
       }
-    if (await call({ ...payload, request: composer.retry.id })) {
+    if (await call({ ...payload, request: composer.retry.id }, files)) {
       log.scrollTop = log.scrollHeight
     }
   }
@@ -710,6 +952,7 @@ export function chat(
   call({ verb: 'read' })
   input.focus({ preventScroll: true })
   const dispose = () => {
+    root.ondragover = root.ondrop = null
     invalidations?.close()
     signal.abort()
     clearTimeout(timer)
