@@ -40,6 +40,9 @@ class PersonalChart(unittest.TestCase):
             gitProjects={"demo": {"repository": "example/demo", "id": "77"}}
         )
         main, personal = self.render(**owner), self.render(**pins)
+        self.assertNotIn("arc-workspace-ui", main.stdout)
+        self.assertIn("configMap: {name: arc-workspace-ui, optional: true}", personal.stdout)
+        self.assertIn("mountPath: /var/run/arc-dashboard, readOnly: true", personal.stdout)
         for chart in (main, personal):
             self.assertEqual(chart.returncode, 0, chart.stderr)
             for field in (
