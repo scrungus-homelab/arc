@@ -839,19 +839,19 @@ def record(**fields):
     )
 
 
-FILES = dict(
+EVALUATOR_FILES = dict(
     type="object",
     properties={},
     required=[],
     additionalProperties=dict(type="string", maxLength=32768),
 )
-RULES = dict(
+EVALUATOR_CHECKS = dict(
     type="array",
     minItems=1,
     maxItems=32,
     items=record(path=TEXT, test=NAME, value=TEXT),
 )
-PROGRAM = record(
+EVALUATOR_PROGRAM = record(
     method=dict(TEXT, maxLength=1000),
     paths=dict(type="array", minItems=1, maxItems=32, items=TEXT),
     source=dict(TEXT, maxLength=32768),
@@ -859,7 +859,7 @@ PROGRAM = record(
         type="array",
         minItems=3,
         maxItems=12,
-        items=record(baseline=FILES, candidate=FILES, expect=NAME),
+        items=record(baseline=EVALUATOR_FILES, candidate=EVALUATOR_FILES, expect=NAME),
     ),
 )
 define(
@@ -871,7 +871,7 @@ define(
     "covering all three verdicts (measured means inconclusive). Total 32 KiB. "
     "Only for literal file goals, checks use contains, excludes, equals or json-equals (8 KiB). "
     "Submission never installs or starts research.",
-    dict(program=PROGRAM, checks=RULES),
+    dict(program=EVALUATOR_PROGRAM, checks=EVALUATOR_CHECKS),
     roles=CHAT_AUTHORS,
     write=True,
 )

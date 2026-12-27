@@ -102,6 +102,8 @@ class ChatRequests(unittest.TestCase):
     def test_proposal_tools_are_scoped(self):
         from arc_lab.controller.mcp import registry
 
+        plan = registry.TOOLS["knowledge.plan_validation"][2]["inputSchema"]["properties"]
+        self.assertEqual(registry.RULES["datasets"], plan["datasets"])
         for role in registry.RESEARCH:
             self.assertTrue(set(registry.PROPOSALS).isdisjoint(t["name"] for t in registry.catalog(role)))
         self.assertTrue(set(registry.PROPOSALS) <= {t["name"] for t in registry.catalog("chat_knowledge")})
