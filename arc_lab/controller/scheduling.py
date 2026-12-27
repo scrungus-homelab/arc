@@ -320,3 +320,40 @@ def agents(db, name):
         ORDER BY w.created LIMIT 24""",
         (name,),
     ).fetchall()
+
+
+def planning(db, campaign, spec, context):
+    """Bounded hints for the planner. Never authorise a dispatch from a hint."""
+    from .storage import encode
+
+    name = campaign["name"]
+    rows = agents(db, name)
+    own = any(r["agent"] == spec["operation"] and r["role"] == "mastermind" for r in rows)
+    others = [
+        {k: r[k] for k in ("role", "state", "investigation", "targets", "cancelling")}
+        for r in rows if r["agent"] != spec["operation"]
+    ]
+    complete = len(rows) < 24 and own
+    while len(encode(others)) > 2048:
+        others.pop()
+        complete = False
+    # The selected knowledge page prioritises relevance. No visible reviews
+    # proves nothing if even one current claim is outside that page.
+    selected = [item["id"] for item in context.get("knowledge", [])]
+    coverage = db.execute(
+        """SELECT NOT EXISTS (SELECT FROM arc_claim WHERE campaign=%s
+                AND NOT (id=ANY(%s::bigint[]))) AS reviews_complete,
+            EXISTS (SELECT FROM arc_node WHERE campaign=%s AND kind IN
+                ('investigation','finding','failed_approach','hypothesis','implementation'))
+                AS overlap_history""",
+        (name, selected, name),
+    ).fetchone()
+    return dict(
+        capacity=capacity(db, campaign, spec["live"]),
+        includes_planner=own,
+        assignments=others,
+        assignments_complete=complete,
+        assessments_complete=len(context.get("awaiting_assessment", [])) < 12
+        and "awaiting_assessment" in context,
+        **coverage,
+    )

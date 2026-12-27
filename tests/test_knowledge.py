@@ -527,6 +527,15 @@ class Claims(unittest.TestCase):
         brief = self.k.context(
             self.db, "demo", dict(live=self.live, snapshot=dict(base=self.live["base"]))
         )
+        from arc_lab.controller import scheduling
+
+        campaign = self.db.execute("SELECT * FROM arc_campaign WHERE name='demo'").fetchone()
+        plan = scheduling.planning(
+            self.db, campaign, dict(live=self.live, operation="absent"), brief
+        )
+        self.assertFalse(plan["reviews_complete"])
+        self.assertFalse(plan["includes_planner"])
+        self.assertFalse(plan["assignments_complete"])
         self.assertEqual(brief["knowledge"][0]["id"], key)
         self.assertLessEqual(len(json.dumps(brief["knowledge"]).encode()), 2048)
         page = self.k.dashboard(

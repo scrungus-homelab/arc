@@ -305,6 +305,17 @@ class Research(unittest.TestCase):
         self.assertIn("controlled comparison or replication", planner)
         self.assertIn("delegate that question first", planner)
         self.assertNotIn("Delegate once", worker)
+        planning = packets[0]["packet"]["context"]["planning"]
+        self.assertTrue(planning["includes_planner"])
+        self.assertEqual(planning["capacity"]["inference"]["occupied"], 1)
+        self.assertTrue(planning["assignments_complete"])
+        self.assertTrue(planning["reviews_complete"])
+        self.assertEqual(planning["assignments"], [])
+        self.assertFalse(planning["overlap_history"])
+        self.assertNotIn("planning", packets[1]["packet"]["context"])
+        self.assertIn("only for missing capabilities", worker)
+        self.assertIn("early escalation", worker)
+        self.assertNotIn("Check agents.list", planner)
         spec = self.work()["spec"]
         policy = spec["live"]
         binding = storage.approval_digest(policy)
