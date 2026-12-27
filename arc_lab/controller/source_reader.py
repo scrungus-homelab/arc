@@ -5,6 +5,9 @@ from dataclasses import asdict, dataclass
 from . import dataset, source_access
 
 
+LIMIT = 2 * 1024 * 1024
+
+
 @dataclass(frozen=True)
 class Export:
     source: str

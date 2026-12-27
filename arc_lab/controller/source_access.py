@@ -43,6 +43,17 @@ def bind(db, campaign, request, status):
            AND t.repository=c.repository AND t.binding=c.name""",
         (request, workspace, campaign),
     ).fetchone()
+    if not row:
+        # A private file is handled before the bot dispatches a model turn.
+        row = db.execute(
+            """SELECT j.instruction AS body,j.created FROM arc_dataset_job j
+                JOIN arc_audit a ON a.request=j.request::text AND a.campaign=j.campaign
+                JOIN arc_campaign c ON c.name=j.campaign
+                WHERE j.request=%s AND j.campaign=%s AND j.audience=%s
+                AND a.source='unix-assistant' AND a.action='source_file'
+                AND j.state IN ('queued','reading') AND NOT c.identity_hold AND c.desired='paused'""",
+            (request, campaign, workspace),
+        ).fetchone()
     if not row or not (match := _INSTRUCTION.match(row["body"])):
         raise PermissionError("Need a direct source instruction in this campaign")
     names = re.split(", | and ", match["keys"])

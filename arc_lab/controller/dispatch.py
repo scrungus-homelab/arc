@@ -72,7 +72,12 @@ def reserve(db, work, request, image):
         from .mcp import registry
 
         request["mcp"]["profile"] = registry.profile(role, spec)
-    key = handoff.allocate(db, identity, mounted.pack(request, attachments), part=part)
+    files = mounted.pack(request, attachments)
+    if role == "grade" and "measurement" not in request and "dataset" in spec["live"]:
+        from .data_jobs import read
+
+        files["protected/dataset"] = read(db, work["campaign"], spec["live"]["dataset"])
+    key = handoff.allocate(db, identity, files, part=part)
     if role != "grade":
         api.issue(db, identity, request)
     return dict(
@@ -176,6 +181,10 @@ def poll(leader, runtime, request, body, resources=None, *, recovered=None, obse
                 if "intent_epoch" in owner["spec"] and owner["desired"]!="running":
                     # Pause won the race with preparation. The next pass drains it.
                     return
+                if role == "grade" and "dataset" in owner["spec"].get("live", {}):
+                    from .data_jobs import validate_grant
+
+                    validate_grant(db, owner["name"], owner["spec"]["live"]["dataset"])
                 if "promotion" in owner["spec"]:
                     from .qualification import eligible
 

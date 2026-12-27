@@ -4,7 +4,7 @@ sidebarTitle: "Network access"
 description: "Choose the public HTTPS hosts that a campaign can contact."
 ---
 
-Leave **Allowed HTTPS hosts** blank to keep external access off. If a worker needs to read a catalog from a supplier, allow the supplier's API host.
+Leave **Allowed HTTPS hosts** blank to keep public HTTPS access off. If a worker needs to read a catalog from a supplier, allow the supplier's API host.
 
 ## Test a local preview
 
@@ -32,3 +32,9 @@ Use up to eight distinct names within 500 characters including separators. Check
 Check whether the service redirects to another host. Review that destination before adding it. If the API needs authentication, verify that you selected the right [secret](/secrets).
 
 Every allowed destination can receive values the campaign can read. Keep unrelated services in separate campaigns when they shouldn't share access. These settings apply to agents. An isolated evaluator has its own restrictions.
+
+## Read data from a Tailscale peer
+
+The [campaign dataset reader](/conversation) uses the host’s Tailscale identity. All workspaces share its network reach. Require authentication at each service to separate users. Supply the peer’s full DNS name or Tailscale IP and the port. The reader checks the current peer map and rejects subnet routes, service addresses and unknown peers. It supports PostgreSQL over the tailnet and HTTPS with certificate verification.
+
+This access is separate from public HTTPS grants. It does not give a research shell a general private network connection. Evaluators use a saved copy of the data offline.
