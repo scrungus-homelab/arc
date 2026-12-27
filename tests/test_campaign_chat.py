@@ -383,6 +383,88 @@ class Ledger(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "identity conflict"):
             self.chat.command(self.db, dict(follow, reply_to=None))
 
+    def test_plain_followup_recalls_upload_after_restart(self):
+        from arc_lab.controller import chat_files
+        from arc_lab.controller.mcp import api, registry
+        from arc_lab.controller.storage import digest
+
+        text = "Read the results.\n" + "δ" * 50000 + "Last instruction"
+        files = [dict(name="brief.md", data=chat_files.encoded(text.encode()))]
+        files.extend(dict(name=f"part{i}", data="AAH/") for i in range(9))
+        self.chat.command(self.db, dict(self.send, body="", attachments=files))
+        first = self.runtime_module.claim(self.db)
+        self.runtime_module.finish(self.db, first["request"], answer("Received"))
+        follow = dict(
+            self.send,
+            request=str(uuid.uuid4()),
+            body="Follow the instructions in the brief",
+        )
+        self.chat.command(self.db, follow)
+        current = self.runtime_module.claim(self.db)
+        thread = self.db.execute(
+            "SELECT * FROM arc_chat WHERE id=%s", (current["thread"],)
+        ).fetchone()
+        view = chat_context.tools.View(thread["revision"], {}, [])
+        with patch.object(
+            chat_context, "inspect", return_value=(thread["revision"], view)
+        ):
+            prompt, _ = chat_context.build(self.db, thread, current)
+        self.assertIn("attachments.read", prompt)
+        context = json.loads(prompt.rsplit("\n", 1)[1])
+        prior = context["prior_upload"]["files"][0]
+        self.assertEqual(prior["text"], text[:48000])
+        self.assertTrue(prior["truncated"])
+        self.assertEqual(
+            context["chat_uploads"]["files"][0]["message"], first["ordinal"]
+        )
+        self.runtime_module.finish(self.db, current["request"], answer("Reviewed"))
+        self.chat.command(
+            self.db,
+            dict(follow, request=str(uuid.uuid4()), body="Check brief.md again"),
+        )
+        later = self.runtime_module.claim(self.db)
+        context = {}
+        chat_files.enrich(self.db, later, context, [])
+        self.assertEqual(context["prior_upload"]["message"], first["ordinal"])
+        token = "d" * 64
+        self.db.execute(
+            "UPDATE arc_message SET state='running',tool_hash=%s WHERE request=%s",
+            (digest(token.encode()), later["request"]),
+        )
+
+        def invoke(name, **args):
+            return api.call(
+                self.db, token, dict(name="attachments." + name, arguments=args)
+            )
+
+        page = invoke("list")
+        self.assertEqual(len(invoke("list", offset=page["next_offset"])["files"]), 2)
+        part = invoke("read", message=first["ordinal"], position=0, offset=48000)
+        self.assertEqual(part["text"], text[48000:])
+        self.assertIsNone(part["next_offset"])
+        self.assertIn("error", invoke("read", message=first["ordinal"], position=1))
+        self.assertIn(
+            "error",
+            invoke("read", message=first["ordinal"], position=0, thread="other"),
+        )
+        other = uuid.uuid4()
+        self.db.execute(
+            """INSERT INTO arc_chat(id,audience,repository,binding,revision)
+               SELECT %s,audience,repository,binding,revision FROM arc_chat WHERE id=%s""",
+            (other, current["thread"]),
+        )
+        self.db.execute(
+            "UPDATE arc_message SET thread=%s WHERE request=%s",
+            (other, first["request"]),
+        )
+        self.assertEqual(invoke("list")["files"], [])
+        self.assertIn("error", invoke("read", message=first["ordinal"], position=0))
+        for role in registry.RESEARCH:
+            with self.assertRaises(ValueError):
+                registry.check(role, "attachments.list", {})
+        self.runtime_module.finish(self.db, later["request"], answer())
+        self.assertIn("error", invoke("list"))
+
     def test_invalid_uploads_do_not_reserve_a_turn(self):
         from arc_lab.controller import chat_files
 
