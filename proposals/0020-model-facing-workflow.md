@@ -1,6 +1,6 @@
 # 0020 — What ARC should ask its models to do
 
-**Status** Phases 1–4 implemented on a [feature branch](https://github.com/scrungus-homelab/arc/tree/255ec92) · Live validation pending · **Date** 2026-12-26 · **Baseline** [ARC main 4d675d0](https://github.com/scrungus-homelab/arc/tree/4d675d0c6b686e793958e5ab89efaa8c16074183/arc_lab/controller)
+**Status** Phases 1–4 implemented on a [feature branch](https://github.com/scrungus-homelab/arc/tree/255ec92) · [Phase 5 offline results](experiments/0020/continuity.md) · Live validation pending · **Date** 2026-12-26 · **Baseline** [ARC main 4d675d0](https://github.com/scrungus-homelab/arc/tree/4d675d0c6b686e793958e5ab89efaa8c16074183/arc_lab/controller)
 
 **Design direction** Let the Mastermind delegate as soon as it knows what outcome is worth pursuing and who should pursue it. The worker owns diagnosis, method and verification within the approved scope. Supply relevant evidence and known risks when available. Keep the existing authorisation chain and review direct dispatch separately.
 
@@ -75,9 +75,12 @@ The [prompt replay](experiments/0020/README.md), [worker stress tests](experimen
 
 ### Phase 5 — Optimise worker continuity
 
-- [ ] Compare fresh and resumed workers on the same accepted source, objective and evidence.
-- [ ] Test concise evidence-based handoffs independently of history policy.
-- [ ] Test reuse of approved measurement methods and development checks with fresh candidate-specific results.
+[Offline comparison and reproduction](experiments/0020/continuity.md) · Keep fresh workers. Resuming retained the cache key but replayed old tool output and added 7.5% input bytes through a scripted repair. Across a process restart, a missing usage baseline double-counted the previous turn even though the trace looked complete. Current ephemeral workers avoid this risk. No production resume path was added.
+
+- [x] Compare fresh and resumed workers on the same accepted source, objective and evidence with scripted responses.
+- [x] Vary the handoff independently. Removing the protocol saved 361 prompt bytes and under 0.5% across the sequence.
+- [x] Check method eligibility and fresh candidate receipts. Rerun shared development checks and reproduce the retained-input failure and a synthetic repair.
+- [ ] Compare autonomous choices and independent grades across the four conditions under an authorised test plan. Include a blind case without the risk hint.
 - [ ] Measure cached and uncached input, context growth, output and repair costs across the full sequence.
 - [ ] Verify that workers can still discover unexpected defects, including the [sustained growth failure](experiments/0020/worker.md).
 
@@ -170,7 +173,7 @@ The integrated 22-step worker found a memory problem and changed the design. Its
 
 **Preserve the question that justified the extra effort.** In this example the important choice is whether the design still fits when the caller keeps the original list during growth. A passing short benchmark leaves that unanswered. An eight-step historical worker also passed every stress case. Neither a fixed step cap nor a compulsory benchmarking programme follows from the evidence.
 
-The next worker comparison should vary two things independently, how much conversation history is carried and how much method the assignment prescribes. Hold the accepted B source and evidence fixed. Compare a short risk statement against the detailed protocol, with the same risk visible in both. Score independent grade, sustained growth under both input lifetimes, and total cost through repairs separately. No live comparison has been run for 0020.
+The [offline worker comparison](experiments/0020/continuity.md) varied history and prescription independently. Preserve that design for live validation. Hold the accepted B source and evidence fixed. Compare a short risk statement against the detailed protocol, with the same risk visible in both. Score independent grade, sustained growth under both input lifetimes, and total cost through repairs separately. No live comparison has been run for 0020.
 
 ## First investigation · 27 December 2026
 

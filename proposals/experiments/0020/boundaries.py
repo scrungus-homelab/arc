@@ -62,6 +62,10 @@ def respond(self):
             for x in req.get("input", [])
             if x.get("call_id") == "compute"
         )
+    send_item(self, i, item)
+
+
+def send_item(self, i, item):
     usage = {
         "input_tokens": 37,
         "output_tokens": 11,
