@@ -110,7 +110,7 @@ def handle(db, request, base):
         return True
     if action == "claim":
         for row in db.execute(
-            """SELECT DISTINCT e.campaign,p.author='controller' AS maintenance
+            """SELECT DISTINCT e.campaign,p.author IN ('controller','chat') AS maintenance
             FROM arc_environment e JOIN arc_environment_plan p USING(campaign,build)
             WHERE e.state NOT IN ('ready','failed') ORDER BY 2 DESC,1"""
         ):

@@ -1118,6 +1118,70 @@ class Ledger(unittest.TestCase):
             ).fetchone()
         )
 
+    def test_paused_shell_grant(self):
+        from arc_lab.controller.mcp import api
+        from arc_lab.controller.storage import digest
+
+        self.change("pause", revision=2)
+        self.chat.command(self.db, self.send)
+        token = "2" * 64
+        key = self.send["request"]
+        self.db.execute(
+            "UPDATE arc_message SET state='running',tool_hash=%s WHERE request=%s",
+            (digest(token.encode()), key),
+        )
+        body = dict(name="campaign.shell", arguments=dict(script="echo check"))
+
+        def exchange(packet, alive):
+            self.assertEqual(packet["campaign"], "demo")
+            self.assertTrue(alive())
+            return dict(output="check", exit_code=0)
+
+        base = "registry.lab/arc/subscription@sha256:" + "a" * 64
+        with (
+            patch.dict(os.environ, ARC_SUBSCRIPTION_IMAGE=base),
+            patch(
+                "arc_lab.controller.peer_relay.exchange", side_effect=exchange
+            ) as relay,
+        ):
+            self.assertEqual(
+                api.call(self.db, token, body), dict(output="check", exit_code=0)
+            )
+            self.assertIn(
+                "error",
+                api.call(
+                    self.db,
+                    token,
+                    dict(body, arguments=dict(script="echo check", campaign="other")),
+                ),
+            )
+            from arc_lab.controller import environments, environment_bridge
+            from arc_lab.environment_recipe import Tool
+
+            environments.register(self.db, base, Tool("sample", "1", 3, "d" * 64))
+            request = dict(
+                name="environment.request",
+                arguments=dict(
+                    epoch=0, requirements=["sample@1"], reason="Test", request_id="test"
+                ),
+            )
+            build = api.call(self.db, token, request)
+            self.assertEqual(build["author"], "chat")
+            self.assertEqual(build, api.call(self.db, token, request))
+            job = environment_bridge.handle(
+                self.db, dict(action="claim", base=base), base
+            )
+            self.assertEqual(job["campaign"], "demo")
+            self.runtime_module.finish(self.db, key, answer())
+            self.assertIn("error", api.call(self.db, token, body))
+            relay.assert_called_once()
+        self.assertEqual(
+            self.db.execute(
+                "SELECT desired FROM arc_campaign WHERE name='demo'"
+            ).fetchone()["desired"],
+            "paused",
+        )
+
     def test_read_only_grant_expires(self):
         from arc_lab.controller.mcp import api, registry
         from arc_lab.controller.storage import digest
@@ -1150,7 +1214,10 @@ class Ledger(unittest.TestCase):
         for _ in range(32):
             self.assertIn("items", invoke("investigations.list", {}))
         for record in registry.catalog("chat_knowledge"):
-            self.assertFalse(registry.TOOLS[record["name"]][1])
+            self.assertEqual(
+                registry.TOOLS[record["name"]][1],
+                record["name"] == "environment.request",
+            )
         self.assertIn("items", invoke("knowledge.search", {}))
         for name in (
             "goals.review",

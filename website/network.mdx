@@ -1,10 +1,26 @@
 ---
 title: "Allow access to an external service"
 sidebarTitle: "Network access"
-description: "Choose the public HTTPS hosts that a campaign can contact."
+description: "Reach a private service from campaign chat or allow a public HTTPS host for research."
 ---
 
-Leave **Allowed HTTPS hosts** blank to keep external access off. If a worker needs to read a catalog from a supplier, allow the supplier's API host.
+Ask the campaign to check a private service by its Tailscale address or MagicDNS name. For a public API, add its hostname under **Allowed HTTPS hosts**. Leaving that list blank keeps public HTTPS off. Private peer access stays available.
+
+## Read from a private service
+
+[Share a read-only credential](/secrets) with the campaign. In **Chat**, describe the endpoint, the secret name and a small operation that will prove access. For example, you could ask a coastal research campaign the following.
+
+> Use ARCHIVE_KEY to read reports/README.md on archive.example.ts.net. Tell me which months the archive covers. Leave the files unchanged.
+
+The agent can run ordinary TCP and UDP clients in the campaign environment while research stays paused. Each command gets fresh scratch space, 20 seconds and up to 16 KB of output. Ask for a summary of a large file. A missing client may require an environment build and permission for the package registry. Once the build is active, ask the agent to repeat the read.
+
+<Warning>
+  Every campaign shares the host’s Tailscale identity. A service that trusts the host alone may be reachable by other campaigns. Enforce permissions at the service and limit each credential to what the campaign needs.
+</Warning>
+
+The private shell has no repository checkout or public internet route. Host management, cluster services and LAN subnet routes are excluded. Network policy and service permissions still apply. If a command is interrupted, check what happened at the destination before repeating an operation that writes data.
+
+A successful read verifies access. To reuse the data in research, keep the preparation code in the project and prepare inputs before grading. Protected evaluators receive no network access or campaign credentials.
 
 ## Test a local preview
 

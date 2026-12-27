@@ -64,8 +64,17 @@ def chat_call(db, token, body, active):
             "SELECT * FROM arc_campaign WHERE name=%s", (active["campaign"],)
         ).fetchone()
         profile, policy = chat_profile(row) if row else ("chat_draft", {})
-        require(not registry.check(profile, body["name"], body["arguments"]))
-        if body["name"] == "tools.search":
+        write = registry.check(profile, body["name"], body["arguments"])
+        if write:
+            from . import peer
+
+            require(body["name"] == "environment.request")
+            return peer.install(db, token, active, body)
+        if body["name"] == "campaign.shell":
+            from . import peer
+
+            result = peer.run(db, token, body, active)
+        elif body["name"] == "tools.search":
             from .. import environments
 
             result = environments.discover(
@@ -140,6 +149,13 @@ def call(db, token, body):
     if active:
         return chat_call(db, token, body, active)
     original = None
+    if body.get("name") == "campaign.shell":
+        from . import peer
+
+        original = research_turn(db, token, lock=False)
+        if not original:
+            return {"error": "turn inactive"}
+        page = peer.run(db, token, body)
     if (
         isinstance(body, dict)
         and isinstance(body.get("name"), str)
