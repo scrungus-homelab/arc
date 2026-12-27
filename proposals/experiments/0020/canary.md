@@ -1,6 +1,6 @@
 # Pair 31 · Interrupted canary, 27 December 2026
 
-**Exclude this attempt from the matched series.** ARC passed B. C stopped before submission and standalone Codex never started. The local adapter had two faults. There is no valid estimate of the effect of 0020 relative to current Codex or main.
+**Exclude this attempt from the matched series.** ARC passed B. C stopped before submission and standalone Codex never started. The [follow-up investigation](post-canary.md) identified adapter faults and additional handoff failures. There is no valid estimate of the effect of 0020 relative to current Codex or main.
 
 The [candidate](https://github.com/scrungus-homelab/arc/tree/79bd46c) included the deployed main revision `e1c5bf9`. ARC went first. The local mounted controller used Python 3.12.11, PostgreSQL 16.2, real app-server turns, GPT-6.3 Astra at medium effort and the original synthetic B and C objectives. Production used a Linux subscription image with CLI 0.173.0 and two configured subscription slots. This adapter used CLI 0.180.0 on macOS, serial execution, disposable Git, a local MCP socket and a separate Linux grader. No Kubernetes campaign ran. The known-broken control failed, both positive controls passed and grader hashes matched the historical harness.
 
