@@ -35,7 +35,11 @@ def respond(message, role, call):
                 value = call(dict(name=name, arguments=args))
             except Exception:
                 value = {
-                    "error": "controller unavailable, retry identical request with same request_id"
+                    "error": (
+                        "Command outcome unknown. Verify effects before retrying."
+                        if name == "campaign.shell"
+                        else "controller unavailable, retry identical request with same request_id"
+                    )
                 }
         result = dict(
             content=[dict(type="text", text=json.dumps(value))],

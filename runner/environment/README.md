@@ -131,3 +131,31 @@ button and checks both screenshot dimensions. The second check repeats the
 preview under the research role's Codex policy. A denied local socket makes
 this check exit nonzero and prevents the provisioning worker from publishing
 the image. A successful container-only screenshot is insufficient.
+
+## Campaign peer access
+
+The installer also starts the rootless campaign shell dispatcher. Use a Linux host with
+Tailscale on tailscale0, Podman, pasta with outbound interface binding, iproute2,
+util-linux and nftables. Check the trust policy of every service on the tailnet first.
+All workspaces share the host device identity. A device-only grant applies to every
+campaign. Use application authentication for private resources.
+
+The dispatcher uses operator exec streams to the same approved deployments as
+environment publication. A controller sends one bounded command on a private
+socket under a current chat or research grant. The host checks the image against
+the release or an environment receipt. It creates a rootless network namespace,
+installs exact routes and an output filter there, then starts the shell. No host
+mounts, Kubernetes credentials, provider profile or network capabilities are
+available to the command. The built-in Codex shell still handles local files and
+public HTTPS. The peer shell has temporary storage and no checkout.
+
+Verify both IP families and a machine name against a disposable peer. Check
+that a read-only test credential can read a known file and cannot write. Test
+UDP on another port. Confirm the source address on the peer and verify that
+host, service, metadata and public addresses fail. Withdraw the grant during
+a long read and check that the container exits. Never include keys in a command
+or print raw request bodies.
+
+For rollback stop and disable the arc-peer-shell user service, remove any
+remaining disposable arc-shell containers from this deployment and revert
+the release. No host firewall or global routing changes need undoing.

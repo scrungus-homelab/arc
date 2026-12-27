@@ -12,7 +12,10 @@ def post(config, body, *, debug=False):
     ctx = ssl.create_default_context(cadata=config["ca"])
     ctx.minimum_version = ssl.TLSVersion.TLSv1_3
     client = http.client.HTTPSConnection(
-        config["host"], 8446, context=ctx, timeout=1 if debug else 10
+        config["host"],
+        8446,
+        context=ctx,
+        timeout=1 if debug else (45 if body.get("name") == "campaign.shell" else 10),
     )
     try:
         client.request(
@@ -37,6 +40,9 @@ def chat_read(config, body):
     """Retry only read-only chat tools while their controller reconnects."""
     if config.get("profile") not in ("chat", "chat_knowledge", "chat_draft"):
         raise ValueError("Expected chat profile")
+    if body.get("name") in ("campaign.shell", "environment.request"):
+        # Even a lost reply can correspond to a completed network operation.
+        return post(config, body)
     deadline = time.monotonic() + 50
     while True:
         try:

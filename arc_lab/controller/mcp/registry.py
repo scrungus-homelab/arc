@@ -29,7 +29,9 @@ LINKS = dict(
 
 
 def output_schema(name, write):
-    if name.startswith("repository."):
+    if name == "campaign.shell":
+        fields = dict(output="string", exit_code="integer")
+    elif name.startswith("repository."):
         fields = dict(
             revision="string",
             entries="array",
@@ -288,6 +290,15 @@ define(
     "tools.search",
     "Discover available tools, restrictions and next actions. Select an exact tool name for its input schema.",
     dict(query=NAME, offset=OFFSET),
+)
+define(
+    "campaign.shell",
+    "Run a shell script in disposable campaign scratch space with campaign secrets and tools. "
+    "Use ordinary clients for requested tailnet peer addresses or MagicDNS names. No public network, "
+    "repository checkout or persistence. 20s, 16KB output. Only access the service requested. "
+    "Do not list peers or print credentials. Check effects before retrying.",
+    dict(script=TEXT),
+    ["script"],
 )
 define(
     "environment.inspect", "List active campaign tools, epoch and recent builds.", {}
@@ -746,9 +757,15 @@ def chat_allowed(role, name):
         return name in REPO_READS or name == "tools.search"
     return (
         name in CHAT_READS
-        or name in ("environment.search", "environment.inspect", "environment.status")
+        or name
+        in (
+            "campaign.shell",
+            "environment.search",
+            "environment.inspect",
+            "environment.status",
+        )
         or role == "chat_knowledge"
-        and name in CHAT_KNOWLEDGE
+        and (name in CHAT_KNOWLEDGE or name == "environment.request")
     )
 
 
@@ -757,7 +774,7 @@ def catalog(role):
         return [
             copy.deepcopy(spec)
             for name, (_, write, spec) in TOOLS.items()
-            if not write and chat_allowed(role, name)
+            if chat_allowed(role, name) and (not write or name == "environment.request")
         ]
 
     tools = [copy.deepcopy(spec) for roles, _, spec in TOOLS.values() if role in roles]
@@ -873,7 +890,9 @@ def validate(schema, value):
 
 def check(role, name, args):
     if role in ("chat", "chat_knowledge", "chat_draft"):
-        if not chat_allowed(role, name) or TOOLS[name][1]:
+        if not chat_allowed(role, name) or (
+            TOOLS[name][1] and name != "environment.request"
+        ):
             raise ValueError("tool unavailable")
         role = "mastermind"
     if name not in TOOLS or role not in TOOLS[name][0]:
