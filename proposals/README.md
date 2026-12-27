@@ -18,7 +18,6 @@ Use this directory for design decisions that need review before implementation. 
 - [0006 — Multi-tenancy with independently editable ARC deployments](0006-multi-tenancy.md)
 - [0007 — Self-service ARC provisioning](0007-self-service-provisioning.md)
 - [0009 — Campaign chat from setup through execution](0009-campaign-conversation.md)
-- [0014 — One ARC runtime for every campaign](0014-unified-campaign-runtime.md)
 
 ## Archive
 
@@ -31,6 +30,7 @@ Use this directory for design decisions that need review before implementation. 
 | 0010 | [One campaign standard](archive/0010-campaign-standards.md) | Done | 2026-12-26 | [ARC aede432](https://github.com/scrungus-homelab/arc/commit/aede432356bff2f3fd9cb9a9317710c83739608b) |
 | 0012 | [Automatic campaign recovery and escalation](archive/0012-campaign-recovery.md) | Done | 2026-12-25 | [ARC 9c43fb0](https://github.com/scrungus-homelab/arc/tree/9c43fb0a33abcc7017a1bf9b6731d3f5db17ddaa) |
 | 0013 | [Campaign secrets as agent environment variables](archive/0013-agent-environment.md) | Done | 2026-12-25 | [ARC 1703647](https://github.com/scrungus-homelab/arc/commit/170364788cf4e2e5546ad18e1b047e0060bc9a29) |
+| 0014 | [One ARC runtime for every campaign](archive/0014-unified-campaign-runtime.md) | Done | 2026-12-27 | [Runtime verification](0017-end-to-end-cleanup.md#isolated-runtime-upgrade-on-2026-12-27) |
 | 0015 | [Autonomous campaign environments](archive/0015-campaign-environments.md) | Done | 2026-12-26 | [ARC e723a76](https://github.com/scrungus-homelab/arc/commit/e723a7688468aba201bea0212ef22fe1ea3a9dbf) |
 | 0016 | [Persistent missions and evolving research goals](archive/0016-ongoing-research.md) | Done | 2026-12-26 | [ARC 35a4dec](https://github.com/scrungus-homelab/arc/commit/35a4decc6237cbec43a9dfe6eb0677c0f5a966f2) |
 

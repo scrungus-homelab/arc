@@ -1,6 +1,6 @@
 # 0015 — Autonomous campaign environments
 
-**Status** Done · **Recorded** 2026-12-26 · **Date** 2026-12-25 · **Related** [0014 — One ARC runtime for every campaign](../0014-unified-campaign-runtime.md)
+**Status** Done · **Recorded** 2026-12-26 · **Date** 2026-12-25 · **Related** [0014 — One ARC runtime for every campaign](0014-unified-campaign-runtime.md)
 
 ## Completion record
 

@@ -1,8 +1,8 @@
 # 0014 — One ARC runtime for every campaign
 
-**2026-12-26** Remaining acceptance work is tracked in [0017](0017-end-to-end-cleanup.md). The original design and rollout record follow.
+**2026-12-27** Closed against the [0017 runtime verification record](../0017-end-to-end-cleanup.md#isolated-runtime-upgrade-on-2026-12-27). The isolated rehearsal covered approved work, suspension, migration gates, rollback and restore. Live identity and research checks remain with their respective proposals. The original design and rollout record follow.
 
-**Status** Runtime deployed · Follow-up verification open · **Date** 2026-12-25 · **Baseline** [ARC ce99acc](https://github.com/scrungus-homelab/arc/tree/ce99acc67b3d4915172b8b02b8bdf29d7285aec1)
+**Status** Done · **Recorded** 2026-12-27 · **Date** 2026-12-25 · **Baseline** [ARC ce99acc](https://github.com/scrungus-homelab/arc/tree/ce99acc67b3d4915172b8b02b8bdf29d7285aec1)
 
 **Decision** Ship every validated change to ARC code and global configuration to every deployment and campaign automatically. Delete the execution modes and feature flags that allow different behaviour. Remove reservation overruns as a reason to fail a turn.
 
@@ -18,7 +18,7 @@ The main risk is changing the meaning of work already in progress. Finish or rec
 
 [Current rollout](https://github.com/scrungus-homelab/config/actions/runs/51838359035) promoted ARC main `49ba76e` through config main `f462ad6`. All five instances, routing and management reported Synced and Healthy. Three active databases and all provider and controller images passed verification. The second promotion preserved all approval, spend, budget and held-token totals. All five campaigns remain paused.
 
-Remaining verification includes an active approved campaign through an upgrade, cross-release treatment of shared checks digests, a real suspended instance returning and rollback after a failed live upgrade. The historical migration automatically resolved the proven conclusion. Other historical outcomes still need evidence-specific handling. No such outstanding research operation appeared in the running inventory. Toolchain activation belongs to [0015](archive/0015-campaign-environments.md).
+Remaining verification includes an active approved campaign through an upgrade, cross-release treatment of shared checks digests, a real suspended instance returning and rollback after a failed live upgrade. The historical migration automatically resolved the proven conclusion. Other historical outcomes still need evidence-specific handling. No such outstanding research operation appeared in the running inventory. Toolchain activation belongs to [0015](0015-campaign-environments.md).
 
 ARC `72fbd28` passed 440 Linux tests, CPU smoke, frontend checks and 11 browser cases. The [seven-component release](https://github.com/scrungus-homelab/config/actions/runs/51837640663) built from one trusted main revision and published configuration `f31fbcc`. The automatic workflow checks trusted main on a fifteen-minute schedule. The initial failed browser run stopped before promotion. A corrected test waits for the confirmation UI and matching response. The successful run was started manually through the same workflow.
 
@@ -44,7 +44,7 @@ The dashboard now shows planning activity and excludes control events. Personal 
 
 Validation covered 425 Linux tests, the CPU smoke run, frontend checks, 11 browser tests, seven editor and sync checks and server-side dry runs. The [global feature rule](https://github.com/scrungus-homelab/arc/commit/9ff4ae9ff83e9991b64205913b1ff8f5f1cbc18e) is on main. CI checks for retired dashboard overrides and the historical overrun failure.
 
-The follow-up release `4af2167` deployed through config `e374bc7` after 426 Linux tests. All five deployments converged. It added pinned source context and a shared Rust toolchain. Config `cb9cad8` extended verified image events to personal deployments. Automatic builds from main remain open. [0015](archive/0015-campaign-environments.md) covers the toolchain replacement. The campaign-derived Cargo cache changes were shelved locally and never deployed.
+The follow-up release `4af2167` deployed through config `e374bc7` after 426 Linux tests. All five deployments converged. It added pinned source context and a shared Rust toolchain. Config `cb9cad8` extended verified image events to personal deployments. Automatic builds from main remain open. [0015](0015-campaign-environments.md) covers the toolchain replacement. The campaign-derived Cargo cache changes were shelved locally and never deployed.
 
 | Order | Work | Verification |
 | --- | --- | --- |
@@ -65,7 +65,7 @@ The inventory also found mode checks in server startup, enrolment, pairing, repo
 | [control.py](https://github.com/scrungus-homelab/arc/blob/ce99acc/arc_lab/controller/control.py), [scheduling.py](https://github.com/scrungus-homelab/arc/blob/ce99acc/arc_lab/controller/scheduling.py) and [incidents.py](https://github.com/scrungus-homelab/arc/blob/ce99acc/arc_lab/controller/incidents.py) | Queueing, admission, approval, retries and recovery depend on deployment and campaign type. Both paths can reject a finished turn for exceeding its reservation. | One scheduler, accounting transaction and recovery policy. |
 | [Deployment defaults](https://github.com/scrungus-homelab/arc/blob/ce99acc/deploy/stack/values.yaml) and infrastructure manifests | Independently maintained image pins, policies and environment switches allow drift. | A single production release manifest consumed by every deployment. |
 
-The design replaces the independent production release and branch selection in [0006](0006-multi-tenancy.md). Keep independent data, credentials, permissions and resource isolation. Apply self-service provisioning (0007), campaign chat [0009](0009-campaign-conversation.md), recovery (0012) and agent environments (0013) consistently to the entire fleet. Development branches remain useful for testing. Production always follows main.
+The design replaces the independent production release and branch selection in [0006](../0006-multi-tenancy.md). Keep independent data, credentials, permissions and resource isolation. Apply self-service provisioning (0007), campaign chat [0009](../0009-campaign-conversation.md), recovery (0012) and agent environments (0013) consistently to the entire fleet. Development branches remain useful for testing. Production always follows main.
 
 ## Global release and configuration contract
 
@@ -103,7 +103,7 @@ Provision the project's declared development toolchain and dependencies for ever
 
 ### Autonomous environment setup
 
-[0015 — Autonomous campaign environments](archive/0015-campaign-environments.md)
+[0015 — Autonomous campaign environments](0015-campaign-environments.md)
 owns tool provisioning, generation changes and removal of the global Rust
 workaround. The fleet release supplies the trusted ARC runtime. Each
 operation records its campaign environment separately. The acceptance
@@ -143,4 +143,4 @@ Before cutover, back up the database, accepted Git store, evidence and ledger to
 
 **2026-12-25 · In progress.** Replace the split runtime globally. Permanent per-tenant pins and opt-in migrations would recreate the drift this proposal removes. The cost of a common release is a larger impact from a bad change, addressed by pre-merge validation, staged automated rollout, health checks and tested recovery.
 
-The first release started with the settlement regression in the controller's disposable PostgreSQL suite. Feed a synthetic finished planner receipt above its reservation into the real settlement path. Verify the recorded conclusion, actual debit, released reservation and absence of a blocker. Replay after controller restart. Repeat with an exhausted campaign, an unknown receipt and a real provider failure. Keep repository access, grading and publication unchanged in this slice. Run no live research. Follow the [release checklist](../docs/controller-validation.md) for subsequent rollout work.
+The first release started with the settlement regression in the controller's disposable PostgreSQL suite. Feed a synthetic finished planner receipt above its reservation into the real settlement path. Verify the recorded conclusion, actual debit, released reservation and absence of a blocker. Replay after controller restart. Repeat with an exhausted campaign, an unknown receipt and a real provider failure. Keep repository access, grading and publication unchanged in this slice. Run no live research. Follow the [release checklist](../../docs/controller-validation.md) for subsequent rollout work.
