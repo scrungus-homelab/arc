@@ -2,7 +2,7 @@
 
 **Status** Proposed · **Date** 2026-12-26 · **Baseline** [ARC main 4d675d0](https://github.com/scrungus-homelab/arc/tree/4d675d0c6b686e793958e5ab89efaa8c16074183/arc_lab/controller)
 
-**Decision requested** Start with the smallest assignment a competent researcher could act on. Test removing each additional obligation from the model's workflow. Review direct dispatch of explicitly authorised work as a separate change to the trust boundary.
+**Decision requested** Test a smaller worker handoff and a planner brief that shows the state needed to decide. Keep the existing authorisation chain. Review direct dispatch separately.
 
 ## Executive summary
 
@@ -13,6 +13,16 @@ Sometimes the second person knows that a promising result was invalidated, that 
 Start with **one accountable person or agent for each unresolved choice**. The Mastermind decides which question deserves resources. The worker decides how to answer it. An independent evaluator measures the candidate. The controller enforces authority, records what happened and brings back the next unresolved choice. A bounded task may need only a worker and a grader once its assignment is authorised. An uncertain mission can justify extensive planning, critique and replication.
 
 The main risk is concealing a contradiction or removing a check that caught a real defect. Test the simple and uncertain cases together. The first change is an offline comparison of what each role actually receives and must do. Leave the existing authorisation chain intact.
+
+## First investigation · 27 December 2026
+
+[Offline results and reproduction](experiments/0020/README.md) compare the completed 0018 runs and replay the B→C workflow on [main at dd89469](https://github.com/scrungus-homelab/arc/tree/dd894692d7fd975f26d2dbbfc6e5151c574b1e2d). No runtime changes or new live benchmarks.
+
+**The worker handoff deserves at least as much attention as planner administration.** In C the worker used 242,513 more raw tokens despite taking one fewer step across four runs. Average first input rose from 16,117 to 22,471 tokens. The Mastermind added 158,902 tokens and four steps. No ARC MCP action appeared in any of the 91 integrated B+C worker steps. Every C assignment prescribed a detailed benchmarking programme. Test the effects of carrying history and prescribing a method separately. Preserve the worker's freedom to discover a flaw.
+
+**The controller already permits a shorter route.** In the mounted replay, providing current capacity, other-agent and review state reduced the scripted planner's ten calls across B+C to three. B created one assignment. C checked whether the earlier work conflicted, then created one assignment. The same candidates reached the simulated grader. An exact duplicate returned the original ID with a second `committed` response. Count actual work by ID. Keep uncertain reads before commitment and show which slot the Mastermind itself occupies.
+
+**Start with the least disruptive change.** Replacing repeated text with references reduced the four synthetic prompts by 17.8% in bytes. Adding state and specialising the instructions brought the reduction to 45.8%. Neither percentage estimates token savings. The script supplies the decisions, so it cannot establish whether a model will still recognise a contradiction, commission a review or stop at the right time. Test those choices before adopting the shorter instructions.
 
 ## What 0018 taught us
 
@@ -165,6 +175,8 @@ Use [0018's completed comparisons](0018-token-efficiency.md#decision-after-the-i
 4. **Require the same safeguards.** Reject weaker isolation, lost evidence, duplicate launches, unknown usage treated as free, skipped required reviews or acceptance on stale grades. Apply any accepted behaviour consistently to existing and new campaigns. Preserve the original packet for in-flight work, reconcile issued attempts before rollback and retain the ledger and graph. Keep product-specific methods and fixtures with their owning projects. ARC owns shared scheduling, prompts, accounting and evidence transport.
 
 ## First independently testable slice
+
+The [first replay](experiments/0020/README.md) covers the bounded B→C path, a missing review projection with a successful fallback read, a duplicate submission and an assignment excerpt collision. The remaining work includes a truly unavailable source, conflicting evidence through review and replication, and a blocker during an active assignment under the new brief. Existing controller tests exercise some of these protections separately.
 
 Limit the first change to the information supplied to each model. In `Live.save_snapshot`, attach a small read-only summary from `scheduling.capacity` and the current frontier for the planner. Render the relevant fields through `live.packet` and `session.prompt`, with tests in `tests/test_session.py`, `tests/test_live_controller.py` and `tests/test_turn_mcp.py`. Use disposable synthetic state and a local scripted provider. Leave the scheduler, role rights, receipt format, MCP write semantics, approval contract and external grader untouched.
 
