@@ -16,6 +16,52 @@ def rendered(packet):
 
 
 class Projection(unittest.TestCase):
+    def test_history_keeps_auditable_sources_and_grouping(self):
+        nodes = [
+            dict(
+                id=8,
+                campaign="demo",
+                kind="evaluation",
+                operation="graded",
+                evidence="a" * 64,
+                metadata={"stale": True},
+                status="failed",
+            ),
+            dict(
+                id=7,
+                campaign="demo",
+                kind="implementation",
+                operation="graded",
+                evidence=None,
+                metadata={},
+            ),
+            dict(
+                id=6,
+                campaign="demo",
+                kind="report",
+                operation="another",
+                evidence="unrecognised",
+                body="contradiction",
+            ),
+        ]
+        packet = dict(snapshot=dict(files={}), context=dict(nodes=nodes))
+        context = rendered(packet)["context"]
+        grade, impl, report = context["nodes"]
+        self.assertEqual(context["campaign"], "demo")
+        self.assertEqual(grade["operation"], "graded")
+        self.assertTrue(grade["has_evidence"])
+        self.assertNotIn("evidence", grade)
+        self.assertEqual(grade["metadata"], {"stale": True})
+        self.assertEqual(grade["status"], "failed")
+        self.assertEqual(impl, dict(id=7, kind="implementation", same_operation_as=8))
+        self.assertEqual(report["body"], "contradiction")
+        self.assertEqual(report["operation"], "another")
+        self.assertEqual(report["evidence"], "unrecognised")
+        nodes[2]["campaign"] = "other"
+        result = rendered(packet)["context"]
+        self.assertNotIn("campaign", result)
+        self.assertEqual(result["nodes"][2]["campaign"], "other")
+
     def test_record_identity_revision_and_excerpt_collision(self):
         prefix = "x" * 1200
         body = prefix + " do not change the controls"

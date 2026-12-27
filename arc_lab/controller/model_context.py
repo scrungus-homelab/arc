@@ -1,5 +1,6 @@
 """Read-only projection for the final research prompt. Never used for authority."""
 
+import re
 from copy import deepcopy
 
 
@@ -12,6 +13,38 @@ def same_record(left, right):
         and left["id"] == right["id"]
         and left.get("revision") == right.get("revision")
     )
+
+
+def compact_history(context, nodes):
+    """Keep node identifiers for scoped reads and group records from one job."""
+    campaigns = {n.get("campaign") for n in nodes}
+    if len(campaigns) == 1 and None not in campaigns and "campaign" not in context:
+        context["campaign"] = campaigns.pop()
+        for node in nodes:
+            del node["campaign"]
+
+    operations = {}
+    for node in nodes:
+        if type(node.get("id")) is not int:
+            continue
+        # Tools take node IDs. The complete digest remains retrievable via
+        # research.get_evidence, including for records outside this page.
+        evidence = node.get("evidence")
+        if isinstance(evidence, str) and re.fullmatch("[0-9a-f]{64}", evidence):
+            del node["evidence"]
+            node["has_evidence"] = True
+        elif node.get("evidence") is None:
+            node.pop("evidence", None)
+        if node.get("metadata") == {}:
+            del node["metadata"]
+        operation = node.get("operation")
+        if operation is None:
+            node.pop("operation", None)
+        elif operation in operations:
+            del node["operation"]
+            node["same_operation_as"] = operations[operation]
+        else:
+            operations[operation] = node["id"]
 
 
 def project(packet):
@@ -95,6 +128,8 @@ def project(packet):
         # The graph may already have clipped an excerpt at this boundary.
         if len(node.get("body", "")) == 1200:
             node["possibly_truncated"] = True
+
+    compact_history(context, nodes)
 
     # The focus and recent pages can contain the very same edge.
     if "edges" in context:
