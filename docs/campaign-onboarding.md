@@ -150,24 +150,24 @@ The campaign API cannot override a trusted evaluator image, branch or granted pa
 
 Use **Secrets** to save a workspace variable. The dashboard never displays a
 saved value again. In **New campaign** or **Configure**, open **Agent environment**
-to select keys and optionally allow up to eight public HTTPS hosts. Enter exact
-DNS names without paths or ports. Set both independently. No keys or hosts are
-granted by default. Existing campaigns keep their grants when paused.
+to select keys and optionally limit research HTTPS to eight public hosts. Enter exact
+DNS names without paths or ports. Without keys or restrictions, public HTTPS and web search are available.
+Selecting keys limits research HTTPS to listed hosts, including none. Either
+restriction disables research web search. Package builds use separate registry access. Existing campaigns keep their grants when paused.
 
 Both research roles and programs they launch can read every selected value.
 Treat granting a key as sharing it with the repository, its dependencies and the
 model. An agent can send it to any allowed service or encode it in output.
 Literal disclosure checks are best effort. Use narrowly scoped, expendable keys.
-Keep values out of prompts, chat, Git and evaluator configuration. Chat,
-evaluators and login jobs receive no grants.
+Keep values out of prompts, chat, Git and evaluator configuration. Chat has web search and can use keys in the private peer shell.
+Evaluators and login jobs receive no grants.
 
 Use a proxy-aware HTTPS client. Only CONNECT to port 443 is supported.
 The managed proxy checks the host and the workspace proxy verifies a short-lived
-signed host list and rejects private addresses. Clients that ignore the proxy
+signed public or host-specific grant and rejects private addresses. Clients that ignore the proxy
 cannot connect directly. No headers are added by ARC.
 
-To revoke access, pause and let active work drain, then deselect the key or
-remove the host in Configure. Remove a key from all campaigns before replacing
+Pause and drain work before changing grants. Clearing both lists restores public HTTPS. Remove a key from all campaigns before replacing
 or deleting it. Select it again after replacement. For immediate containment
 revoke the credential at its provider. ARC cannot retrieve copies already read.
 

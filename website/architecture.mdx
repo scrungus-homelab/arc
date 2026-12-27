@@ -78,9 +78,9 @@ ARC release. Restoring tools leaves your campaign's run state unchanged.
 
 For a Python package, ask the agent for an exact version such as
 `pip-requests@2.32.5`. For npm, use a name such as `npm-is-odd@3.0.1`.
-Package resolution needs [access to the registry](network). Python uses
+ARC's builder has separate registry access. Python uses
 `pypi.org` and `files.pythonhosted.org`. Node uses `registry.npmjs.org`.
-Adding a host also grants your research agents HTTPS access to it.
+You can request packages without changing [agent network access](/network).
 These installations support Python wheels and unscoped npm packages
 without lifecycle scripts. ARC checks root manifests for compatible pins.
 If your project needs a private registry, a custom install hook or a

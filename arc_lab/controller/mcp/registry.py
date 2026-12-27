@@ -399,7 +399,7 @@ define(
 define("environment.status", "Inspect a campaign build.", dict(build=BUILD), ["build"])
 define(
     "environment.request",
-    "Request verified tools for future campaign operations. Use the current epoch and exact catalog entries, pip-name@1.2.3 or npm-name@1.2.3. Public packages require their registry hosts in the campaign grant. Do not poll.",
+    "Request verified tools for future campaign operations. Use the current epoch and exact catalog entries, pip-name@1.2.3 or npm-name@1.2.3. The builder fetches public packages directly from supported registries. Do not poll.",
     dict(requirements=REQUIREMENTS, epoch=OFFSET, reason=NAME),
     ["requirements", "epoch", "reason"],
     write=True,
@@ -1011,7 +1011,6 @@ def discover(role, args, packages=()):
     if role != "chat_draft":
         for name, service in (
             ("context7", "public documentation"),
-            ("web.search", "public web"),
             ("papers.search", "research papers"),
             ("github.review", "issues, pull requests and CI"),
             ("grm.batch", "GPU batch submission and monitoring"),

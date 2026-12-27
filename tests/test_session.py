@@ -479,6 +479,16 @@ emit("turn/completed",turn=dict(id="turn",status="completed"))
         self.assertIn(session.environment_args(None)[-1], args)
         self.assertNotIn("OPENAI_API_KEY", run.call_args.kwargs["env"])
 
+    def test_explicit_destinations_and_secrets_preserve_restrictions(self):
+        for hosts in ([], ["api.example.org"]):
+            values = {"EXAMPLE_KEY": "synthetic"}
+            if hosts:
+                values["HTTPS_PROXY"] = "http://proxy"
+            args = session.environment_args(values, hosts)
+            self.assertNotIn('"*"="allow"', args[-1])
+            self.assertIn('web_search="disabled"', args)
+            self.assertEqual("allow_upstream_proxy=true" in args[-1], bool(hosts))
+
     def test_private_loopback_does_not_grant_proxy_access(self):
         import tomllib
 

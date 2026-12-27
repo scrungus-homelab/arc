@@ -39,8 +39,13 @@ def signature(payload):
     return hmac.digest(key, payload, "sha256").hex()
 
 
-def ticket(hosts, attempt):
-    payload = f"{int(time.time())+420}:{attempt}:{','.join(validate(hosts))}".encode()
+def ticket(hosts, attempt, *, public=False):
+    names = ",".join(validate(hosts))
+    if public:
+        if names:
+            raise ValueError("Conflicting HTTPS scope")
+        names = "*"
+    payload = f"{int(time.time())+420}:{attempt}:{names}".encode()
     return (
         base64.urlsafe_b64encode(payload).decode().rstrip("=")
         + "."
@@ -58,6 +63,9 @@ def allows(host, header):
         if user != "arc" or not hmac.compare_digest(signature(payload), sig):
             return False
         expires, _, names = payload.decode().split(":")
-        return time.time() < int(expires) and host in names.split(",")
+        if time.time() >= int(expires):
+            return False
+        validate([host])
+        return names == "*" or host in names.split(",")
     except (TypeError, ValueError):
         return False

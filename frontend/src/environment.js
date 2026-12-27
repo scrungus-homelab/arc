@@ -123,7 +123,10 @@ function describePermissions() {
   summary.hidden = field.hidden || (!names.length && !hosts)
   const target = campaign || byId('controls').elements.repository.value
   summary.textContent =
-    'Agent access for ' + target + ' · ' + [names.join(', '), hosts].filter(Boolean).join(' · ')
+    'Agent access for ' +
+    target +
+    ' · ' +
+    [names.join(', '), hosts || 'Public HTTPS blocked'].filter(Boolean).join(' · ')
 }
 field.addEventListener('input', describePermissions)
 export function environment(enabled, name) {

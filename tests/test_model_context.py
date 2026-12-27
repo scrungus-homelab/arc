@@ -284,6 +284,20 @@ class RoleInstructions(unittest.TestCase):
         self.assertNotIn("evaluations.request_final", planner)
         self.assertIn("exact relative paths", planner)
 
+    def test_network_guidance_follows_role_and_hides_proxy(self):
+        request = self.request()
+        proxy = {"HTTPS_PROXY": "http://proxy-password"}
+        public = session.prompt(request, proxy)
+        private = session.prompt(request, dict(proxy, API_KEY="secret-value"), ["allowed.example"])
+        self.assertIn(b"Public HTTPS", public)
+        self.assertNotIn(b"Public HTTPS", private)
+        self.assertIn(b"allowed.example", private)
+        self.assertIn(b"Available environment variables: API_KEY.", private)
+        self.assertEqual(public.split(b"Public HTTPS")[0], private.split(b"HTTPS via")[0])
+        for text in (public, private):
+            for hidden in (b"HTTPS_PROXY", b"proxy-password", b"secret-value"):
+                self.assertNotIn(hidden, text)
+
     def test_state_guidance_and_stable_prefix(self):
         context = self.spec["context"]
         first = self.task("mastermind")

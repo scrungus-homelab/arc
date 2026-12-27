@@ -30,10 +30,6 @@ def rehearse(root, base, requirements):
         return call("transition", job=job, stage=stage, **kwargs)
 
     try:
-        db.execute(
-            "UPDATE arc_campaign SET external_hosts=%s WHERE name='first'",
-            (Jsonb(["registry.npmjs.org", "pypi.org", "files.pythonhosted.org"]),),
-        )
         call("inventory", tools=tools)
         d.request(*requirements)
         job = call("claim")
