@@ -2,6 +2,7 @@
 
 import json
 import re
+import sys
 import time
 from unittest.mock import patch
 
@@ -126,7 +127,17 @@ def run():
             server.connect(case.args + ["app-server"], cwd=case.home, env=case.env)
             server.start_thread()
             server.monitor = monitor
+            if "--candidate" in sys.argv:
+                from arc_lab.controller.research_steps import Steps
+
+                server.steps = Steps(server.previous)
             usage = server._reply("Run the fixture.")["usage"]
+            if "--candidate" in sys.argv:
+                trace = server.steps.finish(usage)
+                assert trace["complete"], trace
+                assert [s["open_commands"] for s in trace["steps"]] == [1, 0, 0, 0]
+                assert all(s["tokens"] == [37, 11, 9, 4] for s in trace["steps"])
+                assert trace["total"] == [148, 44, 36, 16]
         assert (
             case.server.session_seen
             and case.server.poll_finished

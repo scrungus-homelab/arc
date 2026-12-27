@@ -65,3 +65,60 @@ python3 "$lab/boundaries.py"
 ```
 
 All eight controller cases and 39 targeted tests passed on macOS. The loopback probe passed with Codex CLI 0.180.0. The event ordering assertion is intentionally version-sensitive. Recheck it after a runtime change. The controller and event probes are independent. No experiment modifies the deployed scheduler or provider.
+
+## Candidate results
+
+27 December 2026 · [Changes from main](https://github.com/scrungus-homelab/arc/compare/dd89469...992a465) · [Operator report](https://github.com/scrungus-homelab/arc/blob/992a465/docs/research-usage.md)
+
+**One fewer turn in the isolated repeat, 3.7% more prompt bytes in the simple handoff.** These are separate fixtures. The first exercises scheduling and the second measures the cost of the instructions and supplied state. Neither estimates net tokens or answer quality. Decisions, responses, grades and usage in the controller replay are scripted.
+
+### Measurement
+
+[Collection and admission](https://github.com/scrungus-homelab/arc/commit/fa306e5) retain bounded usage deltas in the invocation receipt. The scheduler records the selected trigger outside the model request. [Immediate handoffs](https://github.com/scrungus-homelab/arc/commit/a5d1421) use the worker's pinned investigation when a planner and worker share an operation.
+
+The loopback provider produced four intervals of 37 inputs and 11 outputs. The collector reconciled 148 inputs, including 36 cached, and 44 outputs, including 16 reasoning. One command spanned two updates. Neither polling nor the purpose of a shell command can be inferred reliably. The [isolation and recovery tests](https://github.com/scrungus-homelab/arc/commit/3703e19) covered concurrent actions, foreign IDs, trailing events, collector failure, repeated references, evidence, recovery, grades and accounting. A separate test drops excess diagnostic detail before it can exceed the mounted result limit.
+
+The offline report counts raw tokens once. Labels describe nearby observable actions. A repeated read on the same base is a review lead. Review and replication assignments are identified separately. A human still needs to decide whether the second read changed the outcome or duplicated work. Shell reads and unobserved reasoning remain outside this measure.
+
+### Delegation
+
+The [delegation-only build](https://github.com/scrungus-homelab/arc/commit/172d9a3) changed the Mastermind's instructions while keeping the worker prompt and catalogues fixed. It reproduced the same eight scripted paths as the telemetry build. One write sufficed for a bounded task. Conflicting long reports required resolving the truncated evidence and commissioning a review. A missing source or denied review left the question unresolved. Live delegation choices on bounded and ambiguous work remain unmeasured.
+
+| Rendered ARC prompt in bytes | Mastermind | Worker | Combined |
+|---|---:|---:|---:|
+| Main `dd89469` | 7,439 | 6,241 | 13,680 |
+| Telemetry `fa306e5` | 7,439 | 6,241 | 13,680 |
+| Delegation only `172d9a3` | 7,876 | 6,241 | 14,117 |
+| First combined version `3703e19` | 8,782 | 6,377 | 15,159 |
+| [Shortened wording](https://github.com/scrungus-homelab/arc/commit/992a465) | 8,104 | 6,082 | 14,186 |
+
+These are the two opening prompts from the clear assignment, measured with `session.prompt`. Fresh runs generated different timestamps, operations, evidence digests and repository revisions. The role catalogues were byte-identical throughout at 42,100 and 32,194 bytes respectively. Catalogue size does not establish what a provider injects into context. The first version grew by 1,479 prompt bytes. Removing repeated instructions cut that increase to 506. Measure whether avoided actions repay this cost across the team.
+
+### Administration
+
+The [dashboard change](https://github.com/scrungus-homelab/arc/commit/0f44465) separates newer decisions and reviews from dated assessments and concerns. The desktop and mobile reproduction showed the old stop recommendation first. The fix shows the subsequent replication decision first and labels the earlier recommendation. Only an explicit reviewer assessment settles reviewed sources.
+
+The [planning change](https://github.com/scrungus-homelab/arc/commit/320259b) supplies a snapshot with capacity, inclusion of the planner, other assignments and coverage of reviews and overlap history. Missing, stale, partial or conflicting state warrants a scoped read. A possible collision warrants a check before commitment. Reports carry ordinary findings. Explicit citations, urgent escalations and required assessments retain their separate purposes.
+
+The [scheduler change](https://github.com/scrungus-homelab/arc/commit/eb5f29e) is deliberately limited to one campaign inference slot and a sole ready replication commissioned by a successful reviewer in the planner's operation. The review and repeat must concern the same target, goal and approval, with a current parent, matching revisions and budget left for review. Only the exact uncontested sequence qualifies. Any extra unseen record, even a briefing, keeps the planner first. This conservative rule may miss useful opportunities. The cursor stays behind both reports until the next planner admission.
+
+The candidate passed the original eight scenarios with updated ordering expectations and a ninth dispatch intervention. The ordinary repeat ran Mastermind → Analist → worker → Mastermind, down from five turns. With new guidance at admission or after reservation, the Mastermind returned before the worker started. Both reports remained available and the repeat caused no acceptance. Scheduler tests also covered competing signals, cancellation, failed settlement, missing links, stale revisions, limited budget and restart.
+
+### Reproduce the candidate
+
+Use the same temporary setup above with the proposal scripts from this revision. Fetch the feature branch first so the commits are available. Keep the disposable database running. For each build run the following in a subshell from the proposal repository, replacing `rev` as appropriate. Use the candidate switch only on the combined builds. The render files contain synthetic fixture data.
+
+```sh
+rev=992a465
+mkdir -p "$tmp/$rev/render"
+git archive "$rev" arc_lab tests | tar -x -C "$tmp/$rev"
+(
+  cd "$tmp/$rev"
+  export PYTHONPATH="$PWD:$PWD/tests:$tmp" REPLAY_RENDER="$PWD/render"
+  python3 "$lab/delegation.py" --candidate
+  python3 "$lab/boundaries.py" --candidate
+  wc -c render/*
+)
+```
+
+The controller suite ran on macOS with a disposable PostgreSQL socket. The optional MCP SDK test passed separately in a temporary environment. The browser suite, frontend build, type check, lint, unit tests and public documentation checks passed. No live model campaign, Linux release rehearsal, deployment or benchmark was performed.

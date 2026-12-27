@@ -2,6 +2,7 @@
 
 import json
 import os
+import sys
 import tempfile
 from pathlib import Path
 from unittest.mock import patch
@@ -11,6 +12,9 @@ from replay import Replay
 from test_mounted import Mounted
 
 from arc_lab.controller import briefing, graph, mounted, scheduling, workspace
+
+
+CANDIDATE = "--candidate" in sys.argv
 
 
 class Probe(Replay):
@@ -25,6 +29,15 @@ class Probe(Replay):
         packet = req["packet"]
         profile = req["mcp"]["profile"]
         self.roles.append(profile)
+        if self.render:
+            from arc_lab.controller import session
+            from arc_lab.controller.mcp import registry
+
+            path = Path(self.render) / profile
+            path.with_suffix(".prompt").write_bytes(session.prompt(req))
+            path.with_suffix(".tools").write_bytes(
+                session.encode(registry.catalog(profile))
+            )
 
         def call(name, **args):
             self.calls.append(name)
@@ -189,6 +202,7 @@ class Probe(Replay):
 
 
 def run(claims=(), limit=2, missing=False, prefer=False, operator=False, blocked=False):
+    coalesced = (prefer or CANDIDATE) and not operator
     case = Mounted("test_one_slot_batch")
     try:
         case.setUp()
@@ -202,6 +216,7 @@ def run(claims=(), limit=2, missing=False, prefer=False, operator=False, blocked
         rt = case.runtime = case.jobs.live.agent = case.jobs.live.evaluator = Probe(
             case
         )
+        rt.render = os.getenv("REPLAY_RENDER") if not claims and not blocked else None
         rt.missing = missing
         rt.operator = operator
         rt.blocked = blocked
@@ -218,7 +233,7 @@ def run(claims=(), limit=2, missing=False, prefer=False, operator=False, blocked
                 and queue
                 and queue[0]["purpose"] == "replication"
             ):
-                if operator:
+                if operator is True:
                     graph.node(
                         db,
                         "demo",
@@ -238,6 +253,26 @@ def run(claims=(), limit=2, missing=False, prefer=False, operator=False, blocked
             return choose(db, c, p)
 
         case.enterContext(patch.object(scheduling, "choose", probe))
+        if operator == "dispatch":
+            # Intervene after reservation, before any external dispatch intent.
+            recheck = scheduling.repeat_current
+            injected = []
+
+            def intervene(db, campaign, spec):
+                if spec.get("methodology") == "replication" and not injected:
+                    injected.append(
+                        graph.node(
+                            db,
+                            "demo",
+                            "guidance",
+                            "New direction",
+                            "Reconsider the method.",
+                            author="operator",
+                        )
+                    )
+                return recheck(db, campaign, spec)
+
+            case.enterContext(patch.object(scheduling, "repeat_current", intervene))
         for i, claim in enumerate(claims):
             graph.node(
                 db,
@@ -265,7 +300,7 @@ def run(claims=(), limit=2, missing=False, prefer=False, operator=False, blocked
                 or (blocked and nodes.get("report"))
                 or (
                     nodes.get("report") == 2
-                    and nodes.get("decision") == (2 if prefer and not operator else 3)
+                    and nodes.get("decision") == (2 if coalesced else 3)
                 )
                 or (rt.decision in ("unavailable", "missing") and nodes.get("decision"))
             ):
@@ -290,12 +325,12 @@ def run(claims=(), limit=2, missing=False, prefer=False, operator=False, blocked
             assert rt.roles == ["mastermind"] and not nodes.get("investigation")
             assert rt.decision == ("missing" if missing else "unavailable")
         elif len(set(claims)) > 1:
-            assert observed == [
-                ("mastermind", "worker" if prefer and not operator else "mastermind")
-            ], observed
+            first = "worker" if CANDIDATE and operator is not True else "mastermind"
+            chosen = "worker" if coalesced or operator == "dispatch" else "mastermind"
+            assert observed == [(first, chosen)], observed
             assert nodes["report"] == 2 and not nodes.get("acceptance")
             assert rt.roles == ["mastermind", "analist"] + (
-                [] if prefer and not operator else ["mastermind"]
+                [] if coalesced else ["mastermind"]
             ) + ["worker", "mastermind"]
             assert sorted(
                 x["purpose"] for x in db.execute("select purpose from arc_method_task")
@@ -305,6 +340,19 @@ def run(claims=(), limit=2, missing=False, prefer=False, operator=False, blocked
             assert rt.calls == ["research.get_node"] * len(claims) + [
                 "investigations.create"
             ]
+        if CANDIDATE:
+            from arc_lab.controller.research_usage import report
+
+            turns = report(db, "demo")["turns"]
+            assert len(turns) == len(rt.roles)
+            assert all(t["coverage"] == "unavailable" for t in turns)
+            repeats = [t for t in turns if t["admission"]["reason"] == "settled_repeat"]
+            assert len(repeats) == int(rt.decision == "review" and not operator)
+            if repeats:
+                assert (
+                    repeats[0]["verification"]
+                    and repeats[0]["admission"]["deferred_report"]
+                )
         audited = db.execute("select tool,failed from arc_mcp_call").fetchall()
         assert sorted(a["tool"] for a in audited) == sorted(rt.calls)
         assert sum(a["failed"] for a in audited) == int(missing or not limit)
@@ -336,6 +384,10 @@ def run(claims=(), limit=2, missing=False, prefer=False, operator=False, blocked
                     status="finished",
                 )
                 assert displayed() == "briefing"
+                if CANDIDATE:
+                    row = {"name": "demo"}
+                    briefing.attach(db, [row])
+                    assert row["briefing"]["latest_decision"]["body"] == "Work assigned"
             assert len(briefing.pending(db, "demo")) == 1
         print(rt.decision, rt.roles, rt.calls, observed, flush=True)
     finally:
@@ -360,3 +412,5 @@ if __name__ == "__main__":
     run(conflict, missing=True)
     run(conflict, prefer=True)
     run(conflict, prefer=True, operator=True)
+    if CANDIDATE:
+        run(conflict, operator="dispatch")

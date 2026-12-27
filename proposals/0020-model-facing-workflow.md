@@ -1,8 +1,8 @@
 # 0020 — What ARC should ask its models to do
 
-**Status** Proposed · **Date** 2026-12-26 · **Baseline** [ARC main 4d675d0](https://github.com/scrungus-homelab/arc/tree/4d675d0c6b686e793958e5ab89efaa8c16074183/arc_lab/controller)
+**Status** Phases 1–3 implemented on a [feature branch](https://github.com/scrungus-homelab/arc/tree/992a465) · Live validation pending · **Date** 2026-12-26 · **Baseline** [ARC main 4d675d0](https://github.com/scrungus-homelab/arc/tree/4d675d0c6b686e793958e5ab89efaa8c16074183/arc_lab/controller)
 
-**Decision requested** Let the Mastermind delegate as soon as it knows what outcome is worth pursuing and who should pursue it. The worker owns diagnosis, method and verification within the approved scope. Supply relevant evidence and known risks when available. Keep the existing authorisation chain and review direct dispatch separately.
+**Design direction** Let the Mastermind delegate as soon as it knows what outcome is worth pursuing and who should pursue it. The worker owns diagnosis, method and verification within the approved scope. Supply relevant evidence and known risks when available. Keep the existing authorisation chain and review direct dispatch separately.
 
 ## Executive summary
 
@@ -27,32 +27,40 @@ Classify work by its purpose. Reading a report to resolve a contradiction is res
 
 **Start with phases 1–3.** Measure the work ARC creates, restore delegation and remove avoidable administration. Judge each change across the whole team. Extra research that finds a material defect can justify its cost.
 
-The [prompt replay](experiments/0020/README.md), [worker stress tests](experiments/0020/worker.md) and [controller and telemetry probes](experiments/0020/decisions.md) are complete. The boxes below track implementation and validation still to do. Check each item off with a link to the change and its evidence. Test each change in isolation as you go.
+The [prompt replay](experiments/0020/README.md), [worker stress tests](experiments/0020/worker.md) and [controller and telemetry probes](experiments/0020/decisions.md) are complete. See the [candidate evidence and reproduction](experiments/0020/decisions.md#candidate-results) for the isolated commits and combined replay. Checked items refer to implementation and offline verification. The simple handoff used 3.7% more prompt bytes. An uncontested repeat took four scripted turns instead of five. Net cost and live research quality remain open.
 
 ### Phase 1 — Make ARC observable
 
-- [ ] Implement [per-step usage and tool lifecycle telemetry](#telemetry-for-unlabelled-steps), including actions that span multiple usage updates.
-- [ ] Record why the scheduler launches each model turn and which event or assignment triggered it.
-- [ ] Track repeated investigation across roles. Separate avoidable duplication from independent verification.
-- [ ] Classify observed work as research, strategy, coordination or administration. Preserve mixed and unclassified activity without asking models to log it.
-- [ ] Verify that enabling telemetry leaves model inputs, behaviour, scheduling, grades and accounting unchanged.
+[Changes and evidence](experiments/0020/decisions.md#measurement)
+
+- [x] Implement [per-step usage and tool lifecycle telemetry](#telemetry-for-unlabelled-steps), including actions that span multiple usage updates.
+- [x] Record why the scheduler launches each model turn and which event or assignment triggered it.
+- [x] Flag repeated research-record reads across roles on the same base. Identify independent review and replication assignments.
+- [ ] Assess flagged cases for avoidable duplication in real work. The telemetry cannot classify shell reads or infer intent.
+- [x] Classify observed work as research, strategy, coordination or administration. Preserve mixed and unclassified activity without asking models to log it.
+- [x] Verify unchanged model inputs, scripted behaviour, scheduling, grades and accounting with the telemetry-only build.
 
 ### Phase 2 — Restore delegation
 
-- [ ] [Change only the Mastermind's delegation instructions](#isolate-delegation-before-changing-other-variables) first. Allow assignment before diagnosis when the outcome and scope are clear.
-- [ ] Give the Mastermind responsibility for outcomes, priorities, material risks and resource allocation.
-- [ ] Leave diagnosis, implementation and test design to the worker within the approved constraints.
-- [ ] Preserve required protocols for controlled experiments, replication and explicit user requests.
-- [ ] Test bounded tasks and ambiguous missions separately. Include conflicting evidence that should change the assignment.
+[Changes and evidence](experiments/0020/decisions.md#delegation)
+
+- [x] [Change only the Mastermind's delegation instructions](#isolate-delegation-before-changing-other-variables) first. Allow assignment before diagnosis when the outcome and scope are clear.
+- [x] Give the Mastermind responsibility for outcomes, priorities, material risks and resource allocation.
+- [x] Leave diagnosis, implementation and test design to the worker within the approved constraints.
+- [x] Preserve required protocols for controlled experiments, replication and explicit user requests.
+- [x] Exercise the bounded handoff, missing sources and contradictory evidence in scripted controller cases.
+- [ ] Compare actual delegation choices on bounded tasks and ambiguous missions separately once authorised. Include conflicting evidence that should change the assignment.
 
 ### Phase 3 — Eliminate framework administration
 
-- [ ] Supply current capacity, the planner's own slot, relevant assignments and pending reviews with source coverage.
-- [ ] Remove mandatory reads when ARC already has a complete, current answer. Preserve checks for missing, stale or conflicting evidence.
-- [ ] Remove routine discovery and confirmation calls where the action is visible and its disposition is definitive.
-- [ ] Separate current dashboard activity from the last assessment before retiring routine status writes.
-- [ ] Capture ordinary findings once in the worker report. Keep explicit claims, required reviews and urgent escalation available.
-- [ ] [Test coalescing unnecessary planner wake-ups](experiments/0020/decisions.md#why-the-extra-turn-happened) between authorised tasks. Verify operator intervention, competing signals, failure and recovery.
+[Changes and evidence](experiments/0020/decisions.md#administration)
+
+- [x] Supply current capacity, the planner's own slot, relevant assignments and pending reviews with source coverage.
+- [x] Remove mandatory reads when ARC already has a complete, current answer. Preserve checks for missing, stale or conflicting evidence.
+- [x] Remove routine discovery and confirmation calls where the action is visible and its disposition is definitive.
+- [x] Separate current dashboard activity from the last assessment before retiring routine status writes.
+- [x] Capture ordinary findings once in the worker report. Keep explicit claims, required reviews and urgent escalation available.
+- [x] [Test coalescing unnecessary planner wake-ups](experiments/0020/decisions.md#why-the-extra-turn-happened) between authorised tasks. Verify operator intervention, competing signals, failure and recovery.
 
 ### Phase 4 — Simplify model context
 
@@ -149,7 +157,7 @@ The fixture verified the poll result and arithmetic independently at the mock pr
 6. **Persist a bounded optional diagnostic.** Pass a versioned `research_steps_v1` object from [`research`](https://github.com/scrungus-homelab/arc/blob/dd894692d7fd975f26d2dbbfc6e5151c574b1e2d/arc_lab/controller/codex_server.py#L304-L374) through the first internal event to [`session.telemetry`](https://github.com/scrungus-homelab/arc/blob/dd894692d7fd975f26d2dbbfc6e5151c574b1e2d/arc_lab/controller/session.py#L331-L361) before the first sealed receipt. Start with at most 128 intervals, 256 item mappings and 32 KiB encoded per turn. Bound counters and keep overflow totals and coverage flags. Drop optional detail first if it would exceed the existing result limit. No raw IDs, arguments, paths, output, reasoning text or secrets. Validate before aggregation. Read via [`arc_invocation.telemetry`](https://github.com/scrungus-homelab/arc/blob/dd894692d7fd975f26d2dbbfc6e5151c574b1e2d/arc_lab/controller/schema.sql#L298-L308) in offline analysis. Keep scheduler reasons in a separate controller-owned record keyed by operation. Legacy rows mean unavailable.
 7. **Keep charging independent.** The normal turn receipt and usage ledger remain authoritative. A failed collector must be inert. A missing terminal receipt remains unknown. Never create a second charge from intervals or double-count cached or reasoning tokens. Deduplicate receipt redelivery, keep real retries separate and aggregate each invocation once. Report coverage in steps and raw tokens, time with commands open, explicit polls where available, mixed intervals, unobserved work and turns with no new decision. A low action count is a review lead, never an automatic waste label.
 
-**Acceptance tests.** Extend `tests/test_app_usage.py` with the loopback sequence above and a second turn on the same thread. Exercise duplicate usage updates, duplicate starts, completion after a boundary, concurrent actions, foreign turn IDs and trailing events. In `tests/test_session.py` and `tests/test_mounted.py` cover reconnects, interrupted and failed turns, replay, legacy receipts, malformed telemetry, redaction and size limits. Require identical accounting, scheduling, grades and model inputs with collection on or off. Test that no diagnostics enter later research context or evidence reads, including when a receipt is stored as a graph artifact. The probe demonstrates observability only. Production collection has not been added.
+**Acceptance tests.** Extend `tests/test_app_usage.py` with the loopback sequence above and a second turn on the same thread. Exercise duplicate usage updates, duplicate starts, completion after a boundary, concurrent actions, foreign turn IDs and trailing events. In `tests/test_session.py` and `tests/test_mounted.py` cover reconnects, interrupted and failed turns, replay, legacy receipts, malformed telemetry, redaction and size limits. Require identical accounting, scheduling, grades and model inputs with collection on or off. Test that no diagnostics enter later research context or evidence reads, including when a receipt is stored as a graph artifact. The [candidate collector and tests](experiments/0020/decisions.md#measurement) exercise these boundaries offline. The probe alone cannot measure live research efficiency.
 
 ## Worker investigation · 27 December 2026
 
