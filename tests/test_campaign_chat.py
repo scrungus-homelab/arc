@@ -22,6 +22,89 @@ def answer(text="Next experiment: measure 100 repeated lookups"):
     )
 
 
+class ChatRequests(unittest.TestCase):
+    def test_connected_setup_uses_research_design_before_file_checks(self):
+        db = Mock()
+        db.execute.return_value.fetchall.return_value = [
+            dict(
+                ordinal=1,
+                kind="evaluator",
+                human="Check the index",
+                reply="Check a manifest string",
+                review="rejected",
+            )
+        ]
+        thread = dict(
+            id="draft",
+            campaign=None,
+            repository="example/catalog",
+            project={"id": "123"},
+            revision="a" * 40,
+        )
+        message = dict(
+            kind="evaluator",
+            body="Help me set up my first evaluator.",
+            objective="Improve catalog search",
+            ordinal=2,
+            guidance=None,
+            parent=None,
+        )
+        view = chat_context.tools.View(thread["revision"], {}, [])
+        with patch.object(
+            chat_context, "inspect", return_value=(thread["revision"], view)
+        ):
+            prompt, _ = chat_context.build(db, thread, message)
+        instructions, context = prompt.rsplit("\n", 1)
+        self.assertEqual(json.loads(context)["conversation"][0]["review"], "rejected")
+        self.assertIn("start with 'Question: '", instructions)
+        self.assertIn("campaign-wide goal", instructions)
+        self.assertIn("historical replay and forward observation", instructions)
+        self.assertIn(".arc/project.py", instructions)
+        self.assertIn("omit the JSON array", instructions)
+        self.assertNotIn(chat_context.FIXED_EVALUATOR, instructions)
+
+    def test_long_api_requests_are_specific_to_chat_send(self):
+        from email.message import Message
+        from io import BytesIO
+
+        from arc_lab.controller import server
+
+        handler = Mock(path="/api", headers=Message())
+        handler.server.origin = "https://example.test"
+        handler.headers["Host"] = "example.test"
+        handler.headers["Origin"] = handler.server.origin
+        handler.headers["X-ARC-Control"] = "1"
+        handler.headers["Content-Type"] = "application/json"
+        for action, verb, size, expected in (
+            ("chat", "send", 80000, 200),
+            ("chat", "read", 80000, 413),
+            ("configure", "send", 80000, 413),
+            ("chat", "send", 262144, 413),
+        ):
+            with self.subTest(action=action, verb=verb, size=size):
+                data = {"action": action, "verb": verb, "body": "x" * size}
+                raw = json.dumps(data).encode()
+                handler.rfile = BytesIO(raw)
+                del handler.headers["Content-Length"]
+                handler.headers["Content-Length"] = str(len(raw))
+                with (
+                    patch.object(server, "connect"),
+                    patch("arc_lab.controller.chat.command") as command,
+                ):
+                    server.Handler.do_POST(handler)
+                    self.assertEqual(handler.send.call_args.args[0], expected)
+                    if expected == 200:
+                        self.assertEqual(command.call_args.args[1], data)
+                    else:
+                        command.assert_not_called()
+
+    def test_ordinary_chat_reserves_cards_for_file_goals(self):
+        from arc_lab.controller import suggestions
+
+        self.assertIn("only for an explicit file-content goal", suggestions.PROMPT)
+        self.assertIn("Draft evaluator", suggestions.PROMPT)
+
+
 class Transport(unittest.TestCase):
 
     def test_classified_startup_failure_and_uncertain_dispatch(self):
@@ -1096,7 +1179,9 @@ class Ledger(unittest.TestCase):
         # Keep the registered evaluator pin distinct from the working Git base.
         self.chat.command(self.db, self.send)
         second = dict(
-            self.send, body="What about the baseline?", request=str(uuid.uuid4())
+            self.send,
+            body="🌐 lookup " * 10000 + "What about the baseline?",
+            request=str(uuid.uuid4()),
         )
         driver = Mock()
         service = self.runtime_module.Service(
@@ -1162,9 +1247,53 @@ class Ledger(unittest.TestCase):
         self.assertIn("lookup.txt", prompts[0])
         self.assertIn("100 repeated lookups", prompts[1])
         self.assertEqual(
+            json.loads(prompts[1].rsplit("\n", 1)[1])["human"], second["body"]
+        )
+        self.assertEqual(
             self.db.execute("SELECT spent,chat_reserved FROM arc_campaign").fetchone(),
             dict(spent=6, chat_reserved=0),
         )
+
+    def test_registered_campaign_evaluator_design(self):
+        self.check_evaluator_design(registered=True)
+
+    def test_connected_campaign_evaluator_design(self):
+        from arc_lab.controller import execution
+
+        self.db.execute(
+            """UPDATE arc_campaign SET package=%s,
+               github_project=jsonb_build_object('id','123','repository',repository,'head',%s::text)""",
+            (self.tip, self.tip),
+        )
+        self.enterContext(patch.object(execution, "grant_for", return_value=None))
+        self.enterContext(patch("arc_lab.controller.live.app_id", return_value=123))
+        self.check_evaluator_design(registered=False)
+
+    def check_evaluator_design(self, registered):
+        from arc_lab.controller import repository
+
+        self.enterContext(
+            patch.object(
+                repository,
+                "open_repository",
+                lambda name, repo, project: self.jobs.live.repository(name, repo),
+            )
+        )
+        self.chat.command(
+            self.db, dict(self.send, kind="evaluator", body="Compare lookup cost")
+        )
+        thread = self.db.execute("SELECT * FROM arc_chat").fetchone()
+        message = self.runtime_module.claim(self.db)
+        for stack in ("owner", "u" + "a" * 19):
+            with self.subTest(stack=stack), patch.dict(os.environ, ARC_GIT_STACK=stack):
+                prompt, _ = chat_context.build(
+                    self.db, dict(thread, audience=stack), message
+                )
+                self.assertIn(chat_context.TASKS["evaluator"], prompt)
+                self.assertEqual(chat_context.FIXED_EVALUATOR in prompt, registered)
+                self.assertEqual(chat_context.FILE_CHECKS in prompt, not registered)
+                self.assertIn("Compare lookup cost", prompt)
+                self.assertIn("lookup.txt", prompt)
 
     def test_portable_preview(self):
         valid = [dict(path="result.txt", test="equals", value="42")]

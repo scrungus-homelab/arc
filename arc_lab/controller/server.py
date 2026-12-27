@@ -366,9 +366,13 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(403, {})
         try:
             size = int(self.headers.get("Content-Length", "0"))
-            if not 0 < size <= (262144 if self.path in ("/research", "/agent-secrets") else 8192):
+            large = self.path in ("/api", "/research", "/agent-secrets")
+            if not 0 < size <= (262144 if large else 8192):
                 return self.send(413, {})
             data = json.loads(self.rfile.read(size))
+            chat_request = self.path == "/api" and isinstance(data, dict) and data.get("action") == "chat"
+            if self.path == "/api" and size > 8192 and not (chat_request and data.get("verb") == "send"):
+                return self.send(413, {})
             if self.path == "/agent-secrets":
                 from . import agent_env
 
@@ -389,7 +393,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(404, {})
                 return self.send(*self.server.pairing.call(self.path, data))
             with connect() as db:
-                if self.path=="/api" and isinstance(data,dict) and data.get("action")=="chat":
+                if chat_request:
                     from . import chat
                     service=getattr(self.server,"chat",None)
                     if not service:

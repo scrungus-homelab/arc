@@ -205,7 +205,6 @@ def enqueue(db, thread, row, data):
         kind not in ("question", "objective", "evaluator")
         or (kind == "objective" and row and row["desired"] != "paused")
         or not body
-        or len(body) > 4000
         or len(objective) > 2000
         or "\x00" in body + objective
         or selected is not None

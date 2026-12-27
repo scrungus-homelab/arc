@@ -295,7 +295,8 @@ func (a *router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if !logout && r.Method == "POST" {
 		limit := int64(8192)
-		if path == "/research" || path == "/agent-secrets" {
+		// The controller checks the action before admitting a large /api request.
+		if path == "/api" || path == "/research" || path == "/agent-secrets" {
 			limit = 262144
 		}
 		if r.ContentLength <= 0 || r.ContentLength > limit {
