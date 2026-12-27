@@ -12,6 +12,8 @@ Chat uses your [campaign budget](/budgets), including conversations you start wh
 
 Select **Chat** in the campaign action bar. On a large screen you can keep the overview beside the conversation or select **Full screen**. In **Research**, select **Ask about this record** to attach a specific source to your question. You can remove the reference before sending.
 
+You can paste a long question or research notes directly into chat. Longer inputs use more of your token budget. Each request, including its settings and formatting, must fit within 256 KiB. If a request is too large, your text stays in the composer so you can split it into smaller messages.
+
 ## Which version of my code can chat see?
 
 Each question checks the [current campaign revision](/sync), even when research is paused. If you added a file since your last question, ask again in the same conversation. Check the commit in the new answer's sources to see which version ARC read.
@@ -50,9 +52,16 @@ In **New campaign**, choose a repository and set a token budget. You can enter t
 
 Type any requirements before selecting **Generate mission**. Highlight a passage, add comments and choose **Revise with feedback** to compare versions. **Reject** leaves your field unchanged. **Use in form** copies the suggestion into an editable field. Review the form, then select **New campaign** or **Save changes** to apply it.
 
-### Suggest checks
+### Design an evaluator
 
-Choose **Draft evaluator** to discuss what counts as success. Review suggested file checks in the form when available. **Save for review** records the proposal. For a custom benchmark, download and validate the proposed changes separately. Chat cannot install or run an evaluator.
+Choose **Draft evaluator** to decide what would count as success. ARC can inspect your research notes, tests and benchmarks. If several experiments fit your mission, it may ask which one you want to evaluate. Type your answer and choose **Draft evaluator** again.
+
+Suppose your mission is to improve catalog search. You might care about the cost of a single lookup or the total cost of building an index and searching it. A benchmark that skips indexing could reward a change that slows down the whole job.
+
+- For a [file requirement](/checks), review the suggested checks in the form.
+- For a [custom benchmark](/projects), check the baseline, inputs and examples that should pass and fail. If the comparison needs future observations, review how much evidence to collect before drawing a conclusion.
+
+**Save for review** records the proposal. Download and validate any proposed code separately before registration. Chat cannot run or install an evaluator.
 
 ### Keep a draft
 

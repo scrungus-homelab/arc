@@ -1,5 +1,6 @@
 """One warm, independently admitted chat Job per authenticated workspace."""
 
+import json
 import logging
 import os
 import ssl
@@ -250,9 +251,11 @@ def progress(db, key, used, active):
 def call(db, channel, m, packet):
     key = str(m["request"])
     with chat_events.stream(key) as events:
-        transfer.send(
-            channel, encode(dict(packet, request=key, thread=str(m["thread"])))
-        )
+        # Preserve UTF-8 on the wire. Escaping a large multilingual message
+        # a second time can exceed the subscription worker's frame limit.
+        frame = dict(packet, request=key, thread=str(m["thread"]))
+        raw = json.dumps(frame, ensure_ascii=False, allow_nan=False).encode()
+        transfer.send(channel, raw)
         return receive_turn(db, channel, m, events)
 
 

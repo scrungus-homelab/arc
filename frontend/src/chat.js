@@ -97,7 +97,6 @@ export function chat(
   input.oninput = () => {
     composer.text = input.value
   }
-  input.maxLength = 4000
   input.rows = 3
   input.placeholder = form
     ? 'What would you like to achieve?'
@@ -624,12 +623,12 @@ export function chat(
     let rejected = false
     try {
       const body = JSON.stringify({ action: 'chat', ...scope, thread, ...payload })
-      if (new TextEncoder().encode(body).length > 8192)
-        throw Error('Message too large. Shorten the annotations or message.')
       if (payload.verb === 'send') composer.uncertain = true
       const r = await request('/api', { method: 'POST', signal: signal.signal, headers, body })
       rejected = r.status >= 400 && r.status < 500 && ![408, 429].includes(r.status)
       if (rejected && payload.verb === 'send') composer.uncertain = false
+      if (r.status === 413)
+        throw Error('This request is too large. Split the message or annotations and try again.')
       const data = await r.json().catch(() => ({}))
       if (!r.ok) throw Error(data.error || 'Chat unavailable. Reopen to retry.')
       if (!data.update && !Array.isArray(data.messages)) throw Error('Invalid chat response.')
