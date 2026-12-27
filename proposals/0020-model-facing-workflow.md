@@ -98,7 +98,8 @@ The [prompt replay](experiments/0020/README.md), [worker stress tests](experimen
 
 - [x] Provision an isolated branch workspace on the deployed cluster and verify its runtime, admission and empty state. Keep ordinary workspaces on the fleet release.
 - [x] Restore local-first guidance and clarify handoff completion. [Check interleaved usage and trace coverage](experiments/0020/trace-coverage.md) on the revised candidate and verify an isolated preview.
-- [ ] Complete pairing and synthetic Git preflight. Test the [private benchmark transcript](experiments/0020/trace-coverage.md#proposed-transcript-for-the-next-synthetic-benchmark) and reconcile metering against terminal receipts before drawing conclusions about spend.
+- [x] Add [operator debug mode and replay](experiments/0020/trace-coverage.md#debug-mode-and-transcript-replay). Verify code-mode calls, outputs and usage against a scripted provider and check temporary recording on an empty preview.
+- [ ] Complete pairing and synthetic Git preflight. For an authorised run, attach the recorder before dispatch, check gaps and interleaving and reconcile launcher and controller receipts before drawing conclusions about spend.
 - [ ] Confirm live authorisation and verify the candidate includes the changes above on the latest main. Record any new interactions.
 - [ ] Once authorised, repeat the original matched first-submission benchmark using the latest ARC and standalone Codex available at that time. Record exact revisions and settings. Reuse the historical baseline without rerunning old commits.
 - [ ] Run the additional memory stress tests with input retained and released. Report them separately from the original grades.
