@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Director from './Director.svelte'
   import Connection from './Connection.svelte'
   import { owner, request as fetch } from './session'
   import { untrack, mount, onMount, unmount } from 'svelte'
@@ -246,7 +247,24 @@
       <small>Research begins only when you select Start. Setup chat uses your token budget.</small>
     </main>
   {:else}
+    {#if selected && data}
+      {#key selected.name}
+        <Director
+          c={selected}
+          campaigns={visible}
+          {select}
+          {stale}
+          hidden={conversation || graph}
+          graph={() => {
+            choosePanel(true)
+            window.scrollTo(0, 0)
+          }}
+          chat={toggleChat}
+        />
+      {/key}
+    {/if}
     <main
+      id="operations"
       class={{
         workspace: true,
         expanded: !showLedger || conversation,

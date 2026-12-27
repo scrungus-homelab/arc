@@ -291,15 +291,23 @@ export function knowledgePanel(campaign, openEvidence) {
     filter.elements.origin.focus()
   }
   filter.elements.origin.onchange = () => load()
+  let selectedClaim
   claims.ontoggle = () => {
-    if (claims.open) load()
+    if (claims.open) load(undefined, selectedClaim)
   }
   observations.ontoggle = () => {
     if (observations.open) showEvents()
   }
   return {
+    select(id) {
+      selectedClaim = id
+      claims.open = true
+      requestAnimationFrame(() => {
+        if (!closed) claims.scrollIntoView()
+      })
+    },
     refresh() {
-      if (claims.open) load()
+      if (claims.open) load(undefined, selectedClaim)
       if (observations.open) showEvents()
     },
     close() {
