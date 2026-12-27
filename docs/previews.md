@@ -31,7 +31,7 @@ git diff --exit-code "$base" -- deploy/stack provisioner
 mkdir -p "$HOME/.local/state/arc-previews"
 state=$(mktemp -d "$HOME/.local/state/arc-previews/run.XXXXXXXX")
 mkdir "$state/src"
-git archive "$rev" | tar -xf - -C "$state/src"
+git archive "$rev" | (umask 022 && tar -xf - -C "$state/src")
 builder=$PWD/tools/build_preview.sh
 (cd "$state" && bash "$builder" "$rev" "$registry")
 python3 tools/preview.py "$state" --base "$base"
@@ -80,6 +80,10 @@ done
 1. Identify what the test requires. For interactive or Git-backed testing, arrange a dedicated test identity with a supported router and Git bridge binding, an isolated synthetic repository and a separately paired test subscription. The bootstrap here provides none of those. Registering a normal account alone produces a fleet-managed workspace. Coordinate the preview binding with the operator before relying on the shared dashboard or Git. Never inject an owner session, bypass Git authorisation or reuse an existing product writer.
 2. Follow [campaign onboarding](campaign-onboarding.md). Verify the workspace has the expected approved synthetic repository, checks, package, slot count, model and source revisions. Keep the campaign paused. Verify normal and full repository reads for every fixture file from each role, then verify that local shell and MCP agree on the revision. Test the CLI and its companion tool host together with a loopback response fixture. Verify the evaluator against positive and negative controls.
 3. For a matched comparison, record both CLI builds, effective settings, platform, model, effort, caches and workload hashes. Compare matching environments or explicitly isolate the version difference. Reconcile usage by run, role, operation, thread and turn. Keep unknown usage reserved. Test the budget stop before relying on it. Obtain separate approval before live inference or a benchmark. A healthy preview alone establishes no performance result.
+
+## Investigate a run
+
+For an authorised reproduction, start [workspace debug mode](debug.md) before dispatch. Confirm the preview is dedicated to the investigation and wait for recorder readiness. Save the candidate revision, controller receipts and private archive location together. Stop recording after the run and inspect gaps before drawing conclusions.
 
 ## Retire the preview
 

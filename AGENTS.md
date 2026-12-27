@@ -18,6 +18,8 @@ ARC is a shared research framework. Keep a clean checkout usable with the bundle
 
 Never introduce a feature flag, compatibility mode or opt-in execution path for a new ARC feature. This includes switches hidden in environment variables, Helm values, stored defaults or checks for tenant, campaign age, import history or evaluator type. A flag that defaults to on is still a flag.
 
+The explicit exception is [operator debug mode](docs/debug.md). It records one workspace for a bounded diagnostic session and defaults off. Keep it independent of research behaviour, permissions, accounting and campaign configuration. Only enable it with operator authorisation. Treat every archive as sensitive.
+
 Update existing campaigns automatically. Include migration, removal of superseded behaviour and tests for existing and new campaigns in the same change. Preserve user intent, access controls, spending limits and historical evidence. Follow the [feature checklist](DEVELOPMENT.md#shipping-a-feature) before merging.
 
 ## Decide where a change belongs
