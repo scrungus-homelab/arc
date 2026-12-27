@@ -151,8 +151,8 @@ def visible_log(text):
     )
 
 
-def logs(server):
-    """Read diagnostic rows only from this process's private ephemeral home."""
+def logs(server, *, baseline=False):
+    """Start after any existing chat logs and track each SQLite file separately."""
     home = getattr(server, "debug_home", None)
     if not server.recorder or not home:
         return
@@ -165,21 +165,28 @@ def logs(server):
             ) as db:
                 db.row_factory = sqlite3.Row
                 db.execute("PRAGMA trusted_schema=OFF")
+                if baseline:
+                    server.debug_last[path.name] = db.execute(
+                        "SELECT coalesce(max(id),0) FROM logs"
+                    ).fetchone()[0]
+                    continue
                 for index, row in enumerate(
                     db.execute(
                         "SELECT id,ts,ts_nanos,level,target,thread_id,feedback_log_body FROM logs WHERE id>? ORDER BY id LIMIT 4097",
-                        (server.debug_last,),
+                        (server.debug_last.get(path.name, 0),),
                     )
                 ):
                     if index == 4096:
                         server.recorder.record("gap", "Codex log row limit")
                         break
-                    server.debug_last = row["id"]
+                    server.debug_last[path.name] = row["id"]
                     if visible_log(row["target"] or "") and visible_log(
                         row["feedback_log_body"] or ""
                     ):
                         server.recorder.record("codex_log", dict(row))
     except Exception:  # noqa: BLE001
+        if baseline:
+            server.debug_home = None
         server.recorder.record("gap", "Codex log store unavailable")
 
 

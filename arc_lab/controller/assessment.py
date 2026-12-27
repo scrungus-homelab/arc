@@ -125,9 +125,12 @@ def catalog(db, name, policy, spec=None):
         for method in methods:
             if method["id"] in history:
                 method["last_on_base"] = history[method["id"]]
+    criteria = policy.get("criteria")
+    if isinstance(criteria, dict) and "program" in criteria:
+        criteria = {"program": {k: criteria["program"][k] for k in ("method", "paths")}}
     return dict(
         primary=bool(policy.get("evaluator")),
-        criteria=policy.get("criteria"),
+        criteria=criteria,
         validated=methods,
     )
 

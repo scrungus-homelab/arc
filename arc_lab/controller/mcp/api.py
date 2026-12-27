@@ -62,12 +62,21 @@ def chat_call(db, token, body, active):
 
     source = None
     try:
-        require(set(body) == {"name", "arguments"} and len(encode(body)) <= 65536)
+        require(set(body) == {"name", "arguments"})
+        if len(encode(body)) > 65536:
+            return {"error": "Chat tool request exceeds 65536 encoded bytes. Reduce the payload."}
         row = db.execute(
             "SELECT * FROM arc_campaign WHERE name=%s", (active["campaign"],)
         ).fetchone()
         profile, policy = chat_profile(row) if row else ("chat_draft", {})
         write = registry.check(profile, body["name"], body["arguments"])
+        if write and body["name"] in registry.PROPOSALS:
+            from .. import authoring
+
+            try:
+                return authoring.propose(db, token, active, row, body["name"], body["arguments"])
+            except authoring.ProposalError as exc:
+                return {"error": str(exc)}
         if write:
             from . import peer
 

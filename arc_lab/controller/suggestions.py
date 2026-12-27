@@ -1,7 +1,6 @@
 """Only complete, metered chat replies may offer a reviewed action."""
 
 import json
-import re
 import uuid
 
 from psycopg.types.json import Jsonb
@@ -11,30 +10,6 @@ from .storage import digest, encode
 
 DRAFTS = ("mission", "evaluator")
 ACTIONS = ("goal", "guidance", "hypothesis", "investigation")
-MARKER = "\n```arc-suggestion\n"
-PROMPT = """
-Answer normally. For a clear request to change direction or save an idea, optionally
-append ONE final fenced arc-suggestion JSON object. For exploration or ambiguity
-ask questions instead. Never infer consent or broaden scope. Example:
-```arc-suggestion
-{"kind":"goal","change":"focus","body":"Study short queries","why":"You asked to prioritise short queries."}
-```
-Allowed kinds: mission (new mission text), evaluator (body is a string containing a JSON
-array of path,test,value checks using contains,excludes,equals or json-equals),
-goal, guidance (advice), hypothesis (save an idea), investigation (queue a test).
-In setup use only mission or evaluator. Only goal cards take change (focus, add,
-defer, withdraw or reopen) and optionally goal (existing numeric ID). Omit goal for a
-new focus. Cite supporting user quotes with their message ordinals and relevant
-evidence node IDs in why. Prefer later corrections. Ask if excerpts are truncated
-or contradictory and the latest intent is unclear. Respect rejected suggestions.
-For evaluator requests or agenda.waiting.missing_evaluator, inspect the mission, prior
-research and existing tests. Clarify campaign versus experiment scope before choosing a target.
-Keep all protected checks. Offer an evaluator card only for an explicit file-content goal.
-For behavior, performance or research outcomes, explain the baseline, evidence and method
-(tests, benchmark, replay or forward observation). Direct the user to Draft evaluator for
-a reviewable proposal. Never substitute manifest text or a hash for a measured outcome.
-A mission or evaluator is a draft. Never claim a suggestion has been applied.
-"""
 
 
 def validate(card):
@@ -64,7 +39,11 @@ def validate(card):
 def impact(db, row, card):
     kind = card["kind"]
     if kind in DRAFTS:
-        if kind == "evaluator" and row and execution.grant_for(row) is not None:
+        if (
+            kind == "evaluator"
+            and row
+            and (execution.grant_for(row) is not None or row["config"].get("program"))
+        ):
             raise ValueError("Fixed evaluation contract")
         return dict(draft=True, mission=row["config"].get("objective") if row else None)
     if not row or row["desired"] == "stopped":
@@ -122,50 +101,10 @@ def fingerprint(card):
     )
 
 
-def extract(db, row, m, text):
-    answer, marker, tail = text.partition(MARKER)
-    if not marker or not answer.strip():
-        return text, None
-    try:
-        if not tail.rstrip().endswith("```"):
-            return answer, None
-        card = json.loads(tail.rstrip()[:-3])
-        if not isinstance(card, dict) or any("\x00" in str(s) for s in card.values()):
-            return answer, None
-        validate(card)
-        preview = impact(db, row, card)
-        identity = fingerprint(card)
-        dismissed = db.execute(
-            """SELECT body FROM arc_message WHERE thread=%s AND review='rejected'
-            AND suggestion->>'identity'=%s ORDER BY ordinal DESC LIMIT 1""",
-            (m["thread"], identity),
-        ).fetchone()
-        if dismissed:
-            request = " ".join(m["body"].casefold().split())
-            previous = " ".join(dismissed["body"].casefold().split())
-            if request == previous or not re.search(
-                r"\b(revisit|reconsider|bring back|suggest again|changed my mind)\b",
-                request,
-            ):
-                return answer, None
-        return answer.rstrip(), dict(
-            payload=card, version=1, impact=preview, identity=identity
-        )
-    except (
-        KeyError,
-        ValueError,
-        TypeError,
-        AttributeError,
-        RecursionError,
-        OverflowError,
-    ):
-        return answer.rstrip(), None
-
-
 def decide(db, thread, row, data):
     key = uuid.UUID(data["request"])
     msg = db.execute(
-        """SELECT suggestion,review FROM arc_message
+        """SELECT request,suggestion,review FROM arc_message
         WHERE thread=%s AND request=%s AND state='answered' FOR UPDATE""",
         (thread["id"], key),
     ).fetchone()

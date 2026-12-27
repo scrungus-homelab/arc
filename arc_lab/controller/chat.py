@@ -5,8 +5,7 @@ import re
 import uuid
 
 from psycopg.types.json import Jsonb
-from . import chat_files, live, execution, checks, scheduling
-import json
+from . import chat_files, live, execution, scheduling
 
 PENDING = ("waiting", "starting", "running")
 # Admission estimate only. As with research, settle actual usage even on overrun.
@@ -234,11 +233,12 @@ def enqueue(db, thread, row, data):
         (key, list(PENDING)),
     ).fetchone():
         raise ValueError("A reply is already pending.")
-    if parent and (
-        kind == "question"
-        or not db.execute(
-            "SELECT 1 FROM arc_message WHERE thread=%s AND request=%s AND kind=%s AND state='answered' AND review IS NULL",
-            (key, parent, kind),
+    if (
+        parent
+        and not db.execute(
+            """SELECT 1 FROM arc_message WHERE thread=%s AND request=%s
+           AND proposal IS NOT NULL AND state='answered' AND review IS NULL""",
+            (key, parent),
         ).fetchone()
     ):
         raise ValueError("That preview is no longer open.")
@@ -267,19 +267,14 @@ def enqueue(db, thread, row, data):
         )
 
 
-def proposed_checks(answer):
-    if not answer:
-        return None
-    match = re.search(r"```json\s*(\[.*?\])\s*```", answer, re.S)
-    if match:
-        try:
-            return checks.validate(json.loads(match[1]))
-        except (ValueError, TypeError, RecursionError):
-            return None
-
-
 def command(db, data, project=None):
     from .storage import retry_conflicts
+
+    if data["verb"] in ("validate_evaluator", "install_evaluator"):
+        from . import authoring
+
+        authoring.command(db, data)
+        data = dict(data, verb="read", tracking=None)
 
     return retry_conflicts(lambda: _command(db, data, project))
 
@@ -327,13 +322,18 @@ def _command(db, data, project):
         elif data["verb"] in ("accepted", "rejected"):
             if not db.execute(
                 """UPDATE arc_message SET review=%s WHERE request=%s AND thread=%s
-                  AND kind IN ('objective','evaluator') AND state='answered' AND (review IS NULL OR review=%s)
+                  AND proposal IS NOT NULL
+                  AND (%s='rejected' OR proposal->'mission' IS NOT NULL OR
+                       (%s AND proposal->'checks' IS NOT NULL))
+                  AND state='answered' AND (review IS NULL OR review=%s)
                   AND NOT EXISTS(SELECT FROM arc_message m WHERE m.thread=%s AND m.parent=%s AND m.state!='failed')
                   RETURNING request""",
                 (
                     data["verb"],
                     uuid.UUID(data["request"]),
                     key,
+                    data["verb"],
+                    row is None,
                     data["verb"],
                     key,
                     uuid.UUID(data["request"]),
@@ -346,7 +346,7 @@ def _command(db, data, project):
         if tracking:
             tracking = uuid.UUID(tracking)
         messages = db.execute(
-            """SELECT request,kind,body,reply_to,attachments,state,answer,review,suggestion,guidance,failure,selected,
+            """SELECT request,kind,body,reply_to,attachments,state,answer,review,CASE WHEN state='answered' THEN proposal END proposal,CASE WHEN state='answered' THEN suggestion END suggestion,guidance,failure,selected,
                     state='unknown' AND receipt_checked_at IS NULL AS checking,
                     sources || coalesce(reads.items,'[]'::jsonb) AS sources,parent,tokens,
                     created,objective,tool_calls+reads.total AS tool_calls,stop_reason,
@@ -380,11 +380,38 @@ def _command(db, data, project):
                 and m["answer"] == "Chat could not start. Check the Codex connection."
             ):
                 m["answer"] = "No reply was recorded. The cause is unknown."
-            if m["kind"] == "evaluator" and m["state"] == "answered":
-                m["checks"] = proposed_checks(m["answer"])
+            draft = m["proposal"]
+            if not draft:
+                if not m["suggestion"]:
+                    m["review"] = None
+                continue
+            if "mission" in draft:
+                continue
+            from . import authoring
+
+            m["installed"] = authoring.receipt(db, "install", m["request"])
+            if not m["installed"] and m["review"] == "accepted" and row:
+                m["review"] = None
+            if (
+                row
+                and row["github_project"]
+                and not execution.grant_for(row)
+                and not row["config"].get("checks")
+                and not row["config"].get("program")
+                and m["review"] != "rejected"
+                and not m["installed"]
+            ):
+                m["evaluator_digest"] = authoring.fingerprint(row, m)
+                m["validated"] = authoring.receipt(
+                    db, "validate", m["evaluator_digest"]
+                )
         return dict(
             objective=row["config"].get("objective", "") if row else None,
-            checks_editable=execution.grant_for(row) is None if row else bool(project),
+            paused=bool(row and row["desired"] == "paused"),
+            checks_editable=execution.grant_for(row) is None
+            and not row["config"].get("program")
+            if row
+            else bool(project),
             thread=key,
             repository=thread["repository"],
             messages=messages[::-1],
@@ -396,6 +423,11 @@ def _command(db, data, project):
                 else None
             ),
             evaluator_configured=bool(
-                row and (row["config"].get("checks") or execution.grant_for(row))
+                row
+                and (
+                    row["config"].get("checks")
+                    or row["config"].get("program")
+                    or execution.grant_for(row)
+                )
             ),
         )

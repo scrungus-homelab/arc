@@ -27,6 +27,8 @@ A file with the keys in reverse order passes. A count of 3 fails. A missing file
 
 ## What are the limits?
 
+Use a repository-relative path such as `Test Data/trial results.json`. Spaces inside a file or folder name are allowed. Avoid leading or trailing spaces, hidden folders and parent directory references. The same rules apply to Python evaluator inputs.
+
 Define 1 to 32 checks within 8 KiB combined. Each expected value must contain nonblank text. Every check must pass.
 
 Checking a result file can't establish how a program produced it. If you need to run tests, verify behavior or measure speed, use a [project evaluator](/projects).

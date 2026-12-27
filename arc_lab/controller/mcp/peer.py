@@ -144,7 +144,5 @@ def install(db, token, active, body):
         )
         try:
             return environments.write(db, turn, body["name"], body["arguments"])
-        except ValueError as error:
-            if str(error).startswith("Review Allowed HTTPS hosts for "):
-                return dict(error=str(error))
-            raise
+        except environments.ToolRequestError as error:
+            return dict(error=str(error))

@@ -26,14 +26,17 @@ test('review and annotate an objective without submitting, then ask about resear
       sent.push(b)
       messages.push({
         ...b,
-        checks:
-          b.kind === 'evaluator'
-            ? [{ path: 'result.txt', test: 'equals', value: '42' }]
+        proposal: b.body.startsWith('Design and implement')
+          ? { checks: [{ path: 'result.txt', test: 'equals', value: '42' }] }
+          : b.body.startsWith('Propose a campaign mission') || b.parent
+            ? { mission: b.parent ? 'Time 500 correct lookups.' : 'Time 100 lookups.' }
             : undefined,
         state: b.body === 'Long review' ? 'running' : 'answered',
         tool_calls: 31,
         answer:
-          b.kind === 'question'
+          !b.parent &&
+          !b.body.startsWith('Propose a campaign mission') &&
+          !b.body.startsWith('Design and implement')
             ? 'Still running.'
             : b.parent
               ? 'Time 500 correct lookups.'
@@ -61,7 +64,7 @@ test('review and annotate an objective without submitting, then ask about resear
   await click('Generate mission')
   const field = page.getByLabel('Mission preview')
   await field.waitFor()
-  assert.equal(sent[0].body, 'Focus on query latency')
+  assert.match(sent[0].body, /Focus on query latency/)
   assert.equal(await field.inputValue(), 'Time 100 lookups.')
   await field.evaluate((el) => el.setSelectionRange(5, 8))
   await page.getByLabel('Annotation').fill('Make it 500')
@@ -457,9 +460,6 @@ test('campaign replies format Markdown safely and preserve diagrams on small scr
     '',
     '[Evidence](https://example.org) [bad](javascript:alert(1))',
     '<img src="/unsafe"> ![hidden](https://example.org/pixel)',
-    '```arc-suggestion',
-    'hidden payload',
-    '```',
   ].join('\n')
   fixture.state.chat = () => ({
     thread: 'formatted',
@@ -486,7 +486,6 @@ test('campaign replies format Markdown safely and preserve diagrams on small scr
   assert.equal(await reply.locator('a').count(), 1)
   assert.equal(await reply.locator('a').getAttribute('rel'), 'noopener noreferrer')
   assert.equal(await reply.locator('img, script').count(), 0)
-  assert.doesNotMatch(await reply.innerText(), /hidden payload/)
   assert.ok(await reply.locator('pre').evaluate((n) => n.scrollWidth > n.clientWidth))
   assert.ok(await page.locator('.chat-log').evaluate((n) => n.scrollWidth === n.clientWidth))
   await reply.getByRole('button', { name: 'Copy code' }).click()
@@ -555,4 +554,81 @@ test('reply to either side, remove, send and download arbitrary files after relo
     await (await import('node:fs/promises')).readFile(await download.path()),
     file.buffer,
   )
+})
+
+test('normal conversation can propose a validated evaluator and prose never becomes a draft', async (t) => {
+  const fixture = await serve()
+  t.after(fixture.close)
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const input = {
+    request: 'question',
+    kind: 'evaluator',
+    body: 'Design a replay',
+    state: 'answered',
+    answer: 'Question: Which reference?',
+    created: new Date().toISOString(),
+    objective: 'Find useful results',
+  }
+  const messages = [input]
+  const calls = []
+  fixture.state.chat = (b) => {
+    if (b.verb !== 'read') calls.push(b)
+    if (b.verb === 'send')
+      messages.push({
+        ...input,
+        ...b,
+        answer: 'Replay the accepted baseline',
+        evaluator_digest: 'abc',
+        proposal: {
+          program: {
+            method: 'Replay the accepted baseline',
+            paths: ['a'],
+            source: 'def evaluate(baseline, candidate): pass',
+            cases: ['passed', 'failed', 'measured'].map((expect) => ({ expect })),
+          },
+        },
+      })
+    if (b.verb === 'validate_evaluator') messages.at(-1).validated = b.digest
+    if (b.verb === 'install_evaluator')
+      Object.assign(messages.at(-1), { review: 'accepted', installed: b.digest })
+    return {
+      thread: 'chat',
+      objective: input.objective,
+      paused: true,
+      checks_editable: true,
+      messages,
+    }
+  }
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } })
+  page.setDefaultTimeout(6000)
+  await page.goto(fixture.url + '/?campaign=jev&view=chat')
+  const button = (name) => page.getByRole('button', { name, exact: true })
+  await button('Send').waitFor()
+  await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Use the incumbent')
+  await button('Send').click()
+  await button('Validate evaluator').waitFor()
+  assert.equal(calls[0].parent, undefined)
+  assert.equal(calls[0].kind, 'question')
+  assert.equal(await button('Approve and install').count(), 0)
+  await button('Validate evaluator').click()
+  await button('Approve and install').click()
+  await page.getByText(/Evaluator installed/).waitFor()
+  assert.deepEqual(
+    calls.map((b) => b.verb),
+    ['send', 'validate_evaluator', 'install_evaluator'],
+  )
+  assert.equal(calls.at(-1).digest, 'abc')
+  messages.splice(1, 1, {
+    ...input,
+    request: 'legacy',
+    review: 'accepted',
+    body: 'I already answered',
+    answer: 'You already selected A.',
+  })
+  await page.reload()
+  await page.getByText('You already selected A.').waitFor()
+  assert.equal(await page.getByText(/· accepted/).count(), 0)
+  assert.equal(await button('Download evaluator').count(), 0)
+  assert.equal(await page.locator('.chat-review').count(), 0)
 })

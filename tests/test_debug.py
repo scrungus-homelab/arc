@@ -153,7 +153,7 @@ class Debug(unittest.TestCase):
 
         server = codex_server.Server()
         server.debug_home = self.root
-        server.debug_last = 0
+        server.debug_last = {}
         with (
             patch.object(debug_client.client, "post", post),
             debug_client.recording(
@@ -247,6 +247,44 @@ class Debug(unittest.TestCase):
         with patch.object(server, "_rpc", return_value=frames[-1]["result"]) as rpc:
             server.start_thread()
             self.assertNotIn("experimentalRawEvents", rpc.call_args.kwargs)
+
+    def test_persistent_chat_debug_starts_and_resumes(self):
+        server = codex_server.Server()
+        server.recorder = object()
+        with patch.object(server, "_rpc", return_value={"thread": {"id": "t"}}) as rpc:
+            server.start_thread(persistent=True)
+            rpc.assert_called_once_with(
+                "thread/start", ephemeral=False, approvalPolicy="never", experimentalRawEvents=True
+            )
+            rpc.reset_mock()
+            server.start_thread(persistent=True, resume="t")
+            rpc.assert_called_once_with(
+                "thread/resume", threadId="t", excludeTurns=True, approvalPolicy="never"
+            )
+            with self.assertRaisesRegex(ValueError, "Unexpected resumed thread"):
+                server.start_thread(resume="other")
+
+    def test_existing_chat_log_is_not_backfilled(self):
+        from unittest.mock import Mock
+
+        server = codex_server.Server()
+        server.recorder = Mock()
+        server.debug_home = self.root
+        server.debug_last = {}
+        with contextlib.closing(sqlite3.connect(self.root / "logs_2.sqlite")) as db:
+            db.execute("create table logs(id integer primary key,ts,ts_nanos,level,target,thread_id,feedback_log_body)")
+            insert = "insert into logs(feedback_log_body) values (?)"
+            db.execute(insert, ("earlier conversation",))
+            db.commit()
+            debug_client.logs(server, baseline=True)
+            db.execute(insert, ("current conversation",))
+            db.commit()
+            debug_client.logs(server)
+            debug_client.logs(server)
+        server.recorder.record.assert_called_once()
+        kind, row = server.recorder.record.call_args.args
+        self.assertEqual(kind, "codex_log")
+        self.assertEqual(row["feedback_log_body"], "current conversation")
 
     def test_interleaved_usage_and_no_login_exchange(self):
         a, b = os.pipe()

@@ -90,9 +90,9 @@ class Server:
         self.resources.close()
         self.access_hash = None
 
-    def start(self, args, *, cwd=None, values=None, **options):
+    def start(self, args, *, cwd=None, values=None, chat_home=None, **options):
         # Keep client databases and logs outside the agent sandbox.
-        home = self.resources.enter_context(
+        home = chat_home or self.resources.enter_context(
             tempfile.TemporaryDirectory(dir=session.PROFILE.parent / "turns")
         )
         args = args + ["-c", 'cli_auth_credentials_store="ephemeral"', "app-server"]
@@ -105,13 +105,15 @@ class Server:
                 {"model": options.get("model"), "cwd": str(cwd) if cwd else None},
             )
             self.debug_home = home
-            self.debug_last = 0
+            self.debug_last = {}
+            if chat_home:
+                debug_client.logs(self, baseline=True)
             # Read diagnostics after process shutdown, before the private home is removed.
             self.resources.callback(debug_client.logs, self)
         self.managed = True
         self.connect(args, cwd=cwd or home, env=env)
         self._login()
-        self.start_thread(**options)
+        self.start_thread(persistent=bool(chat_home), **options)
         if cwd is not None and self.cwd != str(cwd):
             raise ValueError("unexpected research working directory")
 
@@ -145,15 +147,26 @@ class Server:
         )
         self._send(dict(method="initialized"))
 
-    def start_thread(self, **options):
-        if self.recorder:
-            options["experimentalRawEvents"] = True
-        result = self._rpc(
-            "thread/start",
-            ephemeral=True,
-            approvalPolicy="never",
-            **options,
-        )
+    def start_thread(self, *, persistent=False, resume=None, **options):
+        if resume:
+            result = self._rpc(
+                "thread/resume",
+                threadId=resume,
+                excludeTurns=True,
+                approvalPolicy="never",
+                **options,
+            )
+            if result["thread"]["id"] != resume:
+                raise ValueError("Unexpected resumed thread")
+        else:
+            if self.recorder:
+                options["experimentalRawEvents"] = True
+            result = self._rpc(
+                "thread/start",
+                ephemeral=not persistent,
+                approvalPolicy="never",
+                **options,
+            )
         self.model = result.get("model")
         self.cwd = result["thread"].get("cwd")
         self.thread = result["thread"]["id"]
@@ -177,6 +190,7 @@ class Server:
     def _send(self, value):
         if self.recorder and value.get("method") in (
             "thread/start",
+            "thread/resume",
             "turn/start",
             "turn/interrupt",
         ):

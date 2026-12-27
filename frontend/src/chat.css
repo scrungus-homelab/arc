@@ -15,6 +15,7 @@
 }
 .arc-chat {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(120px, 1fr) auto;
   height: min(78dvh, 780px);
   min-width: 0;
@@ -122,6 +123,17 @@
   border: 1px solid #43494a;
   margin: 8px 0;
 }
+.chat-review > pre {
+  max-height: 42dvh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 12px;
+  background: #181b1e;
+  border-radius: 9px;
+  margin: 0 0 10px;
+}
+.chat-review > pre,
 .chat-review textarea[readonly] {
   font:
     13px/1.6 'IBM Plex Mono',
@@ -203,7 +215,8 @@
   margin: 0 auto;
 }
 #campaign-conversation .chat-compose {
-  width: min(100%, 790px);
+  width: 100%;
+  max-width: 790px;
   margin: auto;
   padding: 14px 20px;
   max-height: 46dvh;
@@ -459,6 +472,8 @@
   text-overflow: ellipsis;
 }
 .arc-chat button.chat-respond {
+  white-space: nowrap;
+  width: max-content;
   display: block;
   font-size: 12px;
   padding: 2px 0;

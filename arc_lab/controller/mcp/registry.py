@@ -818,6 +818,80 @@ define(
     "Browse recent first-parent commits. Use a returned commit as revision to continue further back.",
     dict(offset=OFFSET, revision=REVISION),
 )
+PROPOSALS = ("mission.propose", "evaluator.propose", "research.propose")
+CHAT_AUTHORS = ("chat_knowledge", "chat_draft")
+define(
+    "mission.propose",
+    "Offer a new research mission for owner review. Does not change the campaign.",
+    dict(mission=dict(TEXT, maxLength=2000)),
+    ("mission",),
+    CHAT_AUTHORS,
+    True,
+)
+
+
+def record(**fields):
+    return dict(
+        type="object",
+        properties=fields,
+        required=list(fields),
+        additionalProperties=False,
+    )
+
+
+EVALUATOR_FILES = dict(
+    type="object",
+    properties={},
+    required=[],
+    additionalProperties=dict(type="string", minLength=0, maxLength=32768),
+)
+EVALUATOR_CHECKS = dict(
+    type="array",
+    minItems=1,
+    maxItems=32,
+    items=record(path=TEXT, test=NAME, value=TEXT),
+)
+EVALUATOR_PROGRAM = record(
+    method=dict(TEXT, maxLength=1000),
+    paths=dict(type="array", minItems=1, maxItems=32, items=TEXT),
+    source=dict(TEXT, maxLength=32768),
+    cases=dict(
+        type="array",
+        minItems=3,
+        maxItems=12,
+        items=record(baseline=EVALUATOR_FILES, candidate=EVALUATOR_FILES, expect=NAME),
+    ),
+)
+define(
+    "evaluator.propose",
+    "Submit a complete offline grading program for owner review. Provide program OR checks. "
+    "Python evaluate(baseline, candidate) receives maps of exact editable paths to text. Internal spaces in paths are allowed. "
+    "Return {verdict: passed/failed/measured, evidence: nonempty JSON object under 8 KiB}. "
+    "Use pure standard library computation, no IO or candidate execution. Include synthetic cases "
+    "covering all three verdicts (measured means inconclusive). Total 32 KiB. "
+    "Only for literal file goals, checks use contains, excludes, equals or json-equals (8 KiB). "
+    "Submission never installs or starts research.",
+    dict(program=EVALUATOR_PROGRAM, checks=EVALUATOR_CHECKS),
+    roles=CHAT_AUTHORS,
+    write=True,
+)
+define(
+    "research.propose",
+    "Offer guidance, hypothesis, investigation or goal for owner review. "
+    "Only goal uses change (focus/add/defer/withdraw/reopen) and optional existing goal ID. Set revisit only when asked to reconsider a dismissed suggestion.",
+    dict(
+        kind=NAME,
+        body=dict(TEXT, maxLength=2000),
+        why=dict(TEXT, maxLength=1000),
+        change=NAME,
+        goal=ID,
+        revisit=dict(type="boolean"),
+    ),
+    ("kind", "body", "why"),
+    ("chat_knowledge",),
+    True,
+)
+
 CHAT_PROFILES = ("chat", "chat_knowledge", "chat_draft")
 UPLOAD_READS = frozenset({"attachments.list", "attachments.read"})
 define(
@@ -834,18 +908,22 @@ define(
     roles=CHAT_PROFILES,
 )
 REPO_READS = frozenset(n for n in TOOLS if n.startswith("repository."))
-CHAT_READS = REPO_READS | PRODUCT_READS | frozenset(
-    {
-        "tools.search",
-        "research.search",
-        "research.get_node",
-        "research.get_related",
-        "research.get_evidence",
-        "research.compare_results",
-        "investigations.list",
-        "artifacts.list",
-        "artifacts.read",
-    }
+CHAT_READS = (
+    REPO_READS
+    | PRODUCT_READS
+    | frozenset(
+        {
+            "tools.search",
+            "research.search",
+            "research.get_node",
+            "research.get_related",
+            "research.get_evidence",
+            "research.compare_results",
+            "investigations.list",
+            "artifacts.list",
+            "artifacts.read",
+        }
+    )
 )
 CHAT_KNOWLEDGE = frozenset(
     {
@@ -858,6 +936,8 @@ CHAT_KNOWLEDGE = frozenset(
 
 
 def chat_allowed(role, name):
+    if name in PROPOSALS:
+        return role in TOOLS[name][0]
     if name in UPLOAD_READS:
         return True
     if role == "chat_draft":
@@ -878,11 +958,21 @@ def chat_allowed(role, name):
 
 def catalog(role):
     if role in CHAT_PROFILES:
-        return [
+        tools = [
             copy.deepcopy(spec)
             for name, (_, write, spec) in TOOLS.items()
-            if chat_allowed(role, name) and (not write or name == "environment.request")
+            if chat_allowed(role, name) and (not write or name == "environment.request" or name in PROPOSALS)
         ]
+        if role == "chat_draft":
+            for tool in tools:
+                if tool["name"] == "evaluator.propose":
+                    del tool["inputSchema"]["properties"]["program"]
+                    tool["inputSchema"]["required"].append("checks")
+                    tool["description"] = (
+                        "Propose literal file checks for the setup form (contains, excludes, equals or json-equals). "
+                        "For Python evaluators, create the campaign first. Use a unique request_id."
+                    )
+        return tools
 
     tools = [copy.deepcopy(spec) for roles, _, spec in TOOLS.values() if role in roles]
     if role in WORKER:
@@ -961,6 +1051,12 @@ def validate(schema, value):
     kind = schema["type"]
     if kind == "object":
         fields = schema["properties"]
+        if isinstance(schema.get("additionalProperties"), dict):
+            if type(value) is not dict:
+                raise ValueError("expected file map")
+            for v in value.values():
+                validate(schema["additionalProperties"], v)
+            return
         if (
             type(value) is not dict
             or value.keys() - fields.keys()
@@ -990,7 +1086,7 @@ def validate(schema, value):
             raise ValueError("invalid integer")
     elif (
         type(value) is not str
-        or not value.strip()
+        or (schema.get("minLength", 1) and not value.strip())
         or "\x00" in value
         or len(value) > schema["maxLength"]
         or ("enum" in schema and value not in schema["enum"])
@@ -1003,10 +1099,10 @@ def validate(schema, value):
 def check(role, name, args):
     if role in CHAT_PROFILES:
         if not chat_allowed(role, name) or (
-            TOOLS[name][1] and name != "environment.request"
+            TOOLS[name][1] and name != "environment.request" and name not in PROPOSALS
         ):
             raise ValueError("tool unavailable")
-        if name not in UPLOAD_READS:
+        if name not in UPLOAD_READS and name not in PROPOSALS:
             role = "mastermind"
     if name not in TOOLS or role not in TOOLS[name][0]:
         raise ValueError("tool unavailable")
