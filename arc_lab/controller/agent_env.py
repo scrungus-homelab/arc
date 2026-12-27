@@ -133,8 +133,10 @@ def command(db, data):
 
 def bind(db, campaign, items, hosts=None):
     # control.change already holds the campaign lock and requires paused + drained.
-    if not enabled() or type(items) is not list or len(items) > 16:
-        raise ValueError("Select at most 16 agent secrets.")
+    if not enabled():
+        raise ValueError("Agent secrets are unavailable.")
+    if type(items) is not list:
+        raise ValueError("Invalid secret reference.")
     db.execute("SELECT pg_advisory_xact_lock(%s)", (LOCK,))
     db.execute("DELETE FROM arc_secret_grant WHERE campaign=%s", (campaign,))
     for item in items:
