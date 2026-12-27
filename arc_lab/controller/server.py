@@ -460,7 +460,14 @@ class Handler(BaseHTTPRequestHandler):
                         return self.send(403, {})
                     result = recovery.request(db, data, self.client_address[0])
                 elif self.path == "/research":
-                    result = graph.command(db, data, self.client_address[0])
+                    if isinstance(data,dict) and data.get("tool") == "data.read":
+                        from . import products
+
+                        campaign = data.pop("campaign")
+                        data.pop("tool")
+                        result = products.read(db, campaign, "data.read", data)
+                    else:
+                        result = graph.command(db, data, self.client_address[0])
                 else:
                     project = None
                     if self.headers.get("X-ARC-Verified-Project"):

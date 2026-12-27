@@ -3,6 +3,7 @@
 import copy
 import hashlib
 import json
+import math
 import sys
 
 RESEARCH = ("mastermind", "worker", "analist")
@@ -276,12 +277,27 @@ define(
 )
 define(
     "data.read",
-    "Read bounded rows. Pass the returned version with each cursor.",
+    "Read bounded rows. Keep filters, columns and version fixed. Follow cursors even after empty pages.",
     dict(
         name=NAME,
         version=ID,
         cursor=NAME,
         columns=dict(type="array", items=NAME, minItems=1, maxItems=32),
+        filters=dict(
+            type="array",
+            minItems=1,
+            maxItems=8,
+            items=dict(
+                type="object",
+                additionalProperties=False,
+                required=["column", "op", "value"],
+                properties=dict(
+                    column=NAME,
+                    op=dict(NAME, enum=["eq", "ne", "lt", "le", "gt", "ge"]),
+                    value=dict(anyOf=[NAME, dict(type="number"), dict(type="boolean")]),
+                ),
+            ),
+        ),
     ),
     ["name"],
 )
@@ -961,6 +977,11 @@ def validate(schema, value):
     elif kind == "boolean":
         if type(value) is not bool:
             raise ValueError("invalid boolean")
+    elif kind == "number":
+        if type(value) not in (float, int) or (
+            type(value) is float and not math.isfinite(value)
+        ):
+            raise ValueError("invalid number")
     elif kind == "integer":
         if (
             type(value) is not int

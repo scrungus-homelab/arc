@@ -15,8 +15,24 @@ export function dataProducts(campaign) {
     list: (after) => get('list', { after }),
     describe: (name, version) => get('describe', { name, version }),
     versions: (name, before) => get('versions', { name, before }),
-    get: (name, { version, columns, cursor } = {}) =>
-      get('read', { name, version, columns: columns?.join(','), cursor }),
+    async get(name, { version, columns, cursor, filters } = {}) {
+      if (!filters) return get('read', { name, version, columns: columns?.join(','), cursor })
+      const response = await request('/research', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-ARC-Control': '1' },
+        body: JSON.stringify({
+          campaign,
+          tool: 'data.read',
+          name,
+          version,
+          columns,
+          cursor,
+          filters,
+        }),
+      })
+      if (!response.ok) throw Error('Check the selected version and filters.')
+      return response.json()
+    },
     compare: (name, from, version, cursor) =>
       get('compare', { name, from_version: from, version, cursor }),
   }
@@ -70,14 +86,14 @@ export function productPanel(campaign, inspect) {
           el(
             root,
             'p',
-            'No tables published yet. Reviewed worker outputs will appear here when released to this campaign.',
+            'No tables published yet. Reviewed datasets will appear here when released to this campaign.',
           )
           return
         }
         el(
           root,
           'p',
-          'Published tables may contain experimental results. Check the source report before drawing conclusions.',
+          'Published tables may contain experimental results. Check the source before drawing conclusions.',
         )
         for (const item of items) {
           const card = el(root, 'article')
@@ -170,7 +186,9 @@ export function productPanel(campaign, inspect) {
           }
         }
         const source = el(root, 'div')
-        button(source, 'Source report #' + product.report, () => inspect(product.report))
+        if (product.snapshot)
+          el(source, 'span', 'External snapshot · SHA-256 ' + product.digest.slice(0, 12) + '…')
+        else button(source, 'Source report #' + product.report, () => inspect(product.report))
         el(source, 'span', 'Publication does not verify the result.')
         const scroll = el(root, 'section')
         scroll.tabIndex = 0

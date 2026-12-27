@@ -44,3 +44,6 @@ gitCA: ""
 gitProjects: {}
 enrollments: {}
 reservedRepositories: []
+
+# Existing workspace-owned volume of immutable NDJSON exports, mounted only on the controller.
+snapshotClaim: ""

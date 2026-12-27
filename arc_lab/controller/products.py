@@ -3,6 +3,7 @@
 import argparse
 import json
 import math
+import operator
 import os
 import re
 from pathlib import Path
@@ -194,7 +195,8 @@ def commit(db, campaign, name, expected, contract, meta, packet, receipt):
         if old:
             previous = old["metadata"]
             require(
-                ("input" in previous) == ("input" in meta),
+                (previous.keys() & {"input", "snapshot"})
+                == (meta.keys() & {"input", "snapshot"}),
                 "cannot change product source kind",
             )
             require(
@@ -291,6 +293,22 @@ def changes(left, right, key):
     ]
 
 
+def predicates(meta, filters):
+    ops = {k: getattr(operator, k) for k in ("eq", "ne", "lt", "le", "gt", "ge")}
+    columns = {c["name"]: c for c in meta["columns"]}
+    tests = []
+    for item in filters:
+        key, op, value = item["column"], item["op"], item["value"]
+        col = columns.get(key)
+        require(col and valid(value, col), "invalid filter field or type")
+        require(
+            op in ("eq", "ne") or col["type"] in ("integer", "number"),
+            "expected numeric column",
+        )
+        tests.append((key, ops[op], value))
+    return tests
+
+
 def read(db, campaign, tool, args):
     from .mcp import registry
 
@@ -327,21 +345,24 @@ def read(db, campaign, tool, args):
     meta = describe(db, campaign, name, args.get("version"))
     if tool == "data.describe":
         return {"product": meta}
-    rows = load(db, campaign, meta)
+    tests = predicates(meta, args.get("filters", []))
+    fields = args.get("columns", [c["name"] for c in meta["columns"]])
+    require(
+        len(set(fields)) == len(fields)
+        and set(fields) <= {c["name"] for c in meta["columns"]},
+        "invalid projection",
+    )
+    total = meta["row_count"]
     if tool == "data.compare":
+        require("snapshot" not in meta, "snapshot comparison unavailable")
         previous = describe(db, campaign, name, args["from_version"])
         require(
             meta["schema_version"] == previous["schema_version"], "incompatible schema"
         )
-        rows = changes(load(db, campaign, previous), rows, meta["key"])
-    else:
-        fields = args.get("columns", [c["name"] for c in meta["columns"]])
-        require(
-            len(set(fields)) == len(fields)
-            and set(fields) <= {c["name"] for c in meta["columns"]},
-            "invalid projection",
+        rows = changes(
+            load(db, campaign, previous), load(db, campaign, meta), meta["key"]
         )
-        rows = [{k: r[k] for k in fields} for r in rows]
+        total = len(rows)
     binding = {
         "campaign": campaign,
         "tool": tool,
@@ -349,6 +370,9 @@ def read(db, campaign, tool, args):
         "columns": args.get("columns"),
         "previous": args.get("from_version"),
     }
+
+    if tests:
+        binding["filters"] = args["filters"]
 
     def cursor(offset):
         return str(offset) + "." + digest(encode([binding, offset]))
@@ -358,22 +382,39 @@ def read(db, campaign, tool, args):
         start = int(args["cursor"].split(".")[0])
         require(
             "version" in args
-            and 0 <= start < len(rows)
+            and 0 <= start < total
             and args["cursor"] == cursor(start),
             "expired cursor",
         )
+    if "snapshot" in meta:
+        from . import product_snapshots
+
+        window = product_snapshots.window(db, campaign, meta, start)
+    elif tool == "data.compare":
+        window = rows[start:]
+    else:
+        window = load(db, campaign, meta)[start:]
     page = []
     size = 0
-    for row in rows[start : start + 50]:
-        size += len(encode(row)) + 1
-        if size > MAX_PAGE:
+    end = start
+    for row in window:
+        if all(row[k] is not None and op(row[k], value) for k, op, value in tests):
+            result = (
+                row if tool == "data.compare" else {key: row[key] for key in fields}
+            )
+            size += len(encode(result)) + 1
+            if size > MAX_PAGE:
+                break
+            page.append(result)
+        end += 1
+        if len(page) == 50:
             break
-        page.append(row)
-    end = start + len(page)
+    # A page may have been revoked during storage I/O.
+    describe(db, campaign, name, meta["version"])
     return {
         "version": meta["version"],
         "rows": page,
-        "next_cursor": cursor(end) if end < len(rows) else None,
+        "next_cursor": cursor(end) if end < total else None,
     }
 
 
@@ -476,7 +517,12 @@ def main():
         if args.revoke:
             revoke(db, args.campaign, spec["name"], args.revoke)
             return
-        result = publish(db, args.campaign, spec, args.confirm)
+        if "snapshot" in spec:
+            from . import product_snapshots
+
+            result = product_snapshots.publish(db, args.campaign, spec, args.confirm)
+        else:
+            result = publish(db, args.campaign, spec, args.confirm)
         print(json.dumps(result, indent=2))
 
 

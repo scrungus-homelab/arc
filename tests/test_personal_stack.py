@@ -74,6 +74,12 @@ class PersonalChart(unittest.TestCase):
             self.assertNotEqual(failed.returncode, 0)
             self.assertIn("must match a registered repository", failed.stderr)
 
+    def test_snapshot_claim_only_mounts_on_controller(self):
+        result = self.render(checksImage=PIN.format("evaluator"), snapshotClaim="exports")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.count("mountPath: /var/run/arc-snapshots, readOnly: true"), 1)
+        self.assertIn('persistentVolumeClaim: {claimName: "exports", readOnly: true}', result.stdout)
+
     def test_runtime_requires_all_dependencies(self):
         for image in ("", "untrusted"):
             self.assertNotEqual(self.render(checksImage=image).returncode, 0)

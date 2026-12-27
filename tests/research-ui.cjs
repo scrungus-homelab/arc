@@ -65,7 +65,9 @@ test("research graph, isolation, pagination and authenticated operator actions",
     if(query.tool?.startsWith("data.")) {
       const product={name:"build_times",input:{name:"measurements",version:3},report:2,version:7,schema_version:1,row_count:2,
         published:"2026-01-01T12:00:00Z",columns:[{name:"target"},{name:"elapsed",unit:"ms"}]};
-      if(query.tool==="data.list" || query.tool==="data.versions") return json({items:[product]});
+      if(query.name==="archive") Object.assign(product,{name:"archive",snapshot:{bytes:300},digest:"a".repeat(64),input:null,report:null});
+      if(query.tool==="data.list") return json({items:[product,{...product,name:"archive"}]});
+      if(query.tool==="data.versions") return json({items:[product]});
       if(query.tool==="data.status")return json({refresh:{schedule:"daily",runnable:true,state:"invalid output"}});
       if(query.tool==="data.describe") return json({product});
       if(query.tool==="data.read" && query.version==="7") return json(query.cursor==="more"
@@ -144,6 +146,11 @@ test("research graph, isolation, pagination and authenticated operator actions",
   await page.getByRole("button",{name:"Version history"}).click();
   await page.getByRole("button",{name:"Version 7"}).click();
   await wait("#products td");
+  await page.getByRole("button",{name:"All products"}).click();
+  await page.getByRole("button",{name:"archive",exact:true}).click();
+  await wait("#products td");
+  assert.match(await content("#products"),/External snapshot .*aaaaaaaaaaaa/);
+  assert.doesNotMatch(await content("#products"),/Source report/);
   await click("[data-tab=findings]");
   await click("#claims summary");
   await wait("#claimDetail .hub");

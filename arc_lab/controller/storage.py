@@ -117,6 +117,12 @@ def product_refreshes(db):
     product_jobs.migrate(db)
 
 
+def product_snapshots(db):
+    from . import product_snapshots as snapshots
+
+    snapshots.migrate(db)
+
+
 MIGRATIONS = (
     baseline,
     chat_receipts,
@@ -132,6 +138,7 @@ MIGRATIONS = (
     campaign_products,
     product_permissions,
     product_refreshes,
+    product_snapshots,
 )
 
 

@@ -281,6 +281,31 @@ class Products(unittest.TestCase):
                 try:
                     self.assertEqual(get("list", "bad")[0], 403)
                     self.assertEqual(get("list")[1]["items"][0]["name"], "sample")
+                    conn = HTTPConnection(host, port, timeout=3)
+                    conn.request(
+                        "POST",
+                        "/research",
+                        json.dumps(
+                            dict(
+                                tool="data.read",
+                                campaign="demo",
+                                name="sample",
+                                filters=[dict(column="samples", op="eq", value=3)],
+                            )
+                        ),
+                        headers={
+                            "X-ARC-Upstream": "x" * 32,
+                            "X-ARC-Control": "1",
+                            "Content-Type": "application/json",
+                            "Origin": http.origin,
+                        },
+                    )
+                    response = conn.getresponse()
+                    self.assertEqual(response.status, 200)
+                    self.assertEqual(
+                        json.loads(response.read())["rows"], [self.rows[3]]
+                    )
+                    conn.close()
                     query = "read&name=sample&version=1&columns=target"
                     self.assertEqual(get(query)[1]["rows"][0], {"target": "item0"})
                     self.assertEqual(get("publish&name=sample")[0], 400)
@@ -335,6 +360,13 @@ class Products(unittest.TestCase):
         self.assertIn("error", call("publish", review=review, request_id="d"))
         self.assertFalse(call("pending")["items"])
         self.assertEqual(call("list")["items"][0]["name"], "sample")
+        filtered = call(
+            "read",
+            name="sample",
+            filters=[dict(column="samples", op="gt", value=52)],
+            columns=["target"],
+        )
+        self.assertEqual(filtered["rows"], [{"target": "item53"}])
         self.assertEqual(call("versions", name="sample")["items"][0]["version"], 1)
         self.assertEqual(
             call("describe", name="sample")["product"]["publisher"], "mastermind"
@@ -344,6 +376,20 @@ class Products(unittest.TestCase):
                 registry.check(
                     role, "data.publish", {"review": review, "request_id": "x"}
                 )
+
+        from unittest.mock import patch
+        from psycopg.pq import TransactionStatus
+
+        load = self.p.load
+
+        def withdraw_during_read(connection, campaign, meta):
+            self.assertEqual(connection.info.transaction_status, TransactionStatus.IDLE)
+            rows = load(connection, campaign, meta)
+            self.p.revoke(connection, campaign, meta["name"], meta["receipt"])
+            return rows
+
+        with patch.object(self.p, "load", withdraw_during_read):
+            self.assertIn("error", call("read", name="sample"))
 
     def schedule(self, trigger="hourly"):
         import threading
@@ -458,3 +504,75 @@ class Products(unittest.TestCase):
         graph.node(db, "demo", "evaluation", "Test", "", author="evaluator")
         db.execute("UPDATE arc_campaign SET run_intent='paused'")
         self.assertIsNone(jobs.claim(db))
+
+    def test_external_snapshot(self):
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        from unittest.mock import patch
+        from arc_lab.controller import product_snapshots as snapshots
+        from arc_lab.controller.storage import digest, encode
+
+        raw = b"".join(encode(dict(i=i, hidden="x" * 300)) + b"\n" for i in range(5000))
+        sha = digest(raw)
+        spec = dict(
+            name="sample",
+            schema_version=1,
+            expected_latest=0,
+            columns=[dict(name="i", type="integer")],
+            snapshot=sha,
+        )
+        with TemporaryDirectory() as root, patch.object(snapshots, "ROOT", Path(root)):
+            path = Path(root) / (digest(b"demo") + "-" + sha + ".ndjson")
+            path.write_bytes(raw)
+
+            def release(confirm=None):
+                return snapshots.publish(self.db, "demo", spec, confirm)
+
+            review = release()["review"]
+            receipt = release(review)["receipt"]
+            self.assertEqual(release(review)["receipt"], receipt)
+            with self.assertRaises(ValueError):
+                self.get(campaign="other")
+            with self.assertRaises(ValueError):
+                self.get(columns="hidden")
+            rule = dict(column="i", op="ge", value=4998)
+            for bad in (
+                dict(rule, column="hidden"),
+                dict(rule, value=True),
+                dict(rule, value="0"),
+                dict(rule, op="sql"),
+            ):
+                with self.assertRaises(ValueError):
+                    self.get(filters=[bad])
+            result = self.get(filters=[rule])
+            self.assertEqual(result["rows"], [])
+            self.assertTrue(result["next_cursor"])
+            with self.assertRaises(ValueError):
+                self.get(version=1, cursor=result["next_cursor"])
+            while result["next_cursor"]:
+                result = self.get(
+                    filters=[rule], version=1, cursor=result["next_cursor"]
+                )
+            self.assertEqual(result["rows"], [{"i": 4998}, {"i": 4999}])
+            cursor = self.get()["next_cursor"]
+            stamp = path.stat().st_mtime_ns
+            path.write_bytes(raw.replace(b'"i":0', b'"i":9', 1))
+            os.utime(path, ns=(stamp, stamp))
+            with self.assertRaisesRegex(ValueError, "checksum"):
+                self.get(version=1, cursor=cursor)
+            with self.assertRaisesRegex(ValueError, "checksum"):
+                release(review)
+            path.unlink()
+            with self.assertRaisesRegex(ValueError, "unavailable"):
+                self.get()
+            target = Path(root) / "elsewhere"
+            target.write_bytes(raw)
+            path.symlink_to(target)
+            with self.assertRaises(ValueError):
+                self.get()
+            path.unlink()
+            path.write_bytes(raw)
+            os.utime(path, ns=(stamp, stamp))
+            self.p.revoke(self.db, "demo", "sample", receipt)
+            with self.assertRaises(ValueError):
+                self.get(version=1, cursor=cursor)

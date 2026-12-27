@@ -73,7 +73,7 @@ def register(db, campaign, spec, confirm=None):
         and spec["refresh"] in ("hourly", "daily", "after_evaluation")
     )
     source = products.describe(db, campaign, spec["input"])
-    require("input" not in source, "only worker tables can be inputs")
+    require("input" not in source and "snapshot" not in source, "only worker tables can be inputs")
     row = db.execute(
         "SELECT repository,package,github_project FROM arc_campaign WHERE name=%s",
         (campaign,),

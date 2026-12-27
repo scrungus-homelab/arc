@@ -480,3 +480,7 @@ The default Cargo target directory for a campaign with the Rust toolchain is
 `/tmp/arc/target`. A verified vendor bundle supplies offline crate sources.
 Build outputs in the Job's 256 MiB temporary volume are disposable. See
 [environment operations](../runner/environment/README.md).
+
+## Campaign data products
+
+Use a reviewed worker JSON table for small results. A project can also provide a Python summary script in `.arc/products/<name>.py` or export immutable NDJSON snapshots to operator-managed storage. Each release or scheduled producer needs explicit authorisation. See [data products](data-products.md) for the input contracts, example manifest, query interface and limits.

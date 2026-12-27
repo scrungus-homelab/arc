@@ -63,3 +63,9 @@ A project can calculate a summary such as the mean build time from an existing p
 The preview shows the latest refresh outcome. If the last refresh failed, the table still shows the last successful result. Check the publication date before relying on it. Refreshes can run hourly, daily or after an evaluation. They pause with research, run offline and consume no model tokens.
 
 A campaign owner can also ask the operator to delegate a specific reviewed release to the Mastermind. The Mastermind can publish that version once within 24 hours. It cannot use that permission for other files.
+
+## Read an external snapshot
+
+A large table can come from a file your workspace operator has approved. Under **Research → Data products**, open the table and look for **External snapshot** and a short checksum. For example, you might see a year of build timings with only the target and elapsed time available. Your dashboard can filter those columns without downloading the archive. Reading the table uses no inference tokens.
+
+Use **Version history** to revisit an earlier export. If the original file changes or disappears, ARC stops serving affected pages. Ask the operator to restore the approved export or publish a new version. A new version leaves the earlier one in place.
