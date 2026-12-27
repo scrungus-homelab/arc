@@ -740,7 +740,48 @@ class Mounted(unittest.TestCase):
     def test_two_slot_batch(self):
         self.compare_slots(2)
 
-    def compare_slots(self, slots):
+    def test_two_slot_batch_with_chat(self):
+        self.compare_slots(2, with_chat=True)
+
+    def settle_during_research(self):
+        from arc_lab.controller import chat, chat_events, chat_runtime
+        from test_campaign_chat import answer
+
+        def workers():
+            return self.db.execute(
+                "SELECT * FROM arc_turn WHERE role='worker' ORDER BY operation"
+            ).fetchall()
+
+        before = workers()
+        self.assertEqual([row["state"] for row in before], ["submitted"] * 2)
+        key = str(uuid.uuid4())
+        question = dict(
+            verb="send",
+            campaign="demo",
+            kind="question",
+            body="Has a change passed yet?",
+            request=key,
+        )
+        with patch.object(chat_events, "connect", self.connection), patch.dict(
+            os.environ, ARC_ROUTED="1", ARC_GIT_STACK="owner"
+        ):
+            chat.command(self.db, question)
+            chat_runtime.claim(self.db)
+            self.db.execute(
+                "UPDATE arc_message SET state='running' WHERE request=%s AND state='starting'",
+                (key,),
+            )
+            receipt = answer("No accepted change yet.")
+            chat_runtime.deliver(self.db, key, receipt, None, "")
+            chat_runtime.finish(self.db, key)
+            chat_runtime.finish(self.db, key, receipt)
+            message = self.db.execute(
+                "SELECT answer FROM arc_message WHERE request=%s", (key,)
+            ).fetchone()
+            self.assertEqual(message["answer"], receipt["text"])
+            self.assertEqual(workers(), before)
+
+    def compare_slots(self, slots, with_chat=False):
         """Same budget and evaluator. Hold a report while a separate patch is ready."""
         self.enterContext(patch.dict(os.environ, ARC_SUBSCRIPTION_SLOTS="2"))
         self.p["budget"] = 90
@@ -811,6 +852,7 @@ class Mounted(unittest.TestCase):
         self.runtime.adaptive = act
         accepted = None
         peak = 0
+        answered = False
         for tick in range(75):
             self.leader.tick()
             peak = max(
@@ -819,6 +861,9 @@ class Mounted(unittest.TestCase):
                     "SELECT count(*) AS n FROM arc_turn WHERE role='worker' AND state='submitted'"
                 ).fetchone()["n"],
             )
+            if with_chat and not answered and peak == 2:
+                self.settle_during_research()
+                answered = True
             if (
                 accepted is None
                 and self.db.execute(
@@ -826,14 +871,15 @@ class Mounted(unittest.TestCase):
                 ).fetchone()
             ):
                 accepted = tick
+        self.assertEqual(answered, with_chat)
         self.assertIsNotNone(accepted)
         self.assertEqual(accepted < 35, slots == 2)
         self.assertEqual(peak, slots)
         self.assertEqual(len(plans), 2)
         self.assertGreater(plans[-1], 34)
-        self.assertEqual(
-            self.db.execute("SELECT spent FROM arc_campaign").fetchone()["spent"], 12
-        )
+        balance = self.db.execute("SELECT spent, chat_reserved FROM arc_campaign").fetchone()
+        self.assertEqual(balance["spent"], 15 if with_chat else 12)
+        self.assertEqual(balance["chat_reserved"], 0)
         self.assertEqual(
             self.db.execute(
                 "SELECT count(DISTINCT workspace) AS n FROM arc_workspace WHERE role='worker'"
