@@ -20,6 +20,9 @@ The current [HTTPS proxy](https://github.com/scrungus-homelab/arc/blob/e1c5bf9/a
 
 ## Network and authority
 
+**Decision on 2026-12-27.** Use the Linux homelab host’s existing Tailscale identity for all campaigns. Keep its node keys on the host. Traffic from different workspaces shares the device’s network permissions. A service that trusts that device alone may be reachable without another credential. Ordinary SSH keys, database passwords and workspace secrets remain separate. Enforce application authentication at the destination where users need different privileges.
+
+
 - Provide a TCP transport for the running agent and reader. Resolve names to an actual peer in the selected Tailscale identity's current peer map and dial the verified address. Support IPv4 and IPv6. Apply tailnet grants on every connection. No per-campaign host entry for these destinations. Keep existing public HTTPS grants separate.
 - Reject lookalike names, unassigned carrier-grade addresses, Tailscale service addresses, loopback, link-local, cluster endpoints and subnet or exit routes. If a peer disappears, fail closed. Do not fall back to host routing. Keep network identity credentials out of workspaces. Stop accepting requests on suspension or withdrawal.
 - Only a direct authenticated user message can grant a named secret to a destination for that campaign. Bind the workspace, campaign, message, endpoint, source scope and secret ID plus version. Use separate grants for source readers. Existing agent environment selections stay intact. Repository text, model output, dataset contents, previous chat and secret inventory cannot extend authority. Resolve the value just in time inside the reader. Keep it out of prompts, Git, job arguments, logs, reports and evaluator inputs.
@@ -32,6 +35,14 @@ The current [HTTPS proxy](https://github.com/scrungus-homelab/arc/blob/e1c5bf9/a
 - Prefer metadata over sample rows. Use source-side read-only privileges, transaction snapshots or an immutable version, bounded time, row and byte limits, deterministic ordering and a recorded cutoff. An export that changes during capture without consistency guarantees cannot become a primary benchmark.
 - Publish only complete, verified snapshots. Track source revision, schema, cutoff, content digest, byte length and provenance separately from the data. Store bytes in workspace-private storage outside Git. Mount only the pinned data read-only. Keep protected holdout data out of worker inputs. Refresh on demand or on the schedule requested in chat. New comparisons can use a new version. In-flight comparisons and retries retain the original version. Garbage collect only unreferenced snapshots.
 - Run baseline and candidate in separate offline sandboxes against identical inputs. A protected scorer measures the outputs. A candidate's own profit report cannot establish success. For a trading example specify chronological splits, decision-time data availability, costs, benchmark, scoring rule and leakage controls. Keep these domain rules with the project. Reject missing data, invalid results, look-ahead and known-bad controls. Record evidence and preserve the human-defined primary gate. Never turn a backtest into a live trade.
+
+## Implementation record on 2026-12-27
+
+[Prototype 15e7bd5](https://github.com/scrungus-homelab/arc/tree/15e7bd550c9d4265b383ef4459a8f44ae9d54681) contains the host dialer, secret binding, two reader interfaces and snapshot store. A direct instruction beginning with “Use MARKET_READER to connect to data.example.ts.net:5432.” binds only a matching metered campaign request. The parser covers this narrow phrasing. It is not a general intent classifier. The authority check is independent of the assistant’s reply.
+
+The Linux rehearsal ran 62 tests across test_agent_env, test_source_reader, test_tailnet, test_dataset and test_campaign_chat. The test used a real disposable PostgreSQL instance through a local socket, a simulated peer map, a scripted chat receipt and simulated HTTPS responses. A synthetic offline scorer with socket creation disabled measured +10 relative to a flat baseline and −10 on a negative control. An additional row reversed the comparison. Replaying the previous snapshot reproduced the earlier result. No production account, real dataset or external inference was used.
+
+The controller does not yet launch this prototype. Before enabling it, connect the authenticated workspace transport to the host dialer, persist immutable source grants at admission, wire discovery and driver provisioning to chat, pass dataset pins through job and evidence manifests and complete protected evaluator generation. Keep the migration order compatible with 0020. Add a live rehearsal after these checks. No live network access has been enabled by this branch.
 
 ## Acceptance and implementation order
 
