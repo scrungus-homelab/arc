@@ -11,10 +11,12 @@ flowchart TD
   H["Campaign history and remaining budget"] --> D["Mastermind selects an investigation"]
   D --> W["Worker examines a snapshot"]
   W -->|Observation| G["Research graph"]
-  W -->|Candidate| E["Independent evaluator"]
+  W -->|Candidate for primary evaluation| E["Approved evaluator"]
+  W -->|Extra check on a saved change| A["Advisory measurement"]
+  A -->|Evidence| G
   E -->|Receipt and verdict| G
   G --> H
-  E -->|Passing candidate| C["Controller checks the research branch"]
+  E -->|Passing primary grade| C["Controller checks the research branch"]
   C --> R["Accepted research revision"]
 ```
 
