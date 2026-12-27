@@ -271,6 +271,17 @@ class Server:
             **({"outputSchema": schema} if schema is not None else {}),
         )
         turn = started["turn"]["id"]
+        if self.recorder:
+            self.recorder.record(
+                "boundary",
+                {
+                    "pod": os.uname().nodename,
+                    "threadId": self.thread,
+                    "turnId": turn,
+                    "model": self.model,
+                    "previous": self.previous,
+                },
+            )
         self.started = True
         total = None
         text = ""
@@ -298,6 +309,8 @@ class Server:
                 if total is None:
                     raise ValueError("missing Codex receipt")
                 usage = _charge(self.previous, total)
+                if self.recorder:
+                    self.recorder.record("receipt", usage)
                 self.previous = total
                 ok = params["turn"]["status"] == "completed" and 0 < len(text) <= 65536
                 return dict(

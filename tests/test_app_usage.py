@@ -151,6 +151,10 @@ class AppUsage(unittest.TestCase):
         self.assertEqual(reply["usage"]["output_tokens"], 11)
         self.assertEqual([row["seq"] for row in batches], list(range(1, len(batches)+1)))
         self.assertEqual(batches[-1]["kind"], "end")
+        marks = {row["kind"]: row["data"] for row in batches}
+        self.assertEqual(marks["boundary"]["threadId"], reply["thread"])
+        self.assertEqual(marks["boundary"]["turnId"], reply["turn"])
+        self.assertEqual(marks["receipt"], reply["usage"])
         captured = json.dumps(batches)
         for item in ("Debug the fixture", "agentMessage", "thread/tokenUsage/updated", reply["thread"], reply["turn"]):
             self.assertIn(item, captured)

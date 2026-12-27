@@ -119,6 +119,22 @@ class Debug(unittest.TestCase):
         self.assertEqual(row["attempt"], "a")
         self.assertEqual(row["request"]["name"], "repository.read")
 
+    def test_only_user_visible_summary_and_no_inline_image(self):
+        self.assertEqual(
+            debug.clean(
+                {
+                    "type": "reasoning",
+                    "summary": ["Checking a failing test"],
+                    "content": ["private"],
+                    "encrypted_content": "private",
+                }
+            ),
+            {"type": "summary", "summary": ["Checking a failing test"]},
+        )
+        self.assertEqual(
+            debug.clean("data:image/png;base64,private"), "[inline image omitted]"
+        )
+
     def test_codex_logs_and_filter(self):
         with contextlib.closing(sqlite3.connect(self.root / "logs_2.sqlite")) as db:
             db.execute(

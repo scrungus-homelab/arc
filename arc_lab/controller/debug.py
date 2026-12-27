@@ -28,12 +28,19 @@ HIDDEN = {"reasoning", "rawResponseItem", "encryptedContent"}
 
 def clean(value, withheld=()):
     if isinstance(value, str):
+        if value.startswith("data:image/"):
+            return "[inline image omitted]"
         if CREDENTIAL.search(value) or any(s and s in value for s in withheld):
             return "[redacted]"
         return value
     if isinstance(value, list):
         return [clean(v, withheld) for v in value]
     if isinstance(value, dict):
+        if value.get("type") == "reasoning":
+            # Only the user-facing CLI summary, never reasoning content or deltas.
+            summary = value.get("summary")
+            if isinstance(summary, list) and all(isinstance(s, str) for s in summary):
+                return {"type": "summary", "summary": clean(summary, withheld)}
         if isinstance(value.get("type"), str) and value["type"] in HIDDEN:
             return "[excluded]"
         result = {}
