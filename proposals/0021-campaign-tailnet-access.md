@@ -1,8 +1,8 @@
 # 0021 — Let campaign agents use private services directly
 
-**Status** Proposed · **Date** 2026-12-27 · **Baseline** [4db7059](https://github.com/scrungus-homelab/arc/tree/4db7059)
+**Status** Deployed · owner workflow verification pending · **Date** 2026-12-27 · **Baseline** [4db7059](https://github.com/scrungus-homelab/arc/tree/4db7059)
 
-**Decision requested** Give every campaign’s agent processes normal outbound connections to Tailscale peers using the existing homelab identity. Let the campaign choose its clients, data handling and evaluation method.
+**Decision** Give every campaign’s agent processes normal outbound connections to Tailscale peers using the existing homelab identity. Let the campaign choose its clients, data handling and evaluation method.
 
 ## Executive summary
 
@@ -24,7 +24,17 @@ The following example uses fictional names. The owner tells their assistant in o
 
 No connection wizard, special Telegram command, prescribed attachment format, per-service ARC adapter or administrator-created filesystem mount is required.
 
-## What exists today
+## Implementation record
+
+[Campaign shell](https://github.com/scrungus-homelab/arc/pull/54) and [project inputs](https://github.com/scrungus-homelab/arc/pull/55) implement the campaign path. The agent invokes `campaign.shell` for private network commands. This runs ordinary clients in a disposable instance of the campaign image. Codex’s built-in shell keeps its existing isolation. Pass inspected repository text files explicitly. Changes inside the disposable shell disappear on exit, so retain client code through the project workflow.
+
+A protected grader can consume an optional read-only `protected/input`. The approved package pins `.arc/prepare.sh` by SHA-256 in its criteria. The producer has 20 seconds and a 4 MiB output limit. Larger data processing belongs in campaign work before the handoff. The grader receives neither the campaign credentials nor a network connection.
+
+Release `4d4f1a1` passed 537 Linux tests. All three active deployments ran a staged client against synthetic tailnet services, verified a read, observed a refused write and received a UDP reply. A separate HTTP read verified the preparation transport. The offline grading test used a synthetic producer. A fresh process recovered a synthetic attachment with the Telegram retention patch.
+
+Still to verify end to end with an owner is a real assistant request using a saved attachment and a granted credential through to the campaign result. No live model turn or owner dataset was used for these checks.
+
+## Baseline before implementation
 
 - The [shell sandbox](https://github.com/scrungus-homelab/arc/blob/4db7059/arc_lab/controller/session.py) and [CONNECT proxy](https://github.com/scrungus-homelab/arc/blob/4db7059/arc_lab/controller/proxy.py) restrict network access. Adding a DNS name to the public HTTPS list cannot make an ordinary file share client work.
 - [Workspace secrets](https://github.com/scrungus-homelab/arc/blob/4db7059/arc_lab/controller/agent_env.py) are available to selected campaigns as environment variables. A workspace secret is not automatically shared across campaigns.
@@ -50,7 +60,7 @@ Allow genuine peers permitted by Tailscale policy by default. Exclude the host i
 
 Both interfaces should submit the same owner-scoped task. Reuse existing research execution when it can do the work. A paused campaign needs a bounded, explicitly requested setup turn using its own environment, budget and workspace. This turn must leave research paused. It may verify connectivity and prepare requested project changes under existing controls. It cannot grant itself credentials, increase a budget or approve research.
 
-The Unix assistant should pass the owner’s instructions, relevant non-secret attachment context and authorized secret references. If the assistant holds an explicitly supplied private file, handle the secret material before temporary attachments expire. Use the existing secret API and avoid copying values into prompts, audit text, Git or Telegram replies. No shared host credential fallback. Do not infer a grant from retrieved content. If a credential no longer exists, explain exactly what is missing.
+The Unix assistant should pass the owner’s instructions, relevant non-secret attachment context and authorized secret references. If the assistant holds an explicitly supplied private file, retain it privately under the assistant’s `work/files/` until the assistant or owner removes it. Retention alone does not grant a campaign access. Use the existing secret API and avoid copying values into prompts, audit text, Git or Telegram replies. No shared host credential fallback. Do not infer a grant from retrieved content. If a credential no longer exists, explain exactly what is missing.
 
 Return the task receipt and follow it to completion. Reuse the same request on retry. Distinguish unavailable routes, authentication failures, denied paths, missing packages and missing evaluator logic. Ask a question only when a decision or permission cannot be recovered from the owner’s instructions.
 
@@ -69,7 +79,7 @@ A project can fetch fresh data on each run or reuse a verified local copy. ARC i
 ## Verification and rollout
 
 - From real agent shells in two disposable workspaces, exercise an authenticated file share and an unrelated service on another port. Include an unmodified non-HTTP client. Add a third service without modifying ARC. Check connectivity by name and address.
-- Verify the same instructions through ordinary Telegram and dashboard chat. Prove a previously authorized credential works without uploading it again. Check temporary attachment expiry, retry, failed authentication and secret rotation. Verify another workspace cannot read the first workspace’s credentials.
+- Verify the same instructions through ordinary Telegram and dashboard chat. Prove a previously authorized credential works without uploading it again. Check attachment persistence across restarts, retry, failed authentication and secret rotation. Verify another workspace cannot read the first workspace’s credentials.
 - Prove denied peers, withdrawn access, cluster services, host management and unrestricted public egress remain blocked. Verify the destination observes the intended host identity. Document the shared trust implications before fleet rollout.
 - Demonstrate that the project can consume the data on a second run after environment replacement. Verify the existing grader still enforces its checks without a socket or credential. A paused campaign stays paused.
 - Roll back by removing the campaign route and resolver access, terminating outstanding flows and restoring the previous sandbox policy. Preserve existing secrets, campaign files, controls and evidence.
