@@ -4,7 +4,19 @@ sidebarTitle: "Network access"
 description: "Reach a private service from campaign chat or allow a public HTTPS host for research."
 ---
 
-Ask the campaign to check a private service by its Tailscale address or MagicDNS name. For a public API, add its hostname under **Allowed HTTPS hosts**. Leaving that list blank keeps public HTTPS off. Private peer access stays available.
+Ask the campaign to check a private service by its Tailscale address or MagicDNS name. Research agents can use public HTTPS on port 443 by default. ARC requests live web search for chat and unrestricted research when the model supports it. Keep private data out of searches.
+
+## Control public access
+
+In **Agent environment**, use **Limit research HTTPS to these hosts** to restrict the research shell. This applies to existing and new campaigns.
+
+| Campaign settings | Research shell | Research web search |
+| --- | --- | --- |
+| No secrets or hosts | Any public DNS name over HTTPS | Enabled when supported |
+| Secrets selected, no hosts | Public HTTPS blocked | Disabled |
+| Hosts listed, with or without secrets | Listed hosts only | Disabled |
+
+Campaign chat uses a separate web search tool. Its private shell can reach permitted peers. The builder can fetch supported packages regardless of these settings.
 
 ## Read from a private service
 
@@ -12,7 +24,7 @@ Ask the campaign to check a private service by its Tailscale address or MagicDNS
 
 > Use ARCHIVE_KEY to read reports/README.md on archive.example.ts.net. Tell me which months the archive covers. Leave the files unchanged.
 
-The agent can run ordinary TCP and UDP clients in the campaign environment while research stays paused. Each command gets fresh scratch space, 20 seconds and up to 16 KB of output. Ask for a summary of a large file. A missing client may require an environment build and permission for the package registry. Once the build is active, ask the agent to repeat the read.
+The agent can run ordinary TCP and UDP clients in the campaign environment while research stays paused. Each command gets fresh scratch space, 20 seconds and up to 16 KB of output. Ask for a summary of a large file. A missing client may require an environment build. Once the build is active, ask the agent to repeat the read.
 
 <Warning>
   Every campaign shares the host’s Tailscale identity. A service that trusts the host alone may be reachable by other campaigns. Enforce permissions at the service and limit each credential to what the campaign needs.
@@ -26,7 +38,7 @@ A successful read verifies access. To reuse the data in research, keep the prepa
 
 ## Test a local preview
 
-A Codex research agent can run a preview server and a client together in one shell command. Bind the server to `127.0.0.1` and bypass the proxy for that address in the client. Each command has its own loopback interface, so a separate command cannot reuse the server. Leave the host list blank for local previews.
+A Codex research agent can run a preview server and a client together in one shell command. Bind the server to `127.0.0.1` and bypass the proxy for that address in the client. Each command has its own loopback interface, so a separate command cannot reuse the server.
 
 ## Choose the destination
 

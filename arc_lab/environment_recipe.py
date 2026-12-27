@@ -83,13 +83,3 @@ def package(key):
     if not m:
         return None
     return Tool(*m.groups(), len(key), hashlib.sha256(key.encode()).hexdigest())
-
-
-def package_hosts(items):
-    hosts = set()
-    for tool in items:
-        if tool["name"].startswith("pip-"):
-            hosts.update(("pypi.org", "files.pythonhosted.org"))
-        if tool["name"].startswith("npm-"):
-            hosts.add("registry.npmjs.org")
-    return hosts

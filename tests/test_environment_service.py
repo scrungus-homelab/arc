@@ -113,7 +113,6 @@ class Service(unittest.TestCase):
     def test_resolver_permissions_and_campaign_rollback(self):
         from test_environment_dispatch import Dispatch
         from arc_lab.controller import project_environment as project
-        from psycopg.types.json import Jsonb
 
         d = Dispatch("test_queue_and_pins")
         d.setUp()
@@ -128,12 +127,6 @@ class Service(unittest.TestCase):
             [],
         )
         self.assertEqual(pins, ["npm-example@2.3.4", "pip-demo@1.2.0"])
-        with self.assertRaisesRegex(ValueError, "hosts"):
-            d.env.submit(db, "first", 0, pins, "worker", "test", d.base)
-        db.execute(
-            "UPDATE arc_campaign SET external_hosts=%s WHERE name='first'",
-            (Jsonb(["registry.npmjs.org", "pypi.org", "files.pythonhosted.org"]),),
-        )
         old = d.env.submit(db, "first", 0, pins, "worker", "test", d.base)
         d.provision(d.q.claim(db, "first", d.base))
         d.env.submit(db, "first", 1, [d.register("go")], "worker", "add", d.base)

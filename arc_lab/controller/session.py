@@ -46,8 +46,6 @@ BASE = [
     "--disable",
     "shell_snapshot",
     "-c",
-    'web_search="disabled"',
-    "-c",
     'permissions.arc.extends=":read-only"',
     "-c",
     'permissions.arc.filesystem={"/profile"="deny","/work"="write","/tmp/arc"="write"}',
@@ -240,12 +238,18 @@ def environment_args(values, hosts=None):
     if values:
         args += ["-c", "shell_environment_policy.ignore_default_excludes=true"]
     domains = ""
-    if hosts:
+    public = bool(values) and set(values) == {"HTTPS_PROXY"} and not hosts
+    if public:
+        if not values["HTTPS_PROXY"]:
+            raise ValueError("missing managed HTTPS proxy")
+        domains = '"*"="allow"'
+    elif hosts:
         from .egress import validate
 
         if not values or not values.get("HTTPS_PROXY"):
             raise ValueError("missing managed HTTPS proxy")
         domains = ",".join(json.dumps(h) + '="allow"' for h in validate(hosts))
+    args += ["-c", 'web_search="live"' if public else 'web_search="disabled"']
     upstream = "true" if domains else "false"
     return args + [
         "-c",
@@ -267,8 +271,10 @@ def prompt(spec, values=None, hosts=None):
         raise ValueError("missing role instruction")
     if hosts:
         instruction = ("HTTPS via the managed proxy is available to: " + ", ".join(hosts) + ".\n" + instruction)
-    if values:
-        instruction = ("Available environment variables: " + ", ".join(sorted(values))
+    elif values and "HTTPS_PROXY" in values:
+        instruction = "Public HTTPS is available via the managed proxy on port 443.\n" + instruction
+    if values and (names := sorted(set(values) - {"HTTPS_PROXY"})):
+        instruction = ("Available environment variables: " + ", ".join(names)
                        + ". Use them by name. Never print, commit or store their values.\n" + instruction)
     label = spec.get("mcp", {}).get("profile", spec["role"])
     return (
@@ -598,7 +604,7 @@ def execute(spec, *, mounted_key):
         granted = ready(spec["mcp"])
         if spec["mcp"].get("environment"):
             values, hosts = granted
-            if not values or (set(values).intersection(ENV) - ({"HTTPS_PROXY"} if hosts else set())):
+            if not values or (set(values).intersection(ENV) - {"HTTPS_PROXY"}):
                 raise RuntimeError("invalid agent environment")
         files = spec["packet"]["snapshot"]["files"]
         stage(files)

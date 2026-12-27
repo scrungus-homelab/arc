@@ -731,7 +731,9 @@ test('secret values stay out of campaign requests and drafts', async (t) => {
   assert.equal(await p.locator('#secret-value').inputValue(), '')
   await p.locator('#secret-close').click()
   await p.locator('#env-options input').check()
+  assert.match(await p.locator('#permission-summary').innerText(), /Public HTTPS blocked/)
   await p.locator('#env-hosts').fill('api.example.com')
+  assert.doesNotMatch(await p.locator('#permission-summary').innerText(), /blocked/)
   await p.route('**/api', (route) =>
     route.request().method() === 'POST' ? route.fulfill({ json: {} }) : route.continue(),
   )

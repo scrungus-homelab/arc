@@ -324,6 +324,39 @@ class Mounted(unittest.TestCase):
                 break
         self.assertTrue(verified)
 
+    def test_default_public_https_delivery(self):
+        import base64
+        from urllib.parse import urlsplit
+        from arc_lab.controller import egress, session
+        from arc_lab.controller.mcp import api
+
+        self.enterContext(patch.dict(os.environ, ARC_EGRESS_KEY="20"*32))
+        verified = []
+
+        def verify(request, token):
+            self.assertTrue(request["mcp"]["environment"])
+            reply = api.call(self.db, token, dict(ready=True, environment=True))
+            values = reply["environment"]
+            self.assertEqual(set(values), {"HTTPS_PROXY"})
+            self.assertEqual(reply["hosts"], [])
+            password = urlsplit(values["HTTPS_PROXY"]).password
+            header = "Basic " + base64.b64encode(("arc:" + password).encode()).decode()
+            for host in ("www.example.org", "data.example.com"):
+                self.assertTrue(egress.allows(host, header))
+            for host in ("localhost", "10.0.0.1", "controller.svc", "db.internal", "*"):
+                self.assertFalse(egress.allows(host, header))
+            args = session.environment_args(values, reply["hosts"])
+            self.assertIn('"*"="allow"', args[-1])
+            self.assertIn('web_search="live"', args)
+            verified.append(True)
+
+        self.runtime.verify_environment = verify
+        for _ in range(20):
+            self.leader.tick()
+            if verified:
+                break
+        self.assertTrue(verified)
+
     def test_scoped_environment_delivery(self):
         from arc_lab.controller import agent_env
         from arc_lab.controller.mcp import api

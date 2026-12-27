@@ -394,11 +394,12 @@ class Dispatch(unittest.TestCase):
         self.assertIn("error", self.request(tool))
         self.assertIsNone(self.q.claim(self.db, "first", self.base))
 
-    def test_unknown_client_and_missing_registry_permissions_are_distinct(self):
+    def test_pinned_client_needs_no_campaign_registry_permissions(self):
         with self.assertRaisesRegex(self.env.ToolRequestError, "Unknown or duplicate"):
             self.env.resolve(self.db, [], ["missing-client"])
-        with self.assertRaisesRegex(self.env.ToolRequestError, "Allowed HTTPS hosts"):
-            self.env.submit(self.db, "first", 0, ["pip-testclient@1.0"], "chat", "test", self.base)
+        build = self.env.submit(self.db, "first", 0, ["pip-testclient@1.0"], "chat", "test", self.base)
+        self.assertTrue(build)
+        self.assertEqual(self.db.execute("SELECT external_hosts FROM arc_campaign WHERE name='first'").fetchone()["external_hosts"], [])
 
     def test_role_discovery_after_activation(self):
         name = self.register("go")
