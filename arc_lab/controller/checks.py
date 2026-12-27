@@ -152,6 +152,33 @@ def isolate():
             workspace.require(exc.errno == errno.EPERM)
 
 
+def isolated_grade(request):
+    # Only the isolated job invokes installed code. The controller may replay
+    # ordinary file checks, but must never execute a campaign program.
+    program = request.get("criteria", {}).get("program")
+    if "measurement" in request or not program:
+        return grade(request)
+    from . import evaluator_runner
+
+    files = request["files"]
+    candidate = validate_changes(files, request["changes"], request["paths"])
+
+    def select(tree):
+        return {k: tree[k] for k in program["paths"] if k in tree}
+
+    binding = workspace.digest(workspace.encode(request))
+    try:
+        result = evaluator_runner.run(
+            program["source"], select(files), select(candidate)
+        )
+    except Exception:
+        result = {
+            "verdict": "failed",
+            "evidence": {"error": "Evaluator execution failed"},
+        }
+    return dict(operation=request["operation"], role="grade", binding=binding, **result)
+
+
 @mounted.private_output()
 def main():
     import sys
@@ -160,7 +187,9 @@ def main():
     mode, key = sys.argv[1:]
     workspace.require(mode == "mounted-v1")
     request = mounted.read(key, ("grade",))
-    Path("/dev/termination-log").write_bytes(mounted.write(key, grade(request)))
+    Path("/dev/termination-log").write_bytes(
+        mounted.write(key, isolated_grade(request))
+    )
 
 
 if __name__ == "__main__":

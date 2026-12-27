@@ -93,7 +93,7 @@ def campaigns(db):
                 {k: v for k, v in item.items() if k not in ("lane", "evaluating")}
                 for item in work[name][:24]
             ]
-            row["checks_editable"] = execution.grant_for(row) is None
+            row["checks_editable"] = execution.grant_for(row) is None and not row["config"].get("program")
             try:
                 row["execution_policy"] = execution.summary(row, policy)
             except (KeyError, TypeError, ValueError):
@@ -331,6 +331,10 @@ def change(db, data, source, fixtures=False, *, project=None):
                         row["mode"],
                         prior,
                     )
+                    if "program" in prior:
+                        if "checks" in data or "paths" in data:
+                            raise ValueError("This campaign has an installed evaluator.")
+                        row["config"]["program"] = prior["program"]
                     if ("checks" in data or "paths" in data) and execution.grant_for(row) is not None:
                         raise ValueError("This evaluator has a fixed grading contract.")
                     if row["mode"] == "subscription":

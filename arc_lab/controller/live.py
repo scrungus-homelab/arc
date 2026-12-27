@@ -53,7 +53,7 @@ def policy(row):
             raise ValueError(
                 "Ask the operator to restore the pinned checks evaluator image."
             )
-        raise ValueError("Add evaluator checks in Configure before starting.")
+        raise ValueError("Use Draft evaluator in Chat or add file checks in Configure before starting.")
     project = row.get("github_project")
     if (
         project
@@ -110,8 +110,8 @@ def policy(row):
 def admission(row):
     """Use the same policy and reservation threshold for scheduling and display."""
     issues = [f"Set {key} in Configure." for key in ("objective", "model") if not row["config"].get(key)]
-    if not execution.grant_for(row) and not row["config"].get("checks"):
-        issues.append("Add evaluator checks in Configure before starting.")
+    if not execution.grant_for(row) and not row["config"].get("checks") and not row["config"].get("program"):
+        issues.append("Use Draft evaluator in Chat or add file checks in Configure before starting.")
     required = 1
     checked = None
     try:
@@ -779,7 +779,11 @@ class Live:
         previous = request.upstream
         with self.repository(c["name"], c["repository"], *([c["github_project"]] if c.get("github_project") else [])) as repo:
             base = resolve_base(repo, base, request.accepted)
-            if p["paths"] == ["**"] and c["config"].get("checks"):
+            if p["paths"] == ["**"] and c["config"].get("program"):
+                checked = p["criteria"]["program"]["paths"]
+                snap = repo.snapshot(base, p["paths"], previous, checked=checked)
+                snap["checked"] = checked
+            elif p["paths"] == ["**"] and c["config"].get("checks"):
                 checked = sorted({r["path"] for r in p["criteria"]["checks"]})
                 snap = repo.snapshot(base, p["paths"], previous, checked=checked)
                 snap["checked"] = checked

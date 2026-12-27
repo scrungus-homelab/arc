@@ -484,3 +484,11 @@ Build outputs in the Job's 256 MiB temporary volume are disposable. See
 ## Campaign data products
 
 Use a reviewed worker JSON table for small results. A project can also provide a Python summary script in `.arc/products/<name>.py` or export immutable NDJSON snapshots to operator-managed storage. Each release or scheduled producer needs explicit authorisation. See [data products](data-products.md) for the input contracts, example manifest, query interface and limits.
+
+## Owner-installed campaign evaluator
+
+For the first evaluator on a paused GitHub campaign, chat can draft an offline Python comparator. The owner validates examples and explicitly installs the exact reviewed draft. This stores the grader in the campaign configuration and invalidates previous start approval. It does not publish a project package or grant network access. Existing operator grants and configured checks cannot be replaced through this workflow.
+
+The draft contains one fenced `arc-evaluator` JSON block and one fenced `python` block. The JSON declares a `method`, 1–32 exact editable text `paths` and 3–12 synthetic `cases`. Each case contains `baseline` and `candidate` file maps and an `expect` value. Cover all three verdicts within the combined 32 KiB contract. Define `evaluate(baseline, candidate)` returning a dictionary with `verdict` and a nonempty `evidence` dictionary. Use `passed` for a verified pass, `failed` for failure and `measured` for inconclusive evidence. Only a pass can allow publication.
+
+Treat the program as trusted grading code. Review the source and evidence assumptions before validation. Use the standard library and interpret candidate files as untrusted data. Never import or run candidate code. Do not include credentials or private holdouts in chat. Validation runs on the offline host executor. Grading runs in the network-isolated mounted evaluator image. Synthetic validation cannot certify independence or methodology. Keep external service integrations and protected evidence under the separate operator-managed project contract.

@@ -37,9 +37,12 @@ def catalog(db, name, policy):
                     test=check.get("test"),
                 )
             )
+    criteria = policy.get("criteria")
+    if isinstance(criteria, dict) and "program" in criteria:
+        criteria = {"program": {k: criteria["program"][k] for k in ("method", "paths")}}
     return dict(
         primary=bool(policy.get("evaluator")),
-        criteria=policy.get("criteria"),
+        criteria=criteria,
         validated=methods,
     )
 

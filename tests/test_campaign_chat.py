@@ -1539,6 +1539,142 @@ class Ledger(unittest.TestCase):
                 self.assertIn("Compare lookup cost", prompt)
                 self.assertIn("lookup.txt", prompt)
 
+    def test_evaluator_migration_preserves_brief_and_disables_old_mission(self):
+        from arc_lab.controller import storage
+
+        self.chat.command(self.db, dict(self.send, kind="evaluator"))
+        self.runtime_module.claim(self.db)
+        self.runtime_module.finish(
+            self.db, self.send["request"], answer("Question: Which source?")
+        )
+        self.send.update(general=True, body="Use a replay.")
+        card = self.suggest(
+            dict(kind="mission", body="Build the evaluator", why="Use a replay.")
+        )
+        read = dict(self.send, verb="read")
+        old = self.chat.command(self.db, read)["messages"][-1]
+        self.assertEqual(old["kind"], "question")
+        self.assertEqual(old["suggestion"]["payload"]["kind"], "mission")
+        storage.evaluator_reviews(self.db)
+        current = self.chat.command(self.db, read)["messages"][-1]
+        self.assertEqual(current["body"], "Use a replay.")
+        self.assertIsNone(current["suggestion"])
+        with self.assertRaises(ValueError):
+            self.chat.command(self.db, card)
+
+    def test_evaluator_clarification_validation_install(self):
+        import base64
+        import subprocess
+        import sys
+        from arc_lab.controller import checks, execution, live, peer_relay
+        from psycopg.pq import TransactionStatus
+
+        self.change("pause", revision=2)
+        self.db.execute(
+            """UPDATE arc_campaign SET package=%s,
+               github_project=jsonb_build_object('id','123','repository',repository,'head',%s::text)""",
+            (self.tip, self.tip),
+        )
+        self.enterContext(patch.object(execution, "grant_for", return_value=None))
+        self.enterContext(patch.object(live, "app_id", return_value=123))
+
+        def ask(**args):
+            return self.chat.command(self.db, dict(self.send, **args))
+
+        first = ask(kind="evaluator")["messages"][0]
+        self.runtime_module.claim(self.db)
+        self.runtime_module.finish(
+            self.db, first["request"], answer("Question: What method?")
+        )
+        request = str(uuid.uuid4())
+        second = ask(body="Use a replay.", request=request)["messages"][-1]
+        self.assertEqual(second["kind"], "evaluator")
+        self.assertEqual(second["parent"], first["request"])
+        self.assertEqual(
+            ask(body="Use a replay.", request=request)["messages"][-1]["request"],
+            second["request"],
+        )
+        self.runtime_module.claim(self.db)
+        spec = dict(
+            method="Score a frozen lookup",
+            paths=["lookup.txt"],
+            cases=[
+                dict(
+                    baseline={},
+                    candidate={"lookup.txt": text} if text else {},
+                    expect=expected,
+                )
+                for text, expected in [
+                    ("42", "passed"),
+                    ("41", "failed"),
+                    ("", "measured"),
+                ]
+            ],
+        )
+        source = """def evaluate(baseline,candidate):
+    v=candidate.get('lookup.txt')
+    return dict(verdict='measured' if v is None else 'passed' if v=='42' else 'failed', evidence=dict(samples=int(v is not None)))"""
+        reply = (
+            "Review this\n```arc-evaluator\n"
+            + json.dumps(spec)
+            + "\n```\n```python\n"
+            + source
+            + "\n```"
+        )
+        self.runtime_module.finish(self.db, request, answer(reply))
+        draft = ask(verb="read")["messages"][-1]
+
+        def action(verb, key=draft["evaluator_digest"]):
+            return ask(verb=verb, request=request, digest=key)
+
+        with self.assertRaisesRegex(ValueError, "Validate"):
+            action("install_evaluator")
+
+        def offline(packet, allowed):
+            self.assertEqual(self.db.info.transaction_status, TransactionStatus.IDLE)
+            self.assertTrue(allowed())
+            self.assertEqual(packet["purpose"], "product")
+            with tempfile.TemporaryDirectory() as directory:
+                Path(directory, "input.json").write_text(packet["input"])
+                raw = subprocess.check_output(
+                    [sys.executable, "-I", "-c", packet["producer"]], cwd=directory
+                )
+            return dict(prepared=base64.b64encode(raw).decode())
+
+        with patch.object(
+            peer_relay,
+            "exchange",
+            return_value={
+                "prepared": base64.b64encode(b'["passed","passed","passed"]').decode()
+            },
+        ):
+            with self.assertRaisesRegex(ValueError, "Case 2"):
+                action("validate_evaluator")
+        with patch.object(peer_relay, "exchange", offline):
+            action("validate_evaluator")
+        with self.assertRaises(ValueError):
+            action("install_evaluator", "x")
+        action("install_evaluator")
+        action("install_evaluator")
+        row = self.db.execute("SELECT * FROM arc_campaign WHERE name='demo'").fetchone()
+        self.assertEqual(row["desired"], "paused")
+        self.assertIsNone(row["approved"])
+        self.assertEqual(row["config"]["objective"], first["objective"])
+        policy = live.policy(row)
+        from arc_lab.controller import assessment
+
+        summary = assessment.catalog(self.db,"demo",policy)["criteria"]["program"]
+        self.assertEqual(set(summary), {"method","paths"})
+        req = dict(
+            operation="test",
+            criteria=policy["criteria"],
+            files={},
+            paths=["**"],
+            changes={"lookup.txt": "42"},
+        )
+        self.assertEqual(checks.isolated_grade(req)["verdict"], "passed")
+        self.assertTrue(ask(verb="read")["messages"][-1]["installed"])
+
     def test_portable_preview(self):
         valid = [dict(path="result.txt", test="equals", value="42")]
 
