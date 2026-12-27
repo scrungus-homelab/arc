@@ -287,11 +287,6 @@ def _command(db, data, project):
             ).fetchone()
             if not m:
                 raise ValueError("Unknown chat request.")
-            if m["state"] == "answered":
-                cancelled=db.execute("""UPDATE arc_dataset_job SET state='failed',claim=NULL,expires=NULL
-                    WHERE request=%s AND state IN ('queued','reading') RETURNING request""",(rid,)).fetchone()
-                if cancelled:
-                    db.execute("UPDATE arc_message SET answer='Data request cancelled.',updated=now() WHERE request=%s",(rid,))
             if m["state"] in PENDING:
                 db.execute(
                     "UPDATE arc_message SET stop_reason='cancelled',tool_hash=NULL WHERE request=%s",
@@ -323,10 +318,7 @@ def _command(db, data, project):
         if tracking:
             tracking = uuid.UUID(tracking)
         messages = db.execute(
-            """SELECT request,kind,body,CASE WHEN EXISTS (
-                       SELECT FROM arc_dataset_job j WHERE j.request=m.request AND j.state IN ('queued','reading')
-                       AND coalesce(j.expires,j.created+interval '3 minutes')>clock_timestamp()
-                    ) THEN 'running' ELSE m.state END AS state,answer,review,suggestion,guidance,failure,selected,
+            """SELECT request,kind,body,state,answer,review,suggestion,guidance,failure,selected,
                     state='unknown' AND receipt_checked_at IS NULL AS checking,
                     sources || coalesce(reads.items,'[]'::jsonb) AS sources,parent,tokens,
                     created,objective,tool_calls+reads.total AS tool_calls,stop_reason,

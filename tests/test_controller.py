@@ -53,6 +53,21 @@ class Controller(unittest.TestCase):
         db.execute("SET search_path TO " + self.schema)
         return db
 
+    def test_retired_import_queue(self):
+        from arc_lab.controller import storage
+
+        lookup = "SELECT to_regclass('arc_dataset_job') AS queue"
+        self.assertIsNone(self.db.execute(lookup).fetchone()["queue"])
+        self.db.execute("CREATE TABLE arc_dataset_job (request uuid)")
+        for populated in (False, True):
+            self.db.execute("DELETE FROM arc_schema_migration WHERE version > 9")
+            if populated:
+                self.db.execute("CREATE TABLE arc_dataset_job (request uuid)")
+                self.db.execute("INSERT INTO arc_dataset_job VALUES (gen_random_uuid())")
+            storage.migrate(self.db)
+            storage.migrate(self.db)
+            self.assertEqual(bool(self.db.execute(lookup).fetchone()["queue"]), populated)
+
     def test_migration_retries_interrupted_step_once_across_concurrent_starts(self):
         from concurrent.futures import ThreadPoolExecutor
         from unittest.mock import patch

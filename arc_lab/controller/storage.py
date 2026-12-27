@@ -70,9 +70,22 @@ def campaign_goals(db):
     agenda.migrate(db)
 
 
-def dataset_jobs(db):
-    from . import data_jobs
-    data_jobs.migrate(db)
+def retired_importer(db):
+    # Version 9 was deployed. Keep its slot so later migrations cannot reuse it.
+    pass
+
+
+def remove_empty_import_queue(db):
+    db.execute("""
+        DO $$
+        BEGIN
+            IF to_regclass('arc_dataset_job') IS NOT NULL THEN
+                LOCK TABLE arc_dataset_job IN ACCESS EXCLUSIVE MODE;
+                IF NOT EXISTS (SELECT FROM arc_dataset_job) THEN
+                    DROP TABLE arc_dataset_job;
+                END IF;
+            END IF;
+        END $$""")
 
 
 MIGRATIONS = (
@@ -84,7 +97,8 @@ MIGRATIONS = (
     campaign_environments,
     standard_policy,
     campaign_goals,
-    dataset_jobs,
+    retired_importer,
+    remove_empty_import_queue,
 )
 
 
