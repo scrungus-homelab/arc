@@ -130,9 +130,12 @@ class Graph(unittest.TestCase):
         self.assertTrue(self.graph.wake(self.db, row))
         self.assertFalse(self.graph.wake(self.db, row))
         self.graph.node(
-            self.db, "demo", "evaluation", "Measured", "WITHHELD", author="evaluator"
+            self.db, "demo", "evaluation", "Measured", "WITHHELD", author="evaluator",
+            metadata=dict(stale=True, private="WITHHELD"),
         )
-        self.assertNotIn("WITHHELD", json.dumps(self.graph.context(self.db, "demo")))
+        context = self.graph.context(self.db, "demo")
+        self.assertTrue(context["nodes"][0]["metadata"]["stale"])
+        self.assertNotIn("WITHHELD", json.dumps(context))
 
 
 @unittest.skipUnless(

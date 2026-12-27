@@ -263,6 +263,17 @@ class Claims(unittest.TestCase):
         self.assertNotIn("analist", rows[1]["briefing"])
         self.assertNotIn(foreign, [r["id"] for r in view["results"]])
         self.assertFalse(self.g.view(db, "demo")["awaiting_assessment"])
+        with db.transaction(force_rollback=True):
+            for _ in range(30):
+                self.g.node(db, "demo", "control", "Pause", "Paused", author="operator")
+            context = self.g.context(db, "demo")
+            objection = context["last_review_concern"]
+            self.assertEqual(objection["id"], view["analist"]["id"])
+            self.assertEqual(objection["sources"], review["sources"])
+            self.assertEqual(objection["concern"], "One sample")
+            self.assertNotIn("last_review_concern", self.g.context(db, "other"))
+            deliver("worker", args)
+            self.assertNotIn("last_review_concern", self.g.context(db, "demo"))
         self.assertNotIn("latest_decision", view)
         for author, kind in (("mastermind", "decision"), ("analist", "report")):
             for status in ("finished", "failed"):

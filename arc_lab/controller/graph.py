@@ -604,6 +604,17 @@ def context(db, campaign, focus=None):
     page["edges"] = [
         e for e in page["edges"] if e["source"] in visible and e["target"] in visible
     ]
+    # A later burst of routine events must not bury the last independent
+    # objection. Never revive a concern superseded by a newer assessment.
+    review = db.execute(
+        """SELECT id,metadata->>'concern' AS concern,metadata->'sources' AS sources,
+           metadata->>'base' AS base,metadata->'revision' AS revision
+           FROM arc_node WHERE campaign=%s AND author='analist' AND kind='briefing'
+           ORDER BY id DESC LIMIT 1""",
+        (campaign,),
+    ).fetchone()
+    if review and review["concern"]:
+        page["last_review_concern"] = review
     for row in page["nodes"]:
         row["body"] = (
             "" if row["kind"] in ("evaluation", "diagnostic") else row["body"][:1200]
@@ -615,6 +626,7 @@ def context(db, campaign, focus=None):
             in (
                 "lineage",
                 "verdict",
+                "stale",
                 "head",
                 "file_count",
                 "output_error",

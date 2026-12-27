@@ -55,18 +55,35 @@ def project(packet):
         del meta["targets"]
         meta["targets_ref"] = "paths"
 
+    # Retain digest membership and outcome links. Collapse only if every
+    # displayed field can be recovered from the same visible source.
+    nodes = context.get("nodes", [])
+    sources = list(context.get("consolidated", []))
+    sources.extend(
+        entry["outcome"]
+        for entry in context.get("frontier", [])
+        if entry.get("outcome")
+    )
+    for source in sources:
+        if any(
+            same_record(source, node) and source.items() <= node.items()
+            for node in nodes
+        ):
+            for key in ("title", "kind", "confidence", "status"):
+                source.pop(key, None)
+
     # A frontier revision describes scheduling state, not a revision of
     # the immutable investigation text. Keep status, priority and revision.
     for entry in context.get("frontier", []):
         if (
             plan.get("id") == entry.get("id")
             and plan.get("id")
+            and plan.get("title")
             and entry.get("title") == plan.get("title")
         ):
             entry.pop("title", None)
             entry["title_ref"] = "plan.title"
 
-    nodes = context.get("nodes", [])
     for node in nodes:
         if node.get("kind") == "investigation" and same_record(node, plan):
             if plan.get("body") and node.get("body") == plan["body"][:1200]:
@@ -79,18 +96,10 @@ def project(packet):
         if len(node.get("body", "")) == 1200:
             node["possibly_truncated"] = True
 
-    # The focus and recent pages can contain the very same edge. A digest
-    # source can also point at an already-visible record. Keep its membership.
+    # The focus and recent pages can contain the very same edge.
     if "edges" in context:
         unique = {}
         for edge in context["edges"]:
             unique.setdefault(tuple(sorted(edge.items())), edge)
         context["edges"] = list(unique.values())
-    for source in context.get("consolidated", []):
-        if any(
-            same_record(source, node) and source.items() <= node.items()
-            for node in nodes
-        ):
-            for key in ("title", "kind", "confidence"):
-                source.pop(key, None)
     return data
