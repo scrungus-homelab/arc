@@ -88,6 +88,7 @@ spec:
             - {name: git-tls, mountPath: /git-tls, readOnly: true}
             - {name: signer, mountPath: /signer, readOnly: true}
             - {name: source, mountPath: /fleet, readOnly: true}
+            - {name: preview-reads, mountPath: /preview-reads, readOnly: true}
             - {name: inventory, mountPath: /inventory}
             - {name: links, mountPath: /state}
       volumes:
@@ -95,6 +96,8 @@ spec:
         - {name: session-key, secret: {secretName: arc-router-session-key, defaultMode: 0440}}
         - {name: approvals, configMap: {name: arc-publication-grants}}
         - {name: checkout, emptyDir: {sizeLimit: 512Mi}}
+        - name: preview-reads
+          secret: {secretName: arc-preview-git-read, optional: true, defaultMode: 0440}
         - {name: git-tls, secret: {secretName: arc-git-tls, defaultMode: 0440}}
         - {name: signer, secret: {secretName: github-source, defaultMode: 0440}}
         - name: source

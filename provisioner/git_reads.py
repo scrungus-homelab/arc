@@ -1,6 +1,7 @@
 """Git smart HTTP for controllers. Personal Git transport is read-only. Accepted changes use a separate signed request. App credentials stay here."""
 
 import base64
+import hashlib
 import hmac
 import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -28,7 +29,7 @@ class InventoryGap(PermissionError):
         self.binding = binding
 
 
-def authorize(path, method, credential, routes, inventory, reserved, now):
+def authorize(path, method, credential, routes, inventory, reserved, now, *, grants=None):
     match = re.fullmatch(
         r"/(u[a-f0-9]{19})/([1-9][0-9]{0,18})/([a-z0-9-]+/[a-z0-9._-]+)[.]git/(.+)",
         path,
@@ -42,6 +43,10 @@ def authorize(path, method, credential, routes, inventory, reserved, now):
     ):
         raise PermissionError()
     matches = [r for r in routes["Routes"] if r["ID"] == stack]
+    if not matches and grants is not None:
+        return preview_read(
+            grants, stack, number, name, operation, credential, routes, inventory, now
+        )
     if len(matches) != 1:
         raise PermissionError()
     route = matches[0]
@@ -53,6 +58,10 @@ def authorize(path, method, credential, routes, inventory, reserved, now):
     binding = fresh_bindings(routes, now).get(route["Subject"])
     if not binding or binding.stack != stack:
         raise PermissionError()
+    return personal_target(binding, number, name, inventory, now), operation
+
+
+def personal_target(binding, number, name, inventory, now):
     entry = inventory["users"].get(binding.uid)
     if (not 0 <= now - inventory["issued"] < 90 or entry is None
             or entry["state"] == "unavailable"):
@@ -68,6 +77,37 @@ def authorize(path, method, credential, routes, inventory, reserved, now):
         raise PermissionError()
     target = targets[0]
     if target.full_name.lower() != name or target.owner != binding.github:
+        raise PermissionError()
+    return target
+
+
+def preview_read(grants, stack, number, name, operation, credential, routes, inventory, now):
+    """One operator-issued lease for Git reads only. No route or publication identity."""
+    try:
+        grant = json.loads((grants / "grant.json").read_bytes())
+        start, end = grant["issued"], grant["expires"]
+        target = Repository(**grant["target"])
+        if not (
+            type(start) is int and type(end) is int and start <= now < end <= start + 3600
+            and grant["preview"] == stack
+            and grant["source"] != stack
+            and target.full_name.lower() == name
+            and str(target.repository) == number
+            and isinstance(credential, str)
+            and re.fullmatch("Bearer [a-f0-9]{64}", credential)
+            and hmac.compare_digest(
+                hashlib.sha256(credential.encode()).hexdigest(), grant["verifier"]
+            )
+        ):
+            raise PermissionError()
+        source = grant["source"]
+    except (OSError, TypeError, KeyError, ValueError):
+        raise PermissionError() from None
+    # Check the live owner's route, account and installation on every selection,
+    # including the second check after minting the scoped installation token.
+    bindings = fresh_bindings(routes, now)
+    active = [b for b in bindings.values() if b.stack == source and b.github == target.owner]
+    if len(active) != 1 or personal_target(active[0], number, name, inventory, now) != target:
         raise PermissionError()
     return target, operation
 
@@ -243,6 +283,7 @@ class Handler(BaseHTTPRequestHandler):
             json.loads(Path("/inventory/repositories.json").read_text()),
             json.loads(os.environ["ARC_RESERVED_REPOSITORIES"]),
             int(time.time()),
+            grants=Path("/preview-reads"),
         )
 
     def handle_git(self):
