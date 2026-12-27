@@ -1,5 +1,5 @@
-# Verified shared toolkit, built by tests/environments/toolkit.sh.
-FROM registry.lab/arc/toolkit@sha256:c66595c429c9935adf5a239adfac9c2a0a6b1af93b0ae15c272c8723fa631804
+# Benchmark toolkit with Codex 0.180.0 and the matching command host and Bubblewrap.
+FROM registry.lab/arc/toolkit@sha256:9470041dfa878869634ceb83d963f56c25701a0bc5c788e3cd4e41907e05aa88
 COPY arc_lab /opt/arc/arc_lab
 COPY runner/native/turn.py runner/native/diagnostics.py runner/native/mcp_stdio.py /opt/arc/
 USER 65532:65532

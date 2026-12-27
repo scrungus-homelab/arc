@@ -24,10 +24,10 @@ WORK = Path("/work")
 HELPERS = {
     Path(
         "/opt/tools/codex-code-mode-host"
-    ): "ce6427e9edfadc3bf1fbc0c60b4724eff534e4dabd1193185897c87ce5838da8",
+    ): "9bfdaf2e6b076332cef23bc463e7546688400a5cb2ea9ccce45d31c0be907012",
     Path(
         "/usr/bin/bwrap"
-    ): "da9054d94cd60449bc998be430706ccd9d3fb8a1fcde0df86cbf134150e2848a",
+    ): "91a245ea678a7ae642f383a22576c3c476d0d6d3e2321a553f3ed8d4d487ed74",
 }
 BASE = [
     str(CLI),

@@ -7,7 +7,7 @@ import re
 import subprocess
 from pathlib import Path
 
-CLI_SHA = "fd23df981d9e8453e0ce40dd40017ea0d171bc46d78e47dde3ce793ee31d9d63"
+CLI_SHA = "046cfe6da4cb02263537141873d63f8a7b457062aabc4a47d99a08c37ccec51b"
 
 
 def inspect(binary, profile):
