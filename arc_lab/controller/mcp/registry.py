@@ -295,9 +295,10 @@ define(
     "campaign.shell",
     "Run a shell script in disposable campaign scratch space with campaign secrets and tools. "
     "Use ordinary clients for requested tailnet peer addresses or MagicDNS names. No public network, "
-    "repository checkout or persistence. 20s, 16KB output. Only access the service requested. "
+    "persistence or full checkout. Use files to stage up to 16 reviewed text paths from the "
+    "current revision. Inspect code before running it with secrets. 20s, 16KB output. Only access the requested service. "
     "Do not list peers or print credentials. Check effects before retrying.",
-    dict(script=TEXT),
+    dict(script=TEXT, files=dict(type="array", items=NAME, maxItems=16)),
     ["script"],
 )
 define(

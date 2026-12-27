@@ -19,6 +19,20 @@ def question(db, active):
     ).fetchone()
 
 
+def project_files(paths, read, values):
+    from .. import repository, repository_tools
+
+    files = {}
+    for path in paths:
+        require(path not in files and repository_tools.eligible(repository._path(path)))
+        result = read({"path": path, "limit": repository_tools.MAX_BROWSE_TEXT})
+        require(result.get("path") == path and result.get("next_offset") is None)
+        files[path] = result["text"]
+        require(len(encode(files)) <= 4 << 20)
+    require(not secret_filter.contains(files, values))
+    return files
+
+
 def run(db, token, body, active=None):
     from .api import chat_grant, research_turn
 
@@ -69,7 +83,23 @@ def run(db, token, body, active=None):
             and environments.current(db, campaign)["epoch"] == generation["epoch"]
         )
 
+    from .. import repository_tools
+
+    def read(options):
+        if active:
+            return repository_tools.chat_read(
+                active["request"], active["revision"], "repository.read", options
+            )
+        return repository_tools.research_read(turn, "repository.read", options)
+
+    try:
+        files = project_files(args.get("files", []), read, values)
+    except (ValueError, KeyError):
+        return dict(
+            error="Check file paths, read permissions and combined size. No command started."
+        )
     packet = dict(
+        files=files,
         campaign=campaign,
         script=args["script"],
         environment=shell_environment(generation["inventory"]) | values,

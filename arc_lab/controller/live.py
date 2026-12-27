@@ -18,6 +18,7 @@ from . import (
     dispatch,
     environments,
     project_environment,
+    preparation,
     environment_wait,
     execution,
     evolution,
@@ -900,6 +901,11 @@ class Live:
 
     def advance(self, leader, op, *, observe_only=False):
         request = self._advance(leader, op, observe_only)
+        if isinstance(request, preparation.Request):
+            # Fetch outside all transaction locks. Recheck the campaign, environment
+            # and secret versions on the second pass before sealing the grade.
+            data = preparation.run(leader.db, self.repository, request)
+            return self._advance(leader, op, observe_only, grade_input=(request, data))
         if not isinstance(request, SnapshotRequest):
             return request
         # Neither the leader fence nor campaign/work locks span remote reads.
@@ -907,7 +913,7 @@ class Live:
         base, snapshot = self.read_snapshot(request)
         return self._advance(leader, op, observe_only, (request, base, snapshot))
 
-    def _advance(self, leader, op, observe_only, prepared=None):
+    def _advance(self, leader, op, observe_only, prepared=None, grade_input=None):
         db = leader.db
         with db.transaction():
             leader.fence()
@@ -1072,8 +1078,26 @@ class Live:
                         return
                 if diagnostic:
                     req["measurement"] = spec["measurement"]
-                elif "seed_batches" in p:
-                    req = batches.request(req, p["seed_batches"], 0)
+                elif not existing:
+                    receipt = spec.get("prepared_input", {})
+                    if receipt.get("operation") == str(op):
+                        req["prepared_input"] = receipt
+                    else:
+                        job = preparation.request(db, w, c)
+                        if job is not None:
+                            if grade_input is None:
+                                return job
+                            original, data = grade_input
+                            if job != original:
+                                return
+                            receipt = dict(operation=str(op), package=job.package,
+                                           script=job.script, digest=store(db, data),
+                                           image=environments.image_for(dict(
+                                               live=p, environment=job.generation)))
+                            spec["prepared_input"] = req["prepared_input"] = receipt
+                            db.execute("UPDATE arc_work SET spec=%s WHERE operation=%s", (Jsonb(spec), op))
+                    if "seed_batches" in p:
+                        req = batches.request(req, p["seed_batches"], 0)
                 gpu = (limits or {}).get("gpu_count") == 1
                 runtime = self.gpu if gpu else self.evaluator
                 if gpu:

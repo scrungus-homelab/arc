@@ -98,6 +98,37 @@ The combined input must fit the same handoff limits. Files carry no
 verification status. Graders receive the independently rebuilt
 candidate without these files.
 
+### Private inputs for mounted evaluators
+
+Use the campaign shell for private service work in an agent turn.
+Its optional `files` argument accepts up to 16 repository-relative text paths
+from the current revision under the repository read policy. The combined JSON
+encoding must fit 4 MiB. The shell works on temporary copies. Review code before
+running it with access to campaign secrets.
+
+When the registered evaluator needs fresh private data, include a regular
+UTF-8 `.arc/prepare.sh` in the approved package commit. Include the lowercase
+SHA-256 of the committed script in the reviewed evaluator grant under
+`criteria.prepare_sha256`. The package pin, script digest and evaluator image
+belong to the same approval. Neither a candidate nor a chat tool can register
+a preparation script. Existing file checks and diagnostic probes stay independent.
+
+ARC starts `/bin/sh prepare.sh` in a fresh campaign shell. Use a self-contained
+script with dependencies from the verified environment. Use read-only credentials
+and idempotent reads because interruption before sealing can require a new read.
+Write only the intended bytes to standard output and exit successfully.
+The script has 20 seconds. The existing 4 MiB handoff limit applies. An empty
+result, a literal secret value or a failed command prevents grading. Review the
+script and dependencies for disclosure risks including transformed credentials.
+Never use candidate files to produce trusted evidence.
+
+The isolated evaluator reads `/input/tree/protected/input`. The request's
+`prepared_input` records operation, package, script digest, environment image
+and input digest. ARC retains the bytes in the operation manifest and reuses
+them for its retries and seed batches. The project must verify the source's
+authenticity, coverage and suitability independently of candidate output.
+The digest binds the received bytes and cannot establish those properties.
+
 ### Mounted evaluator isolation
 
 Ship Linux libseccomp.so.2 with the trusted evaluator. Use
