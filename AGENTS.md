@@ -51,6 +51,8 @@ Production promotion requires fresh checks and a benchmark against current `main
 
 ## Validate changes
 
+For live testing, use a [temporary branch workspace on the deployed ARC cluster](docs/previews.md) by default. Build the agent’s reviewed candidate commit on current main, verify the running revision, and use fresh state with a synthetic target. An ordinary personal workspace follows the fleet release. Selecting a product branch does not change the ARC runtime. Keep unit tests and scripted replays local. If a preview lacks access or parity, report the gap and keep the live test paused. Never silently substitute a local deployment, change the shared release, copy a live profile or start a paid benchmark without authorisation.
+
 For every change that affects the UI, use the `$obscura` skill to exercise the affected flow and inspect desktop and mobile screenshots. For bug fixes, reproduce the issue before the change and verify the fix afterward. If the DOM and screenshot disagree, cross-check in the target browser. Run the existing browser tests as well. Report what you verified and any checks you could not complete.
 
 Run from the ARC root on Linux with Git, Python 3.11+ and `libseccomp.so.2`. Use disposable state for tests and smoke runs.
