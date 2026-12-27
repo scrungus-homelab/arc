@@ -333,3 +333,22 @@ class Controller(unittest.TestCase):
                 self.assertFalse(thread.is_alive())
                 service.assert_called_once_with("fixture", token, dict(ready=True))
                 self.assertEqual(result, dict(ready=True))
+
+                # The debug path has separate grant checks and no tool budget effects.
+                local, remote = socket.socketpair()
+                local.settimeout(5)
+                remote.settimeout(5)
+                with patch.object(api.debug, "receive", return_value=True) as capture:
+                    thread = threading.Thread(target=process)
+                    thread.start()
+                    body = {"run": "test", "batch": [{"kind": "test"}]}
+                    result = client.post(
+                        dict(token=token, host="turn.invalid", ca=cert.read_text()),
+                        body,
+                        debug=True,
+                    )
+                    thread.join(5)
+                    self.assertFalse(thread.is_alive())
+                    capture.assert_called_once_with("fixture", token, body)
+                    service.assert_called_once()
+                    self.assertEqual(result, {"accepted": True})

@@ -11,7 +11,7 @@ import time
 from collections import deque
 
 from ..token_usage import counts
-from . import research_steps, session
+from . import debug_client, research_steps, session
 
 
 class RenewalRequired(RuntimeError):
@@ -67,6 +67,7 @@ class Server:
         self.managed = False
         self.observe = None
         self.steps = None
+        self.recorder = None
         self.status = "unknown"
         self.started = False
         self.errors = 0
@@ -98,6 +99,15 @@ class Server:
         env = dict(session.ENV, CODEX_HOME=home, **(values or {}))
         if cwd is None:
             env.update(HOME=home, TMPDIR=home)
+        if self.recorder:
+            self.recorder.record(
+                "runtime",
+                {"model": options.get("model"), "cwd": str(cwd) if cwd else None},
+            )
+            self.debug_home = home
+            self.debug_last = 0
+            # Read diagnostics after process shutdown, before the private home is removed.
+            self.resources.callback(debug_client.logs, self)
         self.managed = True
         self.connect(args, cwd=cwd or home, env=env)
         self._login()
@@ -107,6 +117,8 @@ class Server:
 
     def connect(self, args, *, cwd=None, env=None, stderr=subprocess.DEVNULL):
         """Open a private stdio connection, including through a container launcher."""
+        if self.recorder:
+            stderr = subprocess.PIPE
         self.process = self.resources.enter_context(
             subprocess.Popen(
                 args,
@@ -119,6 +131,12 @@ class Server:
             )
         )
         self.resources.callback(session.stop_group, self.process.pid)
+        if self.recorder:
+            import threading
+
+            threading.Thread(
+                target=debug_client.drain, args=(self, self.process.stderr), daemon=True
+            ).start()
         os.set_blocking(self.process.stdin.fileno(), False)
         self._rpc(
             "initialize",
@@ -142,6 +160,8 @@ class Server:
 
     def _login(self):
         grant = _grant()
+        if self.recorder:
+            self.recorder.withheld += tuple(grant.values())
         if self.thread and self.account != grant["chatgptAccountId"]:
             raise RenewalRequired("account changed")
         if self.thread and self.access_hash == _digest(grant):
@@ -153,6 +173,12 @@ class Server:
         self.access_hash = _digest(grant)
 
     def _send(self, value):
+        if self.recorder and value.get("method") in (
+            "thread/start",
+            "turn/start",
+            "turn/interrupt",
+        ):
+            self.recorder.record("request", value)
         data = memoryview(session.encode(value) + b"\n")
         pipe = self.process.stdin.fileno()
         while data:
@@ -185,6 +211,8 @@ class Server:
                 self.buffer += chunk
             line, self.buffer = self.buffer.split(b"\n", 1)
             event = json.loads(line)
+            if self.recorder and event.get("method") in debug_client.NOTIFICATIONS:
+                self.recorder.record("notification", event)
             if "id" not in event or "method" not in event:
                 return event
             if (
@@ -193,6 +221,8 @@ class Server:
             ):
                 raise ValueError("unsupported Codex request")
             grant = _grant()
+            if self.recorder:
+                self.recorder.withheld += tuple(grant.values())
             if (
                 self.refreshed
                 or grant["chatgptAccountId"] != self.account
@@ -328,7 +358,7 @@ def research(spec, values=None, hosts=None):
     )
     server = Server()
     try:
-        with server:
+        with debug_client.recording(server, spec["mcp"], values), server:
             server.deadline = time.monotonic() + spec["timeout"]
             server.start(
                 args,

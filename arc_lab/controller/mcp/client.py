@@ -8,14 +8,16 @@ import time
 from . import registry
 
 
-def post(config, body):
+def post(config, body, *, debug=False):
     ctx = ssl.create_default_context(cadata=config["ca"])
     ctx.minimum_version = ssl.TLSVersion.TLSv1_3
-    client = http.client.HTTPSConnection(config["host"], 8446, context=ctx, timeout=10)
+    client = http.client.HTTPSConnection(
+        config["host"], 8446, context=ctx, timeout=1 if debug else 10
+    )
     try:
         client.request(
             "POST",
-            "/turn",
+            "/debug" if debug else "/turn",
             json.dumps(body, allow_nan=False).encode(),
             {
                 "Authorization": "Bearer " + config["token"],

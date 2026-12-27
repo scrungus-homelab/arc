@@ -11,7 +11,7 @@ import sqlite3
 import time
 import uuid
 
-from . import session, subscription
+from . import debug_client, session, subscription
 from .codex_server import RenewalRequired, Server, _charge, _digest, _grant
 from ..token_usage import counts
 
@@ -348,12 +348,13 @@ def exchange(channel, accept=None):
                 client.monitor = Progress(client, pulse)
                 client.delta = delta
                 try:
-                    result = client.reply(
-                        operation,
-                        packet["message"],
-                        allowance=packet["allowance"],
-                        timeout=300,
-                    )
+                    with debug_client.recording(client, packet.get("mcp")):
+                        result = client.reply(
+                            operation,
+                            packet["message"],
+                            allowance=packet["allowance"],
+                            timeout=300,
+                        )
                 except (OSError, ValueError, RuntimeError, sqlite3.Error) as exc:
                     if not client.dispatched:
                         failure = client.stage

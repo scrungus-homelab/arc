@@ -10,6 +10,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from .. import debug
 from ..storage import connect, digest, encode
 from ..workspace import require
 from . import artifacts, operations, registry
@@ -23,6 +24,8 @@ def configure(request):
     request["mcp"] = dict(
         token=token, host=os.environ["ARC_MCP_HOST"], ca=(CERTS / "ca.crt").read_text()
     )
+    if run := debug.active():
+        request["mcp"]["debug"] = run
 
 
 def issue(db, identity, request):
@@ -175,7 +178,6 @@ def call(db, token, body):
         from ..secret_filter import contains
 
         if body in ({"ready": True}, {"ready": True, "environment": True}):
-
             require(
                 turn["role"] in ("worker", "mastermind") and not turn["cancel_reason"]
             )
@@ -273,7 +275,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         try:
-            require(self.path == "/turn" and "Transfer-Encoding" not in self.headers)
+            require(
+                self.path in ("/turn", "/debug")
+                and "Transfer-Encoding" not in self.headers
+            )
             size = int(self.headers["Content-Length"])
             require(0 < size <= 6 << 20)
             auth = self.headers.get("Authorization", "")
@@ -281,7 +286,12 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(self.rfile.read(size))
             require(type(data) is dict)
             with connect() as db:
-                raw = encode(call(db, auth[7:], data))
+                if self.path == "/debug":
+                    raw = encode({"accepted": debug.receive(db, auth[7:], data)})
+                else:
+                    result = call(db, auth[7:], data)
+                    raw = encode(result)
+                    debug.tool(db, auth[7:], data, result)
         except (ValueError, TypeError, RecursionError):
             return self.send_error(400)
         except Exception as exc:

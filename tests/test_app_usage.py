@@ -125,6 +125,37 @@ class AppUsage(unittest.TestCase):
             ).counters
         )
 
+    def test_debug_records_visible_turn_without_altering_the_receipt(self):
+        from unittest.mock import patch
+        from arc_lab.controller import debug_client
+
+        batches = []
+
+        def upload(config, body, *, debug):
+            self.assertTrue(debug)
+            batches.extend(body["batch"])
+            return {"accepted": True}
+
+        client = Server()
+        config = {"debug": "fixture", "token": "private-grant"}
+        with (
+            patch.object(debug_client.client, "post", side_effect=upload),
+            debug_client.recording(client, config),
+            client,
+        ):
+            client.deadline = time.monotonic() + 30
+            client.connect(self.args + ["app-server"], cwd=self.home, env=self.env)
+            client.start_thread()
+            reply = client._reply("Debug the fixture")
+        self.assertEqual(reply["usage"]["input_tokens"], 37)
+        self.assertEqual(reply["usage"]["output_tokens"], 11)
+        self.assertEqual([row["seq"] for row in batches], list(range(1, len(batches)+1)))
+        self.assertEqual(batches[-1]["kind"], "end")
+        captured = json.dumps(batches)
+        for item in ("Debug the fixture", "agentMessage", "thread/tokenUsage/updated", reply["thread"], reply["turn"]):
+            self.assertIn(item, captured)
+        self.assertNotIn(config["token"], captured)
+
     def test_warm_thread_receipts_are_deltas(self):
         with Server() as client:
             client.deadline = time.monotonic() + 60
