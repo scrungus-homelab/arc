@@ -1,10 +1,10 @@
 # Test a branch on the deployed ARC cluster
 
-Use a temporary workspace for live testing of reviewed ARC runtime changes. Keep fast unit tests, scripted replays and synthetic provider checks offline. A local adapter changes the CLI, file paths, credentials, Git, scheduler or transport. Record those differences for any historical comparison.
+For live tests requiring the dashboard, GitHub or a paired subscription, use a [registered test workspace](../deploy/README.md#test-a-runtime-on-one-registered-workspace). Use the isolated procedure below for fresh-state tests. Prepare it while the fleet has no active workspace pin. Keep fast unit tests, scripted replays and synthetic provider checks offline. A local adapter changes the CLI, file paths, credentials, Git, scheduler or transport. Record those differences for any historical comparison.
 
 ## What this provisions
 
-The [fleet](../deploy/fleet/templates/applications.yaml) pins every normal workspace to one release. The [generator](../provisioner/writer.py) supplies identity, TLS generation and operating mode. Choosing a product branch changes the research input. To test the framework itself, build the candidate controller, subscription, transfer and evaluator images together.
+The [fleet](../deploy/fleet/templates/applications.yaml) uses a common chart with an optional runtime pin for one registered test workspace. The [generator](../provisioner/writer.py) supplies identity, TLS generation and operating mode. Choosing a product branch changes the research input. To test the framework itself, build the candidate controller, subscription, transfer and evaluator images together.
 
 The preview uses the deployed personal stack settings and the [stack chart](../deploy/stack). It has fresh controller, inference and evaluation namespaces, database, profile volume, TLS keys, environment keys and namespace-scoped admission bindings. The two Deployments have distinct names so fleet inventory and rollout checks continue to cover exactly the managed installations. Services, selectors, scheduler permissions, tool transport and image checks retain their production contracts.
 
